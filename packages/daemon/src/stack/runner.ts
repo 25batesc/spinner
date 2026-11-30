@@ -510,21 +510,12 @@ async function drop_session_database(spec: StackSpec, session: Session, log: Log
 }
 
 /** Clones the session database from the template; a stack without a database has none. */
-async function clone_session_database(
-    spec: StackSpec,
-    session: Session,
-    db: string,
-    log: Log,
-): Promise<string> {
+async function clone_session_database(spec: StackSpec, db: string): Promise<string> {
     if (!stack_has_database(spec)) {
         return "none (the spec has no database block)";
     }
     const server = new DatabaseServer(server_address(spec.database));
     await server.wait_ready(spec.database?.server !== "external");
-    if (session.stack.db_stale === true) {
-        // A reset ran while the stack was down; the clone holds the previous round.
-        log(`database ${db}: ${await server.drop_database(db)} (stale after reset)`);
-    }
     return server.clone_from_template(db, template_name(spec));
 }
 
@@ -544,7 +535,7 @@ async function start_stack(
     // The clone, the image builds and the network do not depend on each other. The connects
     // do: the proxy and Postgres must be on the network before compose starts the services.
     const [cloned] = await Promise.all([
-        clone_session_database(spec, session, db, log),
+        clone_session_database(spec, db),
         ensure_images(spec, options.build === true, log),
         (async () => {
             if (!(await network_exists(network))) {

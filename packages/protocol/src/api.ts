@@ -18,7 +18,6 @@ import type {
     PrThreads,
     QueueState,
     ReviewDecision,
-    RoundRecord,
     SessionKind,
     SessionSummary,
     Stage,
@@ -204,8 +203,6 @@ export const ROUTES = {
     "POST /sessions/:dir/post": "JobResponse",
     /** Enqueue every PR with its head, watch, rebase and re-enqueue on a pop-out. */
     "POST /sessions/:dir/land": "JobResponse",
-    /** Start the next round: new branch from fresh base, facts cleared, mission history kept. */
-    "POST /sessions/:dir/reset": "JobResponse",
     /**
      * Start a change: a new branch in every worktree, the current change put aside. Body:
      * ChangeStartRequest. The job refuses on uncommitted work.
@@ -320,11 +317,6 @@ export const ROUTES = {
     "GET /egm": "EgmResponse",
     /** Fetch or refetch the EGM skills at the pin and regenerate the adapter. A job `egm`. */
     "POST /egm/fetch": "JobResponse",
-    /**
-     * The Log of an earlier round, from `## Previous rounds` of MISSION.md. 400 unless
-     * `:round` is an integer from 1 to `ROUNDS_MAX`; 404 for a round without one.
-     */
-    "GET /sessions/:dir/rounds/:round/log": "text/markdown",
     /**
      * The transcript events of one subagent step of the lead, from the step's `sessionFile`.
      * 404 for an unknown run or step, or a file outside `<session>/agents/`.
@@ -594,7 +586,7 @@ export interface StackView {
     /** ISO 8601 time of the last docker observation, or null before the first one. */
     observed: string | null;
     /**
-     * The last `up`, `down` or `reset` job, or null before the first one. The daemon always
+     * The last `up` or `down` job, or null before the first one. The daemon always
      * sets it; optional so a fixture written before s011 still type-checks.
      */
     last_job?: StackLastJob | null;
@@ -652,18 +644,8 @@ export interface SessionView {
      */
     subagents?: GoldfishView[];
     /**
-     * The round: `session.round`, else the `-r<n>` suffix of the branch, else 1. The daemon
-     * always sets it; optional so a fixture written before the EGM design still type-checks.
-     */
-    round?: number;
-    /**
-     * The earlier rounds, oldest first; empty in round 1. The daemon always sets it; optional
-     * so a fixture written before the EGM design still type-checks.
-     */
-    rounds?: RoundView[];
-    /**
-     * Every change of the session, oldest first: the rounds of earlier resets, the changes
-     * put aside, the current one. The daemon always sets it; optional so a fixture written
+     * Every change of the session, oldest first: the changes put aside, then the current
+     * one. The daemon always sets it; optional so a fixture written
      * before step 2 still type-checks.
      */
     changes?: ChangeView[];
@@ -684,10 +666,7 @@ export type ChangeStateName =
     | "merged"
     | "closed";
 
-/**
- * One pull request on a change's card. A round recorded by `reset` carries only the first
- * four fields; a change carries the rest from the poll.
- */
+/** One pull request on a change's card. */
 export interface ChangePr {
     repo: string;
     number: number;
@@ -714,7 +693,7 @@ export interface ChangePr {
 
 /** One change of a session, as its card shows it. */
 export interface ChangeView {
-    /** `c<n>`, or `r<n>` for a round recorded by `reset` before step 2. */
+    /** `c<n>`. */
     id: string;
     title: string;
     branch: string;
@@ -733,14 +712,6 @@ export interface ChangeView {
     started: string | null;
     /** When every pull request was merged or closed; null while the change is open. */
     ended: string | null;
-}
-
-/**
- * One earlier round. `record` comes from `session.yaml` `rounds`; `mission` is read from a
- * `### Round` heading of MISSION.md, with `url`, `merged_at`, `started` and `ended` null.
- */
-export interface RoundView extends RoundRecord {
-    source: "record" | "mission";
 }
 
 /** One reviewer of the swarm, as the chips show it: an agent of the session. */
@@ -892,7 +863,6 @@ export type JobAction =
     | "reviews"
     | "post"
     | "land"
-    | "reset"
     | "change"
     | "egm";
 
@@ -909,7 +879,6 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "reviews",
     "post",
     "land",
-    "reset",
     "change",
     "egm",
 ];
@@ -1189,11 +1158,6 @@ export interface ChangeStartRequest {
     title: string;
     /** Id of the change to start on top of. From the base when absent. */
     on?: string;
-}
-
-export interface ResetRequest {
-    /** Branch for the next round. `<branch>-r<round>` when absent. */
-    branch?: string;
 }
 
 /** Where a context file sits in the chain, from least to most specific. */

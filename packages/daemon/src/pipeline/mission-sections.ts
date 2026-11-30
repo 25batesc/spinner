@@ -437,25 +437,3 @@ function parse_log(body: string): LogLine[] {
     return lines;
 }
 
-/**
- * `reset`: moves the Log and the Roster's Doing cells of the round that ended under
- * `## Previous rounds` and starts a fresh Log. Goal, Done when, Plan, Contracts and Open
- * questions stay, because the next round continues the same mission.
- */
-export function archive_round(text: string, round: number, summary: string): string {
-    assert.ok(round >= 1, "round must be at least 1");
-    const blocks = split_mission(text);
-    const log = blocks.find((entry) => entry.heading === "Log");
-    const old_log = log === undefined ? "" : log.body.trim();
-    const history = `### Round ${round} · ${summary}\n${old_log}\n\n`;
-    const previous = blocks.find((entry) => entry.heading === "Previous rounds");
-    if (previous === undefined) {
-        blocks.push({ heading: "Previous rounds", body: `${history}` });
-    } else {
-        previous.body = `${previous.body.replace(/\n+$/, "")}\n\n${history}`;
-    }
-    if (log !== undefined) {
-        log.body = "\n";
-    }
-    return join_mission(blocks);
-}

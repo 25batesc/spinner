@@ -154,7 +154,7 @@ export interface Settings {
          * What a session's lead may do on GitHub from its shell. `guarded` (the default): the
          * extension refuses `git push`, `gh pr create|merge|review|close|comment` and a
          * writing `gh api`; the operator does those. `full`: the lead does them as the
-         * operator. Slack posts, `land`, `reset` and `close` stay the operator's either way.
+         * operator. Slack posts, `land` and `close` stay the operator's either way.
          */
         github?: GithubAccess;
     };

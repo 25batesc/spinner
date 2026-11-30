@@ -183,20 +183,15 @@ export interface StackState {
     hosts?: Record<string, string>;
     /** Database name cloned from the seed template. */
     db?: string;
-    /**
-     * The clone belongs to a previous round: `reset` ran while the stack was down and did not
-     * touch the server. The next `up` drops it before it clones.
-     */
-    db_stale?: boolean;
     /** Services with `runtime: host`, by name: the process Spinner started for them. */
     processes?: Record<string, HostProcess>;
-    /** The last `up`, `down` or `reset` job, so an agent can see why a stack failed. */
+    /** The last `up` or `down` job, so an agent can see why a stack failed. */
     last_job?: StackLastJob;
 }
 
 /** How the last stack job ended. Written by the daemon when the job finishes. */
 export interface StackLastJob {
-    action: "up" | "down" | "reset";
+    action: "up" | "down";
     state: "ok" | "failed";
     /** The error message of a failed job, else null. */
     error: string | null;
@@ -365,8 +360,12 @@ export interface Session {
     needs_human: string | null;
     branch: string;
     base: string;
-    /** Round number; 1 until the first `spinner reset`. Absent in files written before s005. */
-    round?: number;
+    /**
+     * The round number and the earlier rounds that `spinner reset` recorded, removed on
+     * 2026-11-30: one session holds many changes. Old files carry them; nothing reads them.
+     */
+    round?: unknown;
+    rounds?: unknown;
     repos: Record<string, SessionRepo>;
     pipeline?: Pipeline;
     stack: StackState;
@@ -385,11 +384,6 @@ export interface Session {
      * that keeps the block; nothing reads it.
      */
     design?: unknown;
-    /**
-     * Earlier rounds, oldest first, appended by `reset`. Rounds from before the daemon kept
-     * them are only in `## Previous rounds` of MISSION.md.
-     */
-    rounds?: RoundRecord[];
     /**
      * Counters of the EGM comparison (fixer rounds, operator steers), removed with the
      * lifecycle on 2026-11-23. A file written before that keeps the block; nothing reads it.
@@ -474,28 +468,6 @@ export interface ChangeRecord extends ChangeHead {
 
 /** `session.changes` keeps at most this many records; past it the oldest finished drops. */
 export const CHANGES_MAX = 200;
-
-/** One PR of an earlier round. `merged_at` is the PR's `last_activity` when merged, else null. */
-export interface RoundPr {
-    repo: string;
-    number: number;
-    url: string | null;
-    state: PrState;
-    merged_at: string | null;
-}
-
-/** One earlier round of a session, as `reset` records it before it clears the PR facts. */
-export interface RoundRecord {
-    round: number;
-    branch: string;
-    prs: RoundPr[];
-    /** ISO 8601 start and end of the round; null for a round read from MISSION.md. */
-    started: string | null;
-    ended: string | null;
-}
-
-/** `session.rounds` keeps at most this many records; past it the oldest drops. */
-export const ROUNDS_MAX = 200;
 
 /** What the daemon reports about a session: the parsed file plus where it lives. */
 export interface SessionSummary {

@@ -12,7 +12,6 @@ import type {
     LandRequest,
     NewSessionRequest,
     ChangeStartRequest,
-    ResetRequest,
     PostRequest,
     PostView,
     PrRequest,
@@ -44,7 +43,6 @@ import { config_for_session } from "./pipeline/poller.js";
 import { land_prs } from "./pipeline/land.js";
 import { macos_notifier, type Notifier } from "./pipeline/notify.js";
 import { post_message, post_view } from "./pipeline/post.js";
-import { reset_session } from "./pipeline/reset.js";
 import { start_change_job, switch_change_job } from "./pipeline/change-jobs.js";
 import { current_change, has_change } from "./pipeline/changes.js";
 import { open_prs, type PrOutcome } from "./pipeline/pr.js";
@@ -451,21 +449,6 @@ export async function land(
     return result.merged;
 }
 
-/** `spinner reset`: the next round on the same session. */
-export async function reset(
-    ctx: ActionContext,
-    summary: SessionSummary,
-    input: ResetRequest,
-    log: Log,
-): Promise<SessionSummary> {
-    const config = config_for_session(summary, ctx.home, ctx.cwd, log);
-    return reset_session(ctx.home, summary, input, {
-        git: writer_of(ctx).git,
-        config,
-        log,
-        stack: true,
-    });
-}
 
 /** `change start`: a new branch in every worktree; the current change is put aside. */
 export async function change_start(

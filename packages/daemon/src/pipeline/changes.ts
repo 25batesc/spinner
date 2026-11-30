@@ -15,7 +15,6 @@ import {
     type ChangeView,
     type Pipeline,
     type PrFacts,
-    type RoundView,
     type Session,
     type Stage,
 } from "@spinner/protocol";
@@ -268,13 +267,6 @@ export function tracked_numbers(session: Session, repo: string): Set<number> {
     for (const record of records_of(session)) {
         add(record.repos[repo]?.pr);
     }
-    for (const round of session.rounds ?? []) {
-        for (const pr of round.prs) {
-            if (pr.repo === repo) {
-                numbers.add(pr.number);
-            }
-        }
-    }
     return numbers;
 }
 
@@ -356,7 +348,6 @@ export function change_branch(
     const taken = new Set([
         session.branch,
         ...records_of(session).map((entry) => entry.branch),
-        ...(session.rounds ?? []).map((round) => round.branch),
         ...also_taken,
     ]);
     const base = `${prefix}/${slug}`;
@@ -462,32 +453,10 @@ function view_of_record(record: ChangeRecord, current: boolean): ChangeView {
 
 
 /**
- * Pure: every change of the session, oldest first: the rounds `reset` recorded (as finished
- * changes `r<n>`), the changes put aside, then the current one.
+ * Pure: every change of the session, oldest first: the changes put aside, then the current
+ * one.
  */
-export function changes_view(session: Session, rounds: readonly RoundView[]): ChangeView[] {
-    const views: ChangeView[] = rounds.map((round) => {
-        const prs = round.prs;
-        const merged = prs.length > 0 && prs.every((pr) => pr.state === "merged");
-        return {
-            id: `r${round.round}`,
-            title: round.branch,
-            branch: round.branch,
-            current: false,
-            state: merged ? "merged" : "closed",
-            stage: merged ? "merged" : "closed",
-            needs_human: null,
-            prs: prs.map((pr) => ({
-                repo: pr.repo,
-                number: pr.number,
-                url: pr.url,
-                state: pr.state,
-            })),
-            on: null,
-            started: round.started,
-            ended: round.ended,
-        };
-    });
+export function changes_view(session: Session): ChangeView[] {
     const records = records_of(session).map((record) => view_of_record(record, false));
     // The current change has commits before it has a pull request; the sync counts them.
     const current = view_of_record(record_of_current(session), true);
@@ -499,5 +468,5 @@ export function changes_view(session: Session, rounds: readonly RoundView[]): Ch
     // reorder the cards.
     const started = (view: ChangeView): string => view.started ?? "";
     const changes = [...records, current].sort((a, b) => started(a).localeCompare(started(b)));
-    return [...views, ...changes];
+    return changes;
 }

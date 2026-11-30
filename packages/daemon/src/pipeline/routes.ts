@@ -1,9 +1,7 @@
-// The pipeline commands' routes (`pr`, `fix`, `review`, `threads`, `post`, `land`,
-// `reset`), mounted on the daemon's Hono app by one registry line in `server.ts`. Each write
-// starts a job on `actions.ts`, the same functions the CLI calls; each read answers from the
-// session directory. Bodies are parsed here, so a bad request is a 400 before any job starts.
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+// The pipeline commands' routes (`pr`, `fix`, `review`, `threads`, `post`, `land`), mounted
+// on the daemon's Hono app by one registry line in `server.ts`. Each write starts a job on
+// `actions.ts`, the same functions the CLI calls; each read answers from the session
+// directory. Bodies are parsed here, so a bad request is a 400 before any job starts.
 import type { Hono, Context } from "hono";
 import type {
     ChangeGroupRequest,
@@ -18,7 +16,6 @@ import type {
     PostRequest,
     PostResponse,
     PrRequest,
-    ResetRequest,
     ReviewRequest,
     Session,
     PollResponse,
@@ -30,8 +27,6 @@ import type {
     ThreadResponse,
     ThreadsResponse,
 } from "@spinner/protocol";
-import { ROUNDS_MAX } from "@spinner/protocol";
-import { parse_previous_rounds } from "./rounds.js";
 import { thread_file, type ThreadsDiff } from "./threads.js";
 import { review_targets } from "./review.js";
 import type { ReviewSwarm } from "../agents/swarm.js";
@@ -79,26 +74,6 @@ export function mount_pipeline_routes(app: Hono, deps: PipelineRouteDeps): void 
         }
         const body: PollResponse = { ok: true, at: new Date().toISOString() };
         return c.json(body);
-    });
-
-    // The Log of an earlier round, from `## Previous rounds` (EGM, T14, 2.45).
-    app.get("/sessions/:dir/rounds/:round/log", (c) => {
-        const raw = c.req.param("round");
-        const round = /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
-        if (!Number.isInteger(round) || round < 1 || round > ROUNDS_MAX) {
-            return c.json(error_body(`round must be an integer from 1 to ${ROUNDS_MAX}`), 400);
-        }
-        const summary = find_session(deps.home, c.req.param("dir"));
-        if (summary === null) {
-            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
-        }
-        const file = join(summary.path, "MISSION.md");
-        const mission = existsSync(file) ? readFileSync(file, "utf8") : "";
-        const entry = parse_previous_rounds(mission).find((parsed) => parsed.round === round);
-        if (entry === undefined) {
-            return c.json(error_body(`no Log for round ${round} in ${summary.dir}`), 404);
-        }
-        return c.body(`${entry.log}\n`, 200, { "content-type": "text/markdown" });
     });
 
     app.post("/sessions/:dir/pr", async (c) => {
@@ -336,20 +311,6 @@ export function mount_pipeline_routes(app: Hono, deps: PipelineRouteDeps): void 
     app.delete("/sessions/:dir/groups/:group/hold", (c) =>
         group_edit(c, (session) => hold_group(session, c.req.param("group") ?? "", null)),
     );
-
-    app.post("/sessions/:dir/reset", async (c) => {
-        const request = parse_reset(await json_body(c));
-        if (typeof request === "string") {
-            return c.json(error_body(request), 400);
-        }
-        const summary = find_session(deps.home, c.req.param("dir"));
-        if (summary === null) {
-            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
-        }
-        return start_job(c, deps, "reset", summary.dir, (log) =>
-            actions.reset(deps.ctx, summary, request, log).then(() => {}),
-        );
-    });
 
     app.post("/sessions/:dir/threads/:id/flag", async (c) => {
         const request = parse_thread_flag(await json_body(c));
@@ -651,18 +612,6 @@ const PR_BODY_MAX = 60_000;
 
 /** A change's title is a pull request title; GitHub cuts longer ones in its lists. */
 const CHANGE_TITLE_MAX = 120;
-
-export function parse_reset(input: unknown): ResetRequest | string {
-    const record = as_record(input);
-    if (typeof record === "string") {
-        return record;
-    }
-    const branch = optional_string(record, "branch");
-    if (typeof branch === "string") {
-        return { branch };
-    }
-    return branch === undefined ? {} : "`branch` must be a non-empty string";
-}
 
 /** An empty body is an empty object; `null` (unparsable JSON) and non-objects are errors. */
 function as_record(input: unknown): Record<string, unknown> | string {

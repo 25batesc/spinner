@@ -157,7 +157,7 @@ export function wanted_tickets(session: Session): LinearWanted[] {
     const stored: SessionLinear = session.linear ?? { prs: {}, parents: {} };
     const groups = session.groups ?? [];
     const units = new Map<string, UnitPr[]>();
-    for (const change of changes_view(session, [])) {
+    for (const change of changes_view(session)) {
         const group = groups.find((entry) => entry.id === change.group);
         const unit = group?.id ?? change.id;
         for (const pr of change.prs) {

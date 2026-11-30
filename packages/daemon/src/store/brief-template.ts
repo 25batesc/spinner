@@ -56,7 +56,7 @@ export function render_brief(input: BriefTemplateInput): string {
  * The lead's brief. One way of working (2026-11-12, and since 2026-11-23 the only one):
  * build, verify, open the pull request, keep it ready, with no gate and no plan to approve.
  * The EGM skills are tools the operator asks for; their files are session files. Slack
- * posts, approval, landing, resetting and closing stay the operator's.
+ * posts, approval, landing and closing stay the operator's.
  */
 function render_lead_brief(input: BriefTemplateInput): string {
     const { name, session } = input;
@@ -75,7 +75,7 @@ function render_lead_brief(input: BriefTemplateInput): string {
         "## Do not edit",
         "- Do not edit `MISSION.md` with `edit` or `write`; use the tools, so the daemon stamps",
         "  the time and the workspace updates.",
-        "- Do not post to Slack, approve, land, reset or close. The operator does those, in the",
+        "- Do not post to Slack, approve, land or close. The operator does those, in the",
         "  UI or with `spinner`. Say what is ready and why, in the Log and in the chat.",
         "- GitHub (push, pull requests, comments, reviews): your Spinner prompt section says",
         "  whether you act there as the operator or leave it to the operator.",

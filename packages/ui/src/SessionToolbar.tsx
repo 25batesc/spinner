@@ -1,7 +1,5 @@
 // The session's actions, at the right end of the context bar: the local stack, and behind a
-// `⋯` menu the two that end a round or the session: `reset`, and `archive`, which
-// runs the `close` job after one in-place confirm (s038). It left the middle pane so
-// that a switch between the agents, mission and threads views changes the whole pane. The
+// `⋯` menu `archive`, which runs the `close` job after one in-place confirm (s038). The
 // pipeline's actions live on each change's block in the PR view (ChangesRail.tsx). On a
 // narrow window every button moves into the menu, so the bar keeps its title and pills.
 import { useEffect, useState } from "react";
@@ -27,7 +25,6 @@ export const TOOLBAR_COMPACT_PX = 1200;
 const SESSION_TIPS = {
     up: "Start this session's stack on this machine.",
     down: "Stop the local stack; the database and the volumes stay.",
-    reset: "Start the next round: a new branch from a fresh base, the facts cleared.",
 } as const;
 
 const ARCHIVE_TIP =
@@ -57,11 +54,10 @@ export function SessionToolbar(props: SessionToolbarProps) {
         menu.close();
         void run(`/sessions/${dir}/${action}`);
     };
-    const button = (action: SessionAction, label: string, danger = false) => (
+    const button = (action: SessionAction, label: string) => (
         <button
             disabled={off}
             title={SESSION_TIPS[action]}
-            className={danger ? "danger" : undefined}
             onClick={post(action)}
         >
             {label}
@@ -81,7 +77,6 @@ export function SessionToolbar(props: SessionToolbarProps) {
     };
     const end = (
         <span className="toolbar-group">
-            {button("reset", "reset", true)}
             {asking ? (
                 <span className="menu-confirm" role="group" aria-label="Confirm archive">
                     <span className="menu-confirm-text">{ARCHIVE_QUESTION}</span>

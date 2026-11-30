@@ -26,7 +26,6 @@ import {
 import type { GitRunner } from "./github-write.js";
 import { append_log_line } from "./mission-sections.js";
 import { clock, repo_base } from "./pr.js";
-import { dirty_message } from "./reset.js";
 import { ahead_behind, remote_ref } from "./sync.js";
 import { refresh_session } from "./tracker.js";
 
@@ -73,10 +72,27 @@ async function refuse_dirty(git: GitRunner, worktrees: Worktree[], verb: string)
     for (const worktree of worktrees) {
         const status = await git(worktree.cwd, ["status", "--porcelain"]);
         if (status.trim().length > 0) {
-            const paths = dirty_message(worktree.cwd, status).replace(/; commit or stash.*$/, "");
+            const paths = dirty_paths(worktree.cwd, status);
             throw new Error(`${paths}; commit your work, then ${verb} again`);
         }
     }
+}
+
+/** The refusal of a dirty worktree names at most this many paths, then counts the rest. */
+export const DIRTY_PATHS_SHOWN_MAX = 10;
+
+/**
+ * What a dirty worktree holds (dogfood #38): the first `DIRTY_PATHS_SHOWN_MAX` paths of
+ * `git status --porcelain` with their status codes, then how many more. The operator then
+ * sees at once whether the change is work to keep or a stray file.
+ */
+export function dirty_paths(cwd: string, porcelain: string): string {
+    const lines = porcelain.split("\n").filter((line) => line.trim().length > 0);
+    assert.ok(lines.length > 0, "a dirty worktree has at least one status line");
+    const shown = lines.slice(0, DIRTY_PATHS_SHOWN_MAX).map((line) => line.trimEnd());
+    const rest = lines.length - shown.length;
+    const more = rest > 0 ? `, and ${rest} more` : "";
+    return `${cwd}: uncommitted changes (${shown.join(", ")}${more})`;
 }
 
 /**

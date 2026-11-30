@@ -98,7 +98,7 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
             }
         }
         if (env.role === "lead" && event.toolName === "bash") {
-            // The lead never posts to Slack, approves, lands, resets or closes (MISSION.md
+            // The lead never posts to Slack, approves, lands or closes (MISSION.md
             // s014, Contracts); the operator does, in the UI or with `spinner`. GitHub
             // writes are refused too, unless the operator's settings give the lead full
             // GitHub access (`agents.github: full`).

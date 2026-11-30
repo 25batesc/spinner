@@ -1,7 +1,7 @@
 // Goal: prove the whole loop of s005 Done-when through the daemon's routes with no GitHub and
 // no Slack: new session with a worktree → pr (push + create, stage fixing on the fixture's
 // bot threads) → threads: reply, flag, resolve → post (fixture Slack)
-// → land (enqueue with the head, merged on the fixture's second look) → reset (round 2). Method:
+// → land (enqueue with the head, merged on the fixture's second look). Method:
 // `start_daemon` with `github_fixture` on a scratch directory holding `loop/default.json`,
 // a session spec copy that allow-lists `acme/fixture`, and plain `fetch`.
 import { execFileSync } from "node:child_process";
@@ -112,7 +112,7 @@ async function job(path: string, body?: unknown): Promise<Job> {
     const response = await post(path, body);
     expect(response.status).toBe(202);
     const { job: started } = (await response.json()) as { job: Job };
-    // A reset runs git fetch, branch and worktree moves; a CI runner needs well over 3 s.
+    // A job runs git and the fixture's writes; a CI runner needs well over 3 s.
     for (let i = 0; i < JOB_POLLS_MAX; i += 1) {
         const current = ((await (await fetch(`${base}/jobs/${started.id}`)).json()) as { job: Job })
             .job;
@@ -134,7 +134,7 @@ async function session(dir: string): Promise<Session> {
 }
 
 describe("the loop on fixtures", () => {
-    it("runs pr → threads → post → land → reset", async () => {
+    it("runs pr → threads → post → land", async () => {
         const dir = session_dir();
 
         const pr = await job(`/sessions/${dir}/pr`, {});
@@ -185,11 +185,6 @@ describe("the loop on fixtures", () => {
         expect(current.repos["backend"]?.pr?.state).toBe("merged");
         expect(current.stage).toBe("merged");
 
-        const reset = await job(`/sessions/${dir}/reset`, {});
-        expect(reset.error).toBeNull();
-        current = await session(dir);
-        expect(current.round).toBe(2);
-        expect(current.stage).toBe("planned");
         const writes = readFileSync(join(fixture_dir, "writes.log"), "utf8");
         expect(writes).toMatch(/git -C .* push --set-upstream origin/);
         expect(writes).toMatch(/gh pr create --repo acme\/backend/);

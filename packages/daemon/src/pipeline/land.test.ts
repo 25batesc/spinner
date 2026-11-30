@@ -1,12 +1,9 @@
-// Goal: prove the last two commands without GitHub or Docker. `land`: gates refuse a PR that
-// is not
-// ready; a ready PR is enqueued with its head; a pop-out runs the rebase in the worktree,
-// pushes with --force-with-lease and re-enqueues with the new head; a merge ends the job with
-// a notification; a conflict stops it with the paths. `reset`: refused with an open PR; with
-// everything merged it makes the next branch per worktree, clears the facts, and moves the
-// Log and the threads under the round's history. Method: fake gh/git runners scripted per
+// Goal: prove `land` without GitHub or Docker. Gates refuse a PR that is not ready; a ready
+// PR is enqueued with its head; a pop-out runs the rebase in the worktree, pushes with
+// --force-with-lease and re-enqueues with the new head; a merge ends the job with a
+// notification; a conflict stops it with the paths. Method: fake gh/git runners scripted per
 // call, a temporary SPINNER_HOME, the scrubbed fixtures.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,8 +16,6 @@ import { pipeline_config_from_spec } from "./config.js";
 import type { GhRunner, PrResponse } from "./github.js";
 import type { GithubWriter } from "./github-write.js";
 import { land_blocker, land_prs } from "./land.js";
-import { DIRTY_PATHS_SHOWN_MAX, next_branch, reset_blocker, reset_session } from "./reset.js";
-import { SESSION_SPEC } from "../stack/runner.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = resolve(here, "..", "..", "test", "fixtures", "github");
@@ -349,158 +344,3 @@ describe("land", () => {
         expect(fake.writes).toEqual([]);
     });
 });
-
-describe("reset", () => {
-    it("is refused with an open PR and names the next branch", () => {
-        const open = session_with(pr_with({}));
-        expect(reset_blocker(open.session)).toBe("open PR: backend#4812; land or close first");
-        expect(next_branch("feat/refunds", 2)).toBe("feat/refunds-r2");
-        expect(next_branch("feat/refunds-r2", 3)).toBe("feat/refunds-r3");
-    });
-
-    it("starts the next round: new branch per worktree, facts cleared, history kept", async () => {
-        const summary = session_with(pr_with({ state: "merged" }));
-        mkdirSync(join(summary.path, "threads"), { recursive: true });
-        writeFileSync(join(summary.path, "threads", "backend-4825.md"), "# old\n");
-        const log: string[] = [];
-        const result = await reset_session(home, summary, {}, {
-            git: fake.git,
-            config: config_with({}),
-            log: (line) => log.push(line),
-        });
-        expect(result.session.branch).toBe(`${summary.session.branch}-r2`);
-        expect(result.session.round).toBe(2);
-        expect(result.session.repos["backend"]?.pr).toBeNull();
-        expect(result.session.repos["backend"]?.changed).toBe(false);
-        expect(result.session.stage).toBe("planned");
-        const checkout = fake.git_calls.find((call) => call.args[0] === "checkout");
-        const next = `${summary.session.branch}-r2`;
-        expect(checkout?.args).toEqual(["checkout", "-b", next, "origin/develop"]);
-        expect(existsSync(join(summary.path, "threads", "backend-4825.md"))).toBe(false);
-        const moved = join(summary.path, "artifacts", "round-1", "threads", "backend-4825.md");
-        expect(existsSync(moved)).toBe(true);
-        const mission = readFileSync(join(summary.path, "MISSION.md"), "utf8");
-        expect(mission).toContain("## Previous rounds\n### Round 1 · ");
-        expect(mission).toContain("backend#4812 (merged)");
-        expect(mission).toContain("- 10:00 a: b");
-        expect(mission.indexOf("## Log")).toBeLessThan(mission.indexOf("## Previous rounds"));
-    });
-
-    it("refuses a dirty worktree and names its paths, the first ten and a count", async () => {
-        const summary = session_with(pr_with({ state: "merged" }));
-        const paths = Array.from({ length: 12 }, (_, index) => ` M src/f${index + 1}.ts`);
-        fake.status = ["?? node_modules", ...paths].join("\n") + "\n";
-        const deps = { git: fake.git, config: config_with({}) };
-        const error = await reset_session(home, summary, {}, deps).then(
-            () => null,
-            (reason: unknown) => (reason instanceof Error ? reason.message : String(reason)),
-        );
-        expect(DIRTY_PATHS_SHOWN_MAX).toBe(10);
-        expect(error).toMatch(/: uncommitted changes \(\?\? node_modules, {2}M src\/f1\.ts, /);
-        expect(error).toContain(" M src/f9.ts, and 3 more); commit or stash before reset");
-        expect(error).not.toContain("src/f10.ts");
-        fake.status = " M src/one.ts\n";
-        const one = await reset_session(home, summary, {}, deps).catch((reason: Error) => reason);
-        expect(one).toBeInstanceOf(Error);
-        expect((one as Error).message).toMatch(/\( M src\/one\.ts\); commit or stash/);
-        expect(fake.git_calls.some((call) => call.args[0] === "checkout")).toBe(false);
-    });
-
-    // With the stack down, a reset marks the database stale for the next `up`; a spec without a
-    // database block has nothing to mark and says so.
-    it("marks the database stale only when the spec has a database block", async () => {
-        const spec = ["name: p", "base: develop", "repos:", "  backend: { path: ~/code/backend }"];
-        for (const database of [false, true]) {
-            const summary = session_with(pr_with({ state: "merged" }));
-            mkdirSync(join(summary.path, "stack"), { recursive: true });
-            const lines = database
-                ? [...spec, "services: {}", "database: { mode: template }"]
-                : [...spec, "services: {}"];
-            writeFileSync(join(summary.path, SESSION_SPEC), `${lines.join("\n")}\n`);
-            const log: string[] = [];
-            const result = await reset_session(home, summary, {}, {
-                git: fake.git,
-                config: config_with({}),
-                stack: true,
-                log: (line) => log.push(line),
-            });
-            expect(result.session.stack.db_stale).toBe(database ? true : undefined);
-            expect(log.some((line) => line.includes("re-cloned at the next up"))).toBe(database);
-            expect(log.includes("database: none (the spec has no database block)")).toBe(!database);
-        }
-    });
-
-    it("records each round in session.yaml rounds and keeps the design block (2.44)", async () => {
-        const summary = session_with(pr_with({ state: "merged" }));
-        const approval = {
-            path: "docs/designs/refunds.md",
-            repo: "backend",
-            sha256: "f".repeat(64),
-            at: "2026-10-26T11:00:00Z",
-            blockers: 0,
-            round: 1,
-        };
-        const design = {
-            track: "design" as const,
-            stage: "approved" as const,
-            doc: "docs/designs/refunds.md",
-            repo: "backend",
-            approved: approval,
-            approvals: [approval],
-        };
-        write_session({ ...summary, session: { ...summary.session, design } });
-        const deps = { git: fake.git, config: config_with({}) };
-        const first_end = new Date("2026-10-27T12:00:00Z");
-        const first = await reset_session(home, read_ok(summary.dir), {}, {
-            ...deps,
-            now: () => first_end,
-        });
-        expect(first.session.rounds).toEqual([
-            {
-                round: 1,
-                branch: summary.session.branch,
-                prs: [
-                    {
-                        repo: "backend",
-                        number: 4812,
-                        url: "https://github.com/acme/backend/pull/4812",
-                        state: "merged",
-                        merged_at: "2026-10-27T00:00:00Z",
-                    },
-                ],
-                started: summary.session.created,
-                ended: first_end.toISOString(),
-            },
-        ]);
-        expect(first.session.design?.doc).toBe(design.doc);
-        expect(first.session.design?.approved).toEqual(approval);
-        expect(first.session.design?.approvals).toEqual([approval]);
-        // Round 2 ends with a closed PR; its record starts where round 1 ended.
-        const round_two = read_ok(summary.dir);
-        const backend = round_two.session.repos["backend"];
-        if (backend !== undefined) {
-            backend.pr = pr_with({ number: 4900, state: "closed" });
-        }
-        write_session(round_two);
-        const second = await reset_session(home, read_ok(summary.dir), {}, {
-            ...deps,
-            now: () => new Date("2026-10-28T12:00:00Z"),
-        });
-        expect(second.session.rounds).toHaveLength(2);
-        expect(second.session.rounds?.[1]).toMatchObject({
-            round: 2,
-            branch: `${summary.session.branch}-r2`,
-            started: first_end.toISOString(),
-            prs: [{ number: 4900, state: "closed", merged_at: null }],
-        });
-        expect(second.session.design?.approvals).toEqual([approval]);
-    });
-});
-
-function read_ok(dir: string): SessionSummary {
-    const read = read_session(home, dir);
-    if (!read.ok) {
-        throw new Error(read.error);
-    }
-    return read.summary;
-}

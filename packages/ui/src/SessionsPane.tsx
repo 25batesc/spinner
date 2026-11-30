@@ -5,7 +5,7 @@ import type { SessionView } from "@spinner/protocol";
 import { otherOpenChanges } from "./changes.ts";
 import { ArchiveButton, ArchiveConfirm } from "./CardArchive.tsx";
 import { fetchForeignHome } from "./events-client.ts";
-import { ContextFigure, CostFigure, PrBadge, RoundBadge, SyncBadge } from "./PaneHead.tsx";
+import { ContextFigure, CostFigure, PrBadge, SyncBadge } from "./PaneHead.tsx";
 import { prLine } from "./prLine.ts";
 import { useLoaded } from "./remote.ts";
 import { agentWorking, agoText, needsHuman, stageOf } from "./state.ts";
@@ -87,7 +87,6 @@ function SessionCard(props: {
                 </strong>
                 <span className="badges">
                     <span className="badge">{stageOf(view)}</span>
-                    <RoundBadge view={view} />
                     {others > 0 && (
                         <span
                             className="badge change-count"

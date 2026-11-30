@@ -52,7 +52,7 @@ function three_changes(): Session {
 
 /** The group of each change, by change id, as the view carries it. */
 function groups_by_change(session: Session): Record<string, string | null | undefined> {
-    return Object.fromEntries(changes_view(session, []).map((view) => [view.id, view.group]));
+    return Object.fromEntries(changes_view(session).map((view) => [view.id, view.group]));
 }
 
 function status_of(run: () => unknown): number {

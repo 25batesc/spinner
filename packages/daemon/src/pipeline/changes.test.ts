@@ -184,27 +184,17 @@ describe("a session's changes", () => {
         expect(change_state("building", [{ ...pr, state: "closed" }], true)).toBe("closed");
     });
 
-    it("lists rounds, records and the current change, oldest first", () => {
+    it("lists the records and the current change, oldest first", () => {
         const second = start_change(session_with(pr_with({})), SECOND);
-        const round = {
-            round: 1,
-            branch: "feat/old",
-            prs: [{ repo: "app", number: 3, url: null, state: "merged" as const, merged_at: null }],
-            started: null,
-            ended: null,
-            source: "mission" as const,
-        };
-        const views = changes_view(second, [round]);
+        const views = changes_view(second);
         expect(views.map((view) => [view.id, view.current, view.state])).toEqual([
-            ["r1", false, "merged"],
             ["c1", false, "in review"],
             ["c2", true, "empty"],
         ]);
-        expect(views[0]?.prs).toEqual([{ repo: "app", number: 3, url: null, state: "merged" }]);
-        expect(views[1]?.prs[0]?.number).toBe(7);
+        expect(views[0]?.prs[0]?.number).toBe(7);
         // A switch does not reorder the cards: they sort by start time.
         const switched = switch_change(second, "c1", true);
-        expect(changes_view(switched, []).map((view) => [view.id, view.current])).toEqual([
+        expect(changes_view(switched).map((view) => [view.id, view.current])).toEqual([
             ["c1", true],
             ["c2", false],
         ]);
@@ -212,7 +202,7 @@ describe("a session's changes", () => {
 
     it("carries the pull request's facts and the Slack post", () => {
         const session = session_with(pr_with({ queue: "popped", queue_reason: "conflict" }));
-        const [first] = changes_view(session, []);
+        const [first] = changes_view(session);
         expect(first?.prs[0]).toMatchObject({
             author: "owner-1",
             approvals: { required: ["peer"], peer: [], owner: false },
@@ -222,7 +212,7 @@ describe("a session's changes", () => {
             last_activity: "2026-11-12T10:00:00Z",
         });
         expect(first?.posted).toBe("p1");
-        const empty = changes_view(session_with(null), [])[0];
+        const empty = changes_view(session_with(null))[0];
         expect(empty?.posted).toBe("p1");
     });
 });
@@ -259,19 +249,10 @@ describe("a pull request opened outside a change (dogfood #72)", () => {
         expect(() => add_found_change(next, FOUND)).toThrow(/change id c2 is in use/);
     });
 
-    it("knows the numbers a session holds: the current change, the records, the rounds", () => {
+    it("knows the numbers a session holds: the current change and the records", () => {
         const first = session_with(pr_with({ number: 7 }));
         const second = start_change(first, SECOND);
-        second.rounds = [
-            {
-                round: 1,
-                branch: "feat/exports-r1",
-                prs: [{ repo: "app", number: 3, url: null, state: "merged", merged_at: null }],
-                started: null,
-                ended: null,
-            },
-        ];
-        expect([...tracked_numbers(second, "app")].sort()).toEqual([3, 7]);
+        expect([...tracked_numbers(second, "app")].sort()).toEqual([7]);
         expect(tracked_numbers(second, "web").size).toBe(0);
     });
 

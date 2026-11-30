@@ -16,7 +16,6 @@ import type { PaneName } from "./layout.ts";
 import {
     ciPill, decisionPill, draftPill, reviewFacts, reviewStatePill, type Pill, type ReviewFacts,
 } from "./review.ts";
-import { roundBadge, roundTooltip } from "./rounds.ts";
 import { needsHuman, stageOf } from "./state.ts";
 import {
     machineLine,
@@ -469,23 +468,6 @@ export interface ContextBarProps {
     toolbar?: ReactNode;
 }
 
-/**
- * `r3` after the title from round 2 on, on every session; the tooltip lists the PRs of each
- * earlier round.
- */
-export function RoundBadge({ view }: { view: SessionView }) {
-    const badge = roundBadge(view);
-    if (badge === null) {
-        return null;
-    }
-    const title = roundTooltip(view.rounds ?? []);
-    return (
-        <span className="badge round-badge" title={title}>
-            {badge}
-        </span>
-    );
-}
-
 /** The machine line: `machine 9.8 / 32 GB · 3 stacks up`, red when free memory is low. */
 function MachineLine({ usage }: { usage: UsageSample | null }) {
     if (usage === null) {
@@ -564,7 +546,6 @@ export function ContextBar(props: ContextBarProps) {
                 <span className="context-title" title={review.title}>
                     {review.title}
                 </span>
-                <RoundBadge view={view} />
                 <span className="badge">review</span>
                 <code className="muted rv-branches">{review.branch} → {review.base}</code>
                 <StatePill pill={ciPill(review.checks, review.failing)} className="rv-ci" />
@@ -591,7 +572,6 @@ export function ContextBar(props: ContextBarProps) {
                 {view.summary.session.title}
             </span>
             <PrChip view={view} />
-            <RoundBadge view={view} />
             <span className="badge">{stageOf(view)}</span>
             <span className="pill context-stack">
                 <span className={`dot dot-${view.stack.state}`} />

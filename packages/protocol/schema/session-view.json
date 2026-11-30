@@ -48,23 +48,12 @@
                     },
                     "description": "The subagents the lead started with pi-subagents (the Goldfish of an EGM skill, or any other), newest run first. The daemon always sets it; optional for older fixtures."
                 },
-                "round": {
-                    "type": "number",
-                    "description": "The round: `session.round`, else the `-r<n>` suffix of the branch, else 1. The daemon always sets it; optional so a fixture written before the EGM design still type-checks."
-                },
-                "rounds": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/RoundView"
-                    },
-                    "description": "The earlier rounds, oldest first; empty in round 1. The daemon always sets it; optional so a fixture written before the EGM design still type-checks."
-                },
                 "changes": {
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/ChangeView"
                     },
-                    "description": "Every change of the session, oldest first: the rounds of earlier resets, the changes put aside, the current one. The daemon always sets it; optional so a fixture written before step 2 still type-checks."
+                    "description": "Every change of the session, oldest first: the changes put aside, then the current one. The daemon always sets it; optional so a fixture written before step 2 still type-checks."
                 },
                 "groups": {
                     "type": "array",
@@ -183,9 +172,9 @@
                     "type": "string"
                 },
                 "round": {
-                    "type": "number",
-                    "description": "Round number; 1 until the first `spinner reset`. Absent in files written before s005."
+                    "description": "The round number and the earlier rounds that `spinner reset` recorded, removed on 2026-11-30: one session holds many changes. Old files carry them; nothing reads them."
                 },
+                "rounds": {},
                 "repos": {
                     "type": "object",
                     "additionalProperties": {
@@ -217,13 +206,6 @@
                 },
                 "design": {
                     "description": "The state of the EGM lifecycle, removed on 2026-11-23 (`egm.ts`). A file written before that keeps the block; nothing reads it."
-                },
-                "rounds": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/RoundRecord"
-                    },
-                    "description": "Earlier rounds, oldest first, appended by `reset`. Rounds from before the daemon kept them are only in `## Previous rounds` of MISSION.md."
                 },
                 "outcomes": {
                     "description": "Counters of the EGM comparison (fixer rounds, operator steers), removed with the lifecycle on 2026-11-23. A file written before that keeps the block; nothing reads it."
@@ -875,10 +857,6 @@
                     "type": "string",
                     "description": "Database name cloned from the seed template."
                 },
-                "db_stale": {
-                    "type": "boolean",
-                    "description": "The clone belongs to a previous round: `reset` ran while the stack was down and did not touch the server. The next `up` drops it before it clones."
-                },
                 "processes": {
                     "type": "object",
                     "additionalProperties": {
@@ -888,7 +866,7 @@
                 },
                 "last_job": {
                     "$ref": "#/definitions/StackLastJob",
-                    "description": "The last `up`, `down` or `reset` job, so an agent can see why a stack failed."
+                    "description": "The last `up` or `down` job, so an agent can see why a stack failed."
                 }
             },
             "required": [
@@ -941,8 +919,7 @@
                     "type": "string",
                     "enum": [
                         "up",
-                        "down",
-                        "reset"
+                        "down"
                     ]
                 },
                 "state": {
@@ -1231,80 +1208,6 @@
             "additionalProperties": false,
             "description": "One Linear ticket as `session.yaml` keeps it."
         },
-        "RoundRecord": {
-            "type": "object",
-            "properties": {
-                "round": {
-                    "type": "number"
-                },
-                "branch": {
-                    "type": "string"
-                },
-                "prs": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/RoundPr"
-                    }
-                },
-                "started": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "ISO 8601 start and end of the round; null for a round read from MISSION.md."
-                },
-                "ended": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                }
-            },
-            "required": [
-                "round",
-                "branch",
-                "prs",
-                "started",
-                "ended"
-            ],
-            "additionalProperties": false,
-            "description": "One earlier round of a session, as `reset` records it before it clears the PR facts."
-        },
-        "RoundPr": {
-            "type": "object",
-            "properties": {
-                "repo": {
-                    "type": "string"
-                },
-                "number": {
-                    "type": "number"
-                },
-                "url": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "state": {
-                    "$ref": "#/definitions/PrState"
-                },
-                "merged_at": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                }
-            },
-            "required": [
-                "repo",
-                "number",
-                "url",
-                "state",
-                "merged_at"
-            ],
-            "additionalProperties": false,
-            "description": "One PR of an earlier round. `merged_at` is the PR's `last_activity` when merged, else null."
-        },
         "CommentWaiting": {
             "type": "object",
             "properties": {
@@ -1500,7 +1403,7 @@
                             "type": "null"
                         }
                     ],
-                    "description": "The last `up`, `down` or `reset` job, or null before the first one. The daemon always sets it; optional so a fixture written before s011 still type-checks."
+                    "description": "The last `up` or `down` job, or null before the first one. The daemon always sets it; optional so a fixture written before s011 still type-checks."
                 },
                 "usage": {
                     "anyOf": [
@@ -2042,59 +1945,12 @@
                 "stopped"
             ]
         },
-        "RoundView": {
-            "type": "object",
-            "properties": {
-                "round": {
-                    "type": "number"
-                },
-                "branch": {
-                    "type": "string"
-                },
-                "prs": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/RoundPr"
-                    }
-                },
-                "started": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "ISO 8601 start and end of the round; null for a round read from MISSION.md."
-                },
-                "ended": {
-                    "type": [
-                        "string",
-                        "null"
-                    ]
-                },
-                "source": {
-                    "type": "string",
-                    "enum": [
-                        "record",
-                        "mission"
-                    ]
-                }
-            },
-            "required": [
-                "branch",
-                "ended",
-                "prs",
-                "round",
-                "source",
-                "started"
-            ],
-            "additionalProperties": false,
-            "description": "One earlier round. `record` comes from `session.yaml` `rounds`; `mission` is read from a `### Round` heading of MISSION.md, with `url`, `merged_at`, `started` and `ended` null."
-        },
         "ChangeView": {
             "type": "object",
             "properties": {
                 "id": {
                     "type": "string",
-                    "description": "`c<n>`, or `r<n>` for a round recorded by `reset` before step 2."
+                    "description": "`c<n>`."
                 },
                 "title": {
                     "type": "string"
@@ -2271,7 +2127,7 @@
                 "state"
             ],
             "additionalProperties": false,
-            "description": "One pull request on a change's card. A round recorded by `reset` carries only the first four fields; a change carries the rest from the poll."
+            "description": "One pull request on a change's card."
         }
     },
     "$id": "https://spinner.dev/schema/session-view.json",

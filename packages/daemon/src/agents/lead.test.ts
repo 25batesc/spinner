@@ -242,7 +242,7 @@ describe("POST /sessions with text", () => {
         const brief = readFileSync(join(read.summary.path, "agents", "lead", "BRIEF.md"), "utf8");
         expect(brief).toContain("You own the mission");
         expect(brief).toContain("session_title");
-        expect(brief).toContain("Do not post to Slack, approve, land, reset or close");
+        expect(brief).toContain("Do not post to Slack, approve, land or close");
         expect(brief).toContain("GitHub (push, pull requests, comments, reviews)");
         // One way of working (talk-change-ship.md, 1.2): no gate, no plan to approve.
         expect(brief).toContain("## How you work\n");

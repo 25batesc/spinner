@@ -14,7 +14,7 @@ import type { EventBus } from "../event-bus.js";
 import type { SpinnerHome } from "../home.js";
 import { read_session, write_session } from "../store/session-store.js";
 
-const STACK_ACTIONS = new Set<Job["action"]>(["up", "down", "reset"]);
+const STACK_ACTIONS = new Set<Job["action"]>(["up", "down"]);
 
 export interface StackJobDeps {
     home: SpinnerHome;

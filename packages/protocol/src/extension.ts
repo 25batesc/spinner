@@ -128,7 +128,6 @@ export const OPERATOR_REFUSED_ACTIONS = [
     "pr",
     "post",
     "land",
-    "reset",
     "close",
 ] as const;
 

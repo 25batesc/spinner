@@ -16,7 +16,6 @@ import {
     type ProjectView,
     type ReviewDraft,
     type ReviewFields,
-    type RoundView,
     type ServiceStatus,
     type ServiceUsage,
     type ServiceView,
@@ -728,48 +727,17 @@ export const SEEDED_MISSION = [
 /** The MISSION.md of each session that has its own; the others take the default. */
 export const SESSION_MISSIONS: Record<string, string> = { [SEEDED_DIR]: SEEDED_MISSION };
 
-/** The two earlier rounds of the round-3 session: one merged PR, then one closed and one open. */
-export const ROUNDS_OF_R3: RoundView[] = [
-    {
-        round: 1, branch: "feat/csv-export", source: "record",
-        started: "2026-10-12T09:30:00Z", ended: "2026-10-14T17:10:00Z",
-        prs: [{
-            repo: "web", number: 41, url: "https://github.com/example/web/pull/41",
-            state: "merged", merged_at: "2026-10-14T16:02:00Z",
-        }],
-    },
-    {
-        round: 2, branch: "feat/csv-export-r2", source: "record",
-        started: "2026-10-14T17:10:00Z", ended: "2026-10-18T12:00:00Z",
-        prs: [
-            {
-                repo: "web", number: 57, url: "https://github.com/example/web/pull/57",
-                state: "merged", merged_at: "2026-10-18T11:20:00Z",
-            },
-            {
-                repo: "api", number: 9, url: "https://github.com/example/api/pull/9",
-                state: "closed", merged_at: null,
-            },
-        ],
-    },
-];
-
 /**
- * The sessions of the fixture besides the Refund flow: one at round 3 with two round
- * records, and one whose agents are in every state. They were created before the Refund
- * flow, so the cards that the older flows read first stay first.
+ * The sessions of the fixture besides the Refund flow: one with nothing started, and one
+ * whose agents are in every state. They were created before the Refund flow, so the cards
+ * that the older flows read first stay first.
  */
 export function initialWorkSessions(): SessionView[] {
     const third = session({
-        id: "s210", slug: "csv-round-3", title: "CSV export · round 3",
-        created: "2026-10-18T12:00:00Z", stage: "planned", round: 3,
-        branch: "feat/csv-export-r3",
+        id: "s210", slug: "csv-export", title: "CSV export",
+        created: "2026-10-18T12:00:00Z", stage: "planned", branch: "feat/csv-export",
     });
-    const thirdView = {
-        ...view("s210-csv-round-3", third, stackView("s210", "none")),
-        round: 3, rounds: ROUNDS_OF_R3,
-    };
-    return [thirdView, seededView()];
+    return [view("s210-csv-export", third, stackView("s210", "none")), seededView()];
 }
 
 /**
@@ -800,5 +768,5 @@ function seededView(): SessionView {
     const hosted = view(SEEDED_DIR, base, stackView("s213", "none"), [], ["lead", "engine", "ui"]);
     // The three bands past the quiet one: lead hides its figure, engine amber, ui red.
     const plain = withContext(hosted, { lead: 30, engine: 52, ui: 81 });
-    return { ...plain, subagents: fixtureGoldfish(), round: 1, rounds: [] };
+    return { ...plain, subagents: fixtureGoldfish() };
 }

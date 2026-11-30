@@ -3,7 +3,7 @@
 // plus the daemon's last docker observation. Pure apart from reading the session's spec copy,
 // so a test builds a view from a summary and an observation.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
     BoardView,
@@ -27,7 +27,6 @@ import { briefing_path, read_draft } from "../pipeline/review-draft.js";
 import { config_for } from "../pipeline/poller.js";
 import { facts_from_session, session_prs } from "../pipeline/tracker.js";
 import { changes_view } from "../pipeline/changes.js";
-import { round_of, rounds_of } from "../pipeline/rounds.js";
 import { SESSION_SPEC, read_session_spec } from "../stack/runner.js";
 
 /** What the stack observer saw last for one session. */
@@ -63,7 +62,6 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
     const spec = session_spec_or_null(summary);
     const cost = ctx.cost?.(summary.dir);
     const review = build_review(summary, cost ?? null);
-    const rounds = rounds_of(summary.session, mission_or_null(summary));
     return {
         summary,
         kind: summary.session.kind ?? "session",
@@ -78,18 +76,10 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ...(cost === undefined ? {} : { cost }),
         ...(review === null ? {} : { review }),
         subagents: ctx.subagents?.(summary) ?? [],
-        round: round_of(summary.session),
-        rounds,
         // A hand-written file may lack `repos`; it then has no change to show.
-        changes: summary.session.repos === undefined ? [] : changes_view(summary.session, rounds),
+        changes: summary.session.repos === undefined ? [] : changes_view(summary.session),
         ...(summary.session.groups === undefined ? {} : { groups: summary.session.groups }),
     };
-}
-
-/** The session's MISSION.md text, or null without one (a review session has none). */
-function mission_or_null(summary: SessionSummary): string | null {
-    const file = join(summary.path, "MISSION.md");
-    return existsSync(file) ? readFileSync(file, "utf8") : null;
 }
 
 /**
