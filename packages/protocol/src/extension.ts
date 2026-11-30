@@ -76,8 +76,6 @@ export const EXTENSION_TOOLS = [
     "thread_flag",
     "agent_add",
     "agent_steer",
-    "diff_comments",
-    "diff_reply",
     "session_title",
     "mission_goal",
     "mission_done_when",
@@ -129,7 +127,6 @@ export type DoneWhenCommand = (typeof DONE_WHEN_COMMANDS)[number];
 export const OPERATOR_REFUSED_ACTIONS = [
     "pr",
     "post",
-    "approve",
     "land",
     "reset",
     "close",
@@ -202,14 +199,6 @@ export interface ExtensionToolArgs {
     agent_add: { name: string; brief?: string; repo?: string; model?: string };
     /** A steer to a running agent; it starts a turn when the agent is idle. */
     agent_steer: { agent: string; text: string };
-    /**
-     * Read the diff viewer's comments on the agent's worktree (s012). `list` shows every
-     * unresolved thread of the branch; `show` prints the threads in `threads` in full, with
-     * the lines around them. `threads` is thread ids separated by spaces.
-     */
-    diff_comments: { command: "list" | "show"; threads?: string };
-    /** Reply in a diff comment thread, or suggest that it is resolved; the operator resolves. */
-    diff_reply: { command: "reply" | "suggest-resolve"; thread: number; text: string };
     /** The lead (s014) sets the session title in `session.yaml` and the mission heading. */
     session_title: { title: string };
     /** Replaces the Goal paragraph. */
@@ -593,37 +582,6 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
             required: ["agent", "text"],
             roles: LEAD,
             route: "POST /sessions/:dir/agents/:name/steer",
-        },
-        {
-            name: "diff_comments",
-            description:
-                "Read the operator's comments in the diff viewer of your worktree: list the " +
-                "unresolved threads, or show threads in full with the lines around them.",
-            parameters: {
-                command: { type: "string", description: "What to do", enum: ["list", "show"] },
-                threads: { type: "string", description: "Thread ids, space-separated, for show" },
-            },
-            required: ["command"],
-            roles: WORKER_OR_LEAD,
-            route: "POST /sessions/:dir/agents/:name/diff/comments",
-        },
-        {
-            name: "diff_reply",
-            description:
-                "Answer a diff comment thread: reply, or suggest that it is resolved after the " +
-                "fix is committed. Only the operator resolves.",
-            parameters: {
-                command: {
-                    type: "string",
-                    description: "What to do",
-                    enum: ["reply", "suggest-resolve"],
-                },
-                thread: { type: "number", description: "Thread id, as diff_comments shows it" },
-                text: { type: "string", description: "The message" },
-            },
-            required: ["command", "thread", "text"],
-            roles: WORKER_OR_LEAD,
-            route: "POST /sessions/:dir/agents/:name/diff/comments",
         },
         {
             name: "session_title",

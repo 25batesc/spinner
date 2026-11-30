@@ -455,7 +455,6 @@ function view_of_record(record: ChangeRecord, current: boolean): ChangeView {
         group: record.group ?? null,
         verified: is_verified(record, prs),
         posted: record.pipeline?.slack_post ?? null,
-        approved: is_approved(record, prs),
         started: record.started,
         ended: record.ended ?? null,
     };
@@ -471,12 +470,6 @@ function is_verified(record: ChangeRecord, prs: readonly PrFacts[]): boolean {
     return open.every((pr) => pipeline.verified_heads?.[pr.repo] === pr.head);
 }
 
-/** True when `spinner approve` stands at the head of every open pull request. */
-function is_approved(record: ChangeRecord, prs: readonly PrFacts[]): boolean {
-    const approved = record.pipeline?.approved_heads ?? {};
-    const open = prs.filter((pr) => pr.state === "open" || pr.state === "draft");
-    return open.length > 0 && open.every((pr) => approved[pr.repo] === pr.head);
-}
 
 /**
  * Pure: every change of the session, oldest first: the rounds `reset` recorded (as finished

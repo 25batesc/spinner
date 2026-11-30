@@ -113,8 +113,6 @@ describe("extension manifest", () => {
             "thread_flag",
             "agent_add",
             "agent_steer",
-            "diff_comments",
-            "diff_reply",
             "session_title",
             "mission_goal",
             "mission_done_when",

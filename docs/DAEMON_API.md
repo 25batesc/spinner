@@ -64,8 +64,6 @@ WebSockets below.
 | `POST /sessions/:dir/files/download` | `SessionFileActionRequest` | `SessionFileDownloadResponse` | 201. Copies the file to the operator's Downloads folder; never overwrites. |
 | `GET /sessions/:dir/post` | | `PostResponse` | The composed Slack message. |
 | `POST /sessions/:dir/post` | `PostRequest` | `JobResponse` | `confirm: true` or 400. |
-| `GET /sessions/:dir/approve` | | `ApproveResponse` | Head, diff stat and open threads per PR. |
-| `POST /sessions/:dir/approve` | `ApproveRequest` | `JobResponse` | `confirm: true` or 400. |
 | `POST /sessions/:dir/land` | `LandRequest`, optional | `JobResponse` | Enqueue, watch, rebase and re-enqueue on a pop-out. |
 | `POST /sessions/:dir/reset` | `ResetRequest`, optional | `JobResponse` | The next round. Kept for one release; a new change replaces it. |
 | `POST /sessions/:dir/changes` | `ChangeStartRequest` | `JobResponse` | Start a change: a new branch in every worktree. |
@@ -85,9 +83,6 @@ WebSockets below.
 | `GET /sessions/:dir/agents/:name/context` | | `ContextResponse` | The context chain and the loaded commands. |
 | `PUT /sessions/:dir/agents/:name/context` | `ContextFileRequest` | `ContextFileResponse` | Writes one file of the chain. |
 | `PUT /sessions/:dir/agents/:name/brief` | `AgentBriefRequest` | `AgentBriefResponse` | Writes `agents/:name/BRIEF.md`, whole file, over an existing one. |
-| `POST /sessions/:dir/diff/start` | `DiffRepoRequest` | `JobResponse` | The job fetches the viewer on first use, then starts one viewer per repo (`repo` names one). 404 for an unknown repo. |
-| `POST /sessions/:dir/diff/stop` | `DiffRepoRequest` | `SessionResponse` | Stops one viewer or every viewer; synchronous. |
-| `POST /sessions/:dir/agents/:name/diff/comments` | `DiffCommentsRequest` | `DiffCommentsResponse` | Runs `diffview comments` in the agent's worktree. 404 for an agent without a repo, 409 before the fetch. |
 | `GET /sessions/:dir/stack/logs/:service` | | `StackLogsResponse` | Query `lines`, 1 to 2000. |
 | `GET /usage` | | `UsageResponse` | The machine and every up stack. |
 | `GET /costs` | | `CostsResponse` | Spend by period, session, model and agent over a span of days. Query: `from`, `to`, `group`. |
@@ -117,8 +112,7 @@ or null when the notification names no session. `message` is at most 200 charact
 the count is 0, the daemon also shows the banner itself through `osascript`. While the count
 is 1 or more, it sends the event only, and the app posts the banner under Spinner's name; a
 click on it opens the session in the app. With `SPINNER_NOTIFY=off`, the daemon sends no
-`notify` event and shows no banner. The `notify` event is not the operator agent's `notify`
-command ("The operator agent" below).
+`notify` event and shows no banner.
 
 ## Stack jobs: `stack.last_job` and the notice to the agent
 
@@ -128,53 +122,10 @@ error message, or null), `finished` (ISO 8601) and `tail` (the last 40 log lines
 carries it as `stack.last_job`, null before the first job. The extension's `stack show` prints
 the error and the tail under the service list when the state is `failed`.
 
-When the job failed and the session has a running `tty` agent, the daemon also sends one
-`notify` command through the extension channel (next section). The text holds the first
-error line, the tail in a code fence, and a pointer to the `stack` tool. The extension delivers it as a custom
-message (`customType: spinner_notice`). The message starts a turn when pi is idle and steers
-the running one when it is busy. One notice per failed job; every running tty agent of the session
-receives it. An `rpc` agent receives none.
-
-## The diff tab
-
-`SessionView.diff` describes the diff viewers of a session (MISSION.md s012). `fetch` is
-`absent` before the first start, `fetching` while the job clones the viewer, `ready` once it
-answers, `failed` with `fetch_error`. `available` is `fetch === "ready"`. `repos[<repo>]` has
-one entry per repo of `session.yaml`: `state` (`stopped`, `starting`, `running`, `failed`),
-`url` (`http://127.0.0.1:<port>/`, direct, never through the proxy), `pid`, `error` and
-`waiting` (`agent` and `human` thread counts). The viewers are not a package dependency. The
-first `POST /sessions/:dir/diff/start` clones `adamsanghera/diff-viewer` and
-`adamsanghera/peanut` at the commits in `packages/daemon/src/diff/pins.ts` under
-`<home>/diffview/src/` and runs `npm install` there, as the `diff` job, bounded at 5 minutes.
-`<home>/diffview/` is also `DIFFVIEW_HOME`: the comment store and the viewer registry.
-
-A viewer runs in the repo's worktree as a Spinner-managed host process: `session.yaml`
-records it under `diff.repos.<repo>` with `pid`, `started`, `port` and `log`
-(`diff/<repo>.log`). A port comes from the top of the session's host half, `base + 49`
-downward. `down` and `close` stop the viewers; a daemon restart reattaches them by pid identity.
-
-A viewer stops on its own in three cases (dogfood #15); the next `diff/start` starts it again.
-The daemon stops every live viewer when it stops, so no viewer outlives it.
-It stops a viewer that had no activity for 30 minutes (`DIFF_IDLE_MS`); a sweep checks each minute.
-Activity is what the daemon sees: a `diff/start`, an agent's `diff_comments` or `diff_reply`, and a change in the recorded threads.
-The viewer serves the browser directly, so reading the diff without a comment is not activity.
-At most 6 viewers run across sessions (`DIFF_VIEWERS_MAX`); a start past that stops the least recently active one first.
-Each stop is a line in the job log or the daemon log that names the reason.
-
-The daemon watches each viewer with `diffview comments wait` in 30 s rounds. A new thread
-waiting on the agent is one `notify` to every running tty agent of the session, at most 2
-per second. The notice has three lines. Line 1 is
-`diff comment #<id> on <repo> <path>:<start>[-<end>] waits on you.`. Line 2 is
-`<author>: <text>`, cut at 200 characters. Line 3 is
-`Read it with diff_comments show <id>; answer with diff_reply.`. Each round also records the unresolved threads of both sides under
-`diff.threads`; a thread waiting on the operator becomes `needs_human`
-(`answer diff comment #<id> on <where>[ and <n> more]`) when the pipeline has nothing for them.
-
-`DiffCommentsRequest` is `{ command, threads?, text? }` with `command` one of `list`, `show`,
-`reply`, `suggest-resolve`. The daemon runs the CLI with `DIFFVIEW_AUTHOR=<agent>` and a 30 s
-bound and answers `{ code, stdout, stderr }`; the CLI's exit code is in the body, not the
-status. The worker role's `diff_comments` (`list`, `show`) and `diff_reply` (`reply`,
-`suggest-resolve`) tools call this route. `spinner doctor` reports the fetch.
+When the job failed, the daemon also sends one notice to every running agent of the
+session. The text holds the first error line, the tail in a code fence, and a pointer to the
+`stack` tool. It starts a turn of an idle agent and enters the turn of a busy one. One notice
+per failed job.
 
 ## EGM skills and the lead's subagents
 
@@ -264,7 +215,7 @@ pi writes the cost and the tokens of every turn into each agent's transcript
 (`usage.cost.total` on an assistant message). The daemon adds them up and prices nothing
 itself. The ledger folds `<home>/sessions/*/agents/*/pi/*.jsonl`, the same under
 `<home>/archive/`, and `<home>/operator/pi/*.jsonl`. Each assistant message is one row. The
-row holds `ts`, `session` (null for the operator agent), `agent`, `model` as
+row holds `ts`, `session` (null for the removed operator agent's old spend), `agent`, `model` as
 `provider/model`, `usd`, `tokens_in`, `tokens_out`, `cache_read` and `cache_write`. The rows are cached per file by size
 and mtime, so a refold reads only the files that changed. The ledger refolds at start, on
 every `agent.settled`, and every 60 s. The daemon writes no cost file; a closed session's
@@ -298,8 +249,8 @@ after `to`, or a bad date or group is a 400. The response holds `total`, `by_per
 first. `by_session` lists `dir`, `title`, `usd`, `tokens` and `last_active`, by cost,
 highest first.
 `period` is `YYYY-MM-DD` for a day, the Monday's `YYYY-MM-DD` for a week, `YYYY-MM` for a
-month. `tokens` is `tokens_in + tokens_out`. The operator agent appears as `dir: "operator"`
-with the title `Operator agent`.
+month. `tokens` is `tokens_in + tokens_out`. What the removed operator agent spent stays in
+the totals as `dir: "operator"`.
 
 A refold that changed a total publishes the bus event `costs { type, ts, session: null,
 today, week, month, changed }`. The three totals are local-zone: today, the week from Monday,
@@ -316,10 +267,8 @@ Slack) stays in `config.yaml`. The document is `Settings`:
 |---|---|
 | `theme` | `system`, `light`, `dark`, `rainbow`, or the name of a valid `~/.spinner/themes/<name>.json`. `system` follows the OS. |
 | `default_model` | Optional. `provider/model` for an agent tab that names none. |
-| `agents.harness` | Optional. `tty` or `rpc`. |
 | `agents.github` | Optional. `guarded` (the default) or `full`. With `full` a session's lead acts on GitHub as the operator. Its shell may run `git push`, `gh pr create`, `comment`, `review`, `merge` and a writing `gh api`. Its tools `pr` `open`, `thread_reply` and `thread_resolve` work. The autopilot runs (below). The extension reads the setting at each spawn as `SPINNER_GITHUB`. Slack posts, `approve`, `land`, `reset` and `close` stay the operator's. The operator agent stays guarded. |
-| `operator.enabled` | Optional, default false since s014. The daemon starts the operator agent at boot when true. |
-| `operator.model` | Optional. `provider/model` for the operator agent; else `default_model`, else the daemon's default. |
+| `agents.harness`, `operator` | Accepted and ignored: the terminal harness and the operator agent are gone, and an old file must load. |
 | `review.models` | Optional. The swarm's models, `provider/model`; default `x-ai/grok-4.6`, `anthropic/claude-opus-5-5`, `openai/gpt-6-luna`. |
 | `review.n` | Optional, 1 to 20. How many of `models` run, from the first; default 3. |
 | `review.skill` | Optional. The `pr-review` skill's directory; the rulebook (`engineer-conventions`, `backend-conventions`, `principles`, `interrogate/references/lead-judgment.md`) is read from the `skills/` directory next to it; default `~/.pi/agent/skills/pr-review`. |
@@ -418,9 +367,7 @@ is skipped with the reason in the log; a paste with no reference is a 409.
 The same job then starts the review (s016): the agent `lead` in the PR worktree, with
 model `settings.default_model` and the review lead's brief (the operator's `pr-review`
 skill, with the daemon in the loop), the PR as its first message; then the swarm, below.
-Both run headless on the rpc harness (`agents.<name>.harness: rpc` in `session.yaml`): no
-pty, no startup screen, no terminal tab; `GET /sessions/:dir/agents/:name/tty` answers 409
-for them. A lead that does not start is one job log line; the swarm runs either way.
+A lead that does not start is one job log line; the swarm runs either way.
 
 `SessionView.kind` is `review` for such a session and `session` otherwise.
 `SessionView.review` (`ReviewFields`) carries the PR's `checks` with the `failing` check
@@ -461,9 +408,8 @@ pi did not start or exited without that line; `review.swarm.<name>.error` holds 
 (the start error, else the last assistant text, else the exit code; 300 characters at
 most). The transcript stays. When no reviewer is `queued` or `reading` any more, the lead
 gets the verdicts notice: the files by absolute path, the reviewers that failed, the
-lead-judgment rules and the `review_draft` contract. A tty lead gets it through the
-extension channel; a headless lead as a prompt when idle, a steer while it runs; a lead that
-is not running gets it with its next prompt. The reviewers hear no mission or notes notices. On daemon start,
+lead-judgment rules and the `review_draft` contract. A lead that is not running gets it with
+its next prompt. The reviewers hear no mission or notes notices. On daemon start,
 queued reviewers go back in the queue and reading ones without a process are failed.
 
 A review holds no session lock: it runs beside another job on the session. The route is a
@@ -568,7 +514,7 @@ agent through `deliver_message`:
 `CommentResponse.delivered` is pi's disposition (`started`, `queued`) or `stopped`. It is
 absent when nothing went to the agent: an agent's own reply, a suggestion, a resolve.
 
-The states follow the diff viewer's threads:
+The states of a comment:
 
 | Call | Author | `state` | `waiting_on` | Goes to the agent |
 |---|---|---|---|---|
@@ -635,20 +581,17 @@ file over 200 KB; a chip then offers the reload.
 ## Agent records in `session.yaml`
 
 `agents.<name>` holds `harness`, `model` and `process`, and `thinking` once pi reported a
-thinking level or `POST .../thinking` set one. `harness` is `tty` or `rpc`; `pi`
-in files before s009 reads as `rpc`. While the process runs the record also holds `pid`,
+thinking level or `POST .../thinking` set one. `harness` is `rpc`; the daemon rewrites a
+record that names `tty` or `pi`. While the process runs the record also holds `pid`,
 `started` (the start time as `ps -o lstart=` prints it) and `repo`. `skills` lists the
 directories pi loads with `--skill` beyond the session's `skills/` (a reviewer's skill). On
 daemon start the manager uses `pid` and `started` to stop a pi the previous daemon left, then
-resumes each `tty` agent on its transcript.
+resumes each agent on its transcript.
 
 ## Configuration
 
-`config.yaml` `agents.harness: tty | rpc` (default `tty`), overridden by
-`SPINNER_AGENTS_HARNESS`. `settings.yaml` `agents.harness` wins over both when set, and
 `settings.default_model` wins over `config.yaml` `default_model`; the manager reads the
-settings file on every `add`. `tty` needs the Spinner extension; the daemon refuses a tty
-spawn without it.
+settings file on every `add`. `agents.harness` in either file is accepted and ignored.
 
 ## The UI snapshot
 

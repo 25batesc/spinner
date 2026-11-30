@@ -1,4 +1,4 @@
-// The M2 routes of the fixture daemon: mission, threads, the post and approve previews, the
+// The M2 routes of the fixture daemon: mission, threads, the post preview, the
 // pipeline jobs and the agent context files. It keeps its state in memory and emits the same
 // events the daemon does, so the UI tests see the real flow without GitHub or Slack.
 import type { ServerResponse } from "node:http";
@@ -89,7 +89,6 @@ export class PipelineFixture {
     /** The notes `POST /sessions/:dir/inbox` wrote, for the tests. */
     inbox: { file: string; to: string; subject: string; text: string }[] = [];
     posted: string | null = null;
-    approved = false;
 
     private readonly host: Host;
 
@@ -298,9 +297,6 @@ export class PipelineFixture {
         if (method === "GET" && rest === "post") {
             return sendJson(response, { post: this.postView() });
         }
-        if (method === "GET" && rest === "approve") {
-            return sendJson(response, { approve: this.approveView() });
-        }
         if (method === "GET" && rest.endsWith("/context")) {
             return this.contextGet(dir, rest, response);
         }
@@ -321,31 +317,17 @@ export class PipelineFixture {
         };
     }
 
-    private approveView() {
-        return {
-            prs: [
-                {
-                    repo: "web", number: 412, url: "https://github.com/example/web/pull/412",
-                    title: "Refund flow", state: "open", head: "a1b2c3d4e5",
-                    diff: { files: 4, additions: 120, deletions: 8 },
-                    open_threads: this.threads.filter((t) => t.state === "open").length,
-                    approved: this.approved, blocked: this.approved ? "already approved" : null,
-                },
-            ],
-        };
-    }
-
     private pipelineJob(
         dir: string, rest: string, body: Record<string, unknown>, response: ServerResponse,
         accepted: (job: Job) => true,
     ): boolean {
-        const pipeline = /^(pr|review|fix|post|approve|land|reset)$/.exec(rest);
+        const pipeline = /^(pr|review|fix|post|land|reset)$/.exec(rest);
         if (pipeline === null) {
             return false;
         }
         const action = pipeline[1] as
-            "pr" | "review" | "fix" | "post" | "approve" | "land" | "reset";
-        if ((action === "post" || action === "approve") && body["confirm"] !== true) {
+            "pr" | "review" | "fix" | "post" | "land" | "reset";
+        if (action === "post" && body["confirm"] !== true) {
             return sendJson(response, { error: `${action} needs confirm: true` }, 400);
         }
         if (action === "review") {
@@ -356,17 +338,12 @@ export class PipelineFixture {
             pr: ["pushing web", "opened web#412"],
             fix: ["rendering threads", "fixer steered"],
             post: ["posting through the fixture"],
-            approve: ["submitting the approving review"],
             land: ["enqueued web#412"],
             reset: ["next round started"],
         };
         const after = () => {
             if (action === "pr") this.stage(dir, "bot-review");
             if (action === "post") this.posted = "https://slack.example/archives/C0FIXTURE/p1";
-            if (action === "approve") {
-                this.approved = true;
-                this.stage(dir, "approving");
-            }
             if (action === "land") this.stage(dir, "merged");
         };
         return accepted(this.job(action, dir, lines[action], after));

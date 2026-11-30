@@ -37,12 +37,12 @@ import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import {
-    FIXTURE_PORT, diffRepoStopped, diffViewerUrl, egmStatus, initialWorkSessions,
+    FIXTURE_PORT, egmStatus, initialWorkSessions,
     initialProjects, initialReviews, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
     fixtureProject, pr, session, stackView, view, withContext, type FixtureProject,
 } from "./data.ts";
 import { ReviewFixture } from "./reviews.ts";
-import type { AgentTranscriptResponse, DiffRepoView, DiffView } from "@spinner/protocol";
+import type { AgentTranscriptResponse } from "@spinner/protocol";
 
 /** An agent's context figure after the fixture's compaction: pi's summary and the brief. */
 export const COMPACTED_PCT = 6;
@@ -61,35 +61,6 @@ function sendPreview(request: IncomingMessage, response: ServerResponse): void {
     const host = (request.headers.host ?? "unknown host").replace(/[<>&]/g, "");
     response.writeHead(200, { "content-type": "text/html" });
     response.end(`<h1>Fixture preview</h1><p>${host}</p>`);
-}
-
-export const DIFF_VIEWER_ROUTE = /^\/diffview\/([^/]+)\/(keys)?$/;
-
-/**
- * Stands in for a `diffview` page: it names the repo and records every key pressed in it,
- * so a driver can check that the viewer's keys reach the frame. `POST .../keys` is what the
- * page sends; `GET .../keys` is what the driver reads.
- */
-function sendDiffViewer(repo: string, response: ServerResponse): void {
-    const safe = repo.replace(/[<>&]/g, "");
-    response.writeHead(200, { "content-type": "text/html" });
-    response.end(`<!doctype html><title>diffview ${safe}</title>
-<h1>Fixture diff viewer</h1><p>repo ${safe}</p><pre id="keys"></pre>
-<script>
-document.addEventListener("keydown", (event) => {
-    document.getElementById("keys").textContent += event.key + " ";
-    fetch("keys", { method: "POST", body: JSON.stringify({ key: event.key }) });
-});
-</script>`);
-}
-
-/** Every repo's viewer at rest; the fetch state stays. */
-function diffStopped(diff: DiffView | undefined): DiffView | undefined {
-    if (diff === undefined) {
-        return undefined;
-    }
-    const repos = Object.fromEntries(Object.keys(diff.repos).map((r) => [r, diffRepoStopped()]));
-    return { ...diff, repos };
 }
 
 const USAGE = {
@@ -185,8 +156,6 @@ class FixtureDaemon {
     reviews = new ReviewFixture(this);
     /** The Files view's routes: the tree, a file, a save, and the comment threads. */
     files = new FilesFixture(this);
-    /** The keys each fake viewer page received, per repo (`DIFF_VIEWER_ROUTE`). */
-    diffKeys = new Map<string, string[]>();
     /** The projects by name, for the Projects view's routes. */
     projects = new Map(initialProjects().map((item) => [item.project.name, item]));
     /** The port the server listens on, set once it does: the fake viewer URLs name it. */
@@ -378,9 +347,6 @@ class FixtureDaemon {
         if (await this.agentRoute(response, path, body)) {
             return true;
         }
-        if (this.diffRoute(response, path, body)) {
-            return true;
-        }
         const match = /^\/sessions\/([^/]+)\/(up|down|close|verify)$/.exec(path);
         const current = match === null ? undefined : this.sessions.get(match[1] ?? "");
         if (match === null || current === undefined) {
@@ -459,84 +425,6 @@ class FixtureDaemon {
             }
             sendJson(response, { ok: true });
         }
-        return true;
-    }
-
-    /**
-     * `POST /sessions/:dir/diff/start` (a `diff` job: the first one fetches the sources, then
-     * each viewer starts and turns `running` with the fixture's own viewer page as its URL)
-     * and `.../diff/stop` (synchronous: the view answers, `session.updated` follows). Body
-     * `DiffRepoRequest { repo? }`; 404 for an unknown repo.
-     */
-    diffRoute(response: ServerResponse, path: string, body: Record<string, unknown>): boolean {
-        const match = /^\/sessions\/([^/]+)\/diff\/(start|stop)$/.exec(path);
-        const current = match === null ? undefined : this.sessions.get(match[1] ?? "");
-        if (match === null || current === undefined || current.diff === undefined) {
-            return false;
-        }
-        const diff = current.diff;
-        const only = typeof body["repo"] === "string" ? body["repo"] : undefined;
-        if (only !== undefined && !(only in diff.repos)) {
-            sendJson(response, { error: `no repo ${only}` }, 404);
-            return true;
-        }
-        const names = only === undefined ? Object.keys(diff.repos) : [only];
-        const dir = current.summary.dir;
-        type Patch = (name: string) => Partial<DiffRepoView>;
-        const withRepos = (next: DiffView, patch: Patch) => ({
-            ...next,
-            repos: Object.fromEntries(
-                Object.entries(next.repos).map(([name, repo]) =>
-                    [name, names.includes(name) ? { ...repo, ...patch(name) } : repo],
-                ),
-            ),
-        });
-        if (match[2] === "stop") {
-            const latest = this.sessions.get(dir) ?? current;
-            const next = {
-                ...latest, diff: withRepos(latest.diff ?? diff, () => diffRepoStopped()),
-            };
-            this.update(next);
-            sendJson(response, { session: next });
-            return true;
-        }
-        const job = this.start("diff", dir, async (log) => {
-            const latest = () => this.sessions.get(dir) ?? current;
-            if (latest().diff?.fetch !== "ready") {
-                this.update({
-                    ...latest(), diff: { ...diff, fetch: "fetching", fetch_error: null },
-                });
-                for (const line of ["cloning diff-viewer", "cloning peanut", "npm install"]) {
-                    log(line);
-                    await sleep(STEP_DELAY_MS);
-                }
-                const fetched = latest().diff ?? diff;
-                this.update({
-                    ...latest(), diff: { ...fetched, fetch: "ready", available: true },
-                });
-            }
-            const started = latest().diff ?? diff;
-            this.update({
-                ...latest(),
-                diff: withRepos(started, () => ({ state: "starting", error: null })),
-            });
-            for (const name of names) {
-                log(`starting ${name}`);
-            }
-            await sleep(STEP_DELAY_MS);
-            const now = latest().diff ?? diff;
-            this.update({
-                ...latest(),
-                diff: withRepos(now, (name) => ({
-                    state: "running",
-                    url: diffViewerUrl(this.port, name),
-                    pid: 50000 + Object.keys(now.repos).indexOf(name),
-                })),
-            });
-            log("viewers up");
-            return null;
-        });
-        this.accepted(response, job);
         return true;
     }
 
@@ -727,10 +615,8 @@ class FixtureDaemon {
         const dir = current.summary.dir;
         const base = current.summary.session;
         const keep = { prs: current.board?.prs ?? [], agents: current.agents_running };
-        // The viewers outlive `up` and stop with `down` (and `close`), as on the daemon.
         const put = (next: typeof base, state: "up" | "down" | "starting") => {
-            const diff = state === "down" ? diffStopped(current.diff) : current.diff;
-            this.update(view(dir, next, stackView(base.id, state), keep.prs, keep.agents, diff));
+            this.update(view(dir, next, stackView(base.id, state), keep.prs, keep.agents));
         };
         return this.start(action, dir, async (log) => {
             log(`${action} ${dir}`);
@@ -839,17 +725,7 @@ class FixtureDaemon {
         }
         const dir = /^\/sessions\/([^/]+)$/.exec(path)?.[1];
         const jobId = /^\/jobs\/([^/]+)$/.exec(path)?.[1];
-        const viewer = DIFF_VIEWER_ROUTE.exec(path);
-        if (viewer !== null && viewer[2] === undefined && method === "GET") {
-            sendDiffViewer(viewer[1] ?? "", response);
-        } else if (viewer !== null && method === "GET") {
-            sendJson(response, { keys: this.diffKeys.get(viewer[1] ?? "") ?? [] });
-        } else if (viewer !== null && method === "POST") {
-            const repo = viewer[1] ?? "";
-            const key = String((await readBody(request))["key"]);
-            this.diffKeys.set(repo, [...(this.diffKeys.get(repo) ?? []), key]);
-            sendJson(response, { ok: true });
-        } else if (method === "GET" && path === "/sessions") {
+        if (method === "GET" && path === "/sessions") {
             sendJson(response, { sessions: [...this.sessions.values()] });
         } else if (method === "GET" && dir !== undefined && this.sessions.has(dir)) {
             sendJson(response, { session: this.sessions.get(dir) });

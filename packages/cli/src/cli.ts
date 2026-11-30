@@ -4,7 +4,6 @@
 // directly through the daemon's library, so no daemon needs to run for it.
 import { resolve_home } from "@spinner/daemon";
 import type { CliIo, Command } from "./commands/command.js";
-import { approve_command } from "./commands/approve.js";
 import { daemon_command } from "./commands/daemon.js";
 import { doctor_command } from "./commands/doctor.js";
 import { fix_command } from "./commands/fix.js";
@@ -23,7 +22,6 @@ const COMMANDS: Command[] = [
     pr_command,
     fix_command,
     post_command,
-    approve_command,
     land_command,
     reset_command,
     daemon_command,

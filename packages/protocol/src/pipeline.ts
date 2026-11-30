@@ -6,7 +6,7 @@
 
 import type { LinearConfig } from "./linear.js";
 import type { CommentWaiting } from "./comments.js";
-import type { ApprovalRole, DiffThreadRecord, Pipeline, PullRequest, Stage } from "./session.js";
+import type { ApprovalRole, Pipeline, PullRequest, Stage } from "./session.js";
 
 /** Who must approve, by PR author kind. Spinner-opened PRs fall under `human_author`. */
 export interface ApprovalPolicy {
@@ -102,13 +102,8 @@ export interface PipelineFacts {
     bots_expected: boolean;
     stale_after_hours: number;
     /**
-     * Diff comment threads waiting on the operator (s012), oldest first. When nothing in the
-     * pipeline needs the operator, the first one becomes `needs_human`.
-     */
-    diff_waiting?: DiffThreadRecord[];
-    /**
-     * Preview comments waiting on the operator (s054), oldest first. Like `diff_waiting`,
-     * the first one becomes `needs_human` when nothing in the pipeline needs the operator.
+     * Comments waiting on the operator (s054), oldest first. The first one becomes
+     * `needs_human` when nothing in the pipeline needs the operator.
      */
     comments_waiting?: CommentWaiting[];
     /**

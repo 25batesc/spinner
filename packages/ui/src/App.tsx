@@ -23,7 +23,6 @@ import {
     type PoppedOut,
     type PopOutRequest,
 } from "./Preview.tsx";
-import { diffJob } from "./diff-view.ts";
 import {
     activatePanel, focusedDir, loadFocus, nextAfter, NO_FOCUS, pickFocus, saveFocus, type Focus,
     type FocusPanel,
@@ -541,7 +540,6 @@ export function App() {
             commentsRevision={revisionsOf(state, selected).comments}
             pipelineRevision={revisionsOf(state, selected).pipeline}
             activity={activity}
-            diffJob={selected === undefined ? undefined : diffJob(state, selected)}
             controls={
                 inRoute
                     ? undefined

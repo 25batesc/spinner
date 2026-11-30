@@ -6,7 +6,7 @@ Spinner is a local, open-source workbench. It is two things joined at the hip. T
 
 Spinner does not make one feature faster by adding agents to it. Communication cost grows with the square of the agent count, and the review-to-merge loop is sequential. It lets you run four features at once because the mission doc and the board carry the communication, not you.
 
-> Status (2026-10-30): M0 to M3 are done. M4, the desktop app, is built and in daily use; each agent tab is now pi's own terminal. M5, the release, is open. The record is in [docs/STATUS.md](docs/STATUS.md); a fresh session starts from [docs/HANDOFF.md](docs/HANDOFF.md).
+> Status (2026-10-30): M0 to M3 are done. M4, the desktop app, is built and in daily use; each agent tab is a chat with a pi the daemon runs. M5, the release, is open. The record is in [docs/STATUS.md](docs/STATUS.md); a fresh session starts from [docs/HANDOFF.md](docs/HANDOFF.md).
 >
 > Try it: the [Quick start](#quick-start) below takes you from a clone to the sample stack in the UI. Then read [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/SESSION_PROTOCOL.md](docs/SESSION_PROTOCOL.md).
 
@@ -43,15 +43,13 @@ One line per check: the home outside git, Node, Docker, `gh`, `pi`, the shared p
 
 ### 3. Settings for the daemon
 
-The daemon reads `~/.spinner/config.yaml` once at start. Every key is optional. The environment overrides each one (`SPINNER_PI`, `SPINNER_PORT`, `SPINNER_DEFAULT_MODEL`, `SPINNER_AGENTS_HARNESS`, `SPINNER_SLACK_CHANNEL`).
+The daemon reads `~/.spinner/config.yaml` once at start. Every key is optional. The environment overrides each one (`SPINNER_PI`, `SPINNER_PORT`, `SPINNER_DEFAULT_MODEL`, `SPINNER_SLACK_CHANNEL`).
 
 ```yaml
 # ~/.spinner/config.yaml
 pi_bin: /opt/homebrew/bin/pi          # the pi executable; `pi` on PATH when absent
 port: 7777                            # the daemon's port
 default_model: anthropic/claude-fable-5-1   # for an agent tab that names no model
-agents:
-  harness: tty                        # tty (pi's own terminal, the default) or rpc (headless)
 slack:
   channel: C0123456789                # where `spinner post` posts when a project names none
 ```
@@ -93,13 +91,13 @@ pnpm desktop:build      # a local, unsigned .app under packages/desktop/dist-app
 
 Previews in the window are top-level pages, so an app's login holds inside Spinner. A preview pops out into its own window and docks back.
 
-### 7. The agent terminal
+### 7. The agent chat
 
-Add an agent from the `+` chip in the session's agents pane. An agent tab is pi's own terminal. The daemon runs `pi` in a pseudo-terminal in the agent's worktree; the tab renders it with xterm.js. Type in it as you type in pi. Keystrokes, paste, Ctrl and the arrow keys reach pi; `/` opens pi's command list. A `prompt` or a `steer` from the pipeline goes through the Spinner extension inside pi, never through keystrokes. The `×` on the agent's chip stops it. When an agent is not running, the tab offers `resume`, which reopens the same transcript. The `context` sub-tab shows the agent's context files and lets you edit them.
+Add an agent from the `+` chip in the session's agents pane. An agent tab is a chat. The daemon runs `pi --mode rpc` in the agent's worktree and holds the transcript, so the tab shows each message as it arrives and nothing you send is lost. A question from pi or from an extension (a confirm, a choice) shows in the chat with its buttons. The tab has the model, the thinking level, `compact` and `stop`. When an agent is not running, the tab offers `resume`, which reopens the same transcript. The `context` sub-tab shows the agent's context files and lets you edit them.
 
 ### 8. Settings and themes
 
-The gear at the bottom of the activity bar opens the settings view. It edits `~/.spinner/settings.yaml`: the theme, the default model, the harness for a new agent. A change applies at once in every window.
+The gear at the bottom of the activity bar opens the settings view. It edits `~/.spinner/settings.yaml`: the theme and the default model. A change applies at once in every window.
 
 Themes are `system`, `light`, `dark` and `rainbow`, plus your own. A custom theme is a palette file at `~/.spinner/themes/<name>.json`. Copy `dark` as a starting point: the settings view has a download for it, or copy `packages/protocol/src/themes/dark.json`. A file with a missing key is listed under the select with the key named, and cannot be chosen.
 
@@ -222,7 +220,6 @@ spinner pr s17                            # gh pr create in each repo that chang
 spinner fix s17                           # agent resolves open bot and peer threads
 spinner verify s17                        # you tested it in the preview: tick the box
 spinner post s17                          # post the PR set to Slack → peer-review
-spinner approve s17                       # your approval, where the team policy wants it (adopted bot PRs)
 spinner land s17                          # checks pass: enqueue; re-enqueue on pop-out; watch until merged
 spinner board                             # every session, its stage, and what it needs from you
 spinner close s17                         # merged: tear down, archive session dir

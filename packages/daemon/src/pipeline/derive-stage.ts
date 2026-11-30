@@ -9,7 +9,6 @@ import {
     REVIEW_DRAFT_NEEDS_HUMAN,
     STAGES,
     comments_needs_human,
-    diff_needs_human,
 } from "@spinner/protocol";
 
 /** Upper bound on PRs per session. A session spans a handful of repos, never hundreds. */
@@ -18,8 +17,7 @@ const PRS_MAX = 100;
 export function derive_stage(facts: PipelineFacts): StageResult {
     assert.ok(facts.prs.length <= PRS_MAX, `more than ${PRS_MAX} PRs in one session`);
     assert.ok(facts.stale_after_hours > 0, "stale_after_hours must be positive");
-    const diffed = with_diff_comments(facts, derive_pipeline(facts));
-    return with_review_draft(facts, with_preview_comments(facts, diffed));
+    return with_review_draft(facts, with_preview_comments(facts, derive_pipeline(facts)));
 }
 
 /**
@@ -32,19 +30,6 @@ function with_review_draft(facts: PipelineFacts, result: StageResult): StageResu
         return result;
     }
     return { ...result, needs_human: REVIEW_DRAFT_NEEDS_HUMAN };
-}
-
-/**
- * A diff comment thread waiting on the operator is the next action when the pipeline itself
- * has none (MISSION.md s012, Contracts: the pipeline's own `needs_human` wins).
- */
-function with_diff_comments(facts: PipelineFacts, result: StageResult): StageResult {
-    const waiting = facts.diff_waiting ?? [];
-    const first = waiting[0];
-    if (first === undefined || result.needs_human !== null || result.stage === "closed") {
-        return result;
-    }
-    return { ...result, needs_human: diff_needs_human(waiting.length, first) };
 }
 
 /**

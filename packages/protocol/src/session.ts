@@ -131,8 +131,8 @@ export interface Pipeline {
     reviewer?: string | null;
     /** When `spinner post` sent the message. Absent until then. */
     posted_at?: string;
-    /** Repo name to head SHA the operator approved through `spinner approve`. */
-    approved_heads?: Record<string, string>;
+    /** A record of `spinner approve`, removed on 2026-11-30. Nothing reads it. */
+    approved_heads?: unknown;
     /** Replies and reactions under the Slack post, as the daemon last polled them. */
     slack_activity?: SlackActivity;
     /**
@@ -368,8 +368,11 @@ export interface Session {
     pipeline?: Pipeline;
     stack: StackState;
     agents: Record<string, AgentSpec>;
-    /** The diff viewers the daemon runs for this session (s012). Absent before the first start. */
-    diff?: DiffState;
+    /**
+     * The record of the diff viewers, which were removed on 2026-11-30. Old files carry it;
+     * nothing reads it.
+     */
+    diff?: unknown;
     /** The review swarm (s015). Absent until the first `review`. */
     review?: ReviewState;
     /** The Linear tickets of the session's pull requests (`linear.ts`). Absent before one. */
@@ -490,28 +493,6 @@ export interface RoundRecord {
 
 /** `session.rounds` keeps at most this many records; past it the oldest drops. */
 export const ROUNDS_MAX = 200;
-
-/** One `diffview` process per repo, by repo key, while it runs. Reattached by pid identity. */
-export interface DiffState {
-    repos: Record<string, HostProcess>;
-    /**
-     * The unresolved comment threads of every running viewer, from the watcher's last
-     * `diffview comments list --json`. The view counts them and the stage derivation turns
-     * the ones waiting on the operator into `needs_human`.
-     */
-    threads?: DiffThreadRecord[];
-}
-
-/** One unresolved thread, as much of it as `needs_human` and the tab's badge need. */
-export interface DiffThreadRecord {
-    repo: string;
-    thread: number;
-    waiting_on: "agent" | "human";
-    /** The file, or null for a thread on the whole branch or on a description. */
-    path: string | null;
-    start_line: number | null;
-    end_line: number | null;
-}
 
 /** What the daemon reports about a session: the parsed file plus where it lives. */
 export interface SessionSummary {

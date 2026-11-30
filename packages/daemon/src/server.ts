@@ -80,8 +80,6 @@ import { message_images, parse_upload, save_upload, UPLOAD_BODY_MAX } from "./ag
 import { EventBus } from "./event-bus.js";
 import type { SpinnerHome } from "./home.js";
 import { JobRunner, type JobWork } from "./jobs/jobs.js";
-import { DiffManager } from "./diff/manager.js";
-import { mount_diff_routes } from "./diff/routes.js";
 import { mount_file_routes, type FileHooks } from "./files/routes.js";
 import { EgmFetcher } from "./egm/fetch.js";
 import { GoldfishWatcher, subagent_views } from "./egm/goldfish.js";
@@ -195,10 +193,6 @@ export interface DaemonOptions {
     default_model?: string;
     /** What `GET /health` reports as the build; `main.ts` reads it from the checkout. */
     build?: BuildInfo;
-    /** The diff viewer's executable instead of the fetched checkout's; tests pass a fake. */
-    diffview_bin?: string;
-    /** The watchers' `diffview comments wait --timeout`; tests shorten it. */
-    diff_wait_timeout?: string;
     /** `POST /reviews`: where a repository is cloned from; GitHub when absent. Tests: a path. */
     clone_url?: CreateReviewsInput["clone_url"];
     /** The cap on hosted agents (s015, the swarm queues behind it); tests lower it. */
@@ -251,8 +245,6 @@ export interface AppDeps {
     /** ext: the mission writer and the deliverer; the agent routes mount when both are set. */
     writer?: MissionWriter;
     deliverer?: Deliverer;
-    /** The diff viewers (s012); their routes mount when given. */
-    diff?: DiffManager;
     /** The operator's settings, for the `review` step. */
     settings?: () => Settings;
     /** The review swarm (s015); `review` answers 503 without it. */
@@ -873,7 +865,7 @@ export function create_app(deps: AppDeps): Hono {
         return c.json(body);
     });
 
-    // engine: pr, fix, review, threads, post, approve, land, reset
+    // engine: pr, fix, review, threads, post, land, reset
     mount_pipeline_routes(app, deps);
     // engine (s016): the review lead's briefing, draft and post
     mount_review_routes(app, {
@@ -886,9 +878,6 @@ export function create_app(deps: AppDeps): Hono {
         ...(deps.swarm === undefined ? {} : { swarm: deps.swarm }),
         agents: deps.agents,
     });
-    if (deps.diff !== undefined) {
-        mount_diff_routes(app, { ...deps, diff: deps.diff });
-    }
     if (deps.egm !== undefined) {
         mount_egm_routes(app, { fetcher: deps.egm, jobs: deps.jobs, home: deps.home });
     }
@@ -1128,16 +1117,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const deliverer = new Deliverer(home, agents, writer, bus, { log });
     ctx.fixer = fixer_driver({ home, agents, cwd });
 
-    const diff = new DiffManager({
-        home,
-        cwd,
-        log,
-        notify: (dir, text) => agents.notify_all(dir, text),
-        ...(options.diffview_bin === undefined ? {} : { bin: options.diffview_bin }),
-        ...(options.diff_wait_timeout === undefined
-            ? {}
-            : { wait_timeout: options.diff_wait_timeout }),
-    });
     let observer: StackObserver | null = null;
     let usage: UsageSampler | null = null;
     let costs: LedgerLoop | null = null;
@@ -1164,7 +1143,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
                 agents: {},
             },
         agents_running: (dir) => agents.running(dir),
-        diff: (summary) => diff.view(summary),
         subagents: (summary) =>
             subagent_views(
                 summary.path,
@@ -1303,7 +1281,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         bus,
         writer,
         deliverer,
-        diff,
         settings: () => read_settings_or_default(home, log),
         swarm,
         poll,
@@ -1311,8 +1288,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         files: options.files,
         ...(options.clone_url === undefined ? {} : { clone_url: options.clone_url }),
     });
-    // Viewers outlive the daemon; the record is validated by pid identity before any view.
-    await diff.reattach_all(list_sessions(home).sessions);
     // The watchers come up before the port opens: a client that sees `/health` answer must
     // find the daemon whole, so a session it creates at once is watched, and `main.ts`
     // writes `daemon.pid` right after this returns (the CLI's `daemon start` reads it).
@@ -1353,7 +1328,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         close: async () => {
             unwatch_stack_jobs();
             swarm.close();
-            await diff.close();
             goldfish.close();
             await agents.stop_all();
             poller?.stop();

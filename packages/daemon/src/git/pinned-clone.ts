@@ -1,5 +1,5 @@
-// A shallow clone of one pinned commit, shared by the diff viewer fetch (`diff/fetch.ts`) and
-// the EGM fetch (`egm/fetch.ts`). `git clone` cannot take a sha, so the clone is an init, a
+// A shallow clone of one pinned commit, for the EGM fetch (`egm/fetch.ts`). `git clone`
+// cannot take a sha, so the clone is an init, a
 // remote, a depth-1 fetch of the sha and a checkout of `FETCH_HEAD`. Every step runs inside
 // what is left of the caller's deadline.
 import { mkdirSync, rmSync } from "node:fs";
@@ -25,7 +25,7 @@ export interface CloneInput {
     deadline: number;
     /** The whole bound, for the error message. */
     timeout_ms: number;
-    /** The fetch's name in the error message, for example `diffview` or `EGM`. */
+    /** The fetch's name in the error message, for example `EGM`. */
     what: string;
 }
 

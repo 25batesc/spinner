@@ -2,7 +2,7 @@
 // 2026-11-15): a table with one line per pull request of the session's changes, and one for a
 // change without any. A click on a row opens its detail under it: what the change needs from
 // the operator, the facts the narrowed columns no longer show, and the PR actions that were
-// the top toolbar's. `merge`, `post` and `approve` act on that change, checked out or not
+// the top toolbar's. `merge` and `post` act on that change, checked out or not
 // (`?change=<id>`); `create PR`, `review` and `fix` on the current one. Finished changes fold
 // under a count.
 import { Fragment, useEffect, useRef, useState } from "react";
@@ -29,7 +29,7 @@ import {
 import { postAgent, sendJson } from "./events-client.ts";
 import { Icon } from "./PaneHead.tsx";
 import { agoText } from "./state.ts";
-import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
+import { PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
 import type { RunAction } from "./SessionsPane.tsx";
 
 /** The window event the PR chip sends to open the PR view on a change. */
@@ -79,7 +79,6 @@ const ACTION_LABELS: Record<PrActionName, string> = {
     review: "review",
     fix: "fix",
     post: "post",
-    approve: "approve",
     merge: "merge",
 };
 
@@ -99,7 +98,7 @@ function actionTip(name: PrActionName, change: ChangeView): string {
 }
 
 interface Dialog {
-    kind: "post" | "approve";
+    kind: "post";
     change: string;
 }
 
@@ -127,7 +126,6 @@ function ChangeActions({ dir, stack, change, busy, run, onDialog }: ActionsProps
         review: () => void run(`/sessions/${dir}/review`),
         fix: () => void run(`/sessions/${dir}/fix`),
         post: () => onDialog({ kind: "post", change: change.id }),
-        approve: () => onDialog({ kind: "approve", change: change.id }),
     };
     const button = ({ name, reason }: PrAction) => {
         if (name !== "merge") {
@@ -594,15 +592,6 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
             )}
             {dialog?.kind === "post" && (
                 <PostDialog
-                    dir={dir}
-                    change={dialog.change}
-                    revision={revision}
-                    run={run}
-                    close={close}
-                />
-            )}
-            {dialog?.kind === "approve" && (
-                <ApproveDialog
                     dir={dir}
                     change={dialog.change}
                     revision={revision}

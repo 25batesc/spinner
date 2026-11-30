@@ -1,6 +1,6 @@
 // Goal: prove the whole loop of s005 Done-when through the daemon's routes with no GitHub and
 // no Slack: new session with a worktree → pr (push + create, stage fixing on the fixture's
-// bot threads) → threads: reply, flag, resolve → verify → post (fixture Slack) → approve
+// bot threads) → threads: reply, flag, resolve → verify → post (fixture Slack)
 // → land (enqueue with the head, merged on the fixture's second look) → reset (round 2). Method:
 // `start_daemon` with `github_fixture` on a scratch directory holding `loop/default.json`,
 // a session spec copy that allow-lists `acme/fixture`, and plain `fetch`.
@@ -11,7 +11,6 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
-    ApproveResponse,
     Job,
     PostResponse,
     Session,
@@ -135,7 +134,7 @@ async function session(dir: string): Promise<Session> {
 }
 
 describe("the loop on fixtures", () => {
-    it("runs pr → threads → verify → post → approve → land → reset", async () => {
+    it("runs pr → threads → verify → post → land → reset", async () => {
         const dir = session_dir();
 
         const pr = await job(`/sessions/${dir}/pr`, {});
@@ -180,15 +179,6 @@ describe("the loop on fixtures", () => {
         expect(current.pipeline?.slack_post).toMatch(/^https:\/\/fixture.slack.invalid\//);
         expect(current.stage).toBe("peer-review");
 
-        const approve = (await get(`/sessions/${dir}/approve`)) as ApproveResponse;
-        expect(approve.approve.prs[0]?.blocked).toBeNull();
-        expect(approve.approve.prs[0]?.open_threads).toBe(0);
-        expect((await job(`/sessions/${dir}/approve`, { confirm: true })).error).toBeNull();
-        current = await session(dir);
-        const head = current.repos["backend"]?.pr?.head;
-        expect(current.pipeline?.approved_heads?.["backend"]).toBe(head);
-        expect(current.repos["backend"]?.pr?.approvals.owner).toBe(true);
-
         const land = await job(`/sessions/${dir}/land`, {});
         expect(land.error).toBeNull();
         expect(land.log.some((line) => line.includes("enqueuing at"))).toBe(true);
@@ -204,7 +194,6 @@ describe("the loop on fixtures", () => {
         const writes = readFileSync(join(fixture_dir, "writes.log"), "utf8");
         expect(writes).toMatch(/git -C .* push --set-upstream origin/);
         expect(writes).toMatch(/gh pr create --repo acme\/backend/);
-        expect(writes).toMatch(/gh pr review .* --approve/);
         expect(writes).toMatch(/enqueuePullRequest/);
     }, 20_000);
 });

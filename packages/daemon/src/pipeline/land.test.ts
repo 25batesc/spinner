@@ -1,6 +1,5 @@
-// Goal: prove the last three commands without GitHub or Docker. `approve`: the preview shows
-// head, diff stat and open threads with the blocker, the review goes through the guard, the
-// approval is recorded per head so a push asks again. `land`: gates refuse a PR that is not
+// Goal: prove the last two commands without GitHub or Docker. `land`: gates refuse a PR that
+// is not
 // ready; a ready PR is enqueued with its head; a pop-out runs the rebase in the worktree,
 // pushes with --force-with-lease and re-enqueues with the new head; a merge ends the job with
 // a notification; a conflict stops it with the paths. `reset`: refused with an open PR; with
@@ -16,7 +15,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { PipelineConfig, PullRequest, Session, SessionSummary } from "@spinner/protocol";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { create_session, read_session, write_session } from "../store/session-store.js";
-import { approve_blocker, approve_prs, approve_view } from "./approve.js";
 import { pipeline_config_from_spec } from "./config.js";
 import type { GhRunner, PrResponse } from "./github.js";
 import type { GithubWriter } from "./github-write.js";
@@ -191,71 +189,6 @@ function read_yaml(dir: string): Session {
 beforeEach(() => {
     home = resolve_home({ SPINNER_HOME: join(mkdtempSync(join(tmpdir(), "spinner-land-")), "h") });
     fake = new Fake();
-});
-
-describe("approve", () => {
-    it("shows head, diff stat and open threads, and names the blocker", async () => {
-        const threads = { bots_open: 1, humans_open: 0, resolved: 0 };
-        const summary = session_with(pr_with({ threads }));
-        const view = await approve_view(summary, { gh: fake.reads, config: config_with({}) });
-        expect(view.prs[0]).toMatchObject({
-            repo: "backend",
-            head: "c46867ff747b5d774b3073ead5ebc54c939bdfb4",
-            diff: { files: 2, additions: 12, deletions: 3 },
-            open_threads: 1,
-            approved: false,
-            blocked: "1 open thread",
-        });
-        const session = summary.session;
-        const own = { repo: "backend", ...pr_with({ author: "owner-1" }) };
-        expect(approve_blocker(own, session, "owner-1")).toMatch(/you are the author/);
-        expect(approve_blocker({ repo: "backend", ...pr_with({}) }, session, "owner-1")).toBeNull();
-    });
-
-    it("submits the review through the guard and records the head; a push asks again", async () => {
-        const summary = session_with(pr_with({}));
-        const config = config_with({});
-        fake.responses = [ready_response()];
-        const log: string[] = [];
-        const result = await approve_prs(home, summary, { confirm: true }, {
-            gh: fake.reads,
-            writer: fake,
-            config,
-            log: (line) => log.push(line),
-        });
-        expect(result.approved).toEqual(["backend#4812"]);
-        expect(fake.writes).toEqual([
-            ["pr", "review", "https://github.com/acme/backend/pull/4812", "--approve"],
-        ]);
-        expect(log[0]).toMatch(/backend#4812 @ c46867f · 2 files, \+12 -3 · 0 open threads/);
-        const session = read_yaml(summary.dir);
-        expect(session.pipeline?.approved_heads).toEqual({
-            backend: "c46867ff747b5d774b3073ead5ebc54c939bdfb4",
-        });
-        const after = read_session(home, summary.dir);
-        if (!after.ok) {
-            throw new Error(after.error);
-        }
-        const again = await approve_view(after.summary, { gh: fake.reads, config });
-        expect(again.prs[0]?.blocked).toMatch(/already approved at c46867f/);
-        const pushed = { ...after.summary.session };
-        const entry = pushed.repos["backend"];
-        if (entry?.pr) {
-            entry.pr = { ...entry.pr, head: "0000000000000000000000000000000000000000" };
-        }
-        const moved = { ...after.summary, session: pushed };
-        const after_push = await approve_view(moved, { gh: fake.reads, config });
-        expect(after_push.prs[0]?.blocked).toBeNull();
-    });
-
-    it("refuses when the repo is not allow-listed", async () => {
-        const summary = session_with(pr_with({}));
-        const config = config_with({ write_repos: [] });
-        await expect(
-            approve_prs(home, summary, { confirm: true }, { gh: fake.reads, writer: fake, config }),
-        ).rejects.toThrow(/refusing GitHub write to acme\/backend/);
-        expect(fake.writes).toEqual([]);
-    });
 });
 
 describe("land", () => {

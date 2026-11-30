@@ -693,18 +693,6 @@ html, body, #root { height: 100%; margin: 0; }
 .service-url {
     font-size: var(--text-meta); display: block; font-weight: 400; font-family: var(--font-mono);
 }
-/* The diff viewers under the services: a small heading, then the same table shape. */
-.diff-heading { font-size: var(--text-meta); font-weight: 600; color: var(--muted); margin: var(--space-3) 0 var(--space-1); }
-.diff-actions { display: flex; gap: 4px; }
-
-/* The diff page fills the pane like a preview; the empty state centres its one button. */
-.diff-page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
-.diff-empty {
-    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 8px; text-align: center;
-}
-.diff-progress { margin: 0; font-size: var(--text-dense); max-width: 100%; overflow-wrap: anywhere; }
-
 /* The activity drawer: a fixed height from the layout record, the divider on its top edge,
    the job log then the events inside. The terminal above refits as the drawer changes. The
    head carries the title, the job's state as a pill and the minimize icon. */
@@ -983,7 +971,6 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .confirm-actions { display: flex; gap: var(--space-2); padding-top: var(--space-1); }
 .confirm-actions button { height: var(--control-form); padding: 0 14px; }
-.approve-list { list-style: none; padding: 0; margin: 0; }
 /* The agents view hides, not unmounts, while mission or threads show: the chat keeps what
    was typed. `contents` keeps its children in the chat column's flex flow. */
 .agents-view { display: contents; }

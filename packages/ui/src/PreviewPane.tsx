@@ -1,15 +1,13 @@
 import { useMemo, useState, type ReactNode } from "react";
 
-import { preview_key, type Job, type ServiceView, type SessionView } from "@spinner/protocol";
+import { preview_key, type ServiceView, type SessionView } from "@spinner/protocol";
 
 import { CommentStrip } from "./CommentThreads.tsx";
-import { diffPreviewService, diffRepos, diffSelected } from "./diff-view.ts";
 import { opensOnChanges } from "./changes.ts";
 import { useOpenActivity } from "./ActivityDrawer.tsx";
 import { ChangesRail, useOpenChange } from "./ChangesRail.tsx";
 import { lacksProject, NoProject } from "./NoProject.tsx";
 import { isReview } from "./review.ts";
-import { DiffPage } from "./DiffPage.tsx";
 import type { IconButtonProps } from "./PaneHead.tsx";
 import { Preview, type PopOutRequest } from "./Preview.tsx";
 import {
@@ -27,15 +25,13 @@ export interface PreviewPaneProps {
     view: SessionView | undefined;
     busy: boolean;
     run: RunAction;
-    /** The newest `diff` job of the session: the diff view's progress line. */
-    diffJob?: Job | undefined;
     /** Clears the verify tick (`DELETE /sessions/:dir/verify`); errors go where `run`'s go. */
     unverify: (dir: string) => Promise<void>;
     /** Moves on `comment.updated` for the session: the preview comments reload (s054). */
     commentsRevision?: number | undefined;
     /**
      * The activity tab (the operator's request of 2026-11-13): the watched job's log and the
-     * event feed, beside the previews and the diff. `label` says when a job runs or failed.
+     * event feed, beside the previews. `label` says when a job runs or failed.
      */
     activity?: { label: string; panel: ReactNode } | undefined;
     /** Moves on pipeline events: the Changes rail's post preview reloads. */
@@ -99,16 +95,15 @@ function Verified({ view, busy, run, unverify }: PreviewPaneProps & { view: Sess
 }
 
 /**
- * The pane's views. `diff` is offered once the daemon sends `SessionView.diff`; `changes`
- * (the PR view, talk-change-ship.md 2.9) for an ordinary session whose daemon sends
- * `SessionView.changes`. Its id stays `changes`, the one a saved preview choice holds.
+ * The pane's views. `changes` (the PR view, talk-change-ship.md 2.9) is offered for an
+ * ordinary session whose daemon sends `SessionView.changes`. Its id stays `changes`, the one
+ * a saved preview choice holds.
  */
-const VIEWS = ["changes", "previews", "diff", "activity"] as const;
+const VIEWS = ["changes", "previews", "activity"] as const;
 
 const VIEW_LABELS: Record<(typeof VIEWS)[number], string> = {
     changes: "PRs",
     previews: "previews",
-    diff: "diff",
     activity: "activity",
 };
 
@@ -120,7 +115,6 @@ function viewTabs(
     const has = {
         changes: view !== undefined && !isReview(view) && view.changes !== undefined,
         previews: true,
-        diff: view?.diff !== undefined,
         activity: activity !== undefined,
     };
     return VIEWS.filter((id) => has[id]).map((id) => ({
@@ -133,26 +127,16 @@ function viewTabs(
 /** The preview the pane shows in the browser bar's place: what a pop-out takes along. */
 function shownPreview(
     view: SessionView,
-    tab: string,
     service: ServiceView | undefined,
-    repoPicked: string | undefined,
 ): PopOutRequest["preview"] {
-    const dir = view.summary.dir;
-    if (tab === "diff") {
-        const repo = diffSelected(diffRepos(view), repoPicked);
-        if (repo === undefined || repo[1].state !== "running" || repo[1].url === null) {
-            return undefined;
-        }
-        return { key: preview_key(dir, diffPreviewService(repo[0])), url: repo[1].url };
-    }
     if (service?.url != null && isLive(service)) {
-        return { key: preview_key(dir, service.name), url: service.url };
+        return { key: preview_key(view.summary.dir, service.name), url: service.url };
     }
     return undefined;
 }
 
 export function PreviewPane(props: PreviewPaneProps) {
-    const { view, busy, run, unverify, controls, diffJob, commentsRevision = 0 } = props;
+    const { view, busy, run, unverify, controls, commentsRevision = 0 } = props;
     const pipelineRevision = props.pipelineRevision ?? 0;
     // The tabs are remembered per session in localStorage, which a popped-out pane window
     // shares with the main window: the pop-out opens on the tab the operator was on.
@@ -172,7 +156,6 @@ export function PreviewPane(props: PreviewPaneProps) {
         setPickedState(name);
         remember({ service: name });
     };
-    // A review session (s015) opens on the diff at the PR head; it has no stack to preview.
     const [tabState, setTabState] = useState<string | undefined>(undefined);
     // With the stack down and a pull request open, the rail says more than an empty preview.
     const opening = view !== undefined && opensOnChanges(view) ? "changes" : "previews";
@@ -181,7 +164,7 @@ export function PreviewPane(props: PreviewPaneProps) {
     // before is not replaced, so the next session opens where he left it.
     const [peek, setPeek] = useState(false);
     useOpenActivity(() => setPeek(true));
-    const chosen = tabState ?? saved.tab ?? (isReview(view) ? "diff" : opening);
+    const chosen = tabState ?? saved.tab ?? opening;
     const wanted = peek && props.activity !== undefined ? "activity" : chosen;
     const tab = tabs.some((entry) => entry.id === wanted) ? wanted : "previews";
     const setTab = (name: string) => {
@@ -200,20 +183,12 @@ export function PreviewPane(props: PreviewPaneProps) {
             setFocus({ change: detail.change, seq: (focus?.seq ?? 0) + 1 });
         }
     });
-    const [repoState, setRepoState] = useState<string | undefined>(undefined);
-    const repoPicked = repoState ?? saved.repo;
-    const setRepoPicked = (name: string) => {
-        setRepoState(name);
-        remember({ repo: name });
-    };
     const services = (view?.stack.services ?? []).filter((service) => service.url !== null);
     const names = services.map((service) => service.name);
     const selected = picked !== undefined && names.includes(picked) ? picked : names[0];
     const service = services.find((candidate) => candidate.name === selected);
     const grey = services.filter((candidate) => !isLive(candidate)).map((c) => c.name);
-    const hasDiff = view?.diff !== undefined;
-    const shown =
-        view === undefined ? undefined : shownPreview(view, tab, service, repoPicked);
+    const shown = view === undefined ? undefined : shownPreview(view, service);
     const dir = view?.summary.dir ?? "";
     const loaded = useLoaded(`${dir}#${commentsRevision}`, (signal) =>
         dir === "" ? Promise.resolve({ comments: [] }) : fetchComments(dir, signal),
@@ -272,27 +247,6 @@ export function PreviewPane(props: PreviewPaneProps) {
                     run={run}
                     revision={pipelineRevision}
                     focus={focus}
-                />
-            </section>
-        );
-    }
-    if (hasDiff && tab === "diff" && view !== undefined) {
-        return (
-            <section className="pane preview-pane" aria-label="Previews">
-                <ViewTabs
-                    tabs={tabs}
-                    shown={tab}
-                    onSelect={setTab}
-                    controls={head}
-                    label="Preview views"
-                />
-                <DiffPage
-                    view={view}
-                    busy={busy}
-                    run={run}
-                    job={diffJob}
-                    picked={repoPicked}
-                    onPick={setRepoPicked}
                 />
             </section>
         );

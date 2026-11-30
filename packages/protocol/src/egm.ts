@@ -1,5 +1,5 @@
 // EGM, Google's Elephant-Goldfish Model, as a set of skills. The daemon fetches EGM at a
-// pinned commit into `<home>/egm/src`, the way it fetches the diff viewer, and generates one
+// pinned commit into `<home>/egm/src` and generates one
 // pi-subagents agent file per persona under `<home>/egm/pi/agents` (the adapter). A lead can
 // then run `/skill:egm-brainstorm`, `egm-draft`, `egm-review` and the rest when the operator
 // asks for one; the Goldfish reviewers run as pi-subagents children of the lead. No EGM file

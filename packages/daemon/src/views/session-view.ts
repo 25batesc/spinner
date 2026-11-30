@@ -8,7 +8,6 @@ import { join } from "node:path";
 import type {
     BoardView,
     GoldfishView,
-    DiffView,
     ReviewFields,
     ReviewProgress,
     ServiceStatus,
@@ -49,8 +48,6 @@ export interface ViewContext {
     usage?: (dir: string) => SessionUsage | null;
     /** Agents whose pi process the daemon hosts, per session directory. */
     agents_running: (dir: string) => string[];
-    /** The diff viewers of a session (s012); the feature reads as absent when not given. */
-    diff?: (summary: SessionSummary) => DiffView;
     /** The session's spend from the cost ledger (s013); absent when not given. */
     cost?: (dir: string) => SessionCost;
     /** The lead's subagents (`egm/goldfish.ts`); the view lists none when not given. */
@@ -79,7 +76,6 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ),
         agents_running: ctx.agents_running(summary.dir),
         can_verify: summary.session.stack?.state === "up",
-        diff: ctx.diff?.(summary) ?? DIFF_ABSENT,
         ...(cost === undefined ? {} : { cost }),
         ...(review === null ? {} : { review }),
         subagents: ctx.subagents?.(summary) ?? [],
@@ -153,9 +149,6 @@ export function build_review(
         cancelled: state === "idle" && session.review?.cancelled === true,
     };
 }
-
-/** `SessionView.diff` for a daemon built without a `DiffManager` (route tests). */
-const DIFF_ABSENT: DiffView = { available: false, fetch: "absent", fetch_error: null, repos: {} };
 
 /** The session's spec copy, or null when the session has no stack (adopted, or no project). */
 export function session_spec_or_null(summary: SessionSummary): StackSpec | null {

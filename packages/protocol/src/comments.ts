@@ -3,10 +3,9 @@
 // is a thread the daemon keeps under the session, `artifacts/comments/<id>.json`, with its
 // screenshot beside it; never in a repo worktree. The anchor is a union: a comment on a
 // passage of a session file (the Files view, 2026-11-23) shares the type, the routes and the
-// agent tools. The
-// states follow the diff viewer's threads (`diff.ts`): the agent suggests, the operator
-// resolves. This file holds the types and the pure text helpers that the daemon (the prompt,
-// `needs_human`) and the UI (the listing) must agree on; it uses no `node:` module.
+// agent tools. The states are few: the agent suggests, the operator resolves. This file
+// holds the types and the pure text helpers that the daemon (the prompt, `needs_human`) and
+// the UI (the listing) must agree on; it uses no `node:` module.
 
 import type { PreviewRect } from "./desktop-bridge.js";
 

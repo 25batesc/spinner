@@ -37,10 +37,6 @@
                     "type": "boolean",
                     "description": "True while the stack is up: the operator can test and tick `verify`."
                 },
-                "diff": {
-                    "$ref": "#/definitions/DiffView",
-                    "description": "The diff viewers (s012). The daemon always sets it; optional so a fixture written before s012 still type-checks."
-                },
                 "cost": {
                     "$ref": "#/definitions/SessionCost",
                     "description": "What the session's agents have spent (s013), from their transcripts. The daemon always sets it; optional so a fixture written before s013 still type-checks."
@@ -214,8 +210,7 @@
                     }
                 },
                 "diff": {
-                    "$ref": "#/definitions/DiffState",
-                    "description": "The diff viewers the daemon runs for this session (s012). Absent before the first start."
+                    "description": "The record of the diff viewers, which were removed on 2026-11-30. Old files carry it; nothing reads it."
                 },
                 "review": {
                     "$ref": "#/definitions/ReviewState",
@@ -643,11 +638,7 @@
                     "description": "When `spinner post` sent the message. Absent until then."
                 },
                 "approved_heads": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "description": "Repo name to head SHA the operator approved through `spinner approve`."
+                    "description": "A record of `spinner approve`, removed on 2026-11-30. Nothing reads it."
                 },
                 "slack_activity": {
                     "$ref": "#/definitions/SlackActivity",
@@ -1109,76 +1100,6 @@
             ],
             "additionalProperties": false,
             "description": "The last exit of an agent's process, as `AgentSpec.ended` records it."
-        },
-        "DiffState": {
-            "type": "object",
-            "properties": {
-                "repos": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/HostProcess"
-                    }
-                },
-                "threads": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/DiffThreadRecord"
-                    },
-                    "description": "The unresolved comment threads of every running viewer, from the watcher's last `diffview comments list --json`. The view counts them and the stage derivation turns the ones waiting on the operator into `needs_human`."
-                }
-            },
-            "required": [
-                "repos"
-            ],
-            "additionalProperties": false,
-            "description": "One `diffview` process per repo, by repo key, while it runs. Reattached by pid identity."
-        },
-        "DiffThreadRecord": {
-            "type": "object",
-            "properties": {
-                "repo": {
-                    "type": "string"
-                },
-                "thread": {
-                    "type": "number"
-                },
-                "waiting_on": {
-                    "type": "string",
-                    "enum": [
-                        "agent",
-                        "human"
-                    ]
-                },
-                "path": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "The file, or null for a thread on the whole branch or on a description."
-                },
-                "start_line": {
-                    "type": [
-                        "number",
-                        "null"
-                    ]
-                },
-                "end_line": {
-                    "type": [
-                        "number",
-                        "null"
-                    ]
-                }
-            },
-            "required": [
-                "repo",
-                "thread",
-                "waiting_on",
-                "path",
-                "start_line",
-                "end_line"
-            ],
-            "additionalProperties": false,
-            "description": "One unresolved thread, as much of it as `needs_human` and the tab's badge need."
         },
         "ReviewState": {
             "type": "object",
@@ -1775,118 +1696,6 @@
             "additionalProperties": false,
             "description": "The sum over a stack's services, from one sample."
         },
-        "DiffView": {
-            "type": "object",
-            "properties": {
-                "available": {
-                    "type": "boolean",
-                    "description": "True once `fetch` is `ready`: viewers can start and the tools work."
-                },
-                "fetch": {
-                    "$ref": "#/definitions/DiffFetchState"
-                },
-                "fetch_error": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Why the last fetch failed, else null."
-                },
-                "repos": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/DiffRepoView"
-                    },
-                    "description": "One entry per repo of `session.yaml`, in `repos` order, running or not."
-                }
-            },
-            "required": [
-                "available",
-                "fetch",
-                "fetch_error",
-                "repos"
-            ],
-            "additionalProperties": false,
-            "description": "`SessionView.diff`."
-        },
-        "DiffFetchState": {
-            "type": "string",
-            "enum": [
-                "absent",
-                "fetching",
-                "ready",
-                "failed"
-            ],
-            "description": "Whether the viewer's sources are on this machine. `absent` before the first start, `fetching` while the job runs, `ready` once `diffview --help` answers from the checkout, `failed` with `fetch_error` set. A failed fetch runs again on the next start."
-        },
-        "DiffRepoView": {
-            "type": "object",
-            "properties": {
-                "state": {
-                    "$ref": "#/definitions/DiffViewerState"
-                },
-                "url": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "`http://127.0.0.1:<port>/`, or null when not running. The viewer refuses every other Host, so the UI embeds this URL directly; it never goes through the Spinner proxy."
-                },
-                "pid": {
-                    "type": [
-                        "number",
-                        "null"
-                    ],
-                    "description": "The viewer's pid while it runs, else null."
-                },
-                "error": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Why the last start failed, else null."
-                },
-                "waiting": {
-                    "$ref": "#/definitions/DiffWaiting"
-                }
-            },
-            "required": [
-                "state",
-                "url",
-                "pid",
-                "error",
-                "waiting"
-            ],
-            "additionalProperties": false,
-            "description": "One repo's viewer, under `SessionView.diff.repos[repo]`."
-        },
-        "DiffViewerState": {
-            "type": "string",
-            "enum": [
-                "starting",
-                "running",
-                "stopped",
-                "failed"
-            ],
-            "description": "A viewer's state. `stopped` is the rest state: no process, `url` null. `starting` is between spawn and the first answer on `GET /`. `failed` keeps `error` from the exit or the timeout; `start` clears it."
-        },
-        "DiffWaiting": {
-            "type": "object",
-            "properties": {
-                "agent": {
-                    "type": "number"
-                },
-                "human": {
-                    "type": "number"
-                }
-            },
-            "required": [
-                "agent",
-                "human"
-            ],
-            "additionalProperties": false,
-            "description": "How many threads wait on each side, from the last `diffview comments list --json`."
-        },
         "SessionCost": {
             "type": "object",
             "properties": {
@@ -2356,10 +2165,6 @@
                         "null"
                     ],
                     "description": "The Slack permalink of the change's review request, or null before `post`."
-                },
-                "approved": {
-                    "type": "boolean",
-                    "description": "True when the operator approved the head of every open pull request of the change."
                 },
                 "started": {
                     "type": [

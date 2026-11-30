@@ -236,14 +236,8 @@ describe("a session's changes", () => {
             last_activity: "2026-11-12T10:00:00Z",
         });
         expect(first?.posted).toBe("p1");
-        expect(first?.approved).toBe(false);
-        session.pipeline!.approved_heads = { app: "a".repeat(40) };
-        expect(changes_view(session, [])[0]?.approved).toBe(true);
-        // A new head needs a new approval; an empty change has nothing to approve.
-        session.repos["app"]!.pr!.head = "b".repeat(40);
-        expect(changes_view(session, [])[0]?.approved).toBe(false);
         const empty = changes_view(session_with(null), [])[0];
-        expect([empty?.posted, empty?.approved]).toEqual(["p1", false]);
+        expect(empty?.posted).toBe("p1");
     });
 });
 

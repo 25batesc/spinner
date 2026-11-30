@@ -129,7 +129,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                     />
                 )}
                 {view !== undefined && shown === "services" && (
-                    <ServiceTable view={view} usage={usage} run={run} />
+                    <ServiceTable view={view} usage={usage} />
                 )}
                 {/* Hidden, not unmounted, while another view shows: the chat keeps what was
                     typed and where it was scrolled. */}

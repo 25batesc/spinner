@@ -1,4 +1,4 @@
-// The pipeline commands' routes (`pr`, `fix`, `review`, `threads`, `post`, `approve`, `land`,
+// The pipeline commands' routes (`pr`, `fix`, `review`, `threads`, `post`, `land`,
 // `reset`), mounted on the daemon's Hono app by one registry line in `server.ts`. Each write
 // starts a job on `actions.ts`, the same functions the CLI calls; each read answers from the
 // session directory. Bodies are parsed here, so a bad request is a 400 before any job starts.
@@ -6,8 +6,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Hono, Context } from "hono";
 import type {
-    ApproveRequest,
-    ApproveResponse,
     ChangeGroupRequest,
     ChangeStartRequest,
     ErrorResponse,
@@ -237,35 +235,6 @@ export function mount_pipeline_routes(app: Hono, deps: PipelineRouteDeps): void 
         }
         return start_job(c, deps, "post", summary.dir, (log) =>
             actions.post(deps.ctx, summary, request, log).then(() => {}),
-        );
-    });
-
-    app.get("/sessions/:dir/approve", async (c) => {
-        const summary = focused_session(c, deps);
-        if (summary instanceof Response) {
-            return summary;
-        }
-        try {
-            const body: ApproveResponse = {
-                approve: await actions.approve_preview(deps.ctx, summary),
-            };
-            return c.json(body);
-        } catch (error) {
-            return c.json(error_body(describe_error(error)), 502);
-        }
-    });
-
-    app.post("/sessions/:dir/approve", async (c) => {
-        const request = parse_approve(await json_body(c));
-        if (typeof request === "string") {
-            return c.json(error_body(request), 400);
-        }
-        const summary = focused_session(c, deps);
-        if (summary instanceof Response) {
-            return summary;
-        }
-        return start_job(c, deps, "approve", summary.dir, (log) =>
-            actions.approve(deps.ctx, summary, request, log).then(() => {}),
         );
     });
 
@@ -589,21 +558,6 @@ export function parse_post(input: unknown): PostRequest | string {
         return "`to` must be a Slack user id or @name";
     }
     return to === undefined ? { confirm: true } : { confirm: true, to };
-}
-
-export function parse_approve(input: unknown): ApproveRequest | string {
-    const record = as_record(input);
-    if (typeof record === "string") {
-        return record;
-    }
-    if (record["confirm"] !== true) {
-        return "`confirm: true` is required: approve only submits what the operator saw";
-    }
-    const pr = optional_string(record, "pr");
-    if (pr !== undefined && typeof pr !== "string") {
-        return "`pr` must be a repo key";
-    }
-    return pr === undefined ? { confirm: true } : { confirm: true, pr };
 }
 
 export function parse_land(input: unknown): LandRequest | string {

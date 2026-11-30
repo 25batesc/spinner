@@ -1,5 +1,5 @@
 // Reads and writes the routes that return data rather than a job: mission, threads, the post
-// and approve previews, the context files, and the untick of `verify`. The UI keeps what these
+// preview, the context files, and the untick of `verify`. The UI keeps what these
 // return in component state only until the next event for the session moves a revision counter.
 import { useEffect, useState } from "react";
 
@@ -13,14 +13,11 @@ import type {
     SessionFileSaveRequest,
     SessionFilesResponse,
     AgentEventsResponse,
-    ApproveResponse,
-    ApproveView,
     ContextFileResponse,
     ContextResponse,
     CostGroup,
     CostsResponse,
     DefaultBriefResponse,
-    DiffRepoRequest,
     ExtractRequest,
     ExtractResponse,
     InboxMessageRequest,
@@ -226,15 +223,6 @@ export async function fetchPost(
     return (await getJson<PostResponse>(`/sessions/${dir}/post${query}`, signal)).post;
 }
 
-export async function fetchApprove(
-    dir: string,
-    signal: AbortSignal,
-    change?: string,
-): Promise<ApproveView> {
-    const query = change === undefined ? "" : `?change=${encodeURIComponent(change)}`;
-    return (await getJson<ApproveResponse>(`/sessions/${dir}/approve${query}`, signal)).approve;
-}
-
 /**
  * Clears the verify tick. Synchronous on the daemon: the cleared view answers, and a
  * `session.updated` follows, which is what moves the checkbox.
@@ -290,15 +278,6 @@ export async function postReviewApprove(dir: string): Promise<ReviewPostResponse
 /** `POST /sessions/:dir/review/cancel`: the reviewers and a review's lead stop. */
 export async function postReviewCancel(dir: string): Promise<ReviewCancelResponse> {
     return send("POST", `/sessions/${dir}/review/cancel`, {});
-}
-
-/**
- * Stops one repo's diff viewer, or every repo's when `repo` is absent. Synchronous on the
- * daemon; the `session.updated` that follows is what empties the page.
- */
-export async function postDiffStop(dir: string, repo?: string): Promise<SessionResponse> {
-    const body: DiffRepoRequest = repo === undefined ? {} : { repo };
-    return send("POST", `/sessions/${dir}/diff/stop`, body);
 }
 
 export async function fetchContext(path: string, signal: AbortSignal): Promise<ContextResponse> {

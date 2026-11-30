@@ -1,6 +1,6 @@
 // Entry point of @spinner/protocol. This package holds types, constants, the JSON schema for
 // `session.yaml`, and the pure runtime helpers that the daemon and the UI must agree on
-// (`diff.ts`: the diff notice text; `plan-entries.ts`: the entry token of a Plan line). It
+// (for example `plan-entries.ts`: the entry token of a Plan line). It
 // has no runtime dependencies so that every other package, including the browser UI, can
 // import it.
 export const PROTOCOL_VERSION = 1 as const;
@@ -16,7 +16,6 @@ export * from "./extension.js";
 export * from "./desktop-bridge.js";
 export * from "./theme.js";
 export * from "./costs.js";
-export * from "./diff.js";
 export * from "./egm.js";
 export * from "./plan-entries.js";
 export * from "./redact.js";

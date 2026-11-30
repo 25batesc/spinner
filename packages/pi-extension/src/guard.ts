@@ -28,7 +28,7 @@ export function refuse_operator_bash(
         [new RegExp(`(^|[\\s;&|])spinner\\s+(${actions})\\b`), "spinner $2"],
     ];
     // `settings.agents.github: full` lets the lead act on GitHub as the operator; the
-    // `spinner` actions (Slack post, approve, land, reset, close) stay the operator's.
+    // `spinner` actions (Slack post, land, reset, close) stay the operator's.
     if (github !== "full") {
         checks.push(
             [/(^|[\s;&|])git\s+(?:[^\s;&|]+\s+)*push\b/, "git push"],

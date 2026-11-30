@@ -113,7 +113,7 @@ function github_lines(github: SpinnerEnv["github"]): string[] {
             "`git push` (never a force), `gh pr create`, `gh pr comment`, `gh pr review`,",
             "review-thread replies and resolves, `gh pr merge` when the operator asked for the",
             "merge. This overrides a brief line that says you do not push. Say in the Log what",
-            "you posted and where. Slack posts, `spinner approve`, `land`, `reset` and `close`",
+            "you posted and where. Slack posts, `spinner land`, `reset` and `close`",
             "stay the operator's.",
             "Open a pull request with `pr open` when you can: Spinner tracks it at once. One",
             "you open with `gh pr create` from a worktree under the session directory is found",

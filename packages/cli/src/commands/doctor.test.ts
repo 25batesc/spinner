@@ -47,7 +47,7 @@ describe("spinner doctor", () => {
         expect(code).toBe(1);
         expect(err).toEqual([]);
         const lines = out.slice(0, -1);
-        expect(lines).toHaveLength(13);
+        expect(lines).toHaveLength(12);
         for (const line of lines) {
             expect(line).toMatch(/^(ok {2}|FAIL) {2}\S+\s+\S/);
         }
@@ -66,19 +66,18 @@ describe("spinner doctor", () => {
         });
         await run_cli(["doctor"], io);
         const lines = out.filter((line) => /^(ok {2}|FAIL) {2}/.test(line));
-        expect(lines).toHaveLength(13);
+        expect(lines).toHaveLength(12);
         const created = "(not created yet; the daemon creates it)";
         expect(lines[0]).toBe(`ok    home          ${home} ${created}`);
         expect(lines[1]).toMatch(/^ok {4}node {10}v\d+/);
         expect(lines[4]).toBe(`ok    pi            ${process.execPath} (no config.yaml, defaults)`);
         expect(lines[8]).toBe("ok    slack         SLACK_USER_TOKEN present");
-        expect(lines[10]).toMatch(/^ok {4}diffview {6}not fetched \(optional; the first diff tab/);
-        expect(lines[11]).toBe(
+        expect(lines[10]).toBe(
             "ok    egm           not fetched (Spinner fetches it when a lead starts, " +
                 "or: POST /egm/fetch)",
         );
         const settings = join(root, "pi", "settings.json");
-        expect(lines[12]).toBe(`ok    pi-subagents  not in ${settings}; EGM stays off`);
+        expect(lines[11]).toBe(`ok    pi-subagents  not in ${settings}; EGM stays off`);
         expect(out.join("\n")).not.toContain("xoxp-not-a-real-token");
     });
 
@@ -99,10 +98,10 @@ describe("spinner doctor", () => {
         writeFileSync(join(root, "pi", "settings.json"), '{"packages":["npm:pi-subagents"]}');
         await run_cli(["doctor"], io_for(home));
         const lines = out.filter((line) => /^(ok {2}|FAIL) {2}/.test(line));
-        expect(lines[11]).toBe(
+        expect(lines[10]).toBe(
             `ok    egm           a119668d7dc5 fetched 2026-11-02 (adapter v${EGM_ADAPTER_VERSION})`,
         );
-        expect(lines[12]).toBe("ok    pi-subagents  installed");
+        expect(lines[11]).toBe("ok    pi-subagents  installed");
     });
 
     it("rejects arguments", async () => {

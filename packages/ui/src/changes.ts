@@ -235,7 +235,7 @@ function updatedFact(pr: ChangePr, now: Date): PrFact | null {
 }
 
 /** The actions of a change's block, in the order they show. */
-export type PrActionName = "test" | "create" | "review" | "fix" | "post" | "approve" | "merge";
+export type PrActionName = "test" | "create" | "review" | "fix" | "post" | "merge";
 
 /** An action that applies to the change; `reason` says why it is disabled right now. */
 export interface PrAction {
@@ -273,10 +273,6 @@ export function prActions(change: ChangeView, hasStack: boolean, busy: boolean):
         { name: "review", reason: current },
         { name: "fix", reason: current ?? (threads ? null : "No open review thread to answer.") },
         { name: "post", reason: job },
-        {
-            name: "approve",
-            reason: job ?? (change.approved === true ? "You approved this head already." : null),
-        },
         {
             name: "merge",
             reason: change.state === "in merge queue" ? "It is in the merge queue." : null,

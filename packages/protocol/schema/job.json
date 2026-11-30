@@ -74,11 +74,9 @@
                 "review",
                 "reviews",
                 "post",
-                "approve",
                 "land",
                 "reset",
                 "change",
-                "diff",
                 "egm"
             ],
             "description": "The actions the daemon runs as jobs."

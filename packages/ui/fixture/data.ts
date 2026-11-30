@@ -8,8 +8,6 @@ import {
     REVIEW_DRAFT_NEEDS_HUMAN,
     type BoardView,
     type ChangeView,
-    type DiffRepoView,
-    type DiffView,
     type EgmStatus,
     type MachineUsage,
     type PrFacts,
@@ -297,27 +295,6 @@ export function stackView(id: string, state: "none" | keyof typeof STACK_STATUS)
     };
 }
 
-/** A viewer at rest: no process, nothing waiting. */
-export function diffRepoStopped(): DiffRepoView {
-    return { state: "stopped", url: null, pid: null, error: null, waiting: { agent: 0, human: 0 } };
-}
-
-/** The fake viewer page the fixture serves for a repo; the UI embeds it as the daemon's URL. */
-export function diffViewerUrl(port: number, repo: string): string {
-    return `http://127.0.0.1:${port}/diffview/${repo}/`;
-}
-
-/**
- * `SessionView.diff` as the daemon sends it before any start: the sources are not fetched
- * and every repo of `session.yaml` is `stopped`.
- */
-export function diffView(base: Session): DiffView {
-    const repos = Object.fromEntries(
-        Object.keys(base.repos).map((name) => [name, diffRepoStopped()]),
-    );
-    return { available: false, fetch: "absent", fetch_error: null, repos };
-}
-
 /** The EGM commit the daemon pins (`packages/daemon/src/egm/pins.ts`), for `GET /egm`. */
 export const EGM_PINNED_SHA = "a119668d7dc5d558664ba711d4671d11fb7270a8";
 
@@ -346,7 +323,6 @@ export function view(
     stack: StackView,
     prs: PrFacts[] = [],
     agentsRunning: string[] = [],
-    diff: DiffView = diffView(base),
 ): SessionView {
     const board: BoardView | null =
         prs.length === 0
@@ -358,7 +334,6 @@ export function view(
         stack,
         can_verify: stack.state === "up",
         agents_running: agentsRunning,
-        diff,
         cost: sessionCost(base),
         changes: fixtureChanges(base, prs),
     };
@@ -388,7 +363,7 @@ export function fixtureChanges(base: Session, prs: PrFacts[]): ChangeView[] {
         id: open.length > 1 ? "c3" : "c1", title: base.title, branch: base.branch,
         current: true, state, stage: base.stage, needs_human: base.needs_human, prs,
         on: null, started: base.created, ended: null,
-        posted: base.pipeline?.slack_post ?? null, approved: false,
+        posted: base.pipeline?.slack_post ?? null,
     };
     return open.length > 1
         ? [
@@ -403,7 +378,6 @@ export const FIXTURE_CLOSED_CHANGE: ChangeView = {
     id: "c0", title: "Refund by bank transfer", branch: "feat/refund-transfer",
     current: false, state: "closed", stage: "merged", needs_human: null, on: null,
     started: "2026-10-08T09:00:00Z", ended: "2026-10-10T11:00:00Z", posted: null,
-    approved: false,
     prs: [{
         repo: "api", number: 58, url: "https://github.com/example/api/pull/58", state: "closed",
         title: "Refund by bank transfer", author: "operator", head: "1a2b3c4d5e6f7a8b",
@@ -419,7 +393,7 @@ export const FIXTURE_MERGED_CHANGE: ChangeView = {
     id: "c1", title: "Refund reasons list", branch: "feat/refund-reasons",
     current: false, state: "merged", stage: "merged", needs_human: null, on: null,
     started: "2026-10-12T09:00:00Z", ended: "2026-10-14T16:30:00Z",
-    posted: "https://slack.example/archives/C0FIXTURE/p0", approved: false,
+    posted: "https://slack.example/archives/C0FIXTURE/p0",
     prs: [{
         repo: "api", number: 64, url: "https://github.com/example/api/pull/64", state: "merged",
         title: "Refund reasons list", author: "operator", head: "9e8d7c6b5a4f3e2d",
@@ -436,7 +410,6 @@ export const FIXTURE_PARKED_CHANGE: ChangeView = {
     id: "c2", title: "Export button label", branch: "feat/export-button-label",
     current: false, state: "fixing CI", stage: "fixing", needs_human: null, on: null,
     started: "2026-10-19T09:00:00Z", ended: null, verified: true, posted: null,
-    approved: false,
     prs: [{
         repo: "web", number: 77, url: "https://github.com/example/web/pull/77", state: "open",
         title: "Export button label", author: "operator", head: "4f5e6d7c8b9a0b1c",
@@ -455,7 +428,7 @@ export const FIXTURE_REVIEW_CHANGE: ChangeView = {
     branch: "feat/refund-reason-history", current: false, state: "in review",
     stage: "peer-review", needs_human: null, on: "c1",
     started: "2026-10-21T09:00:00Z", ended: null, verified: false,
-    posted: "https://slack.example/archives/C0FIXTURE/p1", approved: false,
+    posted: "https://slack.example/archives/C0FIXTURE/p1",
     prs: [{
         repo: "web", number: 81, url: "https://github.com/example/web/pull/81", state: "open",
         title: "Show the refund reason on the order history page and in the receipt email",
@@ -472,7 +445,7 @@ export const FIXTURE_REVIEW_CHANGE: ChangeView = {
 export const FIXTURE_DRAFT_CHANGE: ChangeView = {
     id: "c5", title: "Refund audit log", branch: "feat/refund-audit-log", current: false,
     state: "building", stage: "building", needs_human: null, on: null,
-    started: "2026-10-24T09:00:00Z", ended: null, posted: null, approved: false, prs: [],
+    started: "2026-10-24T09:00:00Z", ended: null, posted: null, prs: [],
 };
 
 /** The window every fixture model has: 1M tokens, as the Opus and Sonnet models of pi. */

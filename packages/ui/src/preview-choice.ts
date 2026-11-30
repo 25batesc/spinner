@@ -1,5 +1,5 @@
-// What the previews pane shows per session: the view tab (`previews` or `diff`), the service
-// tab and the diff repo. Kept in localStorage, which the main window and a popped-out pane
+// What the previews pane shows per session: the view tab (`previews` or `changes`) and the
+// service tab. Kept in localStorage, which the main window and a popped-out pane
 // window share, so a pop-out opens on the tab the operator was on and the main window shows
 // the pop-out's last tab when it docks back (dogfooding, 2026-11-10).
 
@@ -11,7 +11,6 @@ export const PREVIEW_CHOICE_SESSIONS_MAX = 50;
 export interface PreviewChoice {
     tab?: string;
     service?: string;
-    repo?: string;
 }
 
 export interface ChoiceStorage {

@@ -1,5 +1,5 @@
 // A y/N question on the terminal for the commands that send something as the operator
-// (`post`, `approve`). A non-TTY answers no, so a script cannot post by accident; it passes
+// (`post`). A non-TTY answers no, so a script cannot post by accident; it passes
 // `--yes` instead.
 import { createInterface } from "node:readline/promises";
 import type { CliIo } from "./command.js";

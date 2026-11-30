@@ -19,13 +19,13 @@ function memory(): ChoiceStorage & { map: Map<string, string> } {
 }
 
 describe("preview choice", () => {
-    it("remembers tab, service and repo per session, and a second page reads them", () => {
+    it("remembers tab and service per session, and a second page reads them", () => {
         const storage = memory();
-        savePreviewChoice(storage, "s1-a", { tab: "diff" });
+        savePreviewChoice(storage, "s1-a", { tab: "changes" });
         savePreviewChoice(storage, "s1-a", { service: "web" });
-        savePreviewChoice(storage, "s2-b", { repo: "api" });
-        expect(loadPreviewChoice(storage, "s1-a")).toEqual({ tab: "diff", service: "web" });
-        expect(loadPreviewChoice(storage, "s2-b")).toEqual({ repo: "api" });
+        savePreviewChoice(storage, "s2-b", { service: "api" });
+        expect(loadPreviewChoice(storage, "s1-a")).toEqual({ tab: "changes", service: "web" });
+        expect(loadPreviewChoice(storage, "s2-b")).toEqual({ service: "api" });
         expect(loadPreviewChoice(storage, "s3-c")).toEqual({});
         expect(loadPreviewChoice(undefined, "s1-a")).toEqual({});
     });

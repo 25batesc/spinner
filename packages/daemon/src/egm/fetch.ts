@@ -1,5 +1,5 @@
-// Fetches EGM at the pin (docs/designs/egm-adoption.md, T2), the way `diff/fetch.ts` fetches
-// the diff viewer: a shallow clone of one commit into `<home>/egm/src`, a check of the
+// Fetches EGM at the pin (docs/designs/egm-adoption.md, T2): a shallow clone of one commit
+// into `<home>/egm/src`, a check of the
 // runtime files, the generated adapter under `<home>/egm/pi/agents`, and the marker
 // `<home>/egm/fetched.json` last. The fetch runs no install step and no code from the
 // checkout. A moved pin or a moved adapter version fetches again.

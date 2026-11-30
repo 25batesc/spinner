@@ -27,7 +27,6 @@ import type {
     SwarmState,
     ThinkingLevel,
 } from "./session.js";
-import type { DiffView } from "./diff.js";
 import type { GoldfishView } from "./egm.js";
 import type { SessionCost } from "./costs.js";
 import type { DatabaseMode, DatabaseServer, PreviewMode } from "./stack-spec.js";
@@ -207,10 +206,6 @@ export const ROUTES = {
     "GET /sessions/:dir/post": "PostResponse",
     /** Post the composed message. Body: PostRequest with `confirm: true`; 400 otherwise. */
     "POST /sessions/:dir/post": "JobResponse",
-    /** What `approve` would submit: head, diff stat and open threads per PR. */
-    "GET /sessions/:dir/approve": "ApproveResponse",
-    /** Submit the operator's approving review. Body: ApproveRequest with `confirm: true`. */
-    "POST /sessions/:dir/approve": "JobResponse",
     /** Enqueue every PR with its head, watch, rebase and re-enqueue on a pop-out. */
     "POST /sessions/:dir/land": "JobResponse",
     /** Start the next round: new branch from fresh base, facts cleared, mission history kept. */
@@ -299,20 +294,6 @@ export const ROUTES = {
     "GET /sessions/:dir/agents/:name/transcript": "AgentTranscriptResponse",
     /** The agent's past turns, the whole of its pi transcript file. The chat does not use it. */
     "GET /sessions/:dir/agents/:name/events": "AgentEventsResponse",
-    /**
-     * Start the diff viewer of one repo, or of every repo. Body: DiffRepoRequest. The job
-     * fetches the viewer's sources first when `diff.fetch` is not `ready`, then starts each
-     * viewer and waits for it to serve `GET /`. 404 for an unknown repo.
-     */
-    "POST /sessions/:dir/diff/start": "JobResponse",
-    /** Stop the diff viewer of one repo, or of every repo. Body: DiffRepoRequest. */
-    "POST /sessions/:dir/diff/stop": "SessionResponse",
-    /**
-     * Run `diffview comments <command>` in the agent's worktree, as the agent. Body:
-     * DiffCommentsRequest. 409 when `diffview` is not installed; 404 for an agent without a
-     * repo. The CLI's exit code comes back in the body, not as the HTTP status.
-     */
-    "POST /sessions/:dir/agents/:name/diff/comments": "DiffCommentsResponse",
     /** A service's last log lines: a host service's file or `docker logs`. Query: `lines` */
     "GET /sessions/:dir/stack/logs/:service": "StackLogsResponse",
     /** The machine's memory, cpu and load, and each up stack's share. */
@@ -662,11 +643,6 @@ export interface SessionView {
     /** True while the stack is up: the operator can test and tick `verify`. */
     can_verify: boolean;
     /**
-     * The diff viewers (s012). The daemon always sets it; optional so a fixture written
-     * before s012 still type-checks.
-     */
-    diff?: DiffView;
-    /**
      * What the session's agents have spent (s013), from their transcripts. The daemon always
      * sets it; optional so a fixture written before s013 still type-checks.
      */
@@ -765,8 +741,6 @@ export interface ChangeView {
     verified?: boolean;
     /** The Slack permalink of the change's review request, or null before `post`. */
     posted?: string | null;
-    /** True when the operator approved the head of every open pull request of the change. */
-    approved?: boolean;
     started: string | null;
     /** When every pull request was merged or closed; null while the change is open. */
     ended: string | null;
@@ -929,11 +903,9 @@ export type JobAction =
     | "review"
     | "reviews"
     | "post"
-    | "approve"
     | "land"
     | "reset"
     | "change"
-    | "diff"
     | "egm";
 
 export const JOB_ACTIONS: readonly JobAction[] = [
@@ -949,11 +921,9 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "review",
     "reviews",
     "post",
-    "approve",
     "land",
     "reset",
     "change",
-    "diff",
     "egm",
 ];
 
@@ -1203,39 +1173,6 @@ export interface PostRequest {
     confirm: true;
     /** Reviewer to tag, as a Slack user id or `@name`. */
     to?: string;
-}
-
-/** Lines changed by one PR, from `gh pr diff --stat`. */
-export interface DiffStat {
-    files: number;
-    additions: number;
-    deletions: number;
-}
-
-/** What the operator approves for one PR; `approvable` is false with a reason otherwise. */
-export interface ApprovePrView extends PrLink {
-    head: string;
-    diff: DiffStat;
-    open_threads: number;
-    /** True when the operator already approved this head, so a second review is refused. */
-    approved: boolean;
-    /** Null when `approve` may submit; else why not (open threads, author is you, done). */
-    blocked: string | null;
-}
-
-export interface ApproveView {
-    prs: ApprovePrView[];
-}
-
-export interface ApproveResponse {
-    approve: ApproveView;
-}
-
-export interface ApproveRequest {
-    /** The operator saw head, diff stat and open-thread count and said yes. */
-    confirm: true;
-    /** Repo key of one PR. Every approvable PR when absent. */
-    pr?: string;
 }
 
 export interface LandRequest {

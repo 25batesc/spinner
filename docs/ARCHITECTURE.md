@@ -60,7 +60,6 @@ The part that answers "what does each session need from me right now". It is a f
 **Actions**:
 
 - *Fixer*: an agent run with a fixed brief (`agents/fixer/BRIEF.md`, generated) and the `thread_*` tools, pointed at `threads/<repo>-<pr>.md`. Started by `spinner fix`, or automatically on new threads per `threads.autofix` (`all`: the agent answers, fixes and resolves human comments too; `bots`: humans handle humans; `off`). Threads the agent flags are surfaced in `needs_human`.
-- *Approve*: `spinner approve` submits your approving review on PRs whose rule includes you (for example bot-authored PRs you adopted), after showing the head SHA and diff stat. Explicit, never automatic.
 - *Re-queue loop*: on `queue: popped`, the daemon runs an agent (or plain `git rebase` when there is no conflict) to update the branch onto `base`, waits for green checks, re-enqueues with the new head, and logs it. Note that a rebase produces a new head, which invalidates your approval and the peer's; the loop re-requests approvals through `needs_human` rather than pretending the old ones carry over. If the rebase needs a decision, `needs_human` says so with the conflicting paths.
 - *Landed*: when every PR is merged, stage *merged*, notification. A merged change needs nothing; the session goes on with the next change.
 
@@ -102,7 +101,7 @@ spinner up|down|show|logs <session>           spinner agent prompt|steer|stop <s
 spinner pr <session>                            spinner msg <session> <to> "<text>"
 spinner fix <session> [--pr backend]            spinner board            # all sessions: stage, needs_human
 spinner verify <session> [-m "note"]            spinner threads <session> [--all]
-spinner post <session> [--to @name] [--yes]     spinner approve <session> [--pr backend]
+spinner post <session> [--to @name] [--yes]
 spinner land <session>                          spinner seed rebuild
 spinner reset|close <session>                   spinner open <session>   # opens the UI on that session
 ```
@@ -123,13 +122,11 @@ interface AgentHandle {
 }
 ```
 
-Two implementations share one spawn builder (`pi_spawn_options` in `harness.ts`): `cwd` = the agent's primary worktree, `--session-dir <session>/agents/<name>/pi`, `--session-id <name>`, `--extension <spinner-extension>`, `--skill <session>/skills` when that directory has content, and the model chosen for that tab (OpenRouter is just a provider setting in pi). `resume` is the same spawn: pi reopens the transcript with that id when it exists. `config.yaml` `agents.harness` names the one `POST /sessions/:dir/agents` uses; `session.yaml` records the choice per agent under `agents.<name>.harness`.
+One implementation, `PiRpcHarness` (`harness.ts`, `pi-rpc.ts`). Its spawn builder (`pi_spawn_options`) sets: `cwd` = the agent's primary worktree, `--session-dir <session>/agents/<name>/pi`, `--session-id <name>`, `--extension <spinner-extension>`, `--skill <session>/skills` when that directory has content, and the model chosen for that tab (OpenRouter is just a provider setting in pi). `resume` is the same spawn: pi reopens the transcript with that id when it exists. `config.yaml` `agents.harness` names the one `POST /sessions/:dir/agents` uses; `session.yaml` records the choice per agent under `agents.<name>.harness`.
 
-**`PiTtyHarness`** (`tty-harness.ts`, the default since s009). pi runs interactively, in a pseudo-terminal from `node-pty`, with `SPINNER_HARNESS=tty` and `TERM=xterm-256color`. The agent tab renders that terminal with xterm.js over one WebSocket, `GET /sessions/:dir/agents/:name/tty` ([DAEMON_API.md](DAEMON_API.md#tty-websocket)). Binary frames carry the pty's bytes both ways and one text frame carries a resize. The daemon replays a 64 KiB scrollback on attach. Up to 8 clients (a browser tab and the desktop window) share one pty. The daemon never types into the pty for the operator. `prompt`, `steer` and `abort` go through the Spinner extension inside pi: the extension long-polls `GET .../commands`, turns each command into `pi.sendUserMessage` (plain, `deliverAs: "followUp"` when busy, `deliverAs: "steer"` for a steer) or `ctx.abort()`, and acks on its next poll; the route resolves with that disposition. A failed stack job sends one `notify` command the same way. The extension delivers it as a custom message that starts a turn or steers the running one. The extension posts `agent_start`, `agent_end`, `agent_settled`, `turn_end` and `tool_execution_*` to `POST .../events`, so the manager's fold, the bus and the board run unchanged. `spawn` resolves on the extension's `hello`, or 3 s after the pty started. The grace exists because pi can wait on a startup notice the operator answers in the tab.
+Each agent is a `pi --mode rpc` child in its own process session. The daemon does the JSONL framing and ID correlation itself rather than through pi's `RpcClient`, which would pull the pi package into the daemon. It keeps each agent's chat as a bounded transcript (`transcript-log.ts`: 2,000 events, 4 MiB) and serves it at `GET /sessions/:dir/agents/:name/transcript`; the chat folds that with the live `agent.event`s. A message goes in as one `prompt` with `streamingBehavior: "steer"`, so it starts a turn of an idle agent and enters the turn of a busy one. A dialog from pi or an extension blocks pi until `POST .../answer`. A message sent during a compaction is held and delivered after it.
 
-A daemon restart: the pty master dies with the daemon and pi gets SIGHUP, so no pty survives. On start the manager (`adopt_all`) reads `agents.<name>.{pid,started}` for every agent that is not `exited`, stops a pi whose identity still matches, and resumes each `tty` agent on its transcript. The scrollback starts empty; pi redraws the transcript. An `rpc` agent is marked `exited` and resumes from the tab.
-
-**`PiRpcHarness`** (`harness.ts`, `pi-rpc.ts`): the headless path, kept for tests and `agents.harness: rpc`. Each agent is a `pi --mode rpc` child; the daemon does the JSONL framing and ID correlation itself rather than through pi's `RpcClient`, which would pull the pi package into the daemon.
+A daemon restart ends the pis, because each hangs on the daemon's pipes. On start the manager (`adopt_all`) reads `agents.<name>.{pid,started}` for every agent that is not `exited`, stops a pi whose identity still matches, and resumes each agent on its transcript. A record that names the removed `tty` harness is rewritten to `rpc`.
 
 The process runs with your normal pi agent directory (`~/.pi/agent`), so your skills, extensions, prompt templates, MCP servers, credentials and user-level `AGENTS.md` all apply, exactly as in your terminal. `PI_CODING_AGENT_DIR` can point a session at a different agent directory when you want isolation.
 
@@ -164,32 +161,15 @@ and sends it the paste as its first message. The lead runs in role `lead` with t
 (`store/brief-template.ts`, kind `lead`). It owns the mission: `session_title`,
 `mission_goal`, `mission_done_when` and `mission_plan` write the title, Goal, Done when and
 the Plan through the section route; `agent_add` and `agent_steer` run the other agents;
-`adopt` brings a PR in later. The bash guard that keeps the operator agent from pushing,
-posting, approving, landing, resetting and closing applies to the lead.
+`adopt` brings a PR in later. A bash guard keeps the lead from posting to Slack, landing,
+resetting and closing; those stay the operator's.
 
 The mission format carries ids and times since s014: `- [ ] 3. text (owner)` and
 `- [x] 3. text (owner, 14:02)`. `pipeline/mission-sections.ts` reads and writes both forms
 and the older ones. `GET /sessions/:dir/mission/view` derives the structured mission on each
 read, and `mission.changed` carries it, so the UI's workspace renders the file without
 parsing markdown. The file stays the source of truth; the workspace writes through the
-section route's `item` mode. The operator agent below stays, off by default.
-
-The e2e `packages/daemon/e2e/chat-first.ts` runs the real pi on a scratch daemon with the
-sandbox repository cloned into the scratch. One sentence and one PR URL go in. The lead
-writes a Goal and three Plan items within two minutes, and ticks one after a steer.
-
-### The operator agent (packages/daemon/src/agents/operator.ts)
-
-One agent per home, outside every session. It runs Spinner for the operator the way a parent chat did before s013. It turns a request into a session, a mission and briefs. It starts the agents, relays what they ask, and reports. It is a tty pi like a session agent. `OperatorHost` hosts it over the same `PiTtyHarness.spawn_pty` and extension channel. The differences:
-
-- Its files live under `<home>/operator/`: the transcript in `pi/` (`--session-dir <home>/operator/pi --session-id operator`), `BRIEF.md`, and `process.json`. The last holds the pid and start time, so a restart can stop a pi that outlived a crashed daemon. Its cwd is the home. It has no worktree and no stack. It reads and writes sessions only through the daemon.
-- The daemon starts it after `adopt_all` when `settings.operator.enabled` is true (off by default since s014). On restart it resumes on the same transcript. `POST /operator/stop` and `POST /operator/start` stop and resume it. `SPINNER_OPERATOR=off` keeps it off for a headless run. Its model is `settings.operator.model`, else `settings.default_model`, else the daemon's default.
-- `store/operator-brief.ts` writes `BRIEF.md` once, when absent, so the operator can edit it. The brief says what Spinner is and how a session is shaped. It says how a request becomes a mission and briefs. It says that the agent starts agents without asking. It says that the agent never pushes, posts, approves, lands, resets or closes without the operator's word.
-- The extension in role `operator` registers `session_new`, `session_adopt`, `session_attach`, `session_list`, `session_show`, `mission_write`, `brief_write`, `agent_add`, `agent_steer` and `inbox_send`. It keeps `stack` and `pr`, which take a `session` argument in this role. Each tool is one daemon call with the body the UI sends, so the daemon's validation and Log apply. A tool that starts a job waits for it. A `bash` call that runs `spinner pr|post|approve|land|reset|close`, `git push` or `gh pr create|merge|review` is blocked. The message says the operator must do it.
-- The host subscribes on the bus and turns five events into notices through the channel's `notify`. The events are `needs_human` set (a `session.updated` where it goes from null to text), `agent.settled`, `agent.exited`, `job.finished` with `ok: false`, and an `inbox.message` to `operator`. Notices are batched for one second, one line per event. Each line starts with the session directory. The queue holds 100 lines. Past that the oldest go, and the notice says how many. Lines wait while the agent is stopped.
-- `GET /operator` and `operator.updated` carry the view: `process`, `ready`, `pid`, `model`, `waiting_on`, `last_notice`, `notices_pending`. The UI's operator tab renders it over the pty at `GET /operator/tty`.
-
-The e2e `packages/daemon/e2e/operator.ts` runs the real pi on a scratch daemon. The request is "start a session for the sample stack named Refund flow with one agent `backend` that adds a health endpoint". The result is a session on a scratch copy of the sample project, a mission with a Goal and Plan items, a brief, and a running `backend`. The agent's `agent.settled` reaches the operator agent as a notice.
+section route's `item` mode.
 
 ### Reviews (packages/daemon/src/pipeline/reviews.ts, agents/swarm.ts, agents/review-lead.ts)
 
@@ -204,10 +184,7 @@ the failing names, the decision, the thread count, the swarm, and since s016 `br
 `draft` and `posted_url`), and `review.updated` follows each change.
 
 The review process (s016) is the operator's `pr-review` skill, end to end, with the daemon
-in the loop. The paste starts two kinds of agent in the PR worktree, as one job. Both run
-headless on the rpc harness: an interactive pi's startup screen (skill conflicts, the update
-banner, "press any key") ate the first message in real use and left three terminals at an
-empty prompt. A headless agent has no pty and no terminal tab (`/tty` answers 409); its only
+in the loop. The paste starts two kinds of agent in the PR worktree, as one job. Their
 outputs are the briefing, the verdict files and the draft:
 
 - The agent `lead` (model `settings.default_model`), with the skill as its brief
@@ -216,7 +193,7 @@ outputs are the briefing, the verdict files and the draft:
   where it posts after the user's yes, the lead writes a draft and the operator posts). The
   lead reads the PR and writes the briefing with `review_briefing` while the reviewers read,
   then waits.
-- The swarm: one tty agent per model of `settings.review.models`, named
+- The swarm: one agent per model of `settings.review.models`, named
   `review-<model-slug>`, with the operator's `reviewer` role as its brief word for word, the
   rulebook (`engineer-conventions`, `backend-conventions`, `principles`) named by path next
   to `settings.review.skill`, and the role's two skills through `--skill`. A reviewer reads
@@ -230,11 +207,9 @@ daemon saves that text as `artifacts/reviews/<model-slug>.md` and stops the pi, 
 frees and the next queued reviewer starts. `failed` is a start that failed or an exit
 without one; the record carries the reason (the start error, else the last assistant text,
 else the exit code, truncated to 300 characters) and the chip shows it as
-`SwarmMember.error`, because there is no terminal to read. When no reviewer is `queued` or
+`SwarmMember.error`. When no reviewer is `queued` or
 `reading` any more, the lead gets the verdicts notice, with the files by absolute path and
-the lead-judgment rules: a tty lead through the extension channel (`notify`), a headless
-lead as a prompt when idle and a steer while it runs; a lead that is not running gets it
-with its next prompt. The lead reconciles and writes the
+the lead-judgment rules; a lead that is not running gets it with its next prompt. The lead reconciles and writes the
 one review with `review_draft`.
 
 The draft (`pipeline/review-draft.ts`) is validated before it is written: `event` is
@@ -256,7 +231,7 @@ for it, on the operator's paste); an ordinary session's PR must be on its projec
 api` writes, so the lead cannot post by hand.
 
 `review` on an ordinary session with an open PR runs the same headless swarm (`POST
-/sessions/:dir/review`); its lead is the session's own `lead`, which stays tty and gets the
+/sessions/:dir/review`); its lead is the session's own `lead`, which gets the
 same notice. On a review session the route runs a second round. `review-blast` is no longer
 called. The view sums the review up for the card: `review.state` is `drafted` while a draft
 exists, else `reviewing` while a reviewer is `queued` or `reading` or the lead runs a turn,
@@ -282,36 +257,6 @@ The operator asked how much each session costs the machine. A sampler runs every
 
 The view carries the last sample as `stack.usage` and `services[].usage`. `GET /usage` and the `usage` event carry the machine line (total and available memory, cpu count, load) and every up stack with its services. The UI shows the stack line on each session card, the machine line in the context bar, and six columns in the `services` view. The reason for one sampler over per-request probes: `docker stats` takes about a second, and every open window would otherwise run it. [DAEMON_API.md](DAEMON_API.md#resource-usage) has the fields.
 
-### The diff tab (packages/daemon/src/diff)
-
-The operator wants to see what a session changed without a terminal or GitHub. The daemon
-runs one `diffview` per repo of a session, in that repo's worktree, as a Spinner-managed host
-process (MISSION.md s012). `diffview` is a local viewer for stacked branches with comments
-on lines. It is not a package dependency: its `package.json` names its comment library as
-`file:../peanut`, and the library ships TypeScript that Node refuses to run from under
-`node_modules`. So the first `POST /sessions/:dir/diff/start` clones both repositories at
-the commits in `pins.ts`, side by side under `<home>/diffview/src/`, and runs `npm install`
-there, as a job with a log, bounded at 5 minutes. The tab is off until that fetch succeeds,
-and `spinner doctor` says so. `<home>/diffview/` is also `DIFFVIEW_HOME`, the comment store.
-
-`viewer.ts` starts a viewer detached on a port from the top of the session's host half,
-waits on the viewer's own registry file for the port it took, records it under `session.yaml`
-`diff.repos.<repo>`, and stops it by pid identity like a host service. `actions.down` and
-`actions.close` stop the viewers before the stack, so the CLI path works without the daemon.
-`manager.ts` owns the fetch state, the starts in flight and `SessionView.diff`. Viewers start
-on the first click of the UI's `diff` tab, not with `up`, and outlive the daemon; a restart
-reattaches them.
-
-`watcher.ts` parks `diffview comments wait` per viewer in 30 s rounds. A new thread waiting
-on the agent becomes one `notify` to the session's tty agents, at most 2 per second. Each
-round records the unresolved threads under `diff.threads`; the tracker reads the ones
-waiting on the operator as `PipelineFacts.diff_waiting`, and `derive_stage` makes the oldest
-one `needs_human` when the pipeline has nothing for the operator. The worker role's
-`diff_comments` and `diff_reply` tools call `POST /sessions/:dir/agents/:name/diff/comments`;
-the daemon runs the CLI in the agent's worktree, signed as the agent, and hands back its
-output. The reason for routing the CLI through the daemon: the extension holds no state and
-does not know where the viewer is. [DAEMON_API.md](DAEMON_API.md#the-diff-tab) has the shapes.
-
 ### EGM skills
 
 Elephant-Goldfish Model by Google, Apache-2.0. Spinner runs its skills from a pinned copy. Not an officially supported Google product. Source: https://github.com/google/elephant-goldfish-model.
@@ -320,7 +265,7 @@ The skills are tools: `/skill:egm-brainstorm`, `egm-draft`, `egm-review`, `egm-r
 
 Until 2026-11-23 Spinner also ran EGM as a lifecycle: a design track with derived stages, gates, an approval that seeded the Plan, a tab for each step, and a plans library. The operator found it too slow and too costly, and it grew the scope of every project. That code is removed: the design tracker, the gates, the approval, the plans library, the `design_doc` and `ask_question` tools, and the UI of each. [designs/egm-adoption.md](designs/egm-adoption.md) and [designs/session-workspace.md](designs/session-workspace.md) describe what was built and are kept as history.
 
-The daemon fetches EGM like the diff viewer: a shallow clone of one commit, with no install step and no code run from the checkout. The pin is `EGM_PIN` in `packages/daemon/src/egm/pins.ts`. A moved pin, or a moved `EGM_ADAPTER_VERSION`, fetches again. A lead start fetches it when pi-subagents is installed, and `POST /egm/fetch` refetches it on request.
+The daemon fetches EGM as a shallow clone of one commit, with no install step and no code run from the checkout. The pin is `EGM_PIN` in `packages/daemon/src/egm/pins.ts`. A moved pin, or a moved `EGM_ADAPTER_VERSION`, fetches again. A lead start fetches it when pi-subagents is installed, and `POST /egm/fetch` refetches it on request.
 
 ```text
 ~/.spinner/egm/
@@ -470,7 +415,6 @@ stack.state      (per service: starting | healthy | unhealthy | stopped) | stack
 mission.changed  (section diff, author) | inbox.message
 usage            (machine, every up stack and its services; once per sample)
 settings         (the whole settings document, after a PUT)
-operator.updated (the operator agent's view: process, ready, waiting_on, last notice)
 review.updated   (the review facts: checks, failing, decision, threads, the swarm)
 ```
 
@@ -486,9 +430,9 @@ review.updated   (the review facts: checks, failing, decision, threads, the swar
 - Files, no database. A SQLite index is allowed later only as a rebuildable cache.
 - The core (sessions, worktrees, stacks, agents, mission, previews) is generic. The pipeline tracker is configuration with plain-GitHub defaults. Private config lives in `~/.spinner/` or `local/`, never in the repo.
 - Your harness configuration is inherited: pi runs with your agent directory, so your skills, extensions and `AGENTS.md` apply.
-- `spinner verify` and `spinner approve` are explicit operator gates; verify is cleared by any new push, approvals are re-requested after a rebase.
+- `spinner verify` is an explicit operator gate, cleared by any new push. `spinner approve` was removed on 2026-11-30: no session used it, and GitHub refuses an author's own approval.
 - No stage waits for a bot re-review; new bot threads re-enter *fixing* whenever they appear.
-- pi in a pseudo-terminal per agent, rendered in the tab; the RPC subprocess stays for headless runs. The adapter interface is kept narrow so another harness can be added.
+- One `pi --mode rpc` subprocess per agent; the daemon holds the transcript and the tab is a chat (2026-11-23; the pseudo-terminal harness was removed). The adapter interface is kept narrow so another harness can be added.
 - The daemon's configuration and the operator's preferences are two files; the app edits only the second.
 - Resource usage is sampled by the daemon, kept in memory, and pushed on the bus; nothing is written to the session.
 - Hostname-per-service-per-session behind one Traefik, no host ports per service.
