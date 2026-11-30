@@ -1,14 +1,16 @@
 // The Agents view's rows (docs/designs/talk-change-ship.md, R9): one row per agent with its
 // role, state, current action, model, context and cost; finished agents folded per group.
-// The order is fixed by role and record, never by state, so a row does not jump when its
-// agent settles; a finished row only moves into its group's fold. `AgentRows.tsx` draws it.
+// The lead is first. After it the agents at work come before the queued ones and those
+// before the idle ones (the operator's ask of 2026-11-30: the active ones on top); within a
+// state the record's order holds. A finished row moves into its group's fold.
+// `AgentRows.tsx` draws it.
 import {
     role_of_agent, type AgentSpec, type GoldfishState, type GoldfishView, type RosterRow,
     type SessionView,
 } from "@spinner/protocol";
 
 import {
-    agentState, contextLabel, contextTitle, contextTone, type ContextTone,
+    agentLabel, agentState, contextLabel, contextTitle, contextTone, type ContextTone,
 } from "./agent-view.ts";
 import { toolSummary } from "./chat.ts";
 import { chipLabel } from "./goldfish.ts";
@@ -59,6 +61,50 @@ const FINISHED: readonly RowState[] = ["stopped", "done", "failed"];
 const ROLE_RANK: Record<RowRole, number> = {
     lead: 0, worker: 1, goldfish: 2,
 };
+/** Who shows first among the rows that are not finished: at work, then waiting, then idle. */
+const STATE_RANK: Record<RowState, number> = {
+    working: 0, queued: 1, idle: 2, stopped: 3, done: 3, failed: 3,
+};
+
+/** The lead first, then by activity. `sort` is stable: equal rows keep the record's order. */
+function byActivity(a: AgentRow, b: AgentRow): number {
+    return ROLE_RANK[a.role] - ROLE_RANK[b.role] || STATE_RANK[a.state] - STATE_RANK[b.state];
+}
+
+/** What an agent's round mark shows: its initials and a hue of its own. */
+export interface Avatar {
+    /** One or two characters: `R` for Remy, `b2` for `bot2`, `ZO` for `zoom_out`. */
+    initials: string;
+    /** 0 to 359, the same for the same name on every render. */
+    hue: number;
+}
+
+/** The lead's hue is the app's accent, so Remy reads as the app's own voice. */
+export const LEAD_HUE = 222;
+
+/**
+ * The avatar of an agent by its name: the first letter and a trailing number (`bot2` is
+ * `b2`), or the first letters of two words (`zoom_out` is `ZO`). The hue is a hash of the
+ * name, so two agents rarely share a colour and an agent never changes its own.
+ */
+export function avatarOf(name: string, role: RowRole): Avatar {
+    const shown = role === "lead" ? agentLabel(name) : name;
+    const words = shown.split(/[^A-Za-z0-9]+/).filter((word) => word.length > 0);
+    const first = words[0] ?? "?";
+    const digits = /\d+$/.exec(first)?.[0] ?? "";
+    let initials = first.charAt(0) + digits.slice(0, 1);
+    if (words.length > 1 && digits === "") {
+        initials = (first.charAt(0) + (words[1] ?? "").charAt(0)).toUpperCase();
+    }
+    if (role === "lead") {
+        return { initials: initials.toUpperCase(), hue: LEAD_HUE };
+    }
+    let hash = 0;
+    for (const char of name) {
+        hash = (hash * 31 + char.charCodeAt(0)) % 360;
+    }
+    return { initials, hue: hash };
+}
 
 type ToolEntry = Extract<Entry, { kind: "tool" }>;
 
@@ -220,7 +266,7 @@ function group(id: RowGroupId, label: string, rows: AgentRow[]): RowGroup {
 
 /**
  * The groups of the Agents view, empty ones left out: the session agents (the lead, then
- * the workers in `session.yaml` order) and the lead's subagents.
+ * the workers, the ones at work first) and the lead's subagents (the same order).
  */
 export function agentRows(
     view: SessionView,
@@ -234,8 +280,8 @@ export function agentRows(
     const entries = Object.entries(agents);
     const session = entries
         .map(([name, spec]) => row(name, spec, sessionRole(name), hostedState(spec, hosted(name))))
-        .sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role]);
-    const fish = fishOrder(view.subagents ?? []).map(fishRow);
+        .sort(byActivity);
+    const fish = fishOrder(view.subagents ?? []).map(fishRow).sort(byActivity);
     return [
         group("session", "Session agents", session),
         group("goldfish", "Subagents", fish),

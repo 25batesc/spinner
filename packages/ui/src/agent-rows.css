@@ -1,108 +1,232 @@
-/* The Agents view's list (`AgentRows.tsx`, R9): one dense line per agent in fixed columns
-   (dot, name, role, current action, model, context, cost), the row's buttons at the right,
-   a quiet heading per group, the fold line, and `+ add agent` at the end. A finished row is
-   dimmed; the selected row takes the accent tint the chips had. */
-.ar {
-    display: flex; flex-direction: column; gap: var(--space-1); flex: none;
-    container-type: inline-size; container-name: ar;
+/* The Agents view as profiles (`AgentRows.tsx`): a roster of every agent at the left, and at
+   the right a card in the colour of the agent in focus that wraps its chat. `--agent-hue` is
+   set per agent from its name (`avatarOf`). */
+
+/* The view fills what the pane has left; the roster and the card each scroll on their own. */
+.agents-view {
+    display: flex; flex: 1 1 0; min-height: 0; min-width: 0;
+    container-type: inline-size; container-name: agents;
 }
-.ar-heading {
-    margin: var(--space-1) 0 0; font-size: var(--text-meta); font-weight: 600;
+.agents-view[hidden] { display: none; }
+.profiles {
+    display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-2);
+    flex: 1 1 0; min-height: 0; min-width: 0;
+}
+
+/* The avatar: initials on the agent's colour, and a dot at its corner for the state: green
+   and pulsing at work, a ring idle, amber queued, grey stopped or done, red failed. */
+.av {
+    position: relative; flex: none; display: inline-flex; align-items: center;
+    justify-content: center; border-radius: 50%; font-weight: 600; line-height: 1;
+    /* Mixed with the theme's own surface and text, so one rule serves every theme. */
+    --agent-colour: hsl(var(--agent-hue) 65% 52%);
+    color: color-mix(in srgb, var(--agent-colour) 55%, var(--text));
+    background: color-mix(in srgb, var(--agent-colour) 26%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--agent-colour) 55%, var(--surface));
+}
+.av-small { width: 22px; height: 22px; font-size: 9px; }
+.av-medium { width: 30px; height: 30px; font-size: 11px; }
+.av-large { width: 38px; height: 38px; font-size: 14px; }
+.av-dot {
+    position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%;
+    box-sizing: border-box; background: var(--surface); border: 2px solid var(--muted);
+    box-shadow: 0 0 0 2px var(--surface);
+}
+.av-small .av-dot { width: 7px; height: 7px; right: -1px; bottom: -1px; }
+.av[data-state="working"] .av-dot {
+    background: var(--ok); border-color: var(--ok);
+    animation: rv-pulse 1.2s ease-in-out infinite;
+}
+.av[data-state="queued"] .av-dot { border-color: var(--warn); }
+.av[data-state="done"] .av-dot { border-color: var(--ok); }
+.av[data-state="failed"] .av-dot { background: var(--fail); border-color: var(--fail); }
+.av[data-state="stopped"] .av-dot { border-style: dotted; }
+
+/* The roster: groups of profile lines. A line is the avatar, the name over what the agent
+   does, and at the right its context when it is filling up and its cost. */
+.rs {
+    display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; min-width: 0;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding: var(--space-1) var(--space-1) var(--space-2) 0;
+}
+.rs-group { display: flex; flex-direction: column; gap: 2px; }
+.rs-heading {
+    display: flex; align-items: baseline; gap: var(--space-1); margin: 0 0 2px;
+    padding: 0 var(--space-2); font-size: var(--text-meta); font-weight: 600;
     color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
 }
-.ar-rows { margin: 0; padding: 0; list-style: none; }
-.ar-row {
-    display: flex; align-items: center; gap: var(--space-1); min-height: 26px;
-    border-radius: var(--radius-box);
+.rs-count { font-weight: 400; font-variant-numeric: tabular-nums; }
+.rs-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.rs-line {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    column-gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border: 0;
+    border-left: 3px solid transparent; border-radius: var(--radius-box); background: none;
+    color: var(--text); font: inherit; text-align: left; cursor: pointer;
 }
-.ar-row:hover { background: var(--fill); }
-.ar-row.ar-selected { background: var(--accent-tint); }
-.ar-row[data-state="stopped"], .ar-row[data-state="done"], .ar-row[data-state="failed"] {
+.rs-line:hover { background: var(--fill-soft); }
+.rs-line.rs-selected {
+    /* Mixed with the surface, so the current profile reads in both themes. */
+    background: color-mix(in srgb, hsl(var(--agent-hue) 62% 50%) 20%, var(--surface));
+    border-left-color: hsl(var(--agent-hue) 62% 52%);
+}
+.rs-line[data-state="stopped"], .rs-line[data-state="done"], .rs-line[data-state="failed"] {
     opacity: 0.7;
 }
-.ar-pick {
-    display: grid; align-items: center; flex: 1; min-width: 0; gap: var(--space-2);
-    grid-template-columns: 8px minmax(8ch, 14ch) 16ch minmax(0, 1fr) 10ch 6ch 6ch;
-    padding: 2px var(--space-1); border: 0; background: transparent; color: var(--text);
-    font: inherit; font-size: var(--text-dense); text-align: left; cursor: pointer;
+.rs-line.rs-selected { opacity: 1; }
+.rs-text { display: flex; flex-direction: column; min-width: 0; }
+.rs-name {
+    font-size: var(--text-dense); font-weight: 600; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
 }
-.ar-pick > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ar-selected .ar-name { font-weight: 600; }
-.ar-name { font-weight: 500; }
-.ar-role, .ar-model { font-size: var(--text-meta); }
-.ar-context, .ar-cost { font-variant-numeric: tabular-nums; text-align: right; }
-.ar-context.pill { justify-self: end; padding: 0 6px; }
-/* The dot: green in a turn, a hollow ring idle or queued, a dotted ring stopped, a green
-   ring done, red failed. A working dot pulses, as the review and Goldfish chips did. */
-.ar-dot.ar-dot-working { background: var(--ok); border-color: var(--ok); }
-.ar-dot.ar-dot-working { animation: rv-pulse 1.2s ease-in-out infinite; }
-.ar-dot.ar-dot-stopped { border-style: dotted; }
-.ar-dot.ar-dot-done { border-color: var(--ok); }
-.ar-dot.ar-dot-failed { background: var(--fail); border-color: var(--fail); }
-.ar-row[data-state="failed"] .ar-name { color: var(--fail); }
-/* A fixed width, so the columns line up whatever buttons a row has. */
-.ar-actions { display: inline-flex; justify-content: flex-end; gap: 2px; flex: none; width: 180px; }
-.ar-action {
-    height: 20px; padding: 0 8px; border: 0; border-radius: 999px; background: transparent;
+.rs-line[data-state="failed"] .rs-name { color: var(--fail); }
+.rs-doing {
+    font-size: var(--text-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.rs-line[data-state="working"] .rs-doing { color: var(--text); }
+.rs-meta {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+    font-size: var(--text-meta); font-variant-numeric: tabular-nums;
+}
+.rs-context.pill { padding: 0 5px; font-size: 10px; }
+[data-group="goldfish"] .rs-line { padding: 3px var(--space-2); }
+[data-group="goldfish"] .rs-name { font-weight: 500; }
+.rs-fold, .rs-add {
+    display: flex; align-items: center; gap: var(--space-1); width: 100%; height: 26px;
+    padding: 0 var(--space-2); border: 0; border-radius: var(--radius-box); background: none;
+    color: var(--muted); font: inherit; font-size: var(--text-meta); cursor: pointer;
+    text-align: left;
+}
+/* The fold sits under the agents still in play, so a hairline marks where the list ends. */
+.rs-lines > li:has(> .rs-fold) {
+    margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line-soft);
+}
+.rs-fold-mark, .rs-add-mark { width: 30px; flex: none; text-align: center; font-size: 14px; }
+.rs-fold:hover, .rs-add:hover { color: var(--text); background: var(--fill-soft); }
+.rs-add {
+    margin-top: 4px; border: 1px dashed var(--line-soft);
+}
+.rs-add:hover { border-color: var(--border); }
+.rs-add.rs-add-on {
+    color: var(--accent); background: var(--accent-tint); border-style: solid;
+    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* The card that wraps the chat: a border and a head band in the agent's colour. The
+   mixes use the theme's surface and border, so the wrap stays readable in light and dark. */
+.profile {
+    --agent-colour: hsl(var(--agent-hue) 62% 50%);
+    display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    border: 1px solid color-mix(in srgb, var(--agent-colour) 55%, var(--border));
+    border-radius: 10px; background: var(--surface); overflow: hidden;
+}
+.profile[data-empty="true"] { border-color: var(--border); }
+/* The body does not scroll. The chat scrolls its own messages and keeps the box at the
+   bottom; the context, the transcript and the add form scroll themselves. A padding on
+   this box used to add a second scrollbar beside the chat's. */
+.profile-body {
+    flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
+}
+.profile-body > .agent-chat { min-height: 0; padding-bottom: var(--space-2); }
+.profile-body > .context, .profile-body > .gf-transcript {
+    flex: 1 1 0; min-height: 0; overflow: auto; box-sizing: border-box;
+    padding: var(--space-3);
+}
+.gf-transcript .agent-status { margin: 0 0 var(--space-2); }
+/* The form's own heading repeats the head's "New agent", and its card sat inside this one. */
+.profile-body > .add-agent.compose-form {
+    flex: 1 1 0; min-height: 0; overflow: auto; max-width: 520px;
+    margin: var(--space-3); padding: 0; border: 0; background: none;
+}
+/* `.field` grows in a column. Here that stretched the gaps and pinned the buttons to the
+   bottom of the card. The form should read top to bottom, and scroll if it is taller. */
+.profile-body > .add-agent.compose-form > .field { flex: none; }
+.profile-body .add-agent > h3 { display: none; }
+.pf-head {
+    flex: none; display: grid; align-items: center; column-gap: var(--space-3);
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: var(--space-2) var(--space-3) 0;
+    background: linear-gradient(
+        color-mix(in srgb, var(--agent-colour) 22%, var(--surface)),
+        color-mix(in srgb, var(--agent-colour) 7%, var(--surface))
+    );
+    border-bottom: 1px solid color-mix(in srgb, var(--agent-colour) 36%, var(--border));
+}
+.pf-head-empty {
+    display: flex; padding: var(--space-3); background: none;
+    border-bottom: 1px solid var(--line-soft);
+}
+.pf-who { min-width: 0; padding: 2px 0; }
+.pf-title {
+    display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; overflow: hidden;
+}
+.pf-name {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 15px; font-weight: 600;
+}
+.pf-role, .pf-state { flex: none; }
+.pf-role {
+    font-size: var(--text-meta); text-transform: uppercase; letter-spacing: 0.04em;
+    color: color-mix(in srgb, hsl(var(--agent-hue) 65% 52%) 60%, var(--text));
+}
+.pf-state { font-size: var(--text-meta); color: var(--muted); }
+.pf-state[data-state="working"] { color: var(--ok); }
+.pf-state[data-state="failed"] { color: var(--fail); }
+.pf-doing {
+    font-size: var(--text-dense); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pf-facts {
+    display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-dense);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.pf-model { font-size: var(--text-meta); }
+.pf-context.pill { padding: 0 6px; }
+.pf-actions:empty { display: none; }
+.pf-actions:not(:empty) {
+    display: inline-flex; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-2);
+    border-left: 1px solid color-mix(in srgb, var(--agent-colour) 30%, var(--border));
+}
+.pf-action {
+    height: 22px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent;
     color: var(--muted); font: inherit; font-size: 11px; line-height: 1; cursor: pointer;
 }
-.ar-action:hover:not(:disabled) { color: var(--accent); background: var(--accent-tint); }
-.ar-action:disabled { opacity: 0.5; cursor: default; }
-.ar-action.ar-resume { background: var(--warn-tint); color: var(--warn); font-weight: 600; }
-.ar-action.ar-stop:hover:not(:disabled) { color: var(--fail); background: var(--fail-fill); }
-.ar-action.ar-confirm { background: var(--fail-tint); color: var(--fail); font-weight: 600; }
-.ar-fold-line, .ar-add {
-    align-self: flex-start; height: 22px; padding: 0 var(--space-1); border: 0;
-    border-radius: var(--radius-box); background: transparent; color: var(--muted); font: inherit;
-    font-size: var(--text-meta); cursor: pointer;
+.pf-action:hover:not(:disabled) { color: var(--accent); background: var(--accent-tint); }
+.pf-action:disabled { opacity: 0.5; cursor: default; }
+.pf-action.pf-resume { background: var(--warn-tint); color: var(--warn); font-weight: 600; }
+.pf-action.pf-stop:hover:not(:disabled) { color: var(--fail); background: var(--fail-fill); }
+.pf-action.pf-confirm { background: var(--fail-tint); color: var(--fail); font-weight: 600; }
+/* The agent's own tabs sit on the band's bottom edge, in line with the name, in its colour. */
+.pf-tabs {
+    grid-column: 1 / -1; margin-top: var(--space-1);
+    padding-left: calc(38px + var(--space-3));
 }
-.ar-fold-line:hover, .ar-add:hover { color: var(--text); background: var(--fill); }
-.ar-add.ar-add-on { color: var(--accent); background: var(--accent-tint); }
+.pf-tabs .tabs { border-bottom: 0; }
+.pf-tabs .tab.tab-selected {
+    border-bottom-color: var(--agent-colour); color: var(--text);
+}
 
-/* A narrow pane keeps the current action readable: the role goes first, then the model; the
-   name's tooltip carries the role. */
-@container ar (width < 820px) {
-    .ar-role { display: none; }
-    .ar-pick { grid-template-columns: 8px minmax(8ch, 14ch) minmax(0, 1fr) 10ch 6ch 6ch; }
+/* A narrow pane keeps the chat wide: the roster becomes a strip of avatars, the name in the
+   tooltip; the head drops the model, then the cost. */
+@container agents (width < 760px) {
+    .profiles { grid-template-columns: 46px minmax(0, 1fr); }
+    .rs-text, .rs-meta, .rs-heading-text, .rs-fold-text, .rs-add-text { display: none; }
+    .rs-heading { justify-content: center; padding: 0; }
+    .rs-line { grid-template-columns: auto; justify-content: center; padding: 5px 0; }
+    .rs-fold, .rs-add { justify-content: center; padding: 0; }
+    .rs-fold-mark, .rs-add-mark { width: auto; }
+    .pf-model { display: none; }
 }
-@container ar (width < 560px) {
-    .ar-model { display: none; }
-    .ar-pick { grid-template-columns: 8px minmax(6ch, 12ch) minmax(0, 1fr) 6ch 6ch; }
+@container agents (width < 560px) {
+    .pf-cost { display: none; }
+    .pf-head { column-gap: var(--space-2); padding: var(--space-2) var(--space-2) 0; }
 }
-/* A pane this narrow puts the row's buttons on a line of their own. */
-@container ar (width < 460px) {
-    .ar-row { flex-wrap: wrap; }
-    .ar-pick {
-        flex-basis: 100%; grid-template-columns: 8px minmax(4ch, 10ch) minmax(0, 1fr) 5ch 6ch;
+/* The agents pane's minimum is 280 px. One row cannot hold the name and the buttons, so the
+   facts drop under the name instead of running out of the card. */
+@container agents (width < 400px) {
+    .pf-facts {
+        grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; flex-wrap: wrap;
+        white-space: normal; padding: 2px 0 4px calc(38px + var(--space-2));
     }
-    .ar-actions { width: auto; margin-left: auto; }
-    .ar-actions:empty { display: none; }
+    .pf-tabs { grid-row: 3; padding-left: calc(38px + var(--space-2)); }
+    /* The rule's border is a separator on one line. Wrapped, it is a stray tick. */
+    .pf-actions:not(:empty) { margin-left: 0; padding-left: 0; border-left: 0; }
 }
-
-/* The head: the agent in focus as one line, the list dropped down from it over the chat. */
-.ar { position: relative; }
-.ar-focus { display: flex; align-items: center; gap: var(--space-1); }
-.ar-focus > .ar-row { flex: 1 1 auto; min-width: 0; }
-.ar-none { padding: var(--space-1) var(--space-2); }
-.ar-more { flex: none; list-style: none; }
-.ar-more-button {
-    display: inline-flex; align-items: center; gap: var(--space-1); height: 26px;
-    padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-box);
-    background: none; color: var(--muted); font: inherit; font-size: var(--text-dense);
-    cursor: pointer; white-space: nowrap;
-}
-.ar-more-button:hover, .ar-more-button[aria-expanded="true"] { color: var(--text); background: var(--fill); }
-.ar-chevron { display: inline-block; font-size: 14px; line-height: 1; transform: rotate(90deg); }
-.ar-chevron[data-open="true"] { transform: rotate(-90deg); }
-.ar-backdrop {
-    position: fixed; inset: 0; z-index: 20; border: 0; padding: 0; background: none;
-    cursor: default;
-}
-.ar-list {
-    position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 21;
-    max-height: min(60vh, 520px); overflow-y: auto; padding: var(--space-2);
-    border: 1px solid var(--border); border-radius: var(--radius-box); background: var(--surface);
-    box-shadow: 0 8px 24px rgb(0 0 0 / 35%); display: flex; flex-direction: column;
-    gap: var(--space-2);
-}
-

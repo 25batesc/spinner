@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { initialWorkSessions, SEEDED_DIR } from "../fixture/data.ts";
 import {
     agentRows,
+    avatarOf,
     hostedState,
+    LEAD_HUE,
     rowCount,
     rowOf,
     shortModel,
@@ -95,17 +97,41 @@ describe("agentRows", () => {
         expect(rowCount(groups)).toBe(12);
     });
 
-    it("keeps a row in place when its agent changes state", () => {
-        const view = withAgents(seeded(), {
-            ui: spec(), lead: spec({ process: "running" }), ops: spec(), engine: spec(),
-        }, ["ui", "lead", "ops", "engine"]);
-        const before = agentRows(view, {}, [])[0]?.rows.map((row) => row.name);
-        // The lead first, then the workers in `session.yaml` order.
-        expect(before).toEqual(["lead", "ui", "ops", "engine"]);
-        const settled = withAgents(view, {
-            ui: spec({ process: "running" }), lead: spec(), ops: spec(), engine: spec(),
-        }, ["ui", "lead", "ops", "engine"]);
-        expect(agentRows(settled, {}, [])[0]?.rows.map((row) => row.name)).toEqual(before);
+    it("puts the lead first, then the agents at work, then the idle ones in record order", () => {
+        const names = (view: SessionView) =>
+            agentRows(view, {}, [])[0]?.rows.map((row) => row.name);
+        const hosted = ["ui", "lead", "ops", "engine"];
+        const quiet = withAgents(seeded(), {
+            ui: spec(), lead: spec(), ops: spec(), engine: spec(),
+        }, hosted);
+        // Nobody works: the lead, then the record's order.
+        expect(names(quiet)).toEqual(["lead", "ui", "ops", "engine"]);
+        const busy = withAgents(seeded(), {
+            ui: spec(), lead: spec(), ops: spec({ process: "running" }),
+            engine: spec({ process: "running" }),
+        }, hosted);
+        // The two at work come up, in the record's order; an idle lead still leads.
+        expect(names(busy)).toEqual(["lead", "ops", "engine", "ui"]);
+    });
+
+    it("puts the subagents at work before the queued ones", () => {
+        const fish = agentRows(seeded(), {}, []).find((group) => group.id === "goldfish");
+        expect(fish?.rows.map((row) => `${row.name} ${row.state}`)).toEqual([
+            "critic working", "design working", "readiness queued",
+        ]);
+    });
+
+    it("gives each agent an avatar: its initials and a colour of its own", () => {
+        expect(avatarOf("lead", "lead")).toEqual({ initials: "R", hue: LEAD_HUE });
+        expect(avatarOf("bot2", "worker").initials).toBe("b2");
+        expect(avatarOf("bot", "worker").initials).toBe("b");
+        expect(avatarOf("zoom_out", "goldfish").initials).toBe("ZO");
+        expect(avatarOf("backend-api", "worker").initials).toBe("BA");
+        // The same name is the same colour; another name is very likely another.
+        expect(avatarOf("bot2", "worker").hue).toBe(avatarOf("bot2", "worker").hue);
+        expect(avatarOf("bot2", "worker").hue).not.toBe(avatarOf("bot3", "worker").hue);
+        const hue = avatarOf("engine", "worker").hue;
+        expect(hue >= 0 && hue < 360).toBe(true);
     });
 
     it("says what the agent does: the running tool, else the Roster, else —", () => {

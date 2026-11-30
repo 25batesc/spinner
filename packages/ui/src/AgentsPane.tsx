@@ -1,13 +1,15 @@
 // The middle pane of a session: one row of view tabs and one view at a time. Agents is the
-// agent rows and the picked agent's chat; Files is the session directory, with comments
-// (`SessionFiles.tsx`); Services is the stack. Every session has the same three views.
+// roster of profiles and, wrapped in the picked agent's card, its chat; Files is the session
+// directory, with comments (`SessionFiles.tsx`); Services is the stack. Every session has the
+// same three views.
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { agentRows, type RowAction } from "./agent-rows.ts";
+import { agentRows, rowOf, type RowAction } from "./agent-rows.ts";
+import { agentLabel } from "./agent-view.ts";
 import {
     AddAgent, AgentChat, SessionFileLinksContext, type SessionFileLinks,
 } from "./AgentChat.tsx";
-import { AgentRows } from "./AgentRows.tsx";
+import { AgentRoster, hueStyle, ProfileHead } from "./AgentRows.tsx";
 import { postAgent } from "./events-client.ts";
 import { ContextTab } from "./ContextTab.tsx";
 import { GoldfishTranscript } from "./GoldfishTranscript.tsx";
@@ -125,6 +127,21 @@ export function AgentsPane(props: AgentsPaneProps) {
             : fetchMissionView(missionDir, signal));
     const roster = (mission ?? loadedMission.value)?.roster ?? [];
     const tabs = VIEW_IDS.map((id) => ({ id, label: TAB_LABELS[id] }));
+    // The profiles: every agent as a row, and the one in focus, whose chat the card wraps.
+    const groups = useMemo(
+        () => (view === undefined ? [] : agentRows(view, transcripts, roster)),
+        [view, transcripts, roster],
+    );
+    let focusKey: string | null = null;
+    if (!adding) {
+        if (fishView !== undefined) {
+            focusKey = `fish:${fishView.run}/${fishView.step}`;
+        } else if (selected !== undefined) {
+            focusKey = `agent:${selected}`;
+        }
+    }
+    const focus = rowOf(groups, focusKey);
+    const showsAgent = !adding && !showsFish && agent !== undefined && selected !== undefined;
 
     return (
         <section className="pane agents-pane" aria-label="Agents">
@@ -155,79 +172,96 @@ export function AgentsPane(props: AgentsPaneProps) {
                     typed and where it was scrolled. */}
                 <SessionFileLinksContext.Provider value={fileLinks}>
                 <div className="agents-view" hidden={shown !== "agents"}>
-                    {view !== undefined && (
-                        <AgentRows
-                            groups={agentRows(view, transcripts, roster)}
-                            selected={showsFish
-                                ? `fish:${fishView.run}/${fishView.step}`
-                                : selected === undefined ? null : `agent:${selected}`}
-                            adding={adding}
-                            onPick={(target) => {
-                                const dir = view.summary.dir;
-                                setAdding(false);
-                                if (target.kind === "agent") {
-                                    setPicked(target.name);
-                                    setFish(null);
-                                } else {
-                                    setFish({ run: target.run, step: target.step, dir });
-                                }
-                            }}
-                            onAdd={() => {
-                                setAdding(true);
-                                setFish(null);
-                            }}
-                            onAction={(name, action) => {
-                                if (action === "resume") {
-                                    setPicked(name);
+                    {view === undefined ? (
+                        <p className="muted">No session selected.</p>
+                    ) : (
+                        <div className="profiles">
+                            <AgentRoster
+                                groups={groups}
+                                selected={focusKey}
+                                adding={adding}
+                                onPick={(target) => {
+                                    const dir = view.summary.dir;
                                     setAdding(false);
+                                    if (target.kind === "agent") {
+                                        setPicked(target.name);
+                                        setFish(null);
+                                    } else {
+                                        setFish({ run: target.run, step: target.step, dir });
+                                    }
+                                }}
+                                onAdd={() => {
+                                    setAdding(true);
                                     setFish(null);
-                                }
-                                return postAction(view.summary.dir, name, action)
-                                    .catch((failure: unknown) => props.onError(String(failure)));
-                            }}
-                        />
+                                }}
+                            />
+                            {/* The card that wraps the chat, in the colour of the agent in
+                                focus: it says whose chat and whose context this is. */}
+                            <section
+                                className="profile"
+                                style={hueStyle(focus)}
+                                data-empty={focus === null}
+                                aria-label={focus === null ? "Agent" : agentLabel(focus.name)}
+                            >
+                                <ProfileHead
+                                    row={focus}
+                                    empty={adding ? "New agent" : "This session has no agents."}
+                                    onAction={(name, action) => {
+                                        if (action === "resume") {
+                                            setPicked(name);
+                                            setAdding(false);
+                                            setFish(null);
+                                        }
+                                        return postAction(view.summary.dir, name, action)
+                                            .catch((failure: unknown) =>
+                                                props.onError(String(failure)));
+                                    }}
+                                >
+                                    {showsAgent && (
+                                        <Tabs
+                                            variant="sub"
+                                            labels={[...AGENT_TABS]}
+                                            selected={agentTab}
+                                            onSelect={setAgentTab}
+                                        />
+                                    )}
+                                </ProfileHead>
+                                <div className="profile-body">
+                                    {!adding && fishView !== undefined && (
+                                        <GoldfishTranscript
+                                            dir={view.summary.dir}
+                                            view={fishView}
+                                        />
+                                    )}
+                                    {adding && (
+                                        <AddAgent
+                                            view={view}
+                                            run={run}
+                                            onDone={(name) => {
+                                                setPicked(name);
+                                                setAdding(false);
+                                            }}
+                                            onCancel={() => setAdding(false)}
+                                        />
+                                    )}
+                                    {showsAgent && agentTab === "context" && (
+                                        <ContextTab
+                                            base={agentBase(view.summary.dir, selected)}
+                                            revision={agent.process}
+                                        />
+                                    )}
+                                    {showsAgent && agentTab !== "context" && (
+                                        <AgentChat
+                                            view={view}
+                                            agent={selected}
+                                            chat={chats[selected]}
+                                            onPage={onPage}
+                                        />
+                                    )}
+                                </div>
+                            </section>
+                        </div>
                     )}
-                    {view !== undefined && !adding && fishView !== undefined && (
-                        <GoldfishTranscript dir={view.summary.dir} view={fishView} />
-                    )}
-                    {view !== undefined && adding && (
-                        <AddAgent
-                            view={view}
-                            run={run}
-                            onDone={(name) => {
-                                setPicked(name);
-                                setAdding(false);
-                            }}
-                            onCancel={() => setAdding(false)}
-                        />
-                    )}
-                    {!adding && !showsFish && (agent === undefined || view === undefined ||
-                        selected === undefined ? (
-                            <p className="muted">This session has no agents.</p>
-                        ) : (
-                            <>
-                                <Tabs
-                                    variant="sub"
-                                    labels={[...AGENT_TABS]}
-                                    selected={agentTab}
-                                    onSelect={setAgentTab}
-                                />
-                                {agentTab === "context" && (
-                                    <ContextTab
-                                        base={agentBase(view.summary.dir, selected)}
-                                        revision={agent.process}
-                                    />
-                                )}
-                                {agentTab !== "context" && (
-                                    <AgentChat
-                                        view={view}
-                                        agent={selected}
-                                        chat={chats[selected]}
-                                        onPage={onPage}
-                                    />
-                                )}
-                            </>
-                        ))}
                 </div>
                 </SessionFileLinksContext.Provider>
             </div>
