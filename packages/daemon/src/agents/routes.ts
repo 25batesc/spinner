@@ -54,7 +54,7 @@ export interface AgentRouteDeps {
     now?: () => Date;
 }
 
-const SECTIONS = ["goal", "done_when", "plan", "roster", "contracts", "open_questions", "log"];
+const SECTIONS = ["goal", "done_when", "plan", "roster", "contracts", "log"];
 const MODES = ["append", "replace", "roster_row", "item"];
 
 export function mount_agent_routes(app: Hono, deps: AgentRouteDeps): void {

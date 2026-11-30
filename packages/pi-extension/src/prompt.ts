@@ -2,11 +2,10 @@
 // extension provides"): session id, hostnames, the agent's brief, and how to read
 // `MISSION.md`. The mission itself stays out: pi appends the whole section to the context
 // each time it changes, and a mission that every agent appends to changed on nearly every
-// turn (s039: 160 copies, 12 MB, for one agent). The agent reads it with `mission_read`, and
-// the daemon's change notices carry the new lines. The hosts come from the daemon's view when
-// it answers, because `session.yaml` is YAML and the extension has no YAML parser; the rest
-// is read from disk.
-import assert from "node:assert/strict";
+// turn (s039: 160 copies, 12 MB, for one agent). The agent reads the file with the ordinary
+// `read` tool when it needs a part Spinner did not already send. The hosts come from the
+// daemon's view when it answers, because `session.yaml` is YAML and the extension has no YAML
+// parser; the rest is read from disk.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -15,12 +14,6 @@ import {
     type SessionView,
 } from "@spinner/protocol";
 import type { SpinnerEnv } from "./env.js";
-
-/** Upper bound on the text `mission_read` returns; past it the agent asks for a section. */
-export const MISSION_READ_CHARS_MAX = 60_000;
-
-/** Upper bound on the Log lines `mission_read` returns without `lines`. */
-export const MISSION_READ_LOG_LINES = 30;
 
 export interface SessionFiles {
     /** `version:` of `session.yaml`, or null when unreadable. */
@@ -134,8 +127,8 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         `You are agent \`${env.agent}\` (role ${env.role}) in Spinner session ${files.id}` +
             (files.title.length > 0 ? ` · ${files.title}.` : "."),
         `Session directory: ${env.session_dir} (also \`.spinner/\` from a worktree).`,
-        "Write to MISSION.md through the tools `mission_roster`, `mission_log`,",
-        "`mission_contract` and `mission_question`; send a message with `message`.",
+        "Write to MISSION.md through the tools `mission_roster`, `mission_log` and",
+        "`mission_contract`; send a message with `message`.",
         "The daemon stamps the time and your name. Do not edit MISSION.md with `edit`.",
     ];
     if (env.role === "lead") {
@@ -170,76 +163,12 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
 /** How the agent keeps up with MISSION.md without re-reading it every turn. */
 const MISSION_LINES = [
     "## MISSION.md",
-    "Read it with `mission_read` once, at your first turn and after a compaction or a",
-    "restart. After that, do not re-read it on your own: when it changes, Spinner sends you",
-    "the new lines, or names the section to read. Read one section with `mission_read`",
-    `(\`section\`), and the latest Log lines with \`lines\`. Other agents' rows are in the Roster.`,
+    "The mission is the file `MISSION.md` in the session directory (also `.spinner/MISSION.md`",
+    "from a worktree). Read it with the ordinary `read` tool when you need it, and only the",
+    "part you need (`offset` and `limit`, or grep a heading). The Log of a long session is",
+    "hundreds of KB. Spinner tells you what changed, so do not re-read the whole file each",
+    "turn.",
 ];
-
-/**
- * `mission_read`: the mission from disk, whole or one section, bounded. The Log comes as its
- * last `lines` lines (${MISSION_READ_LOG_LINES} without the parameter): it is the part that
- * grows, and the newest lines are the ones a turn needs.
- */
-export function read_mission(
-    session_dir: string,
-    section: string | undefined,
-    lines: number | undefined,
-): string {
-    if (lines !== undefined && !(Number.isInteger(lines) && lines > 0)) {
-        return "`lines` must be a positive whole number";
-    }
-    const mission = read_or_empty(join(session_dir, "MISSION.md"));
-    if (mission.length === 0) {
-        return "MISSION.md is empty or absent.";
-    }
-    if (section !== undefined && section !== "") {
-        const heading = SECTION_HEADINGS[section];
-        if (heading === undefined) {
-            const known = Object.keys(SECTION_HEADINGS).join(", ");
-            return `unknown section "${section}"; one of ${known}`;
-        }
-        const body = section === "log" ? log_tail(mission, lines) : section_body(mission, heading);
-        return bounded(`## ${heading}\n${body.trim()}`);
-    }
-    const without_log = mission.split("\n## Log")[0] ?? mission;
-    const tail = log_tail(mission, lines).trim();
-    assert.ok(without_log.length <= mission.length);
-    return bounded(`${without_log.trim()}\n\n## Log (last lines)\n${tail}`);
-}
-
-/** The section keys `mission_read` accepts, with the heading each one has in the file. */
-const SECTION_HEADINGS: Record<string, string> = {
-    goal: "Goal",
-    done_when: "Done when",
-    plan: "Plan",
-    roster: "Roster",
-    contracts: "Contracts & decisions",
-    open_questions: "Open questions",
-    log: "Log",
-};
-
-function log_tail(mission: string, lines: number | undefined): string {
-    const count = lines ?? MISSION_READ_LOG_LINES;
-    const all = section_body(mission, "Log")
-        .split("\n")
-        .filter((line) => line.trim().length > 0);
-    const kept = all.slice(-count);
-    const skipped = all.length - kept.length;
-    const note = `(${skipped} earlier lines not shown; ask for more with \`lines\`)`;
-    const head = skipped > 0 ? [note] : [];
-    return [...head, ...kept].join("\n");
-}
-
-function bounded(text: string): string {
-    if (text.length <= MISSION_READ_CHARS_MAX) {
-        return text;
-    }
-    return (
-        text.slice(0, MISSION_READ_CHARS_MAX) +
-        `\n\n(cut at ${MISSION_READ_CHARS_MAX} characters; read one section at a time)`
-    );
-}
 
 /**
  * How the lead works: build the change, verify it, open the pull request, keep it ready.

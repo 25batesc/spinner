@@ -134,9 +134,7 @@ describe("mission_view", () => {
         expect(view.roster[0]?.owns).toContain("packages/daemon/**");
         expect(view.contracts).toHaveLength(5);
         expect(view.contracts[0]).toMatchObject({ id: 1, ts: "(date)", author: "the operator" });
-        expect(view.questions).toEqual([
-            { id: 1, ts: null, author: null, text: "(none yet)", answer: null, resolved: null },
-        ]);
+        expect("questions" in view).toBe(false);
         expect(view.log).toHaveLength(1);
         expect(view.log[0]).toMatchObject({ ts: "(start)", author: "the operator" });
     });
@@ -207,32 +205,8 @@ describe("mission_view", () => {
         expect("entry" in (view.done_when[1] ?? {})).toBe(false);
         expect(view.contracts[0]?.text).toBe("`POST /refunds` → 202\n```ts\ntype X = 1;\n```");
         expect(view.contracts[1]).toMatchObject({ ts: "2026-11-02", author: "Cullen" });
-        expect(view.questions).toEqual([
-            {
-                id: 1,
-                ts: null,
-                author: "web",
-                text: "partial refunds in v1?",
-                answer: "Cullen: full amount only",
-                resolved: null,
-            },
-            {
-                id: 2,
-                ts: null,
-                author: "lead",
-                text: "and the admin?",
-                answer: null,
-                resolved: null,
-            },
-            {
-                id: 3,
-                ts: "10:04",
-                author: "web",
-                text: "stamped?",
-                answer: "10:05 operator: yes",
-                resolved: { ts: "10:06", author: "operator", reason: "answered in place" },
-            },
-        ]);
+        expect(text).toContain("## Open questions\n- web: partial refunds in v1?");
+        expect("questions" in view).toBe(false);
         expect(view.log[1]).toEqual({
             ts: "10:01",
             author: "backend",

@@ -122,27 +122,27 @@ it("rewrites one mission section and keeps the rest", async () => {
     expect(text).toContain("refund button works");
 });
 
-it("answers and resolves an Open question through item mode, as the daemon (#43)", async () => {
-    // The rail's answer and the lead's resolve go through `PUT …/mission/section` item mode on
-    // `open_questions`; the view then carries the answer, the resolution, and the refusals.
+it("a write to another section leaves an old Open questions block in place", async () => {
     const port = await start();
     const base = `http://127.0.0.1:${port}/sessions/s17-refund-flow/mission`;
-    const put = (author: string, item: Record<string, unknown>) => fetch(`${base}/section`, {
+    const before = await (await fetch(base)).text();
+    const startAt = before.indexOf("## Open questions\n");
+    const endAt = before.indexOf("\n## Log\n");
+    const block = before.slice(startAt, endAt);
+    expect(block).toContain("partial refunds");
+    const written = await fetch(`${base}/section`, {
         method: "PUT",
-        body: JSON.stringify({ section: "open_questions", mode: "item", text: "", author, item }),
+        body: JSON.stringify({
+            section: "goal", mode: "replace", text: "New goal.", author: "operator",
+        }),
     });
-    expect((await put("operator", { command: "answer", id: 1, text: "Full only." })).status)
-        .toBe(200);
-    expect((await put("backend", { command: "resolve", id: 1, text: "ok" })).status).toBe(400);
-    expect((await put("lead", { command: "resolve", id: 1, text: "Contract 10:00" })).status)
-        .toBe(200);
-    expect((await put("lead", { command: "resolve", id: 1, text: "again" })).status).toBe(400);
+    expect(written.status).toBe(200);
+    const after = await (await fetch(base)).text();
+    expect(after.slice(after.indexOf("## Open questions\n"), after.indexOf("\n## Log\n")))
+        .toBe(block);
     const view = (await (await fetch(`${base}/view`)).json()) as { view: MissionView };
-    const first = view.view.questions[0];
-    expect(first?.answer).toMatch(/^\d\d:\d\d operator: Full only\.$/);
-    expect(first?.resolved).toMatchObject({ author: "lead", reason: "Contract 10:00" });
-    expect(view.view.questions.map((question) => question.resolved !== null))
-        .toEqual([true, false, true]);
+    expect(view.view.goal).toBe("New goal.");
+    expect("questions" in view.view).toBe(false);
 });
 
 it("GET /costs: 30 days by default, grouped by week on request, 400 for a bad span", async () => {

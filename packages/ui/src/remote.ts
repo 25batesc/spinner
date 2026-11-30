@@ -22,7 +22,6 @@ import type {
     ExtractResponse,
     InboxMessageRequest,
     InboxMessageResponse,
-    MissionSectionRequest,
     MissionView,
     MissionViewResponse,
     PiEvent,
@@ -88,10 +87,6 @@ export async function fetchMission(dir: string, signal: AbortSignal): Promise<st
         throw await failure("GET", path, response);
     }
     return response.text();
-}
-
-export async function putMissionSection(dir: string, body: MissionSectionRequest): Promise<void> {
-    await send("PUT", `/sessions/${dir}/mission/section`, body);
 }
 
 /** The structured mission (s014); `mission.changed` carries the same shape after a write. */

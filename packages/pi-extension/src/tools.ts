@@ -2,14 +2,12 @@
 // manifest names, and a short text for the model. The extension holds no state; the daemon
 // serializes the mission writes and enforces the thread rules (409 with the reason). The
 // `thread_resolve` pre-check reads the threads first so a missing reply is refused with a
-// clear sentence before anything reaches GitHub. `mission_read` is the one tool answered from
-// disk, so an agent can read the mission while the daemon is unreachable.
+// clear sentence before anything reaches GitHub.
 import assert from "node:assert/strict";
 import { Type, type TSchema, type TProperties } from "typebox";
 import {
     DONE_WHEN_COMMANDS,
     MISSION_ITEM_COMMANDS,
-    QUESTION_TOOL_COMMANDS,
 } from "@spinner/protocol";
 import type {
     ExtensionToolSpec,
@@ -24,7 +22,6 @@ import type {
     MissionSectionRequest,
     MissionSectionResponse,
     MissionViewResponse,
-    QuestionItemCommand,
     SessionResponse,
     PrThreadsView,
     SessionView,
@@ -34,7 +31,6 @@ import type {
     ThreadsResponse,
 } from "@spinner/protocol";
 import type { SpinnerEnv } from "./env.js";
-import { read_mission } from "./prompt.js";
 import { run_comment_tool } from "./tools-comments.js";
 import { run_agent_tool, wait_job } from "./tools-agents.js";
 
@@ -190,11 +186,6 @@ export async function run_tool(
     poll_ms?: number,
 ): Promise<string> {
     const text = (key: string): string => String(args[key] ?? "");
-    if (spec.name === "mission_read") {
-        const section = typeof args["section"] === "string" ? args["section"] : undefined;
-        const lines = typeof args["lines"] === "number" ? args["lines"] : undefined;
-        return read_mission(env.session_dir, section, lines);
-    }
     assert.ok(client !== null, `${spec.name} needs the daemon`);
     const dir = env.dir;
     if (spec.name === "agent_add" || spec.name === "agent_steer") {
@@ -228,8 +219,6 @@ export async function run_tool(
                 text: text("text"),
                 author: env.agent,
             });
-        case "mission_question":
-            return mission_write(client, session, question_request(args, env));
         case "message": {
             const body = {
                 from: env.agent,
@@ -450,31 +439,6 @@ async function done_when_tool(
         author,
         item: item_request(args),
     });
-}
-
-/**
- * `mission_question` (dogfood #43): `ask` (the default) appends a stamped question; `answer`
- * and `resolve` are the `item` mode on question `id`. Only the lead resolves; the daemon
- * refuses other authors too, so the check here only gives the model a clear message first.
- */
-function question_request(args: Record<string, unknown>, env: SpinnerEnv): MissionSectionRequest {
-    const command = String(args["command"] ?? "ask");
-    const text = String(args["text"] ?? "");
-    if (!(QUESTION_TOOL_COMMANDS as readonly string[]).includes(command)) {
-        throw new Error(`\`command\` must be one of ${QUESTION_TOOL_COMMANDS.join(", ")}`);
-    }
-    if (command === "ask") {
-        return { section: "open_questions", mode: "append", text, author: env.agent };
-    }
-    if (command === "resolve" && env.role !== "lead") {
-        throw new Error("only the lead resolves a question; answer it instead");
-    }
-    const id = Number(args["id"]);
-    if (!Number.isInteger(id) || id < 1) {
-        throw new Error("`id` must be the question's number, as the mission shows it");
-    }
-    const item = { command: command as QuestionItemCommand, id, text: text.trim() };
-    return { section: "open_questions", mode: "item", text: "", author: env.agent, item };
 }
 
 /**

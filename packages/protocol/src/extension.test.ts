@@ -8,7 +8,6 @@ import {
     EXTENSION_ROLES,
     EXTENSION_MANIFEST,
     EXTENSION_TOOLS,
-    LOCAL_ROUTE,
     SUBAGENTS_TEMP_ROOT_ENV,
     SUBAGENT_CHILD_ENV,
     role_of_agent,
@@ -25,11 +24,9 @@ describe("extension manifest", () => {
         expect(EXTENSION_MANIFEST.tools.map((tool) => tool.name)).toEqual([...EXTENSION_TOOLS]);
     });
 
-    it("calls only routes the API declares, or none", () => {
+    it("calls only routes the API declares", () => {
         for (const tool of EXTENSION_MANIFEST.tools) {
-            if (tool.route !== LOCAL_ROUTE) {
-                expect(Object.keys(ROUTES)).toContain(tool.route);
-            }
+            expect(Object.keys(ROUTES)).toContain(tool.route);
         }
     });
 
@@ -48,19 +45,6 @@ describe("extension manifest", () => {
         expect(plan?.required).not.toContain("entry");
         const args: ExtensionToolArgs["mission_plan"] = { command: "add", text: "x", entry: "2.3" };
         expect(args.entry).toBe("2.3");
-    });
-
-    it("takes ask, answer and resolve on mission_question, with an id", () => {
-        const question = EXTENSION_MANIFEST.tools.find((tool) => tool.name === "mission_question");
-        expect(question?.parameters["command"]?.enum).toEqual(["ask", "answer", "resolve"]);
-        expect(Object.keys(question?.parameters ?? {})).toContain("id");
-        expect(question?.required).toEqual(["text"]);
-        const args: ExtensionToolArgs["mission_question"] = {
-            command: "resolve",
-            id: 2,
-            text: "done in 5affce3",
-        };
-        expect(args.command).toBe("resolve");
     });
 
     it("types the thread tools' arguments, and gives them to the lead only", () => {
@@ -93,11 +77,9 @@ describe("extension manifest", () => {
             .filter((tool) => tool.roles.includes("lead"))
             .map((tool) => tool.name);
         expect(lead_tools).toEqual([
-            "mission_read",
             "mission_roster",
             "mission_log",
             "mission_contract",
-            "mission_question",
             "message",
             "stack",
             "pr",

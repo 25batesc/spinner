@@ -18,9 +18,9 @@ export const NOTICE_LINES_MAX = 6;
 export const NOTICE_LINE_CHARS_MAX = 300;
 
 /**
- * The sections whose change interrupts a busy agent. A Log line or a Roster row is news the
- * agent reads at its next prompt; a Plan, Contract, Goal, Done when or Open question change
- * can change what it is doing now.
+ * The sections whose change interrupts a busy agent. A Log line or a Roster row is not told
+ * to other agents at all. A Plan, Contract, Goal, Done when or Open questions change (the
+ * last only in a file that still has the section) can change what another agent is doing.
  */
 export const STEER_SECTIONS: readonly MissionSection[] = [
     "goal",
@@ -99,7 +99,11 @@ export function render_notice(
         }
     }
     if (to_read.length > 0) {
-        lines.push(`Read ${to_read.join(", ")} with \`mission_read\`; nothing else changed.`);
+        const names = to_read.join(", ");
+        lines.push(
+            `Read ${names} in \`.spinner/MISSION.md\` with the \`read\` tool, only that ` +
+                "part (`offset` and `limit`, or grep the heading); nothing else changed.",
+        );
     }
     return lines.join("\n");
 }

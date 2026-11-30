@@ -77,9 +77,10 @@ describe("create_session", () => {
         const mission = readFileSync(join(summary.path, "MISSION.md"), "utf8");
         expect(mission.startsWith("# s001 · Payments: refund flow\n")).toBe(true);
         for (const heading of ["Goal", "Done when", "Plan", "Roster", "Contracts & decisions",
-            "Open questions", "Log"]) {
+            "Log"]) {
             expect(mission, heading).toContain(`\n## ${heading}\n`);
         }
+        expect(mission).not.toContain("## Open questions");
         expect(mission).toContain("- 17:30 operator: session created");
     });
 

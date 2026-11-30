@@ -370,10 +370,12 @@ describe("prompt section", () => {
             expect(section).toContain("- web: http://web.s1.localhost");
             expect(section).toContain("## Your brief (agents/alpha/BRIEF.md)\n\n# alpha");
             // The mission changes on nearly every turn, and pi appends the whole section
-            // to the context at each change: it is read with `mission_read` instead.
+            // to the context at each change: the agent reads the file when it needs a part.
             expect(section).not.toContain("# s1 · X");
             expect(section).not.toContain("beta: page");
-            expect(section).toContain("Read it with `mission_read` once");
+            expect(section).toContain("Read it with the ordinary `read` tool when you need it");
+            expect(section).not.toContain("mission_read");
+            expect(section).not.toContain("mission_question");
         } finally {
             daemon.close();
         }
@@ -408,33 +410,8 @@ describe("prompt section", () => {
         expect(await section_for({ ...env_for("lead", ""), ...old })).toBe(lead);
     });
 
-    it("mission_read gives the file with a bounded Log tail, or one section", async () => {
-        const log = Array.from({ length: 40 }, (_, i) => {
-            return `- 10:${String(i).padStart(2, "0")} alpha: step ${i}`;
-        });
-        writeFileSync(join(session_dir, "MISSION.md"), `${MISSION}${log.join("\n")}\n`);
-        const pi = fake_pi();
-        register(pi, { env: env_for("worker", "") });
-        const whole = await run(pi, "mission_read", {});
-        expect(whole).toContain("# s1 · X");
-        expect(whole).toContain("| beta | `web/**` | page | yes: /x | 10:01 |");
-        expect(whole).toContain(
-            "## Log (last lines)\n(11 earlier lines not shown; ask for more with `lines`)",
-        );
-        expect(whole).not.toContain("- 10:00 alpha: started");
-        expect(whole).toContain("- 10:39 alpha: step 39");
-        const two = await run(pi, "mission_read", { section: "log", lines: 2 });
-        expect(two).toBe(
-            "## Log\n(39 earlier lines not shown; ask for more with `lines`)\n" +
-                "- 10:38 alpha: step 38\n- 10:39 alpha: step 39",
-        );
-        const roster = await run(pi, "mission_read", { section: "roster" });
-        expect(roster).toContain("## Roster\n| Agent |");
-        expect(roster).not.toContain("## Log");
-        expect(await run(pi, "mission_read", { section: "nope" })).toContain("unknown section");
-        expect(await run(pi, "mission_read", { lines: 0 })).toContain("positive whole number");
-    });
 });
+
 
 describe("tools against the daemon routes", () => {
     it("writes the mission, messages, lists PRs and stack, replies and flags", async () => {
@@ -449,7 +426,6 @@ describe("tools against the daemon routes", () => {
                 "roster",
             );
             expect(await run(pi, "mission_contract", { text: "POST /x" })).toContain("contracts");
-            expect(await run(pi, "mission_question", { text: "v1?" })).toContain("open_questions");
             expect(await run(pi, "message", { to: "beta", subject: "hi", text: "body" })).toBe(
                 "Sent inbox/120000-alpha-beta.md to beta.",
             );
@@ -489,7 +465,6 @@ describe("tools against the daemon routes", () => {
                 `PUT /sessions/${dir}/mission/section`,
                 `PUT /sessions/${dir}/mission/section`,
                 `PUT /sessions/${dir}/mission/section`,
-                `PUT /sessions/${dir}/mission/section`,
                 `POST /sessions/${dir}/inbox`,
                 `POST /sessions/${dir}/threads/T1/reply?pr=api`,
                 `POST /sessions/${dir}/threads/PRRT_1/flag?pr=api`,
@@ -501,41 +476,14 @@ describe("tools against the daemon routes", () => {
                 author: "alpha",
             });
             expect(writes[1]?.body).toMatchObject({ mode: "roster_row", blocked: "no" });
-            expect(writes[4]?.body).toEqual({
+            expect(writes[3]?.body).toEqual({
                 from: "alpha",
                 to: "beta",
                 subject: "hi",
                 text: "body",
             });
-            expect(writes[5]?.body).toEqual({ text: "fixed" });
-            expect(writes[6]?.body).toEqual({ reason: "design" });
-            expect(writes[3]?.body).toEqual({
-                section: "open_questions",
-                mode: "append",
-                text: "v1?",
-                author: "alpha",
-            });
-
-            // A non-lead answers a question by its id and cannot resolve one (dogfood #43).
-            await run(pi, "mission_question", { command: "answer", id: 2, text: " v2 " });
-            expect(daemon.requests.at(-1)?.body).toEqual({
-                section: "open_questions",
-                mode: "item",
-                text: "",
-                author: "alpha",
-                item: { command: "answer", id: 2, text: "v2" },
-            });
-            const worker = fake_pi();
-            register(worker, { env: env_for("worker", daemon.url) });
-            await expect(
-                run(worker, "mission_question", { command: "resolve", id: 2, text: "done" }),
-            ).rejects.toThrow(/only the lead resolves/);
-            await expect(
-                run(pi, "mission_question", { command: "answer", text: "x" }),
-            ).rejects.toThrow(/`id` must be/);
-            await expect(
-                run(pi, "mission_question", { command: "close", id: 1, text: "x" }),
-            ).rejects.toThrow(/must be one of ask, answer, resolve/);
+            expect(writes[4]?.body).toEqual({ text: "fixed" });
+            expect(writes[5]?.body).toEqual({ reason: "design" });
         } finally {
             daemon.close();
         }

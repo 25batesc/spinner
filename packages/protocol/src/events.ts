@@ -133,7 +133,11 @@ export interface StackLogEvent extends EventBase {
     line: string;
 }
 
-/** Sections of MISSION.md, in file order. */
+/**
+ * Sections of MISSION.md, in file order. `open_questions` is only in files written before
+ * the section was dropped from the template; a new session has no such heading, and no
+ * tool writes it. A hand edit of an old section is still a change the watcher can name.
+ */
 export type MissionSection =
     | "goal"
     | "done_when"

@@ -119,7 +119,7 @@ function last_echo(agent: string): string {
 }
 
 describe("PUT /sessions/:dir/mission/section", () => {
-    it("writes through the daemon and steers the other agents once", async () => {
+    it("a Plan write reaches another agent; a Roster or Log write does not", async () => {
         const summary = create_session(home, { title: "Mission" });
         expect((await add_agent(summary.path, "alpha")).status).toBe(201);
         expect((await add_agent(summary.path, "beta")).status).toBe(201);
@@ -151,24 +151,38 @@ describe("PUT /sessions/:dir/mission/section", () => {
         expect(text).toMatch(/- \d\d:\d\d alpha: contract posted/);
         expect(text).toMatch(/\| alpha \| — \| tests \| no \| \d\d:\d\d \|/);
 
-        // The watcher sees the file; beta gets one notice (the second write is within 30 s and
-        // joins the first), alpha none.
+        // A Roster row and a Log line do not reach the other agent, queued or as a steer.
+        await new Promise((resolve_) => setTimeout(resolve_, 800));
+        const quiet = delivered().filter((event) => event.agent === "beta");
+        expect(quiet).toEqual([]);
+        expect(daemon.agents.pending_for(summary.dir, "beta")).toEqual([]);
+        expect(events.filter((event) => event.type === "mission.changed")).toHaveLength(2);
+
+        const plan = await call("PUT", `/sessions/${summary.dir}/mission/section`, {
+            section: "plan",
+            mode: "item",
+            text: "",
+            author: "alpha",
+            item: { command: "add", text: "the refund route" },
+        });
+        expect(plan.status).toBe(200);
         await until(() => delivered().some((event) => event.agent === "beta"));
         const to_beta = delivered().filter((event) => event.agent === "beta");
         expect(to_beta).toHaveLength(1);
         expect(to_beta[0]).toMatchObject({ file: null, how: "prompt" });
         expect(delivered().some((event) => event.agent === "alpha")).toBe(false);
         const notice = daemon.agents.pending_for(summary.dir, "beta")[0] ?? "";
-        expect(notice).toMatch(/^MISSION\.md changed by alpha: Roster \(own row\), Log \(\+1\)\./);
-        expect(notice).toMatch(/\nRoster:\n {2}\| alpha \| — \| tests \| no \| \d\d:\d\d \|\n/);
-        expect(notice).toMatch(/\nLog:\n {2}- \d\d:\d\d alpha: contract posted$/);
-        expect(events.filter((event) => event.type === "mission.changed")).toHaveLength(2);
+        expect(notice).toMatch(/^MISSION\.md changed by alpha: Plan \(\+1\)\./);
+        expect(notice).toContain("the refund route");
+        expect(notice).not.toMatch(/^MISSION\.md changed by alpha: Roster/);
+        expect(daemon.agents.pending_for(summary.dir, "alpha")).toEqual([]);
 
-        // The notice is prepended to beta's next prompt.
-        await call("POST", `/sessions/${summary.dir}/agents/beta/prompt`, { text: "work" });
-        await until(() => last_echo("beta").includes("work"));
-        expect(last_echo("beta")).toMatch(/^echo: MISSION\.md changed by alpha.*\n\n---\n\nwork$/s);
-        expect(daemon.agents.pending_for(summary.dir, "beta")).toEqual([]);
+        await call("POST", `/sessions/${summary.dir}/agents/beta/prompt`, { text: "steers?" });
+        await until(
+            () => last_echo("beta").includes("steers?") || last_echo("beta").includes("steers:"),
+        );
+        expect(last_echo("beta")).not.toMatch(/MISSION\.md changed by alpha: Roster/);
+        expect(last_echo("beta")).toMatch(/Plan/);
         // Under the full suite's load the watcher misses the write about one run in three
         // (soak list, 2026-10-31); alone it holds. The retry keeps CI honest until the
         // watcher is replaced.
@@ -389,7 +403,9 @@ describe("pure helpers", () => {
         const long = diff_mission(before, `${before}${many.join("\n")}\n`);
         const text = render_notice("beta", long, true);
         expect(text).toContain(`  - ${NOTICE_LINES_MAX + 9}\n  (2 more)\n`);
-        expect(text).toContain("Read log with `mission_read`; nothing else changed.");
+        expect(text).toContain(
+            "Read log in `.spinner/MISSION.md` with the `read` tool, only that part",
+        );
         const goal = diff_mission("## Goal\nShip it.\n", "## Goal\nShip it well.\n");
         expect(render_notice("lead", goal, true)).toBe(
             "MISSION.md changed by lead: Goal.\nGoal:\n  Ship it well.",

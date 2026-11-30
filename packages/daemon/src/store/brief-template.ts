@@ -3,7 +3,7 @@
 // Stack, Every turn, Finish. The operator edits it in the session directory afterwards; the
 // daemon never rewrites an existing brief. The `lead` variant (MISSION.md s014) is the brief
 // of the agent that owns the mission: it writes Goal, Done when and Plan from the
-// conversation, sets the title, ticks, logs, asks, and adds agents when the work splits.
+// conversation, sets the title, ticks, logs, and adds agents when the work splits.
 import { ASSISTANT_NAME, type Session } from "@spinner/protocol";
 
 export interface BriefTemplateInput {
@@ -34,14 +34,17 @@ export function render_brief(input: BriefTemplateInput): string {
         "",
         ...stack_lines(session),
         "## Every turn",
-        "1. Read `.spinner/MISSION.md` with `mission_read` once, at your first turn and after",
-        "   a restart. After that Spinner sends you what changed; do not re-read it yourself.",
+        "1. The mission is the file `.spinner/MISSION.md`. Read it with the `read` tool when",
+        "   you need it, and only the part you need (`offset` and `limit`, or grep a heading).",
+        "   The Log of a long session is hundreds of KB. Spinner tells you what changed, so",
+        "   do not re-read the whole file each turn.",
         "2. Update your Roster row when your task or your blocked state changes. Name the",
         "   Plan item you are on as `#<id>` in the Doing cell, so the board shows it as doing.",
         `3. Append one Log line when something happens: \`HH:MM ${name}: <what>\`.`,
         "4. Put an API change under Contracts before you implement it.",
-        "5. A Plan item that cannot be built as it is written goes under Open questions",
-        "   with what you built instead.",
+        "5. A Plan item that cannot be built as written: log what you built instead with",
+        "   `mission_log`. A point that binds another agent goes in Contracts with",
+        "   `mission_contract`.",
         "6. Stage by path. Never `git add -A`. Never push.",
         "",
         "## Finish",
@@ -202,10 +205,11 @@ function render_lead_brief(input: BriefTemplateInput): string {
         "4. When the work is parallel, add an agent with `agent_add` and brief it: what it owns,",
         "   what it must not edit, what done means. Steer it with `agent_steer`. One agent is",
         "   the right number for most changes.",
-        "5. A product or preference call you could not settle by rule 2: put it under Open",
-        "   questions with `mission_question`, with the options and your recommendation, and",
-        "   continue with your recommendation. Close it with `mission_question` `resolve`",
-        "   when it is settled. Do not start the text with your name.",
+        "5. A product or preference call you could not settle by rule 2: ask the operator",
+        "   in your chat reply, with the options and your recommendation, and continue with",
+        "   that recommendation. An assumption or an open point for other agents goes in the",
+        "   Log with `mission_log`, or in Contracts with `mission_contract` when it binds",
+        "   another agent.",
         "6. A pull request the operator mentions later: `adopt` it. A PR of a repo the project",
         "   does not list is refused with the reason; say so.",
         "",

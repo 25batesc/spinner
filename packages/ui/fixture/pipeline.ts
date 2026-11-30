@@ -14,7 +14,7 @@ import type {
 } from "@spinner/protocol";
 
 import { SESSION_MISSIONS } from "./data.ts";
-import { applyItem, applyQuestion, missionView } from "./mission-view.ts";
+import { applyItem, missionView } from "./mission-view.ts";
 
 /** The part of the fixture daemon these routes use. */
 export interface Host {
@@ -137,8 +137,7 @@ export class PipelineFixture {
 
     /**
      * `PUT /sessions/:dir/mission/section`: `replace` and `append` as before, `item` on
-     * `plan` and `done_when` as the daemon (s014), and on `open_questions` with `answer` and
-     * `resolve` (#43). `mission.changed` carries the view.
+     * `plan` and `done_when` as the daemon (s014). `mission.changed` carries the view.
      */
     private putSection(
         dir: string, body: Record<string, unknown>,
@@ -153,14 +152,10 @@ export class PipelineFixture {
             if (request === undefined) {
                 return { error: "item mode needs item" };
             }
-            if (section !== "plan" && section !== "done_when" && section !== "open_questions") {
-                return {
-                    error: `item mode is for plan, done_when and open_questions, not ${section}`,
-                };
+            if (section !== "plan" && section !== "done_when") {
+                return { error: `item mode is for plan and done_when, not ${section}` };
             }
-            const result = section === "open_questions"
-                ? applyQuestion(this.mission(dir), author, request)
-                : applyItem(this.mission(dir), section, author, request);
+            const result = applyItem(this.mission(dir), section, author, request);
             if ("error" in result) {
                 return result;
             }

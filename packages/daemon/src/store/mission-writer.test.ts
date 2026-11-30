@@ -22,7 +22,7 @@ import {
 const base = render_mission({ id: "s9", title: "Test", time: "09:00" });
 
 describe("apply_mission_write", () => {
-    it("appends Log, Contracts and Open questions lines with time and author", () => {
+    it("appends Log and Contracts lines with time and author", () => {
         let text = apply_mission_write(
             base,
             { section: "log", mode: "append", text: "started", author: "api" },
@@ -33,15 +33,16 @@ describe("apply_mission_write", () => {
             { section: "contracts", mode: "append", text: "POST /x", author: "api" },
             "09:02",
         ).text;
-        text = apply_mission_write(
-            text,
-            { section: "open_questions", mode: "append", text: "v1 or v2?", author: "api" },
-            "09:03",
-        ).text;
         expect(text).toContain("- 09:00 operator: session created\n- 09:01 api: started\n");
         expect(text).toContain("## Contracts & decisions\n- 09:02 api: POST /x\n\n");
-        expect(text).toContain("## Open questions\n- 09:03 api: v1 or v2?\n\n");
-        expect(text.indexOf("## Open questions")).toBeLessThan(text.indexOf("## Log"));
+        expect(
+            validate_mission_write({
+                section: "open_questions",
+                mode: "append",
+                text: "v1 or v2?",
+                author: "api",
+            }),
+        ).toContain("not open_questions");
     });
 
     it("appends Plan items as checkboxes and drops the template's empty item", () => {
@@ -180,7 +181,7 @@ describe("apply_mission_write", () => {
         );
         expect(
             validate_mission_write({ section: "log", mode: "item", text: "", author: "a" }),
-        ).toContain("plan, done_when and open_questions");
+        ).toContain("plan and done_when only");
         expect(
             validate_mission_write({
                 section: "plan",
@@ -222,7 +223,7 @@ describe("apply_mission_write", () => {
         expect(refused({ command: "add", text: "x", entry: "2.3" })).toBeNull();
     });
 
-    it("item mode on open_questions answers under a question and resolves it once", () => {
+    it("loads an old Open questions section and leaves its text on another write", () => {
         const questions = [
             "# s9 \u00b7 Q",
             "",
@@ -234,62 +235,32 @@ describe("apply_mission_write", () => {
             "## Log",
             "",
         ].join("\n");
-        const write = (
-            text: string,
-            author: string,
-            item: MissionSectionRequest["item"],
-            time = "10:05",
-        ): string =>
-            apply_mission_write(
-                text,
-                { section: "open_questions", mode: "item", text: "", author, item },
-                time,
-            ).text;
-        let text = write(questions, "operator", { command: "answer", id: 1, text: "full only" });
-        text = write(text, "lead", { command: "resolve", id: 1, text: "built in r3" }, "10:06");
-        text = write(text, "web", { command: "answer", id: 2, text: "noted" }, "10:07");
-        expect(mission_section(text, "Open questions")).toBe(
-            [
-                "- 10:00 web: partial refunds?",
-                "  - 10:02 lead: checking",
-                "  - 10:05 operator: full only",
-                "  - 10:06 lead: [resolved] built in r3",
-                "- lead: an old unstamped one",
-                "  - 10:07 web: noted",
-            ].join("\n"),
+        const kept = questions.slice(
+            questions.indexOf("## Open questions\n"),
+            questions.indexOf("\n## Log\n") + 1,
         );
-        expect(mission_section(text, "Log")).toBe("");
-        const view = mission_view(text).questions;
-        expect(view[0]).toEqual({
-            id: 1,
-            ts: "10:00",
-            author: "web",
-            text: "partial refunds?",
-            answer: "10:02 lead: checking\n10:05 operator: full only",
-            resolved: { ts: "10:06", author: "lead", reason: "built in r3" },
-        });
-        expect(view[1]).toMatchObject({ ts: null, author: "lead", resolved: null });
-        expect(() => write(text, "lead", { command: "resolve", id: 1, text: "again" })).toThrow(
-            /question 1 is resolved already/,
-        );
-        expect(() => write(text, "lead", { command: "answer", id: 3, text: "x" })).toThrow(
-            /no item 3 in open_questions/,
-        );
-        const refused = (author: string, item: MissionSectionRequest["item"]): string | null =>
+        const view = mission_view(questions);
+        expect(view.log).toEqual([]);
+        expect("questions" in view).toBe(false);
+        const text = apply_mission_write(
+            questions,
+            { section: "log", mode: "append", text: "still here", author: "api" },
+            "10:08",
+        ).text;
+        const open_at = text.indexOf("## Open questions\n");
+        const log_at = text.indexOf("\n## Log\n");
+        const after = text.slice(open_at, log_at + 1);
+        expect(after).toBe(kept);
+        expect(text).toContain("- 10:08 api: still here\n");
+        expect(
             validate_mission_write({
                 section: "open_questions",
                 mode: "item",
                 text: "",
-                author,
-                item,
-            });
-        expect(refused("web", { command: "resolve", id: 1, text: "x" })).toBe(
-            "only the lead or the operator resolves a question",
-        );
-        expect(refused("operator", { command: "resolve", id: 1, text: "x" })).toBeNull();
-        expect(refused("lead", { command: "tick", id: 1 })).toContain("answer, resolve");
-        expect(refused("lead", { command: "answer", id: 1, text: " " })).toContain("non-empty");
-        expect(refused("lead", { command: "answer", text: "x" })).toContain("item.id");
+                author: "lead",
+                item: { command: "tick", id: 1 },
+            }),
+        ).toContain("not open_questions");
     });
 
     it("item mode gives older Plan lines ids on the first write and keeps notes in place", () => {

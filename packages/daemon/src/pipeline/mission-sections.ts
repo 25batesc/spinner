@@ -13,7 +13,6 @@ import type {
     MissionLine,
     MissionView,
     PlanItem,
-    QuestionItem,
     RosterRow,
 } from "@spinner/protocol";
 import { parse_entry_token, render_entry_token } from "@spinner/protocol";
@@ -71,9 +70,15 @@ export function append_log_line(text: string, time: string, author: string, line
 }
 
 /**
+ * How many Log lines a pull-request body keeps. One session's Log is hundreds of KB; the
+ * body takes the newest lines, which are the ones a reviewer needs.
+ */
+export const PR_BODY_LOG_LINES_MAX = 40;
+
+/**
  * The PR body `spinner pr` writes: Goal, Done when and the Log of the session. A Done when
  * list with no item written (the fast path writes a Goal only) is left out, not shown as an
- * empty checkbox.
+ * empty checkbox. The Log is the last `PR_BODY_LOG_LINES_MAX` lines.
  */
 export function pr_body_from_mission(text: string, session_id: string): string {
     const goal = mission_section(text, "Goal");
@@ -86,12 +91,27 @@ export function pr_body_from_mission(text: string, session_id: string): string {
         "",
         ...(has_items ? ["## Done when", done_when, ""] : []),
         "## Log",
-        log.length > 0 ? log : "(empty)",
+        log_for_pr(log),
         "",
         `_Opened by Spinner from session ${session_id}._`,
         "",
     ];
     return parts.join("\n");
+}
+
+/** The last Log lines, with one line naming how many earlier lines were left out. */
+function log_for_pr(log: string): string {
+    const lines = log.split("\n").filter((line) => line.trim().length > 0);
+    if (lines.length === 0) {
+        return "(empty)";
+    }
+    if (lines.length <= PR_BODY_LOG_LINES_MAX) {
+        return lines.join("\n");
+    }
+    const kept = lines.slice(-PR_BODY_LOG_LINES_MAX);
+    const skipped = lines.length - kept.length;
+    const word = skipped === 1 ? "line was" : "lines were";
+    return `${skipped} earlier ${word} left out.\n${kept.join("\n")}`;
 }
 
 /** A checklist line of Plan or Done when, as the file carries it. */
@@ -225,7 +245,6 @@ export function mission_view(text: string): MissionView {
         plan: parse_plan(body("Plan"), roster),
         roster,
         contracts: parse_lines(body("Contracts & decisions")),
-        questions: parse_questions(body("Open questions")),
         log: parse_log(body("Log")),
     };
 }
@@ -383,44 +402,6 @@ function parse_lines(body: string): MissionLine[] {
             return { id: index + 1, ts: null, author: authored[1], text: `${authored[2]}${tail}` };
         }
         return { id: index + 1, ts: null, author: null, text: `${head}${tail}` };
-    });
-}
-
-/** `HH:MM author: text`: a stamped question, and an answer line under one (dogfood #43). */
-const QUESTION_STAMPED = /^(\d\d:\d\d)\s+([^:\s]+):\s*(.*)$/;
-/** `HH:MM author: [resolved] reason` under a question; the time is optional for a hand edit. */
-const QUESTION_RESOLVED = /^(?:(\d\d:\d\d)\s+)?([^:\s]+):\s*\[resolved\]\s*(.*)$/;
-
-/**
- * `- HH:MM author: question`, or the older `- author: question`, with the indented lines
- * under it as the answer; the first `[resolved]` line under it is the resolution.
- */
-export function parse_questions(body: string): QuestionItem[] {
-    return entries(body).map(({ head, rest }, index) => {
-        const stamped = QUESTION_STAMPED.exec(head);
-        const authored = stamped === null ? AUTHORED.exec(head) : null;
-        const named = authored?.[1] !== undefined && !authored[1].includes(" ");
-        const author = stamped?.[2] ?? (named ? (authored?.[1] ?? null) : null);
-        const text = stamped?.[3] ?? (named ? (authored?.[2] ?? "") : head);
-        let resolved: QuestionItem["resolved"] = null;
-        const answers: string[] = [];
-        for (const line of rest.map((entry) => entry.replace(/^-\s+/, ""))) {
-            const match: RegExpExecArray | null =
-                resolved === null ? QUESTION_RESOLVED.exec(line) : null;
-            if (match === null) {
-                answers.push(line);
-                continue;
-            }
-            resolved = { ts: match[1] ?? null, author: match[2] ?? null, reason: match[3] ?? "" };
-        }
-        return {
-            id: index + 1,
-            ts: stamped?.[1] ?? null,
-            author,
-            text,
-            answer: answers.length === 0 ? null : answers.join("\n"),
-            resolved,
-        };
     });
 }
 

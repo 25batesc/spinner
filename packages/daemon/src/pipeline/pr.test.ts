@@ -21,7 +21,11 @@ import {
     repo_from_remote,
     type GithubWriter,
 } from "./github-write.js";
-import { append_log_line, pr_body_from_mission } from "./mission-sections.js";
+import {
+    PR_BODY_LOG_LINES_MAX,
+    append_log_line,
+    pr_body_from_mission,
+} from "./mission-sections.js";
 import { open_prs, pr_url_from_output } from "./pr.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -291,6 +295,24 @@ describe("spinner pr", () => {
         expect(pr_body_from_mission(`${head}- [ ] \n`, "s9")).not.toContain("## Done when");
         const listed = pr_body_from_mission(`${head}- [ ] it works\n`, "s9");
         expect(listed).toContain("## Done when\n- [ ] it works");
+        const lines = Array.from(
+            { length: PR_BODY_LOG_LINES_MAX + 1 },
+            (_, index) => `- 10:00 a: line ${index}`,
+        );
+        const bounded = pr_body_from_mission(
+            `# t\n\n## Goal\nG\n\n## Log\n${lines.join("\n")}\n`,
+            "s9",
+        );
+        expect(bounded).toContain("1 earlier line was left out.\n- 10:00 a: line 1\n");
+        expect(bounded).toContain(`- 10:00 a: line ${PR_BODY_LOG_LINES_MAX}`);
+        expect(bounded).not.toContain("line 0");
+        const at_bound = pr_body_from_mission(
+            `# t\n\n## Log\n${lines.slice(1).join("\n")}\n`,
+            "s9",
+        );
+        expect(at_bound).not.toContain("left out");
+        expect(at_bound).toContain("- 10:00 a: line 1\n");
+        expect(at_bound).toContain(`- 10:00 a: line ${PR_BODY_LOG_LINES_MAX}`);
         const logged = append_log_line(MISSION, "11:02", "spinner", "pr: backend");
         expect(logged.endsWith("- 10:00 agent: started\n- 11:02 spinner: pr: backend\n")).toBe(
             true,

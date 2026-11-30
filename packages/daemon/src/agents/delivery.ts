@@ -3,15 +3,16 @@
 // agent it starts a turn, so a worker's hand-off reaches the lead when it is written and not
 // when the operator next types (s039: up to 13 hours later); for a stopped agent it waits
 // for its next prompt in the manager; for `operator` it becomes a Log line and an
-// `inbox.message` event. A change to `MISSION.md` or to an agent's `NOTES.md`
-// becomes one debounced notice per other agent, at most one per 30 s per agent, that carries
-// the new lines. A Plan, Contract, Goal, Done when or Open question change steers a busy
-// agent; a Log line or a Roster row waits for the agent's next prompt, so the news does not
-// break its turn. Every delivery publishes `message.delivered`.
+// `inbox.message` event. A change to `MISSION.md` that touches Goal, Done when, Plan,
+// Contracts or (in an old file) Open questions becomes one debounced notice per other
+// agent, at most one per 30 s, that carries the new lines. A change that touches only the
+// Roster and the Log is not told: those lines do not change what another agent should do.
+// A Plan, Contract, Goal, Done when or Open questions change steers a busy agent. Every
+// delivery publishes `message.delivered`.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { DeliveryKind, SessionSummary } from "@spinner/protocol";
+import type { DeliveryKind, MissionSection, SessionSummary } from "@spinner/protocol";
 import type { EventBus } from "../event-bus.js";
 import type { SpinnerHome } from "../home.js";
 import { mission_view } from "../pipeline/mission-sections.js";
@@ -37,6 +38,12 @@ export const INBOX_WAKE_WINDOW_MS = 10 * 60_000;
 
 /** Upper bound on change lines waiting in one agent's debounce. */
 const NOTICES_MAX = 200;
+
+/**
+ * Sections that do not change what another agent should do. A notice is sent only when
+ * some other section changed with them; a Roster row or a Log line alone is silent.
+ */
+const QUIET_SECTIONS: readonly MissionSection[] = ["roster", "log"];
 
 /** Upper bound on delivered file names kept; a daemon restart forgets them, which is fine. */
 const DELIVERED_MAX = 100_000;
@@ -205,8 +212,6 @@ export class Deliverer {
         const known =
             last !== null && this.now().getTime() - last.at <= ATTRIBUTION_WINDOW_MS ? last : null;
         const author = known?.author ?? "unknown";
-        const text = render_notice(author, changes, known !== null);
-        const urgent = is_urgent(changes);
         if (known === null) {
             // A hand edit: the event tells the UI what changed, as the route does for a tool write.
             this.bus.publish({
@@ -218,6 +223,11 @@ export class Deliverer {
                 view: mission_view(after),
             });
         }
+        if (changes.every((change) => QUIET_SECTIONS.includes(change.section))) {
+            return;
+        }
+        const text = render_notice(author, changes, known !== null);
+        const urgent = is_urgent(changes);
         for (const agent of this.agent_names(summary)) {
             if (agent !== author) {
                 this.notice(dir, agent, text, urgent);
@@ -231,8 +241,10 @@ export class Deliverer {
         if (summary === null) {
             return;
         }
-        // The writer rewrites NOTES.md with every Roster row; that change is already in the
-        // mission notice, so only an agent's own rewrite of its notes is announced.
+        // `render_notes` rewrites NOTES.md only when a Roster row is written, and stamps
+        // `last_notes_write` in the same turn. A Log write does not touch the file. The
+        // stamp hides that rewrite; what remains is a hand edit, which is not in the mission
+        // notice.
         const by_daemon = this.writer.last_notes_write(dir, agent);
         if (by_daemon !== null && this.now().getTime() - by_daemon <= ATTRIBUTION_WINDOW_MS) {
             return;

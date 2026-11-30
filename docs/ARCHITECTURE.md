@@ -146,7 +146,7 @@ Why pi first: scriptable (SDK + RPC + JSON event stream), model-agnostic through
 
 ### Spinner pi extension (packages/pi-extension)
 
-Loaded into every agent. Injects session context into the system prompt each turn, provides the `mission_*`, `message`, `stack` and `pr` tools, and guards edits outside the agent's owned paths. Specified in [SESSION_PROTOCOL.md](SESSION_PROTOCOL.md#what-the-pi-extension-provides-m2). The role comes from `SPINNER_ROLE`: `worker`, `fixer` (adds the `thread_*` tools), `lead` (the mission tools, below) or `operator` (below).
+Loaded into every agent. Injects session context into the system prompt each turn, provides `mission_roster`, `mission_log`, `mission_contract`, `mission_plan`, and for the lead `mission_goal` and `mission_done_when`, plus `message`, `stack` and `pr`, and guards edits outside the agent's owned paths. Specified in [SESSION_PROTOCOL.md](SESSION_PROTOCOL.md#what-the-pi-extension-provides-m2). The role comes from `SPINNER_ROLE`: `worker`, `fixer` (adds the `thread_*` tools), `lead` (the mission tools, below) or `operator` (below).
 
 ### Chat first: the lead agent (packages/daemon/src/agents/lead.ts)
 

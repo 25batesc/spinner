@@ -49,11 +49,9 @@ export function role_of_agent(name: string): ExtensionRole {
 }
 
 export const EXTENSION_TOOLS = [
-    "mission_read",
     "mission_roster",
     "mission_log",
     "mission_contract",
-    "mission_question",
     "message",
     "stack",
     "pr",
@@ -87,21 +85,6 @@ export const MISSION_ITEM_COMMANDS = [
 
 export type MissionItemCommand = (typeof MISSION_ITEM_COMMANDS)[number];
 
-/**
- * The `item` commands on `open_questions` (dogfood #43). `answer` writes `  - HH:MM author:
- * text` under question `id`; any author may answer. `resolve` writes `  - HH:MM author:
- * [resolved] text` under it; only `lead` and `operator` may resolve, and a question resolves
- * once. Neither writes a Log line.
- */
-export const QUESTION_ITEM_COMMANDS = ["answer", "resolve"] as const;
-
-export type QuestionItemCommand = (typeof QUESTION_ITEM_COMMANDS)[number];
-
-/** What `mission_question` does: `ask` appends a stamped question; the others are above. */
-export const QUESTION_TOOL_COMMANDS = ["ask", ...QUESTION_ITEM_COMMANDS] as const;
-
-export type QuestionToolCommand = (typeof QUESTION_TOOL_COMMANDS)[number];
-
 export const DONE_WHEN_COMMANDS = ["set", "tick", "untick", "edit"] as const;
 
 export type DoneWhenCommand = (typeof DONE_WHEN_COMMANDS)[number];
@@ -128,23 +111,12 @@ export type ProjectToolCommand = "help" | "list" | "create" | "update" | "attach
 
 /** The arguments of each tool, as the model supplies them. */
 export interface ExtensionToolArgs {
-    /**
-     * Reads MISSION.md from the session directory: whole, with the last Log lines, or one
-     * `section`. `lines` is how many Log lines to show. No daemon call.
-     */
-    mission_read: { section?: MissionSection; lines?: number };
     /** Overwrites the agent's own Roster row. `blocked` is `no` or `yes: <what you wait for>`. */
     mission_roster: { doing: string; blocked: string };
     /** Appends one Log line. The daemon stamps the time and the agent name. */
     mission_log: { text: string };
     /** Appends one Contracts line. The daemon stamps the time and the agent name. */
     mission_contract: { text: string };
-    /**
-     * Open questions (dogfood #43). `ask` (the default) appends `- HH:MM agent: text`;
-     * `answer` writes `text` under question `id`; `resolve` (the lead only) closes question
-     * `id` with `text` as the reason.
-     */
-    mission_question: { text: string; command?: QuestionToolCommand; id?: number };
     /** Writes `inbox/<HHMMSS>-<agent>-<to>.md`. `to` is an agent name, `operator` or `all`. */
     message: { to: string; subject: string; text: string };
     /** `show` lists services and hosts; `logs` and `restart` take a service. */
@@ -242,8 +214,7 @@ export interface ExtensionToolSpec {
     /** The roles the tool registers for; `SPINNER_ROLE` picks. */
     roles: readonly ExtensionRole[];
     /**
-     * The daemon route the tool calls. `:dir` is the session, `:name` the agent. `local`
-     * for a tool the extension answers from the session directory without the daemon.
+     * The daemon route the tool calls. `:dir` is the session, `:name` the agent.
      */
     route: string;
 }
@@ -265,9 +236,6 @@ const THREADS: readonly ExtensionRole[] = ["lead"];
 const WORKER_OR_LEAD: readonly ExtensionRole[] = ["worker", "lead"];
 const LEAD: readonly ExtensionRole[] = ["lead"];
 
-/** The `route` of a tool the extension answers from disk, with no daemon call. */
-export const LOCAL_ROUTE = "local";
-
 const COMMENT_ID_PARAM = {
     id: { type: "string", description: "The comment id, `c3`, as comments_list shows it" },
 } as const satisfies Record<string, ToolParameterSpec>;
@@ -280,27 +248,6 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
     version: EXTENSION_VERSION,
     env: EXTENSION_ENV,
     tools: [
-        {
-            name: "mission_read",
-            description:
-                "Read MISSION.md: the whole file with the last Log lines, or one section. " +
-                "Read it once at your first turn; after that Spinner tells you what changed.",
-            parameters: {
-                section: {
-                    type: "string",
-                    description:
-                        "One of goal, done_when, plan, roster, contracts, open_questions, log; " +
-                        "absent for the whole file",
-                },
-                lines: {
-                    type: "number",
-                    description: "How many of the latest Log lines to show (30 by default)",
-                },
-            },
-            required: [],
-            roles: SESSION_ROLES,
-            route: LOCAL_ROUTE,
-        },
         {
             name: "mission_roster",
             description: "Overwrite your own Roster row in MISSION.md.",
@@ -324,27 +271,6 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
             name: "mission_contract",
             description: "Append one Contracts & decisions line to MISSION.md.",
             parameters: { text: { type: "string", description: "The contract, one line" } },
-            required: ["text"],
-            roles: SESSION_ROLES,
-            route: "PUT /sessions/:dir/mission/section",
-        },
-        {
-            name: "mission_question",
-            description:
-                "Open questions: ask one for the operator (stamped with the time), answer " +
-                "question id under it, or, as the lead, resolve question id with a reason.",
-            parameters: {
-                text: {
-                    type: "string",
-                    description: "The question, the answer or the reason, one line",
-                },
-                command: {
-                    type: "string",
-                    description: "ask (default), answer or resolve",
-                    enum: QUESTION_TOOL_COMMANDS,
-                },
-                id: { type: "number", description: "For answer and resolve: the question's id" },
-            },
             required: ["text"],
             roles: SESSION_ROLES,
             route: "PUT /sessions/:dir/mission/section",
@@ -675,13 +601,13 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
 
 /** How `PUT /sessions/:dir/mission/section` changes a section. */
 export type MissionWriteMode =
-    /** Append one line at the end of the section (Log, Contracts, Open questions, Plan). */
+    /** Append one line at the end of the section (Log, Contracts, Plan). */
     | "append"
     /** Replace the section body (Goal, Done when; the operator's sections). */
     | "replace"
     /** Overwrite the row of `author` in the Roster table. */
     | "roster_row"
-    /** One item of the Plan, Done when or Open questions; `item` says which and what. */
+    /** One item of the Plan or Done when; `item` says which and what. */
     | "item";
 
 /**
@@ -690,13 +616,10 @@ export type MissionWriteMode =
  * the author; on `done_when` it writes `- [ ] text`. `tick` writes `[x]` and `(owner, HH:MM)`;
  * `untick` drops the time; `edit` replaces the text; `assign` sets the owner; `reorder` takes
  * the ids in their new order (unlisted ones follow in their old order). A done_when item's id
- * is its 1-based position; Plan ids are the numbers in the file and never change. On
- * `open_questions` the mode takes `answer` and `resolve` with `id` (the position) and `text`;
- * see `QUESTION_ITEM_COMMANDS`.
+ * is its 1-based position; Plan ids are the numbers in the file and never change.
  */
 export interface MissionItemRequest {
-    /** A `MissionItemCommand` on `plan` and `done_when`; a `QuestionItemCommand` on questions. */
-    command: MissionItemCommand | QuestionItemCommand;
+    command: MissionItemCommand;
     id?: number;
     text?: string;
     owner?: string;
