@@ -7,17 +7,26 @@ import type { Comment, SessionFileEntry } from "@spinner/protocol";
 import {
     ageLabel,
     blockOfQuote,
+    breadcrumbs,
     commentsOn,
     dirOpen,
     docStats,
+    documentGroups,
+    fileKind,
+    fileTitle,
     fileTree,
     filterEntries,
+    foldedRows,
+    isDocumentKind,
+    isPlumbing,
     openCommentCounts,
+    plumbingEntries,
     rawUrl,
     recentFiles,
     resolveLink,
     sizeLabel,
     viewerOf,
+    workingEntries,
     type FileNode,
 } from "./session-files.ts";
 
@@ -97,12 +106,83 @@ describe("the tree of the session files", () => {
         expect(recentFiles(ENTRIES, 1)).toHaveLength(1);
     });
 
-    it("opens the document directories at first, and a toggle wins", () => {
-        expect(dirOpen("egm", {})).toBe(true);
-        expect(dirOpen("design", {})).toBe(true);
+    it("starts every folder closed, and a toggle wins", () => {
+        expect(dirOpen("egm", {})).toBe(false);
+        expect(dirOpen("design", {})).toBe(false);
         expect(dirOpen("artifacts", {})).toBe(false);
-        expect(dirOpen("egm", { egm: false })).toBe(false);
         expect(dirOpen("artifacts", { artifacts: true })).toBe(true);
+        expect(dirOpen("egm", { egm: false })).toBe(false);
+    });
+});
+
+describe("the library", () => {
+    it("names a kind by extension, and which of those a person reads", () => {
+        expect([
+            fileKind("a/b.MD"), fileKind("page.HTML"), fileKind("note.pdf"),
+            fileKind("shot.PNG"), fileKind("take.mp3"), fileKind("clip.webm"),
+            fileKind("model.glb"), fileKind("rows.json"), fileKind("run.log"),
+            fileKind("job.py"), fileKind("notes.txt"), fileKind("Makefile"),
+        ]).toEqual([
+            "markdown", "html", "pdf", "image", "audio", "video",
+            "model", "data", "log", "code", "text", "text",
+        ]);
+        expect(isDocumentKind("markdown")).toBe(true);
+        expect(isDocumentKind("image")).toBe(true);
+        expect(isDocumentKind("data")).toBe(false);
+        expect(isDocumentKind("text")).toBe(false);
+        expect(isPlumbing("inbox/a.md")).toBe(true);
+        expect(isPlumbing("MISSION.md")).toBe(true);
+        expect(isPlumbing("agents")).toBe(true);
+        expect(isPlumbing("artifacts/specs/a.md")).toBe(false);
+    });
+
+    it("titles a file from its name, and names the folders above it", () => {
+        expect(fileTitle("egm/concepts_brief.md")).toBe("concepts brief");
+        expect(fileTitle("design/export-button.v2.md")).toBe("export button.v2");
+        expect(fileTitle("README")).toBe("README");
+        expect(breadcrumbs("artifacts/specs/export-contract.md")).toEqual([
+            { label: "artifacts", folder: "artifacts" },
+            { label: "specs", folder: "artifacts/specs" },
+        ]);
+        expect(breadcrumbs("MISSION.md")).toEqual([]);
+    });
+
+    it("groups documents by folder, newest folder first, and folds past six", () => {
+        const entries = [
+            ...ENTRIES,
+            entry("design/shot.png", "2026-11-23T13:00:00Z"),
+            entry("design/notes.html", "2026-11-23T08:00:00Z"),
+            entry("artifacts/specs/old.md", "2026-11-20T08:00:00Z"),
+            entry("inbox/note.md", "2026-11-23T18:00:00Z"),
+        ];
+        const groups = documentGroups(entries);
+        expect(groups.map((group) => group.folder)).toEqual([
+            "design", "egm", "artifacts", "artifacts/local-test", "artifacts/specs",
+        ]);
+        expect(groups[0]?.files.map((file) => file.path)).toEqual([
+            "design/shot.png", "design/notes.html",
+        ]);
+        const seven = [1, 2, 3, 4, 5, 6, 7];
+        expect(foldedRows(seven, false)).toEqual([1, 2, 3, 4, 5, 6]);
+        expect(foldedRows(seven, true)).toEqual(seven);
+        expect(foldedRows([1, 2], false)).toEqual([1, 2]);
+    });
+
+    it("keeps working files and plumbing apart from the documents", () => {
+        expect(workingEntries(ENTRIES).map((item) => item.path)).toEqual([
+            "artifacts", "artifacts/local-test",
+            "artifacts/local-test/run10.log", "artifacts/local-test/run2.log",
+        ]);
+        expect(plumbingEntries(ENTRIES).map((item) => item.path)).toEqual([
+            "MISSION.md", "agents", "agents/lead", "agents/lead/BRIEF.md",
+            "inbox", "inbox/130849-bot-lead.md", "session.yaml",
+        ]);
+        const withImage = [
+            ...ENTRIES,
+            entry("design/shot.png", "2026-11-23T13:00:00Z"),
+        ];
+        expect(recentFiles(withImage).map((item) => item.path)[0]).toBe("design/shot.png");
+        expect(recentFiles(ENTRIES, 1)).toHaveLength(1);
     });
 });
 

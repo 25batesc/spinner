@@ -1,133 +1,219 @@
-/* The Files view (`SessionFiles.tsx`): the tree of the session directory, the picked file and
-   the comments on it, in three columns that each scroll alone. The layout follows mdview's
-   (https://github.com/25batesc/mdview, MIT): a file list that hides, a reading column, and
-   the threads and the outline beside the text. A container query stacks the third column
-   above the text in a narrow pane and drops the outline. */
+/* The Files view: a library when nothing is open, and a reader that gives the text the pane.
+   Navigation is a drawer. Comments sit beside the text only while a thread is open, and under
+   the head in a narrow pane. The outline is a popover until the pane is wide enough that the
+   text is already at its measure. */
 .sf {
     container: sf / inline-size; position: relative; flex: 1 1 0; min-height: 320px;
-    min-width: 0; display: flex; font-size: var(--text-dense);
+    min-width: 0; display: flex; flex-direction: column; font-size: var(--text-body);
 }
 .sf[hidden] { display: none; }
-.sf-grid {
-    flex: 1; min-width: 0; min-height: 0; display: grid; column-gap: var(--space-3);
-    row-gap: var(--space-1);
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto auto minmax(0, 1fr);
-    grid-template-areas: "side" "top" "aside" "doc";
+
+/* The library. Centred so a wide pane does not stretch a title across the window. */
+.sf-home { flex: 1; min-height: 0; overflow: auto; }
+.sf-library {
+    width: min(760px, 100%); margin-inline: auto; box-sizing: border-box;
+    display: flex; flex-direction: column; gap: var(--space-4);
+    padding: var(--space-4) var(--space-5) calc(2 * var(--space-5));
 }
-.sf-side { grid-area: side; min-width: 0; overflow: auto; max-height: 240px; }
-.sf-top { grid-area: top; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.sf-aside {
-    grid-area: aside; min-width: 0; overflow: auto; max-height: 200px;
-    display: flex; flex-direction: column; gap: var(--space-2);
+.sf-drawer .sf-library {
+    width: 100%; gap: var(--space-3); padding: var(--space-3);
 }
-.sf-scroll {
-    grid-area: doc; min-width: 0; min-height: 0; overflow: auto;
-    display: flex; flex-direction: column;
+.sf-filter {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center;
+    gap: var(--space-1); padding-bottom: var(--space-2);
+    background: var(--bg);
 }
-/* Beside the text there is room for the outline only in a wide pane. */
-.sf-outline { display: none; }
-@container sf (min-width: 520px) {
-    .sf-grid[data-tree="true"] {
-        grid-template-columns: minmax(170px, 250px) minmax(0, 1fr);
-        grid-template-areas: "side top" "side aside" "side doc";
-        grid-template-rows: auto auto minmax(0, 1fr);
-    }
-    .sf-side { max-height: none; }
-}
-/* The third column needs about 220 px beside a text column that still reads. Without the
-   file list that is a narrower pane than with it. */
-@container sf (min-width: 640px) {
-    .sf-grid[data-tree="false"][data-aside="true"] {
-        grid-template-columns: minmax(0, 1fr) minmax(210px, 280px);
-        grid-template-rows: auto minmax(0, 1fr);
-        grid-template-areas: "top aside" "doc aside";
-    }
-    .sf-grid[data-tree="false"] .sf-aside { max-height: none; }
-    .sf-grid[data-tree="false"] .sf-outline { display: flex; }
-}
-@container sf (min-width: 860px) {
-    .sf-grid[data-tree="true"][data-aside="true"] {
-        grid-template-columns: minmax(170px, 230px) minmax(0, 1fr) minmax(210px, 280px);
-        grid-template-rows: auto minmax(0, 1fr);
-        grid-template-areas: "side top aside" "side doc aside";
-    }
-    .sf-aside { max-height: none; }
-    .sf-outline { display: flex; }
-}
-/* The tree. */
-.sf-filter { display: flex; align-items: center; gap: var(--space-1); margin-bottom: var(--space-1); }
+.sf-drawer .sf-filter { background: var(--surface); }
 .sf-filter input {
-    flex: 1; min-width: 0; height: 24px; box-sizing: border-box; padding: 0 var(--space-2);
-    font: inherit; color: var(--text); background: var(--bg);
-    border: 1px solid var(--line-soft); border-radius: var(--radius-control);
+    flex: 1; min-width: 0; height: var(--control-form); box-sizing: border-box;
+    padding: 0 var(--space-3); font: inherit; font-size: var(--text-body); color: var(--text);
+    background: var(--bg); border: 1px solid var(--line-soft); border-radius: var(--radius-box);
 }
 .sf-filter input:focus { outline: none; border-color: var(--accent); }
+.sf-calm {
+    margin: var(--space-2) 0; color: var(--muted); font-size: var(--text-body); line-height: 1.5;
+}
+.sf-section { display: flex; flex-direction: column; gap: var(--space-1); }
+.sf-label {
+    margin: 0; padding: 0 var(--space-2); font-size: var(--text-meta); font-weight: 600;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.sf-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.sf-lib-row {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    column-gap: var(--space-2); width: 100%; padding: 7px var(--space-2); border: 0;
+    border-radius: var(--radius-box); background: none; color: var(--text); font: inherit;
+    text-align: left; cursor: pointer;
+}
+.sf-lib-row:hover { background: var(--fill-soft); }
+.sf-lib-row[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
+.sf-lib-row .icon { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.sf-lib-text { display: flex; flex-direction: column; min-width: 0; }
+.sf-lib-title {
+    font-size: var(--text-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sf-lib-folder {
+    color: var(--muted); font-size: var(--text-meta); overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sf-lib-end { display: flex; align-items: center; gap: var(--space-2); justify-self: end; }
+.sf-group { display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-2); }
+.sf-group-name {
+    display: flex; align-items: baseline; gap: var(--space-2); margin: 0;
+    padding: 0 var(--space-2); font-size: var(--text-dense); font-weight: 600; color: var(--text);
+}
+.sf-group-name .sf-meta { font-weight: 400; }
+.sf-more { align-self: flex-start; margin: 2px var(--space-2); color: var(--muted); }
+.sf-fold {
+    display: flex; align-items: center; gap: var(--space-2); width: 100%; margin: 0;
+    padding: 6px var(--space-2); border: 0; border-radius: var(--radius-box); background: none;
+    color: var(--muted); font: inherit; font-size: var(--text-meta); font-weight: 600;
+    letter-spacing: 0.04em; text-transform: uppercase; text-align: left; cursor: pointer;
+}
+.sf-fold:hover { background: var(--fill-soft); color: var(--text); }
+.sf-fold .sf-meta { margin-left: auto; font-weight: 400; letter-spacing: 0; text-transform: none; }
+.sf[data-compact="true"] .sf-lib-row, .sf-drawer .sf-lib-row { padding: 4px var(--space-2); }
+.sf-drawer .sf-lib-title { font-size: var(--text-dense); }
+
+/* The tree, inside Working files and Session. */
 .sf-tree { list-style: none; margin: 0; padding: 0; }
 .sf-row {
-    display: flex; align-items: center; gap: var(--space-1); width: 100%; height: 24px;
-    box-sizing: border-box; padding: 0 var(--space-1); border: 0;
-    border-radius: var(--radius-control); background: transparent; color: var(--text);
-    font: inherit; text-align: left; cursor: pointer;
+    display: flex; align-items: center; gap: var(--space-1); width: 100%; min-height: 28px;
+    box-sizing: border-box; padding: 2px var(--space-2); border: 0;
+    border-radius: var(--radius-box); background: transparent; color: var(--text);
+    font: inherit; font-size: var(--text-dense); text-align: left; cursor: pointer;
 }
 .sf-row:hover { background: var(--fill-soft); }
-.sf-row[aria-pressed="true"] { background: var(--accent-tint); }
-.sf-row[data-kind="dir"] .sf-name { font-weight: 500; }
+.sf-row[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface));
+}
 .sf-twist { flex: none; width: 10px; color: var(--muted); font-size: 10px; }
 .sf-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sf-meta {
     flex: none; color: var(--muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
 }
 .sf-row .pill { flex: none; height: 16px; padding: 0 5px; }
-.sf-row .icon { flex: none; width: 14px; height: 14px; color: var(--muted); }
-.sf-label {
-    margin: var(--space-2) 0 2px; padding: 0 var(--space-1); font-size: var(--text-meta);
-    font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
-}
 .sf-empty { margin: var(--space-2) var(--space-1); }
-/* The header of the open file: its path, what happened last, and the actions. */
-.sf-head { display: flex; align-items: center; gap: var(--space-2); min-height: 26px; }
-.sf-path {
-    flex: 0 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: var(--text);
-    font: inherit; font-family: var(--font-mono); font-weight: 600; text-align: left;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl;
+
+/* The reader. The rail is under the head until the pane can spare a column. */
+.sf-grid {
+    flex: 1; min-width: 0; min-height: 0; display: grid; column-gap: var(--space-4);
+    row-gap: var(--space-2);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "head" "rail" "doc";
 }
-button.sf-path { cursor: copy; }
+.sf-top { grid-area: head; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sf-rail {
+    grid-area: rail; min-width: 0; max-height: 220px; overflow: auto;
+    display: flex; flex-direction: column; gap: var(--space-2);
+}
+.sf-scroll {
+    grid-area: doc; min-width: 0; min-height: 0; overflow: auto;
+    display: flex; flex-direction: column;
+}
+.sf-outline-col { display: none; }
+@container sf (min-width: 900px) {
+    .sf-grid[data-comments="true"] {
+        grid-template-columns: minmax(0, 1fr) minmax(220px, 280px);
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-areas: "head head" "doc rail";
+    }
+    .sf-grid[data-comments="true"] .sf-rail { max-height: none; }
+}
+@container sf (min-width: 1200px) {
+    .sf-outline-anchor { display: none; }
+    .sf-grid[data-outline="true"] .sf-outline-col {
+        display: flex; flex-direction: column; min-width: 0;
+    }
+    .sf-grid[data-outline="true"] {
+        grid-template-columns: minmax(0, 1fr) minmax(200px, 240px);
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-areas: "head head" "doc rail";
+    }
+    .sf-grid[data-outline="true"] .sf-rail { max-height: none; }
+    .sf-grid[data-comments="true"][data-outline="true"] {
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+    }
+}
+
+.sf-head { display: flex; align-items: center; gap: var(--space-1); min-height: 28px; }
+.sf-identity {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: baseline; gap: var(--space-2);
+    overflow: hidden;
+}
+.sf-crumbs {
+    flex: none; display: flex; align-items: center; gap: 2px; max-width: 46%; min-width: 0;
+    overflow: hidden;
+}
+.sf-crumb {
+    padding: 0; border: 0; background: none; color: var(--muted); font: inherit;
+    font-size: var(--text-meta); cursor: pointer; white-space: nowrap;
+}
+.sf-crumb:hover { color: var(--text); text-decoration: underline; text-underline-offset: 2px; }
+.sf-crumb + .sf-crumb::before { content: "/"; margin-right: 2px; color: var(--muted); }
+.sf-title {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-weight: 600;
+}
 .sf-note {
-    flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    flex: 0 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: var(--text-meta);
 }
-.sf-actions { display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none; }
-.sf-actions .link { margin: 0 var(--space-1); }
-.sf-facts { margin: 0; font-size: var(--text-meta); }
-.sf-doc.md { border: 0; background: none; padding: var(--space-2) var(--space-4) var(--space-6) var(--space-1); max-width: 78ch; }
-.sf-plain {
-    margin: 0; padding: var(--space-2) 0; font-family: var(--font-mono); font-size: var(--text-dense);
-    line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere;
+.sf-actions { display: flex; align-items: center; gap: 1px; margin-left: auto; flex: none; }
+.sf-facts {
+    margin: 0; font-size: var(--text-meta); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis;
 }
-.sf-image { display: block; max-width: 100%; height: auto; align-self: flex-start; }
+.sf-outline-anchor { position: relative; display: inline-flex; }
+.sf-pop {
+    position: absolute; z-index: 25; top: calc(100% + 4px); right: 0; width: min(280px, 70vw);
+    max-height: 360px; overflow: auto; padding: var(--space-2); background: var(--surface);
+    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 16%, transparent);
+}
+
+/* The file list over the reader, so the measure of the text does not change when it opens. */
+.sf-backdrop { position: absolute; inset: 0; z-index: 18; background: transparent; }
+.sf-drawer {
+    position: absolute; z-index: 20; top: 0; bottom: 0; left: 0; width: min(320px, 88%);
+    overflow: auto; background: var(--surface); border-right: 1px solid var(--line-soft);
+    box-shadow: 8px 0 24px color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+.sf-image {
+    display: block; max-width: 100%; height: auto; margin: var(--space-4) auto;
+    align-self: center; border-radius: var(--radius-box);
+}
 .sf-editor {
     flex: 1; min-height: 240px; box-sizing: border-box; width: 100%; resize: none;
-    padding: var(--space-2) var(--space-3); font-family: var(--font-mono);
+    padding: var(--space-3) var(--space-4); font-family: var(--font-mono);
     font-size: var(--text-dense); line-height: 1.5; color: var(--text); background: var(--bg);
     border: 1px solid var(--accent); border-radius: var(--radius-control);
 }
 .sf-editor:focus { outline: none; }
-/* A block that carries an open comment, and the one a jump just landed on. */
+.sf-plain {
+    margin: 0; width: 100%; box-sizing: border-box; padding: var(--space-3) var(--space-4);
+    overflow-x: auto; font-family: var(--font-mono); font-size: var(--text-dense);
+    line-height: 1.5; white-space: pre;
+}
+.sf[data-wrap="true"] .sf-plain { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sf-doc [data-comment] {
-    box-shadow: -3px 0 0 var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent);
+    box-shadow: -3px 0 0 var(--accent);
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
 }
 .sf-doc .sf-flash { background: color-mix(in srgb, var(--accent) 24%, transparent); }
 .sf-doc [data-comment], .sf-doc .sf-flash { transition: background-color 400ms; }
-/* The button that follows a selection. */
 .sf-offer {
     position: absolute; z-index: 30; display: inline-flex; align-items: center; gap: var(--space-1);
-    margin: 4px 0 0 4px; box-shadow: 0 2px 8px rgb(0 0 0 / 0.2);
+    margin: 4px 0 0 4px; box-shadow: 0 2px 8px color-mix(in srgb, var(--text) 20%, transparent);
 }
-/* The third column: the box a comment is written in, the threads, the outline. */
 .sf-composer {
     display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2);
-    background: var(--surface); border: 1px solid var(--accent);
-    border-radius: var(--radius-box);
+    background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius-box);
 }
 .sf-composer textarea {
     font: inherit; min-height: 64px; resize: vertical; color: var(--text); background: var(--bg);
@@ -135,7 +221,9 @@ button.sf-path { cursor: copy; }
     padding: var(--space-1) var(--space-2);
 }
 .sf-composer-on { margin: 0; }
-.sf-composer-send { display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end; }
+.sf-composer-send {
+    display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end;
+}
 .sf-composer-send select { margin-right: auto; font: inherit; }
 .comment-quote {
     margin: var(--space-1) 0; padding: 0 var(--space-2); border-left: 2px solid var(--line-soft);
@@ -146,10 +234,10 @@ button.sf-path { cursor: copy; }
 .sf-threads .thread-head { flex-wrap: wrap; }
 .sf-threads button.thread-location { text-align: left; }
 .sf-resolved { align-self: flex-start; color: var(--muted); }
-.sf-outline { flex-direction: column; min-width: 0; }
+.sf-outline { display: flex; flex-direction: column; min-width: 0; }
 .sf-outline-item {
-    min-height: 22px; padding: 1px var(--space-1); border: 0; border-radius: var(--radius-control);
-    background: transparent; color: var(--muted); font: inherit; text-align: left; cursor: pointer;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    min-height: 24px; padding: 2px var(--space-1); border: 0; border-radius: var(--radius-control);
+    background: transparent; color: var(--muted); font: inherit; font-size: var(--text-dense);
+    text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .sf-outline-item:hover { background: var(--fill-soft); color: var(--text); }

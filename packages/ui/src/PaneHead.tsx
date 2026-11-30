@@ -48,7 +48,14 @@ export type IconName =
     | "file"
     | "download"
     | "edit"
-    | "copy";
+    | "copy"
+    | "image"
+    | "code"
+    | "play"
+    | "box"
+    | "list"
+    | "check"
+    | "wrap";
 
 /** 16 px glyphs on a 16-unit grid, stroked in `currentColor`. */
 const GLYPHS: Record<IconName, string> = {
@@ -89,6 +96,13 @@ const GLYPHS: Record<IconName, string> = {
     download: "M8 2.5v7.5M5 7l3 3 3-3M3 13.5h10",
     edit: "M3 13l.6-2.8 7-7 2.2 2.2-7 7zM9.5 4.3l2.2 2.2",
     copy: "M5.5 5.5h7v8h-7zM3.5 10.5v-8h7",
+    image: "M2.5 3.5h11v9h-11zM5.2 6.4h.01M2.5 11l3-2.6 2.2 2 1.8-1.5 3.5 2.1",
+    code: "M6 4L2.5 8 6 12M10 4l3.5 4L10 12",
+    play: "M6 3.5v9l7-4.5z",
+    box: "M8 2.5l5.5 3v5L8 13.5 2.5 10.5v-5z",
+    list: "M5 4h8.5M5 8h8.5M5 12h8.5M2.5 4h.01M2.5 8h.01M2.5 12h.01",
+    check: "M3.5 8.5l3 3 6-6.5",
+    wrap: "M3 4h10M3 8h6.5M3 12h4M10.2 10.2l2.3 1.8-2.3 1.8",
 };
 
 export function Icon({ name }: { name: IconName }) {

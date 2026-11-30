@@ -21,7 +21,9 @@ export interface FileNode {
 export type FileViewer = "markdown" | "image" | "text";
 
 /** The documents the `Recent` list offers. */
-export const RECENT_FILES_MAX = 6;
+export const RECENT_FILES_MAX = 8;
+/** A document folder shows this many rows, then `show all`. */
+export const FOLDER_ROWS = 6;
 /** A file past this size is not reloaded by itself when it changes; a chip offers it. */
 export const LIVE_RELOAD_BYTES_MAX = 200 * 1024;
 /** The tree is read again this often while the Files view shows. */
@@ -30,10 +32,49 @@ export const FILES_POLL_MS = 3000;
 const WORDS_PER_MINUTE = 230;
 
 /**
- * Directories whose files are the agents' own traffic (messages, review threads, briefs,
- * screenshots), not documents for the operator. `Recent` leaves them out.
+ * Spinner's own files. The library folds them under `Session` so the agents' documents are
+ * not listed beside the plumbing that carries them.
  */
-const RECENT_HIDDEN = ["inbox/", "threads/", "agents/", "skills/", "stack/", "artifacts/comments/"];
+export const PLUMBING_ROOTS = [
+    "MISSION.md", "AGENTS.md", "session.yaml",
+    "agents", "inbox", "threads", "skills", "stack",
+] as const;
+
+/** How a path is listed: an icon and which section of the library it belongs to. */
+export type FileKind =
+    | "markdown"
+    | "html"
+    | "pdf"
+    | "image"
+    | "audio"
+    | "video"
+    | "model"
+    | "code"
+    | "data"
+    | "log"
+    | "text";
+
+/** Extension to kind. A name with no listed extension is `text` (a working file). */
+const KIND_BY_EXTENSION: Record<string, FileKind> = {
+    md: "markdown", markdown: "markdown",
+    html: "html", htm: "html",
+    pdf: "pdf",
+    png: "image", jpg: "image", jpeg: "image", gif: "image", webp: "image",
+    svg: "image", avif: "image",
+    mp3: "audio", wav: "audio", ogg: "audio", m4a: "audio", flac: "audio",
+    mp4: "video", webm: "video", mov: "video", mkv: "video",
+    glb: "model", gltf: "model", obj: "model", stl: "model", usdz: "model",
+    py: "code", ts: "code", tsx: "code", js: "code", jsx: "code", sh: "code",
+    go: "code", rs: "code", css: "code",
+    json: "data", jsonl: "data", csv: "data", yaml: "data", yml: "data",
+    xml: "data", toml: "data", sql: "data",
+    log: "log", out: "log",
+    txt: "text",
+};
+
+const DOCUMENT_KINDS = new Set<FileKind>([
+    "markdown", "html", "pdf", "image", "audio", "video", "model",
+]);
 
 /** `a2.md` before `a10.md`, and case does not matter. */
 const NAMES = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -118,31 +159,134 @@ function isDocument(path: string): boolean {
     return /\.(md|markdown)$/i.test(path);
 }
 
+/** The kind a list row shows. Not how the reader renders the file (`viewerOf`). */
+export function fileKind(path: string): FileKind {
+    const name = nameOf(path);
+    const dot = name.lastIndexOf(".");
+    const extension = dot < 0 ? "" : name.slice(dot + 1).toLowerCase();
+    return KIND_BY_EXTENSION[extension] ?? "text";
+}
+
+/** A file a person reads: Markdown, HTML, PDF, an image, audio, video or a 3D model. */
+export function isDocumentKind(kind: FileKind): boolean {
+    return DOCUMENT_KINDS.has(kind);
+}
+
+/** True when `path` is Spinner's own file or sits under one of `PLUMBING_ROOTS`. */
+export function isPlumbing(path: string): boolean {
+    const root = path.split("/")[0] ?? path;
+    return (PLUMBING_ROOTS as readonly string[]).includes(root);
+}
+
 /**
- * The documents changed last, newest first: Markdown files outside the agents' own traffic.
- * The files of the session directory itself are left out: Spinner writes `MISSION.md` and
- * `AGENTS.md`, and the mission changes with every log line, so it would always be first.
+ * A title for a row: the file name without its last extension, `_` and `-` read as spaces.
+ * The first heading of the file is a later step; the daemon does not send it.
+ */
+export function fileTitle(path: string): string {
+    const name = nameOf(path);
+    const dot = name.lastIndexOf(".");
+    const stem = dot > 0 ? name.slice(0, dot) : name;
+    return stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/** The folder path of a file, or "" at the session root. */
+export function folderOf(path: string): string {
+    return parentOf(path);
+}
+
+/** Each folder above a file, from the session root down, so a breadcrumb can filter home. */
+export function breadcrumbs(path: string): { label: string; folder: string }[] {
+    const parts = path.split("/");
+    return parts.slice(0, -1).map((label, index) => ({
+        label,
+        folder: parts.slice(0, index + 1).join("/"),
+    }));
+}
+
+function byNewest(a: SessionFileEntry, b: SessionFileEntry): number {
+    return a.mtime < b.mtime ? 1 : a.mtime > b.mtime ? -1 : NAMES.compare(a.path, b.path);
+}
+
+function readableFiles(entries: readonly SessionFileEntry[]): SessionFileEntry[] {
+    return entries.filter((entry) =>
+        entry.kind === "file"
+        && isDocumentKind(fileKind(entry.path))
+        && !isPlumbing(entry.path));
+}
+
+/**
+ * The documents changed last, newest first, outside Spinner's own files. An image or an HTML
+ * page counts: it is something a person opens, not only Markdown.
  */
 export function recentFiles(
     entries: readonly SessionFileEntry[],
     max: number = RECENT_FILES_MAX,
 ): SessionFileEntry[] {
-    return entries
-        .filter((entry) => entry.kind === "file" && isDocument(entry.path))
-        .filter((entry) => entry.path.includes("/"))
-        .filter((entry) => !RECENT_HIDDEN.some((prefix) => entry.path.startsWith(prefix)))
-        .sort((a, b) => (a.mtime < b.mtime ? 1 : a.mtime > b.mtime ? -1 : 0))
-        .slice(0, max);
+    return readableFiles(entries).sort(byNewest).slice(0, max);
 }
 
-/** The directories that start open: where the documents are. The rest start closed. */
-export function opensByDefault(path: string): boolean {
-    return path === "egm" || path === "design";
+/** One folder of documents, newest file first. `folder` is "" at the session root. */
+export interface FolderGroup {
+    folder: string;
+    files: SessionFileEntry[];
 }
 
-/** True when `path` shows: every directory above it is open. */
+/**
+ * The documents outside the plumbing, grouped by folder. Folders with the newest document
+ * come first, so the work of this week is not under last month's folder.
+ */
+export function documentGroups(entries: readonly SessionFileEntry[]): FolderGroup[] {
+    const byFolder = new Map<string, SessionFileEntry[]>();
+    for (const file of readableFiles(entries)) {
+        const folder = parentOf(file.path);
+        const list = byFolder.get(folder) ?? [];
+        list.push(file);
+        byFolder.set(folder, list);
+    }
+    return [...byFolder.entries()]
+        .map(([folder, files]) => ({ folder, files: [...files].sort(byNewest) }))
+        .sort((a, b) => {
+            const left = a.files[0]?.mtime ?? "";
+            const right = b.files[0]?.mtime ?? "";
+            return left < right ? 1 : left > right ? -1 : NAMES.compare(a.folder, b.folder);
+        });
+}
+
+/**
+ * The first `max` rows of a folder, or every row when the operator asked for them all.
+ * A short folder is never cut.
+ */
+export function foldedRows<T>(rows: readonly T[], open: boolean, max: number = FOLDER_ROWS): T[] {
+    return open || rows.length <= max ? [...rows] : rows.slice(0, max);
+}
+
+/**
+ * Working files and the directories above them: everything a person does not read and
+ * Spinner does not own. The tree starts closed; the count on a folder is these files.
+ */
+export function workingEntries(entries: readonly SessionFileEntry[]): SessionFileEntry[] {
+    const files = entries.filter((entry) =>
+        entry.kind === "file"
+        && !isPlumbing(entry.path)
+        && !isDocumentKind(fileKind(entry.path)));
+    const kept = new Set<string>();
+    for (const file of files) {
+        kept.add(file.path);
+        for (let up = parentOf(file.path); up !== ""; up = parentOf(up)) {
+            kept.add(up);
+        }
+    }
+    return entries.filter((entry) => kept.has(entry.path));
+}
+
+/** Spinner's own files and the directories that hold them. */
+export function plumbingEntries(entries: readonly SessionFileEntry[]): SessionFileEntry[] {
+    return entries.filter((entry) => isPlumbing(entry.path));
+}
+
+/** True when `path` shows. Folders start closed; a toggle wins. */
 export function dirOpen(path: string, toggled: Readonly<Record<string, boolean>>): boolean {
-    return toggled[path] ?? opensByDefault(path);
+    return toggled[path] ?? false;
 }
 
 export function viewerOf(path: string): FileViewer {
