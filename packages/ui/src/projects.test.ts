@@ -40,7 +40,7 @@ function detail(over: Partial<ProjectDetailResponse>): ProjectDetailResponse {
             base: "main", repos: [], services: [], database: null,
             pipeline: {
                 write_repos: [], bot_logins: [], merge_queue: "none", approval_check: null,
-                slack_channel: null, slack_post: "confirm", threads_autofix: "off",
+                slack_channel: null, slack_post: "confirm",
             },
         },
         sessions: [],

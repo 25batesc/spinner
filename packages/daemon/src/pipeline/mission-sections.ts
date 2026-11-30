@@ -1,6 +1,5 @@
 // Reads the sections of MISSION.md the pipeline commands need (`pr` builds a PR body from
-// Goal, Done when and the Log; `reset` moves the round's history under `## Previous rounds`)
-// and appends Log lines for them. Pure functions over the file text; the callers read and
+// Goal, Done when and the Log) and appends Log lines for them. Pure functions over the file text; the callers read and
 // write the file. The daemon's serialized mission writer (ext, `store/mission-*.ts`) owns
 // tool writes; these are the pipeline's own, made from inside a job. Since s014 the file
 // also carries ids and times on list items (`- [x] 3. text (owner, 14:02)`); `parse_item`,

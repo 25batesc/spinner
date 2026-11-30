@@ -321,12 +321,12 @@ export class PipelineFixture {
         dir: string, rest: string, body: Record<string, unknown>, response: ServerResponse,
         accepted: (job: Job) => true,
     ): boolean {
-        const pipeline = /^(pr|review|fix|post|land)$/.exec(rest);
+        const pipeline = /^(pr|review|post|land)$/.exec(rest);
         if (pipeline === null) {
             return false;
         }
         const action = pipeline[1] as
-            "pr" | "review" | "fix" | "post" | "land";
+            "pr" | "review" | "post" | "land";
         if (action === "post" && body["confirm"] !== true) {
             return sendJson(response, { error: `${action} needs confirm: true` }, 400);
         }
@@ -336,7 +336,6 @@ export class PipelineFixture {
         }
         const lines: Record<Exclude<typeof action, "review">, string[]> = {
             pr: ["pushing web", "opened web#412"],
-            fix: ["rendering threads", "fixer steered"],
             post: ["posting through the fixture"],
             land: ["enqueued web#412"],
         };

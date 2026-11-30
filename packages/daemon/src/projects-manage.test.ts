@@ -115,7 +115,7 @@ describe("GET /projects/:name", () => {
         expect(page.summary.database).toBeNull();
         expect(page.summary.pipeline).toMatchObject({
             write_repos: [], bot_logins: [], merge_queue: "none", approval_check: null,
-            slack_post: "confirm", threads_autofix: "off",
+            slack_post: "confirm",
         });
         expect(page.sessions).toEqual([{ dir, id: "s001", title: "Snake work", stack: "up" }]);
     });

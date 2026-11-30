@@ -65,7 +65,7 @@ const QUESTION_RESOLVERS: readonly string[] = [LEAD_NAME, "operator"];
 /** Upper bound on one appended line or roster cell. Longer text belongs in NOTES.md. */
 const TEXT_LENGTH_MAX = 4_000;
 
-/** Upper bound on Roster rows; a session has at most three agents plus a fixer. */
+/** Upper bound on Roster rows; a session has a handful of agents. */
 const ROSTER_ROWS_MAX = 50;
 
 const ROSTER_HEADER = "| Agent | Owns | Doing | Blocked? | Updated |";

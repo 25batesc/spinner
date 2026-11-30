@@ -75,7 +75,7 @@ describe("agentRows", () => {
         expect(shape(agentRows(seeded(), {}, []))).toEqual({
             session: [
                 "lead working", "engine working", "ui idle",
-                "| docs stopped", "| api done", "| fixer failed",
+                "| docs stopped", "| api done", "| ops failed",
             ],
             reviewers: ["| review-openai-gpt-6-luna done"],
             // The oldest run first, so a new run lands at the end.
@@ -98,13 +98,14 @@ describe("agentRows", () => {
 
     it("keeps a row in place when its agent changes state", () => {
         const view = withAgents(seeded(), {
-            ui: spec(), lead: spec({ process: "running" }), fixer: spec(), engine: spec(),
-        }, ["ui", "lead", "fixer", "engine"]);
+            ui: spec(), lead: spec({ process: "running" }), ops: spec(), engine: spec(),
+        }, ["ui", "lead", "ops", "engine"]);
         const before = agentRows(view, {}, [])[0]?.rows.map((row) => row.name);
-        expect(before).toEqual(["lead", "ui", "engine", "fixer"]);
+        // The lead first, then the workers in `session.yaml` order.
+        expect(before).toEqual(["lead", "ui", "ops", "engine"]);
         const settled = withAgents(view, {
-            ui: spec({ process: "running" }), lead: spec(), fixer: spec(), engine: spec(),
-        }, ["ui", "lead", "fixer", "engine"]);
+            ui: spec({ process: "running" }), lead: spec(), ops: spec(), engine: spec(),
+        }, ["ui", "lead", "ops", "engine"]);
         expect(agentRows(settled, {}, [])[0]?.rows.map((row) => row.name)).toEqual(before);
     });
 
@@ -142,7 +143,7 @@ describe("agentRows", () => {
             ui: ["compact", "stop"],
             docs: ["resume"],
             api: ["resume"],
-            fixer: ["resume"],
+            ops: ["resume"],
             "review-openai-gpt-6-luna": [],
             zoom_out: [],
         });

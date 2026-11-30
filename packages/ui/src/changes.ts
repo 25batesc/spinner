@@ -235,7 +235,7 @@ function updatedFact(pr: ChangePr, now: Date): PrFact | null {
 }
 
 /** The actions of a change's block, in the order they show. */
-export type PrActionName = "test" | "create" | "review" | "fix" | "post" | "merge";
+export type PrActionName = "test" | "create" | "review" | "post" | "merge";
 
 /** An action that applies to the change; `reason` says why it is disabled right now. */
 export interface PrAction {
@@ -266,12 +266,8 @@ export function prActions(change: ChangeView, hasStack: boolean, busy: boolean):
     if (open.length === 0) {
         return actions;
     }
-    const threads = open.some(
-        (pr) => (pr.threads?.bots_open ?? 0) + (pr.threads?.humans_open ?? 0) > 0,
-    );
     actions.push(
         { name: "review", reason: current },
-        { name: "fix", reason: current ?? (threads ? null : "No open review thread to answer.") },
         { name: "post", reason: job },
         {
             name: "merge",

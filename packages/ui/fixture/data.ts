@@ -83,7 +83,7 @@ export const PROJECT_EXAMPLE_TEXT = [
 
 const NO_PIPELINE: ProjectSummary["pipeline"] = {
     write_repos: [], bot_logins: [], merge_queue: "none", approval_check: null,
-    slack_channel: null, slack_post: "confirm", threads_autofix: "off",
+    slack_channel: null, slack_post: "confirm",
 };
 
 /** A host service on `repo` with a preview at `host`, as most fixture specs have. */
@@ -742,7 +742,7 @@ export function initialWorkSessions(): SessionView[] {
 
 /**
  * The session of the Agents view's rows: the lead and `engine` in a turn, `ui` idle, `docs`
- * stopped by the operator, `api` done, the fixer failed, a done reviewer, and the lead's
+ * stopped by the operator, `api` done, `ops` failed, a done reviewer, and the lead's
  * subagents of two runs.
  */
 function seededView(): SessionView {
@@ -755,7 +755,7 @@ function seededView(): SessionView {
         ui: { harness: "rpc", model, process: "idle" },
         docs: { harness: "rpc", model, process: "exited", ended: ended(null, "operator") },
         api: { harness: "rpc", model, process: "exited", ended: ended(0) },
-        fixer: { harness: "rpc", model, process: "exited", ended: ended(1) },
+        ops: { harness: "rpc", model, process: "exited", ended: ended(1) },
         "review-openai-gpt-6-luna": {
             harness: "rpc", model: "openai/gpt-6-luna", process: "exited", ended: ended(0),
         },

@@ -66,7 +66,6 @@ import {
 import * as actions from "./actions.js";
 import type { ActionContext } from "./actions.js";
 import { Deliverer } from "./agents/delivery.js";
-import { fixer_driver } from "./agents/fixer.js";
 import { PiRpcHarness, type AgentHandle } from "./agents/harness.js";
 import { mount_comment_routes } from "./agents/routes-comments.js";
 import { agent_history, agent_history_tail } from "./agents/history.js";
@@ -832,7 +831,7 @@ export function create_app(deps: AppDeps): Hono {
         return c.json(body);
     });
 
-    // engine: pr, fix, review, threads, post, land, reset
+    // engine: pr, review, threads, post, land
     mount_pipeline_routes(app, deps);
     // engine (s016): the review lead's briefing, draft and post
     mount_review_routes(app, {
@@ -1082,7 +1081,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     );
     const writer = new MissionWriter(home, bus);
     const deliverer = new Deliverer(home, agents, writer, bus, { log });
-    ctx.fixer = fixer_driver({ home, agents, cwd });
 
     let observer: StackObserver | null = null;
     let usage: UsageSampler | null = null;

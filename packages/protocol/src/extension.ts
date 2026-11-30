@@ -20,10 +20,9 @@ export const EXTENSION_ENV = {
     /** Base URL of the daemon, for example `http://localhost:7777`. */
     daemon_url: "SPINNER_DAEMON_URL",
     /**
-     * The agent's role: `worker`, `fixer` or `lead`. The `thread_*` tools register for
-     * `fixer`. `lead` (s014) owns its session's mission: `session_title`, `mission_goal`,
-     * `mission_done_when`, `mission_plan`, `agent_add`, `agent_steer` and `adopt`, on its own
-     * session.
+     * The agent's role: `worker` or `lead`. `lead` (s014) owns its session's mission and its
+     * pull requests: `session_title`, `mission_goal`, `mission_done_when`, `mission_plan`,
+     * `agent_add`, `agent_steer`, `adopt` and the `thread_*` tools, on its own session.
      */
     role: "SPINNER_ROLE",
     /** `full` when `settings.agents.github` is `full`: the lead's GitHub guard is off. */
@@ -47,15 +46,12 @@ export const SUBAGENT_EXTRA_AGENT_DIRS_ENV = "PI_SUBAGENT_EXTRA_AGENT_DIRS";
 /** The root of pi-subagents' async run directories: `<session>/egm-runs`. */
 export const SUBAGENTS_TEMP_ROOT_ENV = "PI_SUBAGENTS_TEMP_ROOT";
 
-export type ExtensionRole = "worker" | "fixer" | "lead";
+export type ExtensionRole = "worker" | "lead";
 
-export const EXTENSION_ROLES: readonly ExtensionRole[] = ["worker", "fixer", "lead"];
+export const EXTENSION_ROLES: readonly ExtensionRole[] = ["worker", "lead"];
 
-/** The agent named `fixer` is the fixer and the one named `lead` the lead; the rest work. */
+/** The agent named `lead` is the lead; the rest work. */
 export function role_of_agent(name: string): ExtensionRole {
-    if (name === "fixer") {
-        return "fixer";
-    }
     return name === "lead" ? "lead" : "worker";
 }
 
@@ -281,9 +277,9 @@ const THREAD_PARAMS = {
     pr: { type: "string", description: "Repo key of the PR; needed with a label" },
 } as const satisfies Record<string, ToolParameterSpec>;
 
-const SESSION_ROLES: readonly ExtensionRole[] = ["worker", "fixer", "lead"];
-/** The review-thread tools: the fixer, and the lead that keeps its own PR ready. */
-const THREADS: readonly ExtensionRole[] = ["fixer", "lead"];
+const SESSION_ROLES: readonly ExtensionRole[] = ["worker", "lead"];
+/** The review-thread tools: the lead keeps its own PR ready. */
+const THREADS: readonly ExtensionRole[] = ["lead"];
 const WORKER_OR_LEAD: readonly ExtensionRole[] = ["worker", "lead"];
 const LEAD: readonly ExtensionRole[] = ["lead"];
 

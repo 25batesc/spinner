@@ -44,10 +44,7 @@ export interface GithubConfig {
     poll_seconds: number;
 }
 
-export type ThreadsAutofix = "all" | "bots" | "off";
-
 export interface ThreadsConfig {
-    autofix: ThreadsAutofix;
     resolve_human: boolean;
     /** Hours without reviewer activity after which a peer-review session is `stale`. */
     stale_after_hours: number;
@@ -76,7 +73,7 @@ export const PIPELINE_CONFIG_DEFAULTS: PipelineConfig = {
         merge_queue: "none",
         poll_seconds: 60,
     },
-    threads: { autofix: "off", resolve_human: false, stale_after_hours: 3 },
+    threads: { resolve_human: false, stale_after_hours: 3 },
     slack: { post: "confirm" },
 };
 

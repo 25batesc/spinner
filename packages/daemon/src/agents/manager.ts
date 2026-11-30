@@ -9,7 +9,7 @@
 // an agent's next prompt (an inbox message or a mission-change notice for an idle agent,
 // docs/SESSION_PROTOCOL.md "Messages"), which `prompt` prepends. `first_turn` is the go
 // signal `POST /sessions/:dir/agents` sends a new agent (dogfood row 37): the other spawn
-// paths (the lead's paste, the fixer, the swarm) prompt on their own.
+// paths (the lead's paste, the swarm) prompt on their own.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

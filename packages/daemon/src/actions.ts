@@ -8,7 +8,6 @@ import type {
     AdoptRequest,
     ExtractRequest,
     ExtractResponse,
-    FixRequest,
     LandRequest,
     NewSessionRequest,
     ChangeStartRequest,
@@ -70,14 +69,6 @@ import { list_projects } from "./projects.js";
 import { find_spec, load_spec } from "./stack/spec.js";
 import { create_session, read_session, write_session } from "./store/session-store.js";
 
-/**
- * The fixer agent, as `src/agents/` (ext) exports it: `fix` renders the threads and hands
- * them over. Absent until ext wires it; `fix` then logs that no fixer is wired.
- */
-export interface FixerDriver {
-    start_or_steer(summary: SessionSummary, threads: ThreadsView, log: Log): Promise<void>;
-}
-
 export interface ActionContext {
     home: SpinnerHome;
     /** Directory `find_spec` searches for a `spinner.yaml` when none is named. */
@@ -86,7 +77,6 @@ export interface ActionContext {
     gh: GhRunner;
     /** `gh` and `git` for GitHub writes, behind the allow-list. The real ones when absent. */
     writer?: GithubWriter;
-    fixer?: FixerDriver;
     /** Where `SLACK_USER_TOKEN` is read from. `process.env` when absent. */
     env?: NodeJS.ProcessEnv;
     /** The notifier `land` uses on merge. The macOS banner when absent. */
@@ -518,33 +508,5 @@ export function thread_flag(
     log: Log,
 ): ThreadResponse {
     return flag_thread(ctx.home, summary, input, threads_deps(ctx, summary, log));
-}
-
-/**
- * `spinner fix`: render the threads from GitHub, then start or steer the fixer agent on them.
- * The fixer is ext's; until it is wired, the job stops after the render and says so.
- */
-export async function fix(
-    ctx: ActionContext,
-    summary: SessionSummary,
-    input: FixRequest,
-    log: Log,
-): Promise<{ view: ThreadsView; diffs: ThreadsDiff[] }> {
-    const result = await threads_refresh(ctx, summary, log);
-    const view =
-        input.pr === undefined
-            ? result.view
-            : { ...result.view, prs: result.view.prs.filter((pr) => pr.repo === input.pr) };
-    if (input.pr !== undefined && view.prs.length === 0) {
-        throw new Error(`no PR for repo "${input.pr}" in ${summary.dir}`);
-    }
-    const open = view.prs.reduce((sum, pr) => sum + pr.open_bot + pr.open_human, 0);
-    log(`${open} open thread(s) across ${view.prs.length} PR(s)`);
-    if (ctx.fixer === undefined) {
-        log("no fixer agent is wired into this daemon; threads/ is rendered, nothing started");
-        return { view, diffs: result.diffs };
-    }
-    await ctx.fixer.start_or_steer(summary, view, log);
-    return { view, diffs: result.diffs };
 }
 

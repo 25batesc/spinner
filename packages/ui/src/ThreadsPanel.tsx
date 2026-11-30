@@ -9,16 +9,11 @@ import {
     useLoaded,
     type ThreadVerb,
 } from "./remote.ts";
-import type { RunAction } from "./SessionsPane.tsx";
 
 export interface ThreadsPanelProps {
     dir: string;
     /** Moves when the daemon sends `threads.updated` for this session. */
     revision: number;
-    busy: boolean;
-    run: RunAction;
-    /** False hides `fix`: a review session (s015) has no pipeline but `review`. */
-    fixable?: boolean;
 }
 
 /** `05:08` in the operator's time zone; the full timestamp stays in the tooltip. */
@@ -97,12 +92,9 @@ function Thread({ pr, thread, dir }: { pr: PrThreadsView; thread: ThreadView; di
 interface PrProps {
     pr: PrThreadsView;
     dir: string;
-    busy: boolean;
-    run: RunAction;
-    fixable: boolean;
 }
 
-function Pr({ pr, dir, busy, run, fixable }: PrProps) {
+function Pr({ pr, dir }: PrProps) {
     return (
         <section className="pr-threads" data-pr={`${pr.repo}#${pr.number}`}>
             <h3>
@@ -115,14 +107,6 @@ function Pr({ pr, dir, busy, run, fixable }: PrProps) {
                 {pr.open_bot} bot open · {pr.open_human} human open · {pr.resolved} resolved ·{" "}
                 {pr.flagged} flagged
             </p>
-            {fixable && (
-                <button
-                    disabled={busy}
-                    onClick={() => void run(`/sessions/${dir}/fix`, { pr: pr.repo })}
-                >
-                    fix
-                </button>
-            )}
             <ul className="thread-list">
                 {pr.threads.map((thread) => (
                     <Thread key={thread.id} pr={pr} thread={thread} dir={dir} />
@@ -135,7 +119,7 @@ function Pr({ pr, dir, busy, run, fixable }: PrProps) {
 
 /** One block per PR with every thread's state, author kind, location, body and flag. */
 export function ThreadsPanel(props: ThreadsPanelProps) {
-    const { dir, revision, busy, run, fixable = true } = props;
+    const { dir, revision } = props;
     const loaded = useLoaded(`${dir}#${revision}`, (signal) => fetchThreads(dir, signal));
     const [error, setError] = useState<string | null>(null);
     const view = loaded.value;
@@ -165,9 +149,6 @@ export function ThreadsPanel(props: ThreadsPanelProps) {
                     key={`${pr.repo}#${pr.number}`}
                     pr={pr}
                     dir={dir}
-                    busy={busy}
-                    run={run}
-                    fixable={fixable}
                 />
             ))}
             {view !== undefined && view.prs.length === 0 && (

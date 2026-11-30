@@ -293,7 +293,7 @@ async function poll_session(
         const response = await fetch_pr_response(options.gh, ref);
         const context = { config: config.github, owner_login };
         const facts = pr_facts_from_response(response, context);
-        // The same response renders `threads/`, so the fixer's file is as fresh as the board
+        // The same response renders `threads/`, so the lead's file is as fresh as the board
         // and no second call is made. Flags survive the render.
         const previous = read_pr_threads(entry, pr.repo, pr.number);
         const view = threads_from_response(pr.repo, response, context, previous);

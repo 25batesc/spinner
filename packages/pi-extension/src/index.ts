@@ -2,7 +2,7 @@
 // The daemon loads it into every agent with `--extension` and `SPINNER_SESSION_DIR`,
 // `SPINNER_AGENT`, `SPINNER_DAEMON_URL`, `SPINNER_ROLE` in the environment. It adds the
 // `spinner_session` prompt section on every run, registers the manifest's tools (the
-// `thread_*` ones for the fixer role), guards `edit`/`write` outside the brief's owned globs,
+// `thread_*` ones for the lead), guards `edit`/`write` outside the brief's owned globs,
 // and registers `/spinner-reload`, which the daemon sends after a context edit. The daemon
 // talks to pi over its rpc mode, not through this extension.
 // Outside a Spinner session (no `SPINNER_SESSION_DIR`) it registers nothing.

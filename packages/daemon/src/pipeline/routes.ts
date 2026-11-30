@@ -1,4 +1,4 @@
-// The pipeline commands' routes (`pr`, `fix`, `review`, `threads`, `post`, `land`), mounted
+// The pipeline commands' routes (`pr`, `review`, `threads`, `post`, `land`), mounted
 // on the daemon's Hono app by one registry line in `server.ts`. Each write starts a job on
 // `actions.ts`, the same functions the CLI calls; each read answers from the session
 // directory. Bodies are parsed here, so a bad request is a 400 before any job starts.
@@ -7,7 +7,6 @@ import type {
     ChangeGroupRequest,
     ChangeStartRequest,
     ErrorResponse,
-    FixRequest,
     GroupEditRequest,
     GroupHoldRequest,
     JobAction,
@@ -88,21 +87,6 @@ export function mount_pipeline_routes(app: Hono, deps: PipelineRouteDeps): void 
         return start_job(c, deps, "pr", summary.dir, (log) =>
             actions.pr(deps.ctx, summary, request, log).then(() => {}),
         );
-    });
-
-    app.post("/sessions/:dir/fix", async (c) => {
-        const request = parse_fix(await json_body(c));
-        if (typeof request === "string") {
-            return c.json(error_body(request), 400);
-        }
-        const summary = find_session(deps.home, c.req.param("dir"));
-        if (summary === null) {
-            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
-        }
-        return start_job(c, deps, "fix", summary.dir, async (log) => {
-            const result = await actions.fix(deps.ctx, summary, request, log);
-            publish_threads(deps, summary, result.diffs);
-        });
     });
 
     app.post("/sessions/:dir/review", async (c) => {
@@ -459,18 +443,6 @@ export function parse_pr(input: unknown): PrRequest | string {
         request.body = body;
     }
     return request;
-}
-
-export function parse_fix(input: unknown): FixRequest | string {
-    const record = as_record(input);
-    if (typeof record === "string") {
-        return record;
-    }
-    const pr = optional_string(record, "pr");
-    if (typeof pr === "string") {
-        return { pr };
-    }
-    return pr === undefined ? {} : "`pr` must be a repo key";
 }
 
 export function parse_review(input: unknown): ReviewRequest | string {

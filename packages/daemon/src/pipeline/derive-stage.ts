@@ -106,7 +106,7 @@ function derive_pr(pr: PrFacts, facts: PipelineFacts): StageResult {
 }
 
 /**
- * A thread the fixer flagged is the operator's decision, so it is the next action while the
+ * A thread the lead flagged is the operator's decision, so it is the next action while the
  * PR is in fixing or addressing and nothing else waits on them.
  */
 function with_flags(pr: PrFacts, result: StageResult): StageResult {

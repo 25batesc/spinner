@@ -68,13 +68,14 @@ describe("extension manifest", () => {
         expect(args.command).toBe("resolve");
     });
 
-    it("types the fixer tools' arguments", () => {
+    it("types the thread tools' arguments, and gives them to the lead only", () => {
         const args: ExtensionToolArgs["thread_resolve"] = { thread: "T1", pr: "backend" };
         expect(args.thread).toBe("T1");
-        const fixer_tools = EXTENSION_MANIFEST.tools.filter(
-            (tool) => tool.roles.includes("fixer") && !tool.roles.includes("worker"),
+        const thread_tools = EXTENSION_MANIFEST.tools.filter(
+            (tool) => tool.name.startsWith("thread_"),
         );
-        expect(fixer_tools.map((tool) => tool.name)).toEqual([
+        expect(thread_tools.every((tool) => tool.roles.join() === "lead")).toBe(true);
+        expect(thread_tools.map((tool) => tool.name)).toEqual([
             "thread_list",
             "thread_reply",
             "thread_resolve",
@@ -89,7 +90,7 @@ describe("extension manifest", () => {
                 expect(EXTENSION_ROLES).toContain(role);
             }
         }
-        expect(EXTENSION_ROLES).toEqual(["worker", "fixer", "lead"]);
+        expect(EXTENSION_ROLES).toEqual(["worker", "lead"]);
     });
 
     it("gives the lead the mission, thread, review and comment tools, agent_add, adopt", () => {
@@ -130,7 +131,8 @@ describe("extension manifest", () => {
             expect(tool?.required).not.toContain("session");
         }
         expect(role_of_agent("lead")).toBe("lead");
-        expect(role_of_agent("fixer")).toBe("fixer");
+        // An agent that an old session named `fixer` is a worker now.
+        expect(role_of_agent("fixer")).toBe("worker");
         expect(role_of_agent("backend")).toBe("worker");
     });
 });

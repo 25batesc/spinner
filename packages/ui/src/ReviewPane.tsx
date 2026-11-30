@@ -194,7 +194,7 @@ function LeadBlocks({ dir, facts }: { dir: string; facts: ReviewFacts }) {
 }
 
 export function ReviewPane(props: ReviewPaneProps) {
-    const { view, facts, busy, run, revisions, children, controls, leading } = props;
+    const { view, facts, revisions, children, controls, leading } = props;
     const dir = view.summary.dir;
     return (
         <section className="pane agents-pane rv-pane" aria-label="Review">
@@ -209,13 +209,7 @@ export function ReviewPane(props: ReviewPaneProps) {
                 <ReviewHeader facts={facts} />
                 <SwarmChips lead={facts.lead} swarm={facts.swarm} />
                 <LeadBlocks dir={dir} facts={facts} />
-                <ThreadsPanel
-                    dir={dir}
-                    revision={revisions.threads}
-                    busy={busy}
-                    run={run}
-                    fixable={false}
-                />
+                <ThreadsPanel dir={dir} revision={revisions.threads} />
                 {children}
             </div>
         </section>

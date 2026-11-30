@@ -1,5 +1,5 @@
 // Types for review threads: what the daemon renders into `threads/<repo>-<pr>.md`, what
-// `GET /sessions/:dir/threads` returns, and what the fixer's `thread_*` tools act on. The
+// `GET /sessions/:dir/threads` returns, and what the lead's `thread_*` tools act on. The
 // shape follows docs/SESSION_PROTOCOL.md, section "Threads". A thread's `id` is the GitHub
 // GraphQL node id, which the reply and resolve mutations take; its `label` (`T1`, `T2`) is
 // the short name the rendered file and the Log use. `flagged` is Spinner-local state: GitHub
@@ -41,9 +41,9 @@ export interface ThreadView {
     body: string;
     /** Comments after the first, oldest first. */
     replies: ThreadComment[];
-    /** True once the operator's login (or the fixer acting as it) replied in the thread. */
+    /** True once the operator's login (or the lead acting as it) replied in the thread. */
     replied: boolean;
-    /** The reason the fixer gave `thread_flag`, or null when the thread is not flagged. */
+    /** The reason the lead gave `thread_flag`, or null when the thread is not flagged. */
     flagged: string | null;
 }
 
@@ -59,7 +59,7 @@ export interface PrThreadsView {
     open_bot: number;
     open_human: number;
     resolved: number;
-    /** Open threads the fixer flagged for the operator. */
+    /** Open threads the lead flagged for the operator. */
     flagged: number;
     /** Every thread, open first, then resolved, each in GitHub order. */
     threads: ThreadView[];

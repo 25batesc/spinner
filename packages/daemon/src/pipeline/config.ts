@@ -55,7 +55,6 @@ export function pipeline_config_from_spec(spec: Pick<StackSpec, "pipeline">): Pi
             poll_seconds: positive_number(github["poll_seconds"]) ?? defaults.github.poll_seconds,
         },
         threads: {
-            autofix: autofix(threads["autofix"]) ?? defaults.threads.autofix,
             resolve_human: threads["resolve_human"] === true,
             stale_after_hours:
                 positive_number(threads["stale_after_hours"]) ?? defaults.threads.stale_after_hours,
@@ -151,9 +150,3 @@ function positive_number(value: unknown): number | undefined {
     return typeof value === "number" && value > 0 ? value : undefined;
 }
 
-function autofix(value: unknown): PipelineConfig["threads"]["autofix"] | undefined {
-    if (value === "all" || value === "bots" || value === "off") {
-        return value;
-    }
-    return undefined;
-}

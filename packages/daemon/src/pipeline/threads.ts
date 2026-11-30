@@ -1,5 +1,5 @@
 // Review threads per PR: rendered from the collector's GraphQL response into
-// `threads/<repo>-<n>.md` (what the fixer reads) and `threads/<repo>-<n>.json` (the
+// `threads/<repo>-<n>.md` (what the lead reads) and `threads/<repo>-<n>.json` (the
 // `PrThreadsView` the API serves, with the Spinner-local flags). Reply and resolve go to
 // GitHub through `github_write`; flag is local. A thread is never resolved without a reply,
 // and a human thread is never resolved while `threads.resolve_human` is off
@@ -121,7 +121,7 @@ export function thread_file(repo: string, number: number): string {
     return `${THREADS_DIR}/${repo}-${number}.md`;
 }
 
-/** The Markdown the fixer reads, in the shape docs/SESSION_PROTOCOL.md shows. */
+/** The Markdown the lead reads, in the shape docs/SESSION_PROTOCOL.md shows. */
 export function render_threads_markdown(view: PrThreadsView, session_id: string): string {
     const open = view.threads.filter((thread) => thread.state === "open");
     const noun = open.length === 1 ? "thread" : "threads";

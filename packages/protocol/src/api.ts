@@ -115,8 +115,6 @@ export const ROUTES = {
     "POST /sessions/:dir/close": "JobResponse",
     /** Push every changed repo and open one PR per repo as the operator. Body: PrRequest. */
     "POST /sessions/:dir/pr": "JobResponse",
-    /** Render `threads/` from GitHub, then start or steer the fixer agent. Body: FixRequest. */
-    "POST /sessions/:dir/fix": "JobResponse",
     /**
      * Start the review swarm (s015) on each open PR, or the one `pr` names: one agent per
      * model in `settings.review.models`, each with the review brief, bounded by the
@@ -441,7 +439,6 @@ export interface ProjectPipelineSummary {
     approval_check: string | null;
     slack_channel: string | null;
     slack_post: PipelineConfig["slack"]["post"];
-    threads_autofix: PipelineConfig["threads"]["autofix"];
 }
 
 /** What a project's spec sets, for the project page's Overview. */
@@ -858,7 +855,6 @@ export type JobAction =
     | "down"
     | "close"
     | "pr"
-    | "fix"
     | "review"
     | "reviews"
     | "post"
@@ -874,7 +870,6 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "down",
     "close",
     "pr",
-    "fix",
     "review",
     "reviews",
     "post",
@@ -1021,11 +1016,6 @@ export interface PrRequest {
      * from the approved design doc or from the mission's Goal and Log.
      */
     body?: string;
-}
-
-export interface FixRequest {
-    /** Repo key of one PR. Every PR with open threads when absent. */
-    pr?: string;
 }
 
 /** `POST /sessions/:dir/review`: the review swarm on the open PRs (s015). */

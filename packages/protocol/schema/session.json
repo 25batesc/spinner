@@ -433,7 +433,7 @@
                 },
                 "flagged": {
                     "type": "number",
-                    "description": "Open threads the fixer flagged for the operator. Absent in files written before s005."
+                    "description": "Open threads the lead flagged for the operator. Absent in files written before s005."
                 }
             },
             "required": [

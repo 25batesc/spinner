@@ -372,19 +372,19 @@ describe("AgentManager with PiRpcHarness", () => {
         await manager.stop_all();
     });
 
-    it("appends the brief itself without an extension; the fixer gets its role", async () => {
+    it("appends the brief itself without an extension; the lead gets its role", async () => {
         const summary = create_session(home, { title: "Plain" });
-        mkdirSync(join(summary.path, "agents", "fixer"), { recursive: true });
-        writeFileSync(join(summary.path, "agents", "fixer", "BRIEF.md"), "# fixer\n");
+        mkdirSync(join(summary.path, "agents", "lead"), { recursive: true });
+        writeFileSync(join(summary.path, "agents", "lead", "BRIEF.md"), "# lead\n");
         const args_file = join(home.root, "args.json");
         process.env["FAKE_PI_ARGS_FILE"] = args_file;
         const harness = new PiRpcHarness({ pi: () => FAKE_PI, extension: null });
         const manager = new AgentManager(home, harness, new EventBus());
-        await manager.add(summary, { name: "fixer" });
+        await manager.add(summary, { name: "lead" });
         const spawned = JSON.parse(readFileSync(args_file, "utf8")) as Spawned;
         expect(spawned.argv).toContain("--append-system-prompt");
         expect(spawned.argv).not.toContain("--extension");
-        expect(spawned.env["SPINNER_ROLE"]).toBe("fixer");
+        expect(spawned.env["SPINNER_ROLE"]).toBe("lead");
         await manager.stop_all();
         delete process.env["FAKE_PI_ARGS_FILE"];
     });

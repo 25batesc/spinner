@@ -149,8 +149,7 @@ export function schema_of(spec: ExtensionToolSpec): TSchema {
 
 /**
  * A lead writes to GitHub as the operator only with `settings.agents.github: full`
- * (talk-change-ship.md, 1.4). The fixer is started by the operator's `fix`, so it is not held
- * to the setting.
+ * (talk-change-ship.md, 1.4).
  */
 function refuse_guarded(env: SpinnerEnv, what: string): void {
     if (env.role === "lead" && env.github !== "full") {

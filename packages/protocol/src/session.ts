@@ -46,7 +46,7 @@ export interface PrThreads {
     bots_open: number;
     humans_open: number;
     resolved: number;
-    /** Open threads the fixer flagged for the operator. Absent in files written before s005. */
+    /** Open threads the lead flagged for the operator. Absent in files written before s005. */
     flagged?: number;
 }
 

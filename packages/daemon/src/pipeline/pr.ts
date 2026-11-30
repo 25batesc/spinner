@@ -105,7 +105,7 @@ export async function open_prs(
         const response = await fetch_pr_response(deps.gh, ref);
         const context = { config: deps.config.github, owner_login };
         const facts = pr_facts_from_response(response, context);
-        // The first `threads/` render comes from the same response, so the fixer and the UI
+        // The first `threads/` render comes from the same response, so the lead and the UI
         // see the PR's threads before the first poll.
         const view = threads_from_response(repo, response, context, null);
         write_pr_threads(summary, view, null);

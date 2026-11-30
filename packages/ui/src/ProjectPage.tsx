@@ -118,7 +118,6 @@ function Overview({ summary }: { summary: ProjectSummary }) {
                     ["approval check", orNone(pipeline.approval_check)],
                     ["Slack channel", orNone(pipeline.slack_channel)],
                     ["Slack post", pipeline.slack_post],
-                    ["threads autofix", pipeline.threads_autofix],
                 ]}
             />
         </section>

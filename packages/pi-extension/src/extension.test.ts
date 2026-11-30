@@ -256,23 +256,24 @@ describe("registration", () => {
         expect(pi.handlers.size).toBe(0);
     });
 
-    it("registers worker tools, fixer tools for the fixer, and /spinner-reload", async () => {
+    it("registers worker tools, the lead's tools for the lead, and /spinner-reload", async () => {
         const worker = fake_pi();
         register(worker, { env: env_for("worker", "") });
-        const names_for = (role: "worker" | "fixer"): string[] =>
+        const names_for = (role: "worker" | "lead"): string[] =>
             EXTENSION_MANIFEST.tools
                 .filter((tool) => tool.roles.includes(role))
                 .map((tool) => tool.name);
         expect([...worker.tools.keys()]).toEqual(names_for("worker"));
-        const fixer = fake_pi();
-        register(fixer, { env: env_for("fixer", "") });
-        expect([...fixer.tools.keys()]).toEqual(names_for("fixer"));
-        expect(fixer.tools.has("thread_list")).toBe(true);
+        expect(worker.tools.has("thread_list")).toBe(false);
+        const lead = fake_pi();
+        register(lead, { env: env_for("lead", "") });
+        expect([...lead.tools.keys()]).toEqual(names_for("lead"));
+        expect(lead.tools.has("thread_list")).toBe(true);
         let reloaded = 0;
         const ctx = {
             reload: async () => void (reloaded += 1),
         } as unknown as ExtensionCommandContext;
-        await fixer.commands.get("spinner-reload")?.handler("", ctx);
+        await lead.commands.get("spinner-reload")?.handler("", ctx);
         expect(reloaded).toBe(1);
     });
 
@@ -453,7 +454,7 @@ describe("tools against the daemon routes", () => {
         const daemon = await fake_daemon(false);
         try {
             const pi = fake_pi();
-            register(pi, { env: env_for("fixer", daemon.url) });
+            register(pi, { env: { ...env_for("lead", daemon.url), SPINNER_GITHUB: "full" } });
             expect(await run(pi, "mission_log", { text: "started" })).toBe(
                 "MISSION.md updated: log.",
             );
@@ -537,8 +538,10 @@ describe("tools against the daemon routes", () => {
                 author: "alpha",
                 item: { command: "answer", id: 2, text: "v2" },
             });
+            const worker = fake_pi();
+            register(worker, { env: env_for("worker", daemon.url) });
             await expect(
-                run(pi, "mission_question", { command: "resolve", id: 2, text: "done" }),
+                run(worker, "mission_question", { command: "resolve", id: 2, text: "done" }),
             ).rejects.toThrow(/only the lead resolves/);
             await expect(
                 run(pi, "mission_question", { command: "answer", text: "x" }),
@@ -632,7 +635,7 @@ describe("tools against the daemon routes", () => {
         const daemon = await fake_daemon(true);
         try {
             const pi = fake_pi();
-            register(pi, { env: env_for("fixer", daemon.url) });
+            register(pi, { env: { ...env_for("lead", daemon.url), SPINNER_GITHUB: "full" } });
             expect(await run(pi, "thread_resolve", { thread: "T1" })).toBe(
                 "T1 on api#7: resolve done; now resolved.",
             );

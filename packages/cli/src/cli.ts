@@ -6,7 +6,6 @@ import { resolve_home } from "@spinner/daemon";
 import type { CliIo, Command } from "./commands/command.js";
 import { daemon_command } from "./commands/daemon.js";
 import { doctor_command } from "./commands/doctor.js";
-import { fix_command } from "./commands/fix.js";
 import { land_command } from "./commands/land.js";
 import { PIPELINE_COMMANDS } from "./commands/pipeline.js";
 import { post_command } from "./commands/post.js";
@@ -19,7 +18,6 @@ const COMMANDS: Command[] = [
     ...STACK_COMMANDS,
     ...PIPELINE_COMMANDS,
     pr_command,
-    fix_command,
     post_command,
     land_command,
     daemon_command,

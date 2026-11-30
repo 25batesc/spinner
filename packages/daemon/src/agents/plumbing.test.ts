@@ -2,12 +2,11 @@
 // writes through the serialized writer and the file watcher turns the change into one steer
 // per other agent; an inbox message reaches a busy agent as a steer, an idle one on its next
 // prompt, and the operator through the Log; the context route lists the chain and a write
-// reloads the running agent; the fixer plan honours `threads.autofix`. Method: a daemon on a
+// reloads the running agent. Method: a daemon on a
 // temporary home with the fake pi (`test/fixtures/fake-pi.ts`), which records steers and
 // echoes them on `steers?`, plus the pure functions on fixtures.
 import {
     chmodSync,
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -22,11 +21,8 @@ import type {
     ContextFileResponse,
     ContextResponse,
     MessageDeliveredEvent,
-    PipelineConfig,
     SpinnerEvent,
-    ThreadsView,
 } from "@spinner/protocol";
-import { PIPELINE_CONFIG_DEFAULTS } from "@spinner/protocol";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { start_daemon, type Daemon } from "../server.js";
 import { create_session } from "../store/session-store.js";
@@ -37,7 +33,6 @@ import {
     is_urgent,
     render_notice,
 } from "../watch/mission-diff.js";
-import { fixer_prompt, plan_fixer_work, render_fixer_brief } from "./fixer.js";
 import { INBOX_WAKES_MAX } from "./delivery.js";
 import { parse_inbox_file_name } from "./inbox.js";
 
@@ -399,62 +394,5 @@ describe("pure helpers", () => {
         expect(render_notice("lead", goal, true)).toBe(
             "MISSION.md changed by lead: Goal.\nGoal:\n  Ship it well.",
         );
-    });
-
-    it("plans the fixer's work by threads.autofix and renders the prompt and brief", () => {
-        const thread = (label: string, kind: "bot" | "human", flagged: string | null = null) => ({
-            id: `PRRT_${label}`,
-            label,
-            state: "open" as const,
-            outdated: false,
-            author: kind === "bot" ? "bot[bot]" : "alice",
-            author_kind: kind,
-            path: "src/a.ts",
-            line: 3,
-            body: `fix ${label}\nmore`,
-            replies: [],
-            replied: false,
-            flagged,
-        });
-        const threads: ThreadsView = {
-            session: "s1",
-            rendered: null,
-            prs: [
-                {
-                    repo: "api",
-                    number: 7,
-                    url: "u",
-                    head: "h",
-                    checks: "green",
-                    review: "none",
-                    open_bot: 2,
-                    open_human: 1,
-                    resolved: 0,
-                    flagged: 1,
-                    file: "threads/api-7.md",
-                    threads: [
-                        thread("T1", "bot"),
-                        thread("T2", "human"),
-                        thread("T3", "bot", "design"),
-                    ],
-                },
-            ],
-        };
-        const bots: PipelineConfig = PIPELINE_CONFIG_DEFAULTS;
-        const plan = plan_fixer_work(threads, bots);
-        expect(plan.handled.map((entry) => entry.thread.label)).toEqual(["T1"]);
-        expect(plan.left.map((entry) => entry.thread.label)).toEqual(["T2"]);
-        const all: PipelineConfig = { ...bots, threads: { ...bots.threads, autofix: "all" } };
-        expect(plan_fixer_work(threads, all).handled.map((entry) => entry.thread.label)).toEqual([
-            "T1",
-            "T2",
-        ]);
-        const summary = create_session(home, { title: "Fix" });
-        const prompt = fixer_prompt(summary, plan, bots);
-        expect(prompt).toContain("- api#7 T1 (bot, bot[bot]) · src/a.ts:3: fix T1");
-        expect(prompt).toContain("Human threads the operator handles");
-        expect(prompt).toContain("leave them open");
-        expect(render_fixer_brief("s1", false)).toContain("`threads.resolve_human` is off");
-        expect(existsSync(join(summary.path, "agents", "fixer"))).toBe(false);
     });
 });

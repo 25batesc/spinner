@@ -15,7 +15,7 @@ import { chipLabel } from "./goldfish.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
 export type RowState = "working" | "idle" | "stopped" | "done" | "failed" | "queued";
-export type RowRole = "lead" | "worker" | "fixer" | "reviewer" | "goldfish";
+export type RowRole = "lead" | "worker" | "reviewer" | "goldfish";
 /** A row's buttons; each one posts to an existing agent route. */
 export type RowAction = "interrupt" | "compact" | "stop" | "resume";
 export type RowGroupId = "session" | "reviewers" | "goldfish";
@@ -57,15 +57,14 @@ export interface RowGroup {
 const NONE = "—";
 const FINISHED: readonly RowState[] = ["stopped", "done", "failed"];
 const ROLE_RANK: Record<RowRole, number> = {
-    lead: 0, worker: 1, fixer: 2, reviewer: 3, goldfish: 4,
+    lead: 0, worker: 1, reviewer: 2, goldfish: 3,
 };
 
 type ToolEntry = Extract<Entry, { kind: "tool" }>;
 
 /** A session agent's role by its name, as the extension gives it. */
 function sessionRole(name: string): RowRole {
-    const role = role_of_agent(name);
-    return role === "lead" || role === "fixer" ? role : "worker";
+    return role_of_agent(name);
 }
 
 /** `anthropic/claude-opus-5-5` → `opus-5-5`: the last path part without `claude-`. */
@@ -229,7 +228,7 @@ function group(id: RowGroupId, label: string, rows: AgentRow[]): RowGroup {
 
 /**
  * The groups of the Agents view, empty ones left out: the session agents (the lead, the
- * workers, the fixer, each in `session.yaml` order), the reviewers (the swarm's order, then
+ * workers, each in `session.yaml` order), the reviewers (the swarm's order, then
  * any other `review-*` agent) and the lead's subagents.
  */
 export function agentRows(

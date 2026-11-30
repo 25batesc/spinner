@@ -298,7 +298,6 @@ function summarize(spec: StackSpec, written: Pick<StackSpec, "repos">): ProjectS
             approval_check: pipeline.github.approval_check ?? null,
             slack_channel: pipeline.slack.channel ?? null,
             slack_post: pipeline.slack.post,
-            threads_autofix: pipeline.threads.autofix,
         },
     };
 }

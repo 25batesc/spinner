@@ -48,7 +48,7 @@ export interface AgentSpawnSpec {
     model: string | undefined;
     /** The agent's working directory: a worktree, or the session directory. */
     cwd: string;
-    /** `fixer` registers the `thread_*` tools. The agent named `fixer` gets it by default. */
+    /** The role when it is not the one the name gives (`role_of_agent`). */
     role?: ExtensionRole;
     /** Skill directories beyond the session's `skills/`, each one `--skill` (s015). */
     skills?: string[];
