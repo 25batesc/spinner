@@ -59,6 +59,10 @@
     color: var(--muted); font-size: var(--text-meta); overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap;
 }
+.sf-lib-tag {
+    margin-left: var(--space-2); color: var(--muted); font-family: var(--font-mono);
+    font-size: var(--text-meta); font-weight: 400;
+}
 .sf-lib-end { display: flex; align-items: center; gap: var(--space-2); justify-self: end; }
 .sf-group { display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-2); }
 .sf-group-name {

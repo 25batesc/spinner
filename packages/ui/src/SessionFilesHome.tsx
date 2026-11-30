@@ -11,6 +11,7 @@ import {
     ageLabel,
     documentGroups,
     fileKind,
+    fileTag,
     fileTitle,
     fileTree,
     filterEntries,
@@ -65,6 +66,7 @@ function DocRow(props: {
     onPick: (path: string) => void;
 }) {
     const { path, folder, count, now, onPick } = props;
+    const tag = fileTag(path);
     return (
         <li>
             <button
@@ -76,7 +78,10 @@ function DocRow(props: {
             >
                 <Icon name={KIND_ICON[fileKind(path)]} />
                 <span className="sf-lib-text">
-                    <span className="sf-lib-title">{fileTitle(path)}</span>
+                    <span className="sf-lib-title">
+                        {fileTitle(path)}
+                        {tag !== "" && <span className="sf-lib-tag">{tag}</span>}
+                    </span>
                     {folder !== "" && <span className="sf-lib-folder">{folder}</span>}
                 </span>
                 <span className="sf-lib-end">

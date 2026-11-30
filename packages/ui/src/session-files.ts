@@ -187,15 +187,35 @@ export function isPlumbing(path: string): boolean {
     return (PLUMBING_ROOTS as readonly string[]).includes(root);
 }
 
+/** The name without its last extension. */
+function stemOf(name: string): string {
+    const dot = name.lastIndexOf(".");
+    return dot > 0 ? name.slice(0, dot) : name;
+}
+
 /**
  * A title for a row: the file name without its last extension, `_` and `-` read as spaces.
- * The first heading of the file is a later step; the daemon does not send it.
+ * An `index` file is the page of its folder, so it takes the folder's name: two artifacts
+ * must not both read `index`. The first heading of the file is a later step; the daemon
+ * does not send it.
  */
 export function fileTitle(path: string): string {
+    const parent = nameOf(parentOf(path));
+    const stem = stemOf(nameOf(path));
+    const named = stem.toLowerCase() === "index" && parent !== "" ? parent : stem;
+    return named.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The extension a row shows beside the title, or "" for a Markdown document, which is what
+ * a row is unless it says otherwise. It tells `export button` the note from `export button`
+ * the picture.
+ */
+export function fileTag(path: string): string {
     const name = nameOf(path);
     const dot = name.lastIndexOf(".");
-    const stem = dot > 0 ? name.slice(0, dot) : name;
-    return stem.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
+    return isDocument(path) ? "" : extension;
 }
 
 /** The folder path of a file, or "" at the session root. */

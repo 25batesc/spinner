@@ -13,6 +13,7 @@ import {
     docStats,
     documentGroups,
     fileKind,
+    fileTag,
     fileTitle,
     fileTree,
     filterEntries,
@@ -140,6 +141,14 @@ describe("the library", () => {
         expect(fileTitle("egm/concepts_brief.md")).toBe("concepts brief");
         expect(fileTitle("design/export-button.v2.md")).toBe("export button.v2");
         expect(fileTitle("README")).toBe("README");
+        // An index file is the page of its folder; at the session root it has no folder.
+        expect(fileTitle("artifacts/tuning-panel/index.html")).toBe("tuning panel");
+        expect(fileTitle("index.html")).toBe("index");
+        // A row names its extension unless it is a Markdown document.
+        expect(fileTag("design/export-button.png")).toBe("png");
+        expect(fileTag("artifacts/demo/INDEX.HTML")).toBe("html");
+        expect(fileTag("design/export-button.md")).toBe("");
+        expect(fileTag("README")).toBe("");
         expect(breadcrumbs("artifacts/specs/export-contract.md")).toEqual([
             { label: "artifacts", folder: "artifacts" },
             { label: "specs", folder: "artifacts/specs" },
