@@ -308,7 +308,8 @@ describe("the lead role", () => {
         const exports = '- c1 "Exports" · PR open · feat/exports · group "CSV export"';
         expect(section).toContain(`${exports} · ON HOLD: other work first`);
         expect(section).toContain(
-            '- c2 "Button" · building · feat/button · no group (checked out now)',
+            '- c2 "Button" · building · feat/button · no group yet: put it in one with ' +
+                "`change` `group` (checked out now)",
         );
         expect(section).not.toContain('"old"');
         // The guard refuses a branch made or switched with git, for the lead and a worker.

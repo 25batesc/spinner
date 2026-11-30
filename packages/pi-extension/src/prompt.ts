@@ -44,14 +44,21 @@ export interface SessionFiles {
 /** The states of a change the prompt leaves out, unless the change is the current one. */
 const CHANGE_STATES_HIDDEN: readonly string[] = ["merged", "closed", "empty"];
 
-/** One line per change, the checked-out one marked. Empty with one change or none. */
+/** What the line of a change in no group says: the operator wants every change grouped. */
+const UNGROUPED = "no group yet: put it in one with `change` `group`";
+
+/**
+ * One line per change, the checked-out one marked. Empty with one change or none. A change
+ * in no group says so with what to do (the operator's word of 2026-11-30: he wants the
+ * grouping to happen without his asking).
+ */
 function change_lines(changes: SessionFiles["changes"]): string[] {
     if (changes.length < 2) {
         return [];
     }
     const lines = changes.map((change) => {
         const mark = change.current ? " (checked out now)" : "";
-        const group = change.group === null ? "no group" : `group "${change.group}"`;
+        const group = change.group === null ? UNGROUPED : `group "${change.group}"`;
         const hold = change.hold === null ? "" : ` · ON HOLD: ${change.hold}`;
         const head = `- ${change.id} "${change.title}" · ${change.state} · ${change.branch}`;
         return `${head} · ${group}${hold}${mark}`;
