@@ -347,7 +347,7 @@ async function run_autopilot(
     if (hold_of_current(session) !== null) {
         return null;
     }
-    const pipeline = session.pipeline ?? { verified_locally: false, slack_post: null };
+    const pipeline = session.pipeline ?? { slack_post: null };
     session.pipeline = pipeline;
     if (pipeline.autopilot === undefined) {
         pipeline.autopilot = baseline_autopilot(session, views);
@@ -394,7 +394,7 @@ async function tell_autopilot(
             continue;
         }
         const focused = focus_summary(read.summary, change_id);
-        const pipeline = focused.session.pipeline ?? { verified_locally: false, slack_post: null };
+        const pipeline = focused.session.pipeline ?? { slack_post: null };
         focused.session.pipeline = { ...pipeline, autopilot: state };
         write_session(focused);
     }

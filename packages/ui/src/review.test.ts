@@ -42,7 +42,7 @@ function view(
         version: 1 as const, created: "2026-11-01T09:00:00Z", stage: "peer-review" as const,
         needs_human: null, branch: "fix/retry", base: "main", repos: {},
         stack: { state: "none" as const }, agents: {},
-        pipeline: { verified_locally: false, slack_post: null }, id: dir, slug: dir,
+        pipeline: { slack_post: null }, id: dir, slug: dir,
         title: `Title ${dir}`,
     };
     const typed: SessionView = {
@@ -54,7 +54,7 @@ function view(
             state: "none", project: null, database: null, services: [], observed: null,
             last_job: null,
         },
-        agents_running: [], can_verify: false, kind,
+        agents_running: [], kind,
         cost: { usd: 1.5, tokens_in: 10, tokens_out: 5, agents: {} },
         ...(review === undefined ? {} : { review }),
     };

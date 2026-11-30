@@ -135,7 +135,7 @@ async function create_review(
         branch: node.headRefName,
         base: node.baseRefName,
         repos: { [ref.name]: { path: clone, worktree, changed: false, pr: null } },
-        pipeline: { verified_locally: false, verified_heads: {}, slack_post: null },
+        pipeline: { slack_post: null },
     };
     const tracked = apply_pr_facts(session, ref.name, facts);
     const refreshed = refresh_session(created.session, tracked, config, deps.now());

@@ -64,7 +64,7 @@ export async function adopt_prs(home: SpinnerHome, input: AdoptInput): Promise<S
         ...created.session,
         branch: session_branch(responses),
         base: first_node.baseRefName,
-        pipeline: { verified_locally: false, verified_heads: {}, slack_post: null },
+        pipeline: { slack_post: null },
     };
     if (input.project !== undefined) {
         session.project = input.project;
@@ -129,11 +129,7 @@ export async function adopt_into_session(
     );
     let session: Session = {
         ...summary.session,
-        pipeline: summary.session.pipeline ?? {
-            verified_locally: false,
-            verified_heads: {},
-            slack_post: null,
-        },
+        pipeline: summary.session.pipeline ?? { slack_post: null },
     };
     if (!had_pr) {
         session.branch = session_branch(responses);

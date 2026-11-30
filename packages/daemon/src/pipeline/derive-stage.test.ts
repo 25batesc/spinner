@@ -1,8 +1,7 @@
 // Goal: prove that `derive_stage` implements every row of the stage table in
 // docs/SESSION_PROTOCOL.md. Method: build one facts fixture per row from a green baseline PR,
 // change only what the row's "Entered when" column names, and assert stage, needs_human and
-// stale. Two more tests cover the re-entry arrows: a merge-queue pop-out and a push that
-// invalidates the operator's verify tick.
+// stale. More tests cover the re-entry arrows, a merge-queue pop-out among them.
 import { describe, expect, it } from "vitest";
 import type { PipelineFacts, PrFacts } from "@spinner/protocol";
 import { REVIEW_DRAFT_NEEDS_HUMAN } from "@spinner/protocol";
@@ -37,20 +36,11 @@ function facts(overrides: Partial<PipelineFacts> = {}, prs: PrFacts[] = [pr()]):
         has_commits: true,
         closed: false,
         prs,
-        pipeline: { verified_locally: false, verified_heads: {}, slack_post: null },
+        pipeline: { slack_post: null },
         bots_expected: true,
         stale_after_hours: 3,
         ...overrides,
     };
-}
-
-/** Facts in which the operator verified the baseline head. */
-function verified(prs: PrFacts[] = [pr()]): PipelineFacts {
-    const heads = Object.fromEntries(prs.map((entry) => [entry.repo, entry.head]));
-    return facts(
-        { pipeline: { verified_locally: true, verified_heads: heads, slack_post: null } },
-        prs,
-    );
 }
 
 describe("derive_stage: preview comments waiting on the operator", () => {
@@ -67,9 +57,10 @@ describe("derive_stage: preview comments waiting on the operator", () => {
         );
     });
 
-    it("yields to the pipeline's own action and to a diff comment", () => {
-        const piped = derive_stage(facts({ comments_waiting: [waiting("c2")] }, [pr()]));
-        expect(piped.needs_human).toBe("verify locally (backend#412)");
+    it("yields to the pipeline's own action", () => {
+        const ready = pr({ review: "approved", approval_check: "pass" });
+        const piped = derive_stage(facts({ comments_waiting: [waiting("c2")] }, [ready]));
+        expect(piped.needs_human).toBe("land backend#412");
     });
 });
 
@@ -100,7 +91,7 @@ describe("derive_stage: one row of the stage table per test", () => {
         const result = derive_stage(
             facts({ bots_expected: false }, [pr({ bot_reviewed_head: null })]),
         );
-        expect(result.stage).toBe("verifying");
+        expect(result.stage).toBe("peer-review");
     });
 
     it("fixing: an open bot thread", () => {
@@ -108,47 +99,33 @@ describe("derive_stage: one row of the stage table per test", () => {
         expect(derive_stage(facts({}, [pr({ threads })])).stage).toBe("fixing");
     });
 
-    it("fixing: checks red, even after the PR was verified", () => {
-        expect(derive_stage(verified([pr({ checks: "red" })])).stage).toBe("fixing");
+    it("fixing: checks red", () => {
+        expect(derive_stage(facts({}, [pr({ checks: "red" })])).stage).toBe("fixing");
     });
 
-    it("verifying: no open threads, checks green, head not yet verified", () => {
+    it("peer-review: checks green, no open threads, no reviewer activity yet", () => {
         const result = derive_stage(facts());
-        expect(result).toEqual({
-            stage: "verifying",
-            needs_human: "verify locally (backend#412)",
-            stale: false,
-        });
-    });
-
-    it("peer-review: posted without the verify tick; the post is not gated on it", () => {
-        const posted = facts({
-            pipeline: { verified_locally: false, verified_heads: {}, slack_post: "https://s/p1" },
-        });
-        expect(derive_stage(posted)).toEqual({
-            stage: "peer-review",
-            needs_human: null,
-            stale: false,
-        });
-    });
-
-    it("peer-review: verified and no reviewer activity yet", () => {
-        const result = derive_stage(verified());
         expect(result).toEqual({ stage: "peer-review", needs_human: null, stale: false });
+        // Posted or not: the stage does not wait for the post.
+        const posted = facts({ pipeline: { slack_post: "https://s/p1" } });
+        expect(derive_stage(posted)).toEqual(result);
+        // An old file's verify tick changes nothing.
+        const ticked = facts({ pipeline: { slack_post: null, verified_locally: true } });
+        expect(derive_stage(ticked)).toEqual(result);
     });
 
     it("peer-review marks stale after N quiet hours", () => {
-        const quiet = { ...verified(), now: "2026-10-26T12:00:01Z" };
+        const quiet = { ...facts(), now: "2026-10-26T12:00:01Z" };
         expect(derive_stage(quiet).stale).toBe(true);
     });
 
     it("addressing: a human thread open", () => {
         const threads = { bots_open: 0, humans_open: 1, resolved: 3 };
-        expect(derive_stage(verified([pr({ threads })])).stage).toBe("addressing");
+        expect(derive_stage(facts({}, [pr({ threads })])).stage).toBe("addressing");
     });
 
     it("addressing: changes requested", () => {
-        const result = derive_stage(verified([pr({ review: "changes_requested" })]));
+        const result = derive_stage(facts({}, [pr({ review: "changes_requested" })]));
         expect(result.stage).toBe("addressing");
     });
 
@@ -157,7 +134,7 @@ describe("derive_stage: one row of the stage table per test", () => {
             review: "approved",
             approvals: { required: ["peer"], peer: [], owner: true },
         });
-        const result = derive_stage(verified([approved]));
+        const result = derive_stage(facts({}, [approved]));
         expect(result).toEqual({ stage: "approving", needs_human: null, stale: false });
     });
 
@@ -168,14 +145,14 @@ describe("derive_stage: one row of the stage table per test", () => {
             owner: false,
         };
         const bot_pr = pr({ author: "devin-ai-integration", review: "approved", approvals });
-        const result = derive_stage(verified([bot_pr]));
+        const result = derive_stage(facts({}, [bot_pr]));
         expect(result.needs_human).toBe("approve backend#412");
         expect(result.stage).toBe("approving");
     });
 
     it("approving: the approval check passed and nothing is queued yet", () => {
         const ready = pr({ review: "approved", approval_check: "pass" });
-        const result = derive_stage(verified([ready]));
+        const result = derive_stage(facts({}, [ready]));
         expect(result).toEqual({
             stage: "approving",
             needs_human: "land backend#412",
@@ -185,7 +162,7 @@ describe("derive_stage: one row of the stage table per test", () => {
 
     it("queued: enqueued in the merge queue", () => {
         const queued = pr({ review: "approved", approval_check: "pass", queue: "queued" });
-        const result = derive_stage(verified([queued]));
+        const result = derive_stage(facts({}, [queued]));
         expect(result).toEqual({ stage: "queued", needs_human: null, stale: false });
     });
 
@@ -202,7 +179,7 @@ describe("derive_stage: one row of the stage table per test", () => {
 describe("derive_stage: re-entry arrows", () => {
     it("a merge-queue pop-out stays in queued and names the reason", () => {
         const popped = pr({ queue: "popped", queue_reason: "CI_FAILURE" });
-        const result = derive_stage(verified([popped]));
+        const result = derive_stage(facts({}, [popped]));
         expect(result).toEqual({
             stage: "queued",
             needs_human: "popped out of queue: CI_FAILURE (backend#412)",
@@ -210,17 +187,10 @@ describe("derive_stage: re-entry arrows", () => {
         });
     });
 
-    it("a new push clears the verify tick: the verified head no longer matches", () => {
-        const before = verified();
-        expect(derive_stage(before).stage).toBe("peer-review");
-        const pushed = { ...before, prs: [pr({ head: "41ab0d7" })] };
-        expect(derive_stage(pushed).stage).toBe("verifying");
-    });
-
     it("new bot threads re-enter fixing from approving", () => {
         const threads = { bots_open: 1, humans_open: 0, resolved: 9 };
         const late = pr({ review: "approved", approval_check: "pass", threads });
-        expect(derive_stage(verified([late])).stage).toBe("fixing");
+        expect(derive_stage(facts({}, [late])).stage).toBe("fixing");
     });
 });
 
@@ -228,7 +198,7 @@ describe("derive_stage: several PRs", () => {
     it("uses the earliest stage among open PRs and ignores merged ones", () => {
         const admin = pr({ repo: "admin", number: 98, checks: "pending" });
         const web = pr({ repo: "web", number: 7, state: "merged" });
-        const result = derive_stage(verified([pr(), admin, web]));
+        const result = derive_stage(facts({}, [pr(), admin, web]));
         expect(result.stage).toBe("bot-review");
     });
 });

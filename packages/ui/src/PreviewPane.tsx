@@ -25,8 +25,6 @@ export interface PreviewPaneProps {
     view: SessionView | undefined;
     busy: boolean;
     run: RunAction;
-    /** Clears the verify tick (`DELETE /sessions/:dir/verify`); errors go where `run`'s go. */
-    unverify: (dir: string) => Promise<void>;
     /** Moves on `comment.updated` for the session: the preview comments reload (s054). */
     commentsRevision?: number | undefined;
     /** The job or the action the operator started, for the notice under the tabs. */
@@ -49,46 +47,6 @@ export interface PreviewPaneProps {
 /** `unknown` is a running service with no healthcheck, so it is as live as the daemon can tell. */
 function isLive(service: ServiceView): boolean {
     return service.status === "healthy" || service.status === "unknown";
-}
-
-/**
- * The tick follows the daemon's view: a change arrives as `session.updated`, never from local
- * state. Ticking is a job (`POST .../verify`), unticking is `DELETE .../verify`; a mistaken tick
- * clears whatever the stack's state. `pending` only holds the box until the daemon answers.
- */
-function Verified({ view, busy, run, unverify }: PreviewPaneProps & { view: SessionView }) {
-    const [pending, setPending] = useState(false);
-    const pipeline = view.summary.session.pipeline;
-    const ticked = pipeline?.verified_locally === true;
-    // The daemon says when the stack is up; the tick is the operator's word either way (a
-    // change verified another way, with the stack down, is still verified).
-    const stackUp = view.can_verify;
-    const dir = view.summary.dir;
-    const toggle = async () => {
-        setPending(true);
-        try {
-            await (ticked ? unverify(dir) : run(`/sessions/${dir}/verify`));
-        } finally {
-            setPending(false);
-        }
-    };
-    const title = ticked || stackUp
-        ? ""
-        : "The stack is down. Tick when you verified the change another way.";
-    return (
-        <label className="verified" title={title}>
-            <input
-                type="checkbox"
-                checked={ticked}
-                disabled={busy || pending}
-                onChange={() => void toggle()}
-            />
-            verified
-            {ticked && pipeline?.verified_by !== undefined && (
-                <span className="muted"> by {pipeline.verified_by}</span>
-            )}
-        </label>
-    );
 }
 
 /**
@@ -124,7 +82,7 @@ function shownPreview(
 }
 
 export function PreviewPane(props: PreviewPaneProps) {
-    const { view, busy, run, unverify, controls, commentsRevision = 0 } = props;
+    const { view, busy, run, controls, commentsRevision = 0 } = props;
     const pipelineRevision = props.pipelineRevision ?? 0;
     // The tabs are remembered per session in localStorage, which a popped-out pane window
     // shares with the main window: the pop-out opens on the tab the operator was on.
@@ -236,9 +194,6 @@ export function PreviewPane(props: PreviewPaneProps) {
                     grey={grey}
                     dots={Object.fromEntries(services.map((s) => [s.name, s.status]))}
                 />
-                {view !== undefined && (
-                    <Verified view={view} busy={busy} run={run} unverify={unverify} />
-                )}
             </div>
             {view !== undefined && service?.url != null && isLive(service) ? (
                 <>

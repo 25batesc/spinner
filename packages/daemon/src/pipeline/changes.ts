@@ -51,7 +51,7 @@ function records_of(session: Session): ChangeRecord[] {
 }
 
 function empty_pipeline(): Pipeline {
-    return { verified_locally: false, verified_heads: {}, slack_post: null };
+    return { slack_post: null };
 }
 
 /** The pull requests of a record, with the repo key each belongs to. */
@@ -453,22 +453,12 @@ function view_of_record(record: ChangeRecord, current: boolean): ChangeView {
         prs,
         on: record.on ?? null,
         group: record.group ?? null,
-        verified: is_verified(record, prs),
         posted: record.pipeline?.slack_post ?? null,
         started: record.started,
         ended: record.ended ?? null,
     };
 }
 
-/** True when the operator's tick stands at the head of every open pull request (3.2). */
-function is_verified(record: ChangeRecord, prs: readonly PrFacts[]): boolean {
-    const pipeline = record.pipeline;
-    const open = prs.filter((pr) => pr.state === "open" || pr.state === "draft");
-    if (pipeline === undefined || !pipeline.verified_locally || open.length === 0) {
-        return false;
-    }
-    return open.every((pr) => pipeline.verified_heads?.[pr.repo] === pr.head);
-}
 
 
 /**

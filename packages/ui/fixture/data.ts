@@ -194,7 +194,7 @@ export function session(
         repos: {},
         stack: { state: "none" },
         agents: {},
-        pipeline: { verified_locally: false, slack_post: null },
+        pipeline: { slack_post: null },
         ...partial,
     };
 }
@@ -332,7 +332,6 @@ export function view(
         summary: { dir, path: `/home/fixture/.spinner/sessions/${dir}`, session: base },
         board,
         stack,
-        can_verify: stack.state === "up",
         agents_running: agentsRunning,
         cost: sessionCost(base),
         changes: fixtureChanges(base, prs),
@@ -409,7 +408,7 @@ export const FIXTURE_MERGED_CHANGE: ChangeView = {
 export const FIXTURE_PARKED_CHANGE: ChangeView = {
     id: "c2", title: "Export button label", branch: "feat/export-button-label",
     current: false, state: "fixing CI", stage: "fixing", needs_human: null, on: null,
-    started: "2026-10-19T09:00:00Z", ended: null, verified: true, posted: null,
+    started: "2026-10-19T09:00:00Z", ended: null, posted: null,
     prs: [{
         repo: "web", number: 77, url: "https://github.com/example/web/pull/77", state: "open",
         title: "Export button label", author: "operator", head: "4f5e6d7c8b9a0b1c",
@@ -427,7 +426,7 @@ export const FIXTURE_REVIEW_CHANGE: ChangeView = {
     id: "c4", title: "Show the refund reason on the order history page and in the receipt email",
     branch: "feat/refund-reason-history", current: false, state: "in review",
     stage: "peer-review", needs_human: null, on: "c1",
-    started: "2026-10-21T09:00:00Z", ended: null, verified: false,
+    started: "2026-10-21T09:00:00Z", ended: null,
     posted: "https://slack.example/archives/C0FIXTURE/p1",
     prs: [{
         repo: "web", number: 81, url: "https://github.com/example/web/pull/81", state: "open",

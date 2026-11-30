@@ -1,5 +1,5 @@
 // Goal: `spinner board` prints one line per session with the ones that need the operator on
-// top, and `spinner adopt` / `spinner verify` reject bad input before touching GitHub.
+// top, and `spinner adopt` rejects bad input before touching GitHub.
 // Method: write session.yaml files by hand into a temporary SPINNER_HOME (the daemon tests
 // cover the GitHub side with fixtures), run the commands through `run_cli`, read the output.
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -105,27 +105,11 @@ describe("spinner board", () => {
     });
 });
 
-describe("spinner adopt and verify argument checks", () => {
+describe("spinner adopt argument checks", () => {
     it("adopt needs a URL and rejects a non-PR URL without calling gh", async () => {
         expect(await run_cli(["adopt"], io)).toBe(1);
         expect(err[0]).toMatch(/URL is required/);
         expect(await run_cli(["adopt", "https://github.com/acme/backend/issues/1"], io)).toBe(1);
         expect(err.at(-1)).toMatch(/not a GitHub pull request URL/);
-    });
-
-    it("verify needs an existing session; without a PR it ticks the worktree heads", async () => {
-        expect(await run_cli(["verify"], io)).toBe(1);
-        expect(err[0]).toMatch(/a session is required/);
-        write_session("s001", "building", null, false);
-        expect(await run_cli(["verify", "s001"], io)).toBe(0);
-        expect(out[0]).toBe("verified s001-x: ");
-    });
-
-    it("verify records the tick and re-derives the stage", async () => {
-        write_session("s001", "verifying", "verify locally (backend#1)");
-        expect(await run_cli(["verify", "s001"], io)).toBe(0);
-        expect(out[0]).toBe("verified s001-x: backend@abc1234");
-        // The hand-written PR has an open human thread, so the tick lands in addressing.
-        expect(out[1]).toBe("stage: addressing; needs_human: -");
     });
 });

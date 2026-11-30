@@ -1,4 +1,4 @@
-// Every action the daemon runs (`new`, `adopt`, `up`, `down`, `close`, `verify`) is a job:
+// Every action the daemon runs (`new`, `adopt`, `up`, `down`, `close`) is a job:
 // one id, one action, one session, a bounded log, and exactly one `job.finished` event. The
 // runner serializes jobs per session, bounds how many run at once, and keeps finished jobs in
 // memory for `GET /jobs/:id`. Nothing here touches disk; the work function does.

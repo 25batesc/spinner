@@ -1,6 +1,6 @@
 // Goal: prove the board's end-to-end behaviour without GitHub: `adopt_prs` creates a session
-// from PR URLs, `poll_once` rewrites session.yaml and notifies only on a transition, a push
-// clears the verify tick, and a merge-queue pop-out notifies within one round. Method: a fake
+// from PR URLs, `poll_once` rewrites session.yaml and notifies only on a transition, and a
+// merge-queue pop-out notifies within one round. Method: a fake
 // `gh` runner serves the scrubbed fixtures (and mutated copies of them) from memory; a
 // capturing notifier records banners; everything runs against a temporary SPINNER_HOME with
 // a temporary project spec whose one repo is a real clone of a bare origin, so adopt with a
@@ -25,7 +25,6 @@ import { run_ok } from "../stack/shell.js";
 import { read_session, write_session } from "../store/session-store.js";
 import { adopt_prs, attach_adopted } from "./adopt.js";
 import { start_change } from "./changes.js";
-import { load_pipeline_config } from "./config.js";
 import type { GhRunner, PrResponse } from "./github.js";
 import {
     FOUND_RECHECK_MS,
@@ -36,7 +35,6 @@ import {
     type ListedPr,
 } from "./found-prs.js";
 import { poll_once } from "./poller.js";
-import { verify_session } from "./verify.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = resolve(here, "..", "..", "test", "fixtures", "github");
@@ -193,8 +191,8 @@ describe("spinner adopt", () => {
         expect(session.project).toBe("acme");
         expect(session.branch).toBe("devin/example-feature");
         expect(session.base).toBe("develop");
-        expect(session.stage).toBe("verifying");
-        expect(session.needs_human).toBe("verify locally (backend#4812)");
+        expect(session.stage).toBe("peer-review");
+        expect(session.needs_human).toBeNull();
         expect(session.repos["backend"]?.pr?.threads.resolved).toBe(2);
         expect(session.repos["backend"]?.worktree).toBe("worktrees/backend");
         expect(session.repos["backend"]?.changed).toBe(true);
@@ -491,27 +489,6 @@ describe("poll_once", () => {
         expect(told).toHaveLength(1);
     });
 
-    it("verify moves the session to peer-review; a push clears the tick", async () => {
-        const dir = await adopt();
-        const { config } = load_pipeline_config(project, home, root);
-        const verified = verify_session(home, { dir, by: "owner-1", config });
-        expect(verified.session.stage).toBe("peer-review");
-        expect(verified.session.pipeline?.verified_locally).toBe(true);
-        expect(verified.session.pipeline?.verified_by).toBe("owner-1");
-
-        const pushed = load("pr-approving");
-        pushed.data.repository.pullRequest.headRefOid = "0000000000000000000000000000000000000001";
-        gh.responses.set(4812, pushed);
-        const report = await poll_once(home, { gh: gh.runner, notify, cwd: root });
-        expect(report.transitions).toHaveLength(1);
-        const after = read_yaml(dir);
-        expect(after.pipeline?.verified_locally).toBe(false);
-        expect(after.stage).toBe("verifying");
-        const needs = "needs you: verify locally (backend#4812)";
-        expect(banners).toEqual([`${after.id} ${after.slug}: peer-review → verifying · ${needs}`]);
-        expect(banner_sessions).toEqual([dir]);
-    });
-
     it("notifies on a merge-queue pop-out within one round", async () => {
         const base = load("pr-merged-after-popout");
         gh.responses.set(4404, queued_variant(base));
@@ -612,7 +589,7 @@ describe("a pull request opened outside a change (dogfood #72)", () => {
             title,
             branch: "feat/price-plan",
             started: "2026-11-16T03:25:11Z",
-            stage: "verifying",
+            stage: "peer-review",
         });
         expect(record?.repos["backend"]?.pr).toMatchObject({ number: 4900, url: FOUND_URL });
         const found_line =

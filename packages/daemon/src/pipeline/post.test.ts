@@ -1,5 +1,5 @@
 // Goal: prove that `spinner post` composes the message from the PR set and the Goal, refuses
-// while anything blocks it (no channel, not verified, already posted), posts only with
+// while anything blocks it (no channel, already posted), posts only with
 // `confirm: true`, stores the permalink, and that the activity poll reads replies into the
 // facts. Method: the fixture Slack client (no token in the environment) against a temporary
 // SPINNER_HOME; the canned replies under `test/fixtures/slack/`.
@@ -21,7 +21,7 @@ function config_with(slack: Record<string, unknown>): PipelineConfig {
     return pipeline_config_from_spec({ pipeline: { slack } });
 }
 
-function session_with_pr(verified: boolean): SessionSummary {
+function session_with_pr(): SessionSummary {
     const created = create_session(home, { title: "Refund flow" });
     const session: Session = {
         ...created.session,
@@ -47,11 +47,7 @@ function session_with_pr(verified: boolean): SessionSummary {
                 },
             },
         },
-        pipeline: {
-            verified_locally: verified,
-            verified_heads: verified ? { backend: "9f3c1e2" } : {},
-            slack_post: null,
-        },
+        pipeline: { slack_post: null },
     };
     write_session({ ...created, session });
     writeFileSync(
@@ -75,7 +71,7 @@ beforeEach(() => {
 
 describe("compose_post", () => {
     it("is each PR's title with its link under it, then the tagged reviewer", () => {
-        const summary = session_with_pr(true);
+        const summary = session_with_pr();
         const config = config_with({ channel: "C0TEST" });
         const fixture = { transport: "fixture" as const };
         const view = compose_post(summary, config, fixture, "U0REVIEWER1");
@@ -93,7 +89,7 @@ describe("compose_post", () => {
     });
 
     it("keeps the design doc out of the message: the PR body names it (6.9)", () => {
-        const created = session_with_pr(true);
+        const created = session_with_pr();
         const worktree = "worktrees/backend";
         const doc_path = "docs/designs/refunds.md";
         const dir = join(created.path, worktree, "docs", "designs");
@@ -131,7 +127,7 @@ describe("compose_post", () => {
     });
 
     it("keeps the Goal out of the message too, with or without a design block", () => {
-        const summary = session_with_pr(true);
+        const summary = session_with_pr();
         const fixture = { transport: "fixture" as const };
         const view = post_view(summary, config_with({ channel: "C0TEST" }), fixture, undefined);
         expect(view.text.split("\n")).toEqual([
@@ -142,17 +138,15 @@ describe("compose_post", () => {
 
     it("names what blocks the post", () => {
         const fixture = { transport: "fixture" as const };
-        const unverified = session_with_pr(false);
+        const summary = session_with_pr();
         const no_channel = config_with({});
-        expect(compose_post(unverified, no_channel, fixture, undefined).blocked).toBe(
+        expect(compose_post(summary, no_channel, fixture, undefined).blocked).toBe(
             "no pipeline.slack.channel configured",
         );
-        // The verify tick does not gate the post.
         const config = config_with({ channel: "C0TEST" });
-        expect(compose_post(unverified, config, fixture, undefined).blocked).toBeNull();
+        expect(compose_post(summary, config, fixture, undefined).blocked).toBeNull();
         const never = config_with({ channel: "C0TEST", post: "never" });
-        const verified = session_with_pr(true);
-        expect(compose_post(verified, never, fixture, undefined).blocked).toBe(
+        expect(compose_post(summary, never, fixture, undefined).blocked).toBe(
             "pipeline.slack.post is never",
         );
     });
@@ -160,7 +154,7 @@ describe("compose_post", () => {
 
 describe("post_message", () => {
     it("posts through the fixture, stores the permalink, logs it, refuses twice", async () => {
-        const summary = session_with_pr(true);
+        const summary = session_with_pr();
         const config = config_with({ channel: "C0TEST" });
         const at = (): Date => new Date(1_761_600_000_000);
         const slack = fixture_client(join(summary.path, "artifacts"), at);
@@ -208,7 +202,7 @@ describe("post_message", () => {
 
 describe("slack activity", () => {
     it("polls the canned replies into pipeline.slack_activity", async () => {
-        const summary = session_with_pr(true);
+        const summary = session_with_pr();
         const config = config_with({ channel: "C0TEST" });
         const slack = fixture_client(join(summary.path, "artifacts"));
         const posted = await post_message(home, summary, { confirm: true }, { config, slack });

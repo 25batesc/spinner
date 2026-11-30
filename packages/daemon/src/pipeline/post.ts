@@ -127,7 +127,7 @@ export async function post_message(
     deps.log?.(`posting to ${view.channel} via ${view.transport}`);
     const result = await deps.slack.post(view.channel, view.text);
     const at = now();
-    const pipeline = summary.session.pipeline ?? { verified_locally: false, slack_post: null };
+    const pipeline = summary.session.pipeline ?? { slack_post: null };
     const session: Session = {
         ...summary.session,
         pipeline: {

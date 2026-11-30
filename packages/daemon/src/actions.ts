@@ -3,7 +3,6 @@
 // and commands call these and nothing else, so the two surfaces cannot drift.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { userInfo } from "node:os";
 import { basename, join } from "node:path";
 import type {
     AdoptRequest,
@@ -24,7 +23,6 @@ import type {
     ThreadResponse,
     ThreadsView,
     UpRequest,
-    VerifyRequest,
 } from "@spinner/protocol";
 import type { SpinnerHome } from "./home.js";
 import { adopt_into_session, adopt_prs } from "./pipeline/adopt.js";
@@ -60,7 +58,6 @@ import {
     type ThreadsDeps,
     type ThreadsDiff,
 } from "./pipeline/threads.js";
-import { unverify_session, verify_session } from "./pipeline/verify.js";
 import {
     attach_project,
     read_session_spec,
@@ -568,28 +565,3 @@ export async function fix(
     return { view, diffs: result.diffs };
 }
 
-export function verify(
-    ctx: ActionContext,
-    summary: SessionSummary,
-    input: VerifyRequest,
-    log: Log,
-): SessionSummary {
-    // The "no spinner.yaml, defaults" note is a diagnostic; `adopt` already printed it once
-    // for a session without a project, so the verify output stays the two lines it was.
-    const config = config_for_session(summary, ctx.home, ctx.cwd, () => undefined);
-    const by = input.by ?? userInfo().username;
-    const verified = verify_session(ctx.home, { dir: summary.dir, by, config });
-    const heads = Object.entries(verified.session.pipeline?.verified_heads ?? {})
-        .map(([repo, head]) => `${repo}@${head.slice(0, 7)}`)
-        .join(", ");
-    log(`verified ${summary.dir}: ${heads}`);
-    const needs = verified.session.needs_human ?? "-";
-    log(`stage: ${verified.session.stage}; needs_human: ${needs}`);
-    return verified;
-}
-
-/** `DELETE /sessions/:dir/verify`: the tick was a mistake; the stage asks for the test again. */
-export function unverify(ctx: ActionContext, summary: SessionSummary): SessionSummary {
-    const config = config_for_session(summary, ctx.home, ctx.cwd, () => undefined);
-    return unverify_session(ctx.home, { dir: summary.dir, config });
-}

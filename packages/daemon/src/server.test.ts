@@ -33,7 +33,7 @@ import type {
 import { resolve_project } from "./actions.js";
 import { resolve_home, type SpinnerHome } from "./home.js";
 import { start_daemon, type Daemon, type DaemonOptions } from "./server.js";
-import { create_session, read_session } from "./store/session-store.js";
+import { create_session } from "./store/session-store.js";
 
 let home: SpinnerHome;
 let daemon: Daemon;
@@ -128,7 +128,6 @@ describe("REST", () => {
         expect(one.sessions.map((entry) => entry.summary.dir)).toEqual(["s001-alpha"]);
         expect(one.sessions[0]?.summary.session.title).toBe("Alpha");
         expect(one.sessions[0]?.board).toBeNull();
-        expect(one.sessions[0]?.can_verify).toBe(false);
         expect(one.sessions[0]?.stack).toEqual({
             state: "none",
             project: null,
@@ -219,53 +218,6 @@ describe("REST", () => {
         expect(response.status).toBe(409);
         const listed = (await (await fetch(`${base}/sessions`)).json()) as SessionsResponse;
         expect(listed.sessions).toEqual([]);
-    });
-
-    it("POST /sessions/:dir/verify runs as a job and ticks a session without a PR", async () => {
-        create_session(home, { title: "Alpha" });
-        const client = await connect("http://localhost:5173");
-        const events: SpinnerEvent[] = [];
-        client.on("message", (raw) => events.push(JSON.parse(String(raw)) as SpinnerEvent));
-        const response = await fetch(`${base}/sessions/s001/verify`, { method: "POST" });
-        expect(response.status).toBe(202);
-        const { job } = (await response.json()) as JobResponse;
-        expect(job.session).toBe("s001-alpha");
-        await until(() => events.some((event) => event.type === "job.finished"));
-        const finished = events.find((event) => event.type === "job.finished");
-        expect(finished).toMatchObject({ ok: true });
-        const view = (await (await fetch(`${base}/sessions/s001-alpha`)).json()) as SessionResponse;
-        expect(view.session.summary.session.pipeline).toMatchObject({
-            verified_locally: true,
-            verified_heads: {},
-        });
-        expect((await fetch(`${base}/sessions/nope/verify`, { method: "POST" })).status).toBe(404);
-        client.close();
-    });
-
-    it("DELETE /sessions/:dir/verify clears the tick and answers the new view", async () => {
-        create_session(home, { title: "Alpha" });
-        const ticked = await fetch(`${base}/sessions/s001/verify`, {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ by: "cullen" }),
-        });
-        expect(ticked.status).toBe(202);
-        await until(() => {
-            const read = read_session(home, "s001-alpha");
-            return read.ok && read.summary.session.pipeline?.verified_locally === true;
-        });
-        const response = await fetch(`${base}/sessions/s001/verify`, { method: "DELETE" });
-        expect(response.status).toBe(200);
-        const { session } = (await response.json()) as SessionResponse;
-        expect(session.summary.session.pipeline).toEqual({
-            verified_locally: false,
-            slack_post: null,
-        });
-        const read = read_session(home, "s001-alpha");
-        expect(read.ok && read.summary.session.pipeline?.verified_by).toBeUndefined();
-        expect((await fetch(`${base}/sessions/nope/verify`, { method: "DELETE" })).status).toBe(
-            404,
-        );
     });
 
     it("GET / says how to build the UI when there is none, and serves a build", async () => {

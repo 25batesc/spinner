@@ -2,7 +2,7 @@
 // step. Start the app with `electron . --remote-debugging-port=<port>` first, then:
 //   E2E_CDP_PORT=<port> E2E_WINDOW_ID=<CGWindowNumber> node e2e/drive.ts <screenshot dir>
 // The flow: new session on the sample stack, run local, each preview tab, a pane drag, a
-// window resize, the hidden tab's state, verify, close. After every geometry step it compares
+// window resize, the hidden tab's state, close. After every geometry step it compares
 // the renderer's box with the preview view's own `innerWidth`/`innerHeight`: the view is a
 // separate CDP target, so the check sees both sides. `E2E_WINDOW_ID` comes from
 // `CGWindowListCopyWindowInfo` (see MISSION Log for the helper); without it no screenshots.
@@ -219,11 +219,6 @@ await check_geometry(ui, "web again", web_url);
     }
 }
 shot("17-web-kept");
-
-await ui.until("verify enabled", `document.querySelector(".verified input")?.disabled === false`);
-await ui.click(".verified input");
-await ui.until("verified ticked", `document.querySelector(".verified input")?.checked === true`);
-shot("18-verified");
 
 await ui.click(".actions button", "close");
 await ui.until("session gone", `!${text(".sessions-pane")}.includes(${quoted})`);

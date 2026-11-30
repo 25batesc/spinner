@@ -233,11 +233,6 @@ function TableRow({ row, open, onToggle, ...actions }: RowProps) {
                             current
                         </span>
                     )}
-                    {change.verified === true && (
-                        <span className="badge change-tested" title="You verified it at this head">
-                            tested
-                        </span>
-                    )}
                     {change.posted != null && (
                         <a
                             className="badge change-posted"

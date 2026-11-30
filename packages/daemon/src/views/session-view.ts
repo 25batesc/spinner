@@ -75,7 +75,6 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
             ctx.usage?.(summary.dir) ?? null,
         ),
         agents_running: ctx.agents_running(summary.dir),
-        can_verify: summary.session.stack?.state === "up",
         ...(cost === undefined ? {} : { cost }),
         ...(review === null ? {} : { review }),
         subagents: ctx.subagents?.(summary) ?? [],

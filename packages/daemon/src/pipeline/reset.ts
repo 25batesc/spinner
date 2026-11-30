@@ -108,7 +108,7 @@ export async function reset_session(
         title: previous.title,
         started: now().toISOString(),
     };
-    session.pipeline = { verified_locally: false, verified_heads: {}, slack_post: null };
+    session.pipeline = { slack_post: null };
     archive_threads(summary, round - 1, deps.log);
     archive_mission(summary, previous, round - 1);
     const refreshed = refresh_session(previous, session, deps.config, now());

@@ -492,22 +492,11 @@
             "type": "object",
             "properties": {
                 "verified_locally": {
-                    "type": "boolean"
+                    "description": "The record of the verify tick, removed on 2026-11-30. Old files carry these four; nothing reads them."
                 },
-                "verified_heads": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "description": "Repo name to head SHA that the operator verified."
-                },
-                "verified_at": {
-                    "type": "string",
-                    "description": "When and by whom `spinner verify` recorded the tick. Absent until the first tick."
-                },
-                "verified_by": {
-                    "type": "string"
-                },
+                "verified_heads": {},
+                "verified_at": {},
+                "verified_by": {},
                 "slack_post": {
                     "type": [
                         "string",
@@ -537,11 +526,10 @@
                 }
             },
             "required": [
-                "verified_locally",
                 "slack_post"
             ],
             "additionalProperties": false,
-            "description": "Pipeline facts. Hand-written files may omit `verified_heads` and `reviewer`; the daemon treats an absent field as empty and fills it in when it first writes the file."
+            "description": "Pipeline facts. Hand-written files may omit `reviewer`; the daemon treats an absent field as empty and fills it in when it first writes the file."
         },
         "SlackActivity": {
             "type": "object",

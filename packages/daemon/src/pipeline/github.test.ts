@@ -59,17 +59,13 @@ function with_check(
     return { data: { repository: { pullRequest } } };
 }
 
-function facts(pr: PullRequest, verified: boolean): PipelineFacts {
+function facts(pr: PullRequest): PipelineFacts {
     return {
         now: "2026-10-27T00:00:00Z",
         has_commits: true,
         closed: false,
         prs: [{ repo: "backend", ...pr }],
-        pipeline: {
-            verified_locally: verified,
-            verified_heads: verified ? { backend: pr.head } : {},
-            slack_post: null,
-        },
+        pipeline: { slack_post: null },
         bots_expected: true,
         stale_after_hours: 3,
     };
@@ -91,10 +87,8 @@ describe("pr-approving fixture", () => {
         expect(pr.queue).toBe("none");
     });
 
-    it("is verifying until the tick, then peer-review (no reviewer activity yet)", () => {
-        expect(derive_stage(facts(pr, false)).stage).toBe("verifying");
-        const result = derive_stage(facts(pr, true));
-        expect(result.stage).toBe("peer-review");
+    it("is peer-review (no reviewer activity yet)", () => {
+        expect(derive_stage(facts(pr)).stage).toBe("peer-review");
     });
 });
 
@@ -108,7 +102,7 @@ describe("pr-fixing fixture", () => {
     });
 
     it("derives fixing", () => {
-        expect(derive_stage(facts(pr, true)).stage).toBe("fixing");
+        expect(derive_stage(facts(pr)).stage).toBe("fixing");
     });
 });
 
@@ -122,11 +116,10 @@ describe("pr-bot-authored fixture", () => {
         expect(pr.threads).toEqual({ bots_open: 0, humans_open: 0, resolved: 0 });
     });
 
-    it("records the bot review on an earlier head, and derives verifying", () => {
+    it("records the bot review on an earlier head, and derives peer-review", () => {
         expect(pr.bot_reviewed_head).not.toBeNull();
         expect(pr.bot_reviewed_head).not.toBe(pr.head);
-        const result = derive_stage(facts(pr, false));
-        expect(result.needs_human).toBe(`verify locally (backend#${pr.number})`);
+        expect(derive_stage(facts(pr)).stage).toBe("peer-review");
     });
 });
 
@@ -137,7 +130,7 @@ describe("pr-merged-after-popout fixture", () => {
     it("is merged, not popped: the last removal reason is `merged`", () => {
         expect(pr.state).toBe("merged");
         expect(pr.queue).toBe("none");
-        expect(derive_stage(facts(pr, true))).toEqual({
+        expect(derive_stage(facts(pr))).toEqual({
             stage: "merged",
             needs_human: null,
             stale: false,
@@ -170,7 +163,7 @@ describe("pr-merged-after-popout fixture", () => {
         const facts_popped = pr_facts_from_response(popped, context);
         expect(facts_popped.queue).toBe("popped");
         expect(facts_popped.queue_reason).toBe("failed_checks");
-        const result = derive_stage(facts(facts_popped, true));
+        const result = derive_stage(facts(facts_popped));
         expect(result.stage).toBe("queued");
         expect(result.needs_human).toMatch(/^popped out of queue: failed_checks/);
     });

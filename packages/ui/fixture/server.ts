@@ -347,12 +347,12 @@ class FixtureDaemon {
         if (await this.agentRoute(response, path, body)) {
             return true;
         }
-        const match = /^\/sessions\/([^/]+)\/(up|down|close|verify)$/.exec(path);
+        const match = /^\/sessions\/([^/]+)\/(up|down|close)$/.exec(path);
         const current = match === null ? undefined : this.sessions.get(match[1] ?? "");
         if (match === null || current === undefined) {
             return false;
         }
-        const action = match[2] as "up" | "down" | "close" | "verify";
+        const action = match[2] as "up" | "down" | "close";
         return this.accepted(response, this.act(action, current));
     }
 
@@ -611,7 +611,7 @@ class FixtureDaemon {
         });
     }
 
-    act(action: "up" | "down" | "close" | "verify", current: SessionView): Job {
+    act(action: "up" | "down" | "close", current: SessionView): Job {
         const dir = current.summary.dir;
         const base = current.summary.session;
         const keep = { prs: current.board?.prs ?? [], agents: current.agents_running };
@@ -629,16 +629,6 @@ class FixtureDaemon {
                 log("all services healthy");
             } else if (action === "down") {
                 put(base, "down");
-            } else if (action === "verify") {
-                const pipeline = {
-                    ...base.pipeline,
-                    slack_post: null,
-                    verified_locally: true,
-                    verified_by: "operator",
-                    verified_at: new Date().toISOString(),
-                };
-                put({ ...base, pipeline }, current.stack.state === "up" ? "up" : "down");
-                log("verified");
             } else {
                 this.sessions.delete(dir);
                 this.emit({ type: "session.closed", ts: new Date().toISOString(), session: dir });
@@ -646,33 +636,6 @@ class FixtureDaemon {
             }
             return null;
         });
-    }
-
-    /**
-     * `DELETE /sessions/:dir/verify`, as the daemon: synchronous, the cleared view answers
-     * with 200 and a `session.updated` follows; 404 without the session.
-     */
-    unverify(response: ServerResponse, path: string): boolean {
-        const match = /^\/sessions\/([^/]+)\/verify$/.exec(path);
-        if (match === null) {
-            return false;
-        }
-        const current = this.sessions.get(match[1] ?? "");
-        if (current === undefined) {
-            sendJson(response, { error: `no session ${match[1]}` }, 404);
-            return true;
-        }
-        const base = current.summary.session;
-        const pipeline = {
-            slack_post: base.pipeline?.slack_post ?? null,
-            verified_locally: false,
-            verified_heads: {},
-        };
-        const summary = { ...current.summary, session: { ...base, pipeline } };
-        const next = { ...current, summary };
-        this.update(next);
-        sendJson(response, { session: next });
-        return true;
     }
 
     /** Mission, threads, previews, pipeline jobs and context files (see `pipeline.ts`). */
@@ -774,8 +737,6 @@ class FixtureDaemon {
         } else if (method === "POST" && path === "/egm/fetch") {
             this.fetchEgm(response);
         } else if (method === "POST" && (await this.run(request, response, path))) {
-            return;
-        } else if (method === "DELETE" && this.unverify(response, path)) {
             return;
         } else if (method === "POST") {
             sendJson(response, { error: `no route ${path}` }, 404);

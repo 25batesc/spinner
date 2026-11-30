@@ -131,7 +131,6 @@ import {
     parse_reviews,
     parse_session_adopt,
     parse_up,
-    parse_verify,
 } from "./requests.js";
 import { start_lead_session, type LeadStartDeps } from "./agents/lead.js";
 import { MissionWriter, SPEC_AUTHOR } from "./store/mission-writer.js";
@@ -521,38 +520,6 @@ export function create_app(deps: AppDeps): Hono {
         return start_job(c, deps, "close", summary.dir, (log) =>
             actions.close(deps.ctx, summary, log).then(() => {}),
         );
-    });
-
-    app.post("/sessions/:dir/verify", async (c) => {
-        const request = parse_verify(await json_body(c));
-        if (typeof request === "string") {
-            return c.json(error_body(request), 400);
-        }
-        const summary = find_session(deps.home, c.req.param("dir"));
-        if (summary === null) {
-            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
-        }
-        return start_job(c, deps, "verify", summary.dir, async (log) => {
-            actions.verify(deps.ctx, summary, request, log);
-        });
-    });
-
-    // Untick is synchronous, not a job: it only rewrites `session.yaml`, and the checkbox
-    // wants the new view in the answer. The watcher publishes `session.updated` too.
-    app.delete("/sessions/:dir/verify", async (c) => {
-        const summary = find_session(deps.home, c.req.param("dir"));
-        if (summary === null) {
-            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
-        }
-        let cleared;
-        try {
-            cleared = actions.unverify(deps.ctx, summary);
-        } catch (error) {
-            return c.json(error_body(describe_error(error)), 500);
-        }
-        await deps.refresh(summary.dir);
-        const body: SessionResponse = { session: deps.view(cleared) };
-        return c.json(body);
     });
 
     app.post("/sessions/:dir/agents", async (c) => {

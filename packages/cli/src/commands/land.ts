@@ -1,4 +1,4 @@
-// `spinner land <session> [--pr <repo>]`: enqueue each PR with its verified head, watch the
+// `spinner land <session> [--pr <repo>]`: enqueue each PR with its head, watch the
 // queue, rebase and re-enqueue on a pop-out, and report the merge.
 import { parseArgs } from "node:util";
 import { actions, gh_runner, type SpinnerHome } from "@spinner/daemon";

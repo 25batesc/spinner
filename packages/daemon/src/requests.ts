@@ -13,7 +13,6 @@ import type {
     SessionAdoptRequest,
     SessionTitleRequest,
     UpRequest,
-    VerifyRequest,
 } from "@spinner/protocol";
 import {
     MESSAGE_IMAGES_MAX,
@@ -210,24 +209,6 @@ export function parse_up(input: unknown): UpRequest | string {
         request.change = change;
     }
     return request;
-}
-
-export function parse_verify(input: unknown): VerifyRequest | string {
-    if (input === undefined || input === null) {
-        return {};
-    }
-    const record = as_record(input);
-    if (typeof record === "string") {
-        return record;
-    }
-    const by = optional_string(record, "by");
-    if (typeof by === "string") {
-        return { by };
-    }
-    if (by !== undefined) {
-        return "`by` must be a non-empty string when given";
-    }
-    return {};
 }
 
 export function parse_add_agent(input: unknown): AddAgentRequest | string {

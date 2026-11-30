@@ -1,6 +1,6 @@
 // Goal: prove the whole loop of s005 Done-when through the daemon's routes with no GitHub and
 // no Slack: new session with a worktree → pr (push + create, stage fixing on the fixture's
-// bot threads) → threads: reply, flag, resolve → verify → post (fixture Slack)
+// bot threads) → threads: reply, flag, resolve → post (fixture Slack)
 // → land (enqueue with the head, merged on the fixture's second look) → reset (round 2). Method:
 // `start_daemon` with `github_fixture` on a scratch directory holding `loop/default.json`,
 // a session spec copy that allow-lists `acme/fixture`, and plain `fetch`.
@@ -78,7 +78,7 @@ function session_dir(): string {
     const created = create_session(home, { title: "Loop" });
     const worktree = join(created.path, "worktrees", "backend");
     mkdirSync(worktree, { recursive: true });
-    // `verify` reads each worktree's HEAD with real git; the fixture fakes every other call.
+    // The worktree is a real repository; the fixture fakes every call to GitHub.
     execFileSync("git", ["-C", worktree, "init", "-q", "-b", "feat/loop"]);
     const identity = ["-c", "user.email=t@t", "-c", "user.name=t"];
     execFileSync("git", ["-C", worktree, ...identity, "commit", "-q", "--allow-empty", "-m", "i"]);
@@ -134,7 +134,7 @@ async function session(dir: string): Promise<Session> {
 }
 
 describe("the loop on fixtures", () => {
-    it("runs pr → threads → verify → post → land → reset", async () => {
+    it("runs pr → threads → post → land → reset", async () => {
         const dir = session_dir();
 
         const pr = await job(`/sessions/${dir}/pr`, {});
@@ -166,9 +166,8 @@ describe("the loop on fixtures", () => {
         await post(`/sessions/${dir}/threads/T2/reply`, { text: "Keeping it; see flag." });
         expect((await post(`/sessions/${dir}/threads/T2/resolve`)).status).toBe(200);
         current = await session(dir);
-        expect(current.stage).toBe("verifying");
+        expect(current.stage).toBe("peer-review");
 
-        expect((await job(`/sessions/${dir}/verify`, {})).error).toBeNull();
         const preview = (await get(`/sessions/${dir}/post`)) as PostResponse;
         expect(preview.post.blocked).toBeNull();
         expect(preview.post.transport).toBe("fixture");

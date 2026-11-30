@@ -171,7 +171,7 @@ function session_with(pr: PullRequest | null, worktree = true): SessionSummary {
         ...created.session,
         base: "develop",
         repos: { backend: worktree ? { ...entry, worktree: "worktrees/backend" } : entry },
-        pipeline: { verified_locally: true, verified_heads: {}, slack_post: null },
+        pipeline: { slack_post: null },
     };
     write_session({ ...created, session });
     writeFileSync(join(created.path, "MISSION.md"), "# s\n\n## Goal\nG\n\n## Log\n- 10:00 a: b\n");
@@ -372,7 +372,6 @@ describe("reset", () => {
         expect(result.session.round).toBe(2);
         expect(result.session.repos["backend"]?.pr).toBeNull();
         expect(result.session.repos["backend"]?.changed).toBe(false);
-        expect(result.session.pipeline?.verified_locally).toBe(false);
         expect(result.session.stage).toBe("planned");
         const checkout = fake.git_calls.find((call) => call.args[0] === "checkout");
         const next = `${summary.session.branch}-r2`;

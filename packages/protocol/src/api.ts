@@ -114,10 +114,6 @@ export const ROUTES = {
     "POST /sessions/:dir/down": "JobResponse",
     /** Remove containers, database and worktrees; archive the session. */
     "POST /sessions/:dir/close": "JobResponse",
-    /** Record the operator's local test of the session's PRs. Body: VerifyRequest (optional). */
-    "POST /sessions/:dir/verify": "JobResponse",
-    /** Clear the tick; the stage asks for the test again. Synchronous: the new view answers. */
-    "DELETE /sessions/:dir/verify": "SessionResponse",
     /** Push every changed repo and open one PR per repo as the operator. Body: PrRequest. */
     "POST /sessions/:dir/pr": "JobResponse",
     /** Render `threads/` from GitHub, then start or steer the fixer agent. Body: FixRequest. */
@@ -640,8 +636,6 @@ export interface SessionView {
     stack: StackView;
     /** Names of agents whose pi process the daemon currently hosts. */
     agents_running: string[];
-    /** True while the stack is up: the operator can test and tick `verify`. */
-    can_verify: boolean;
     /**
      * What the session's agents have spent (s013), from their transcripts. The daemon always
      * sets it; optional so a fixture written before s013 still type-checks.
@@ -734,11 +728,6 @@ export interface ChangeView {
     on: string | null;
     /** Id of the change's group (`SessionView.groups`); null or absent in no group. */
     group?: string | null;
-    /**
-     * True when the operator ticked `verified` at the head of every open pull request of
-     * the change: it was tested locally as it stands. A new commit makes it false.
-     */
-    verified?: boolean;
     /** The Slack permalink of the change's review request, or null before `post`. */
     posted?: string | null;
     started: string | null;
@@ -897,7 +886,6 @@ export type JobAction =
     | "up"
     | "down"
     | "close"
-    | "verify"
     | "pr"
     | "fix"
     | "review"
@@ -915,7 +903,6 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "up",
     "down",
     "close",
-    "verify",
     "pr",
     "fix",
     "review",
@@ -1055,11 +1042,6 @@ export interface UpRequest {
     change?: string;
 }
 
-export interface VerifyRequest {
-    /** Who ticked. Defaults to the daemon's user. */
-    by?: string;
-}
-
 export interface PrRequest {
     /** Repo keys to open PRs for. Every repo with commits ahead of its base when absent. */
     repos?: string[];
@@ -1158,7 +1140,7 @@ export interface PostView {
     prs: PrLink[];
     /** `slack` with `SLACK_USER_TOKEN` in the daemon's environment; `fixture` without it. */
     transport: "slack" | "fixture";
-    /** Why `post` would refuse (no channel, no PR, not verified), or null when it may post. */
+    /** Why `post` would refuse (no channel, no PR), or null when it may post. */
     blocked: string | null;
     /** The post already made this round, from `pipeline.slack_post`; null before `post`. */
     posted: string | null;

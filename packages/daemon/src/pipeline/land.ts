@@ -1,6 +1,6 @@
 // `spinner land <session>`: for every PR whose gates pass (checks green, no open threads, the
 // configured approval check passed), enqueue it in the GitHub merge queue with
-// `expectedHeadOid` so the commit the operator verified is the one that merges, then watch.
+// `expectedHeadOid` so the commit that was checked is the one that merges, then watch.
 // On a pop-out the job rebases the session's worktree onto fresh `base`, pushes, waits for
 // green checks and re-enqueues; a conflict stops the job with the conflicting paths. With
 // `merge_queue: none` the PR is merged directly. Every write goes through `github_write`.

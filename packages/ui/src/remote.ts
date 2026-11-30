@@ -1,5 +1,5 @@
 // Reads and writes the routes that return data rather than a job: mission, threads, the post
-// preview, the context files, and the untick of `verify`. The UI keeps what these
+// preview and the context files. The UI keeps what these
 // return in component state only until the next event for the session moves a revision counter.
 import { useEffect, useState } from "react";
 
@@ -37,7 +37,6 @@ import type {
     ReviewDraftResponse,
     ReviewCancelResponse,
     ReviewPostResponse,
-    SessionResponse,
     ThreadsView,
 } from "@spinner/protocol";
 
@@ -221,19 +220,6 @@ export async function fetchPost(
 ): Promise<PostView> {
     const query = change === undefined ? "" : `?change=${encodeURIComponent(change)}`;
     return (await getJson<PostResponse>(`/sessions/${dir}/post${query}`, signal)).post;
-}
-
-/**
- * Clears the verify tick. Synchronous on the daemon: the cleared view answers, and a
- * `session.updated` follows, which is what moves the checkbox.
- */
-export async function deleteVerify(dir: string): Promise<SessionResponse> {
-    const path = `/sessions/${dir}/verify`;
-    const response = await fetch(path, { method: "DELETE" });
-    if (!response.ok) {
-        throw await failure("DELETE", path, response);
-    }
-    return (await response.json()) as SessionResponse;
 }
 
 // The review lead's routes (s016, the contract of 14:07). The UI names the paths here only.

@@ -52,11 +52,7 @@ function session_with(pr: PullRequest | null): Session {
         branch: "feat/exports",
         base: "main",
         repos: { app: { path: "/code/app", worktree: "worktrees/app", changed: pr !== null, pr } },
-        pipeline: {
-            verified_locally: true,
-            verified_heads: { app: "a".repeat(40) },
-            slack_post: "p1",
-        },
+        pipeline: { slack_post: "p1" },
         stack: { state: "none" },
         agents: {},
     };
@@ -88,11 +84,7 @@ describe("a session's changes", () => {
         expect(next.branch).toBe("feat/fix-the-export-button");
         expect(next.change).toEqual({ id: "c2", title: SECOND.title, started: SECOND.started });
         expect(next.repos["app"]).toMatchObject({ changed: false, pr: null });
-        expect(next.pipeline).toEqual({
-            verified_locally: false,
-            verified_heads: {},
-            slack_post: null,
-        });
+        expect(next.pipeline).toEqual({ slack_post: null });
         expect(next.stage).toBe("planned");
         const record = next.changes?.[0];
         expect(record).toMatchObject({ id: "c1", branch: "feat/exports", stage: "peer-review" });
@@ -216,15 +208,9 @@ describe("a session's changes", () => {
             ["c1", true],
             ["c2", false],
         ]);
-        // The first change carries the operator's tick at its head; a new head clears it.
-        expect(views[1]?.verified).toBe(true);
-        const moved = structuredClone(second);
-        moved.changes![0]!.repos["app"]!.pr!.head = "b".repeat(40);
-        expect(changes_view(moved, [])[0]?.verified).toBe(false);
-        expect(views[2]?.verified).toBe(false);
     });
 
-    it("carries the pull request's facts, the Slack post and the operator's approval", () => {
+    it("carries the pull request's facts and the Slack post", () => {
         const session = session_with(pr_with({ queue: "popped", queue_reason: "conflict" }));
         const [first] = changes_view(session, []);
         expect(first?.prs[0]).toMatchObject({
@@ -259,7 +245,7 @@ describe("a pull request opened outside a change (dogfood #72)", () => {
             {
                 ...FOUND,
                 repos: { app: { changed: false, pr: null } },
-                pipeline: { verified_locally: false, verified_heads: {}, slack_post: null },
+                pipeline: { slack_post: null },
                 stage: "planned",
                 needs_human: null,
             },

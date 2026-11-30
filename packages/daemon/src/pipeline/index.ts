@@ -33,7 +33,6 @@ export {
     type Poller,
 } from "./poller.js";
 export { adopt_prs, type AdoptInput } from "./adopt.js";
-export { record_verify, verify_session, type VerifyInput } from "./verify.js";
 export {
     github_write,
     is_write_allowed,

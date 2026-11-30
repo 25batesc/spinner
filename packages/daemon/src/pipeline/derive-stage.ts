@@ -93,12 +93,6 @@ function derive_pr(pr: PrFacts, facts: PipelineFacts): StageResult {
         return { stage: "bot-review", needs_human: null, stale: false };
     }
     assert.equal(pr.checks, "green");
-    // A posted change is out for review whether or not the operator ticked verify: the
-    // post is not gated on it (2026-11-17), and the stage must not ask for a tick after it.
-    const posted = facts.pipeline.slack_post !== null && facts.pipeline.slack_post !== undefined;
-    if (!posted && !is_verified(pr, facts)) {
-        return { stage: "verifying", needs_human: `verify locally (${ref})`, stale: false };
-    }
     if (pr.threads.humans_open > 0 || pr.review === "changes_requested") {
         return { stage: "addressing", needs_human: null, stale: false };
     }
@@ -123,15 +117,6 @@ function with_flags(pr: PrFacts, result: StageResult): StageResult {
     }
     const noun = flagged === 1 ? "thread" : "threads";
     return { ...result, needs_human: `${flagged} ${noun} flagged on ${pr.repo}#${pr.number}` };
-}
-
-/** The operator's tick counts only for the head it was given on. A push invalidates it. */
-function is_verified(pr: PrFacts, facts: PipelineFacts): boolean {
-    if (!facts.pipeline.verified_locally) {
-        return false;
-    }
-    const heads = facts.pipeline.verified_heads ?? {};
-    return heads[pr.repo] === pr.head;
 }
 
 /** A reviewer has acted once any human thread exists, a decision is in, or anyone approved. */

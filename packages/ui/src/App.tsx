@@ -22,7 +22,7 @@ import {
     type FocusPanel,
 } from "./focus.ts";
 import { PreviewPane } from "./PreviewPane.tsx";
-import { deleteVerify, useLoaded } from "./remote.ts";
+import { useLoaded } from "./remote.ts";
 import { isReview, ordinarySessions, reviewFacts, reviewsByActivity } from "./review.ts";
 import { ReviewPane } from "./ReviewPane.tsx";
 import { prRows, ticketUnits } from "./changes.ts";
@@ -218,15 +218,6 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
             (failure: unknown) => setActionError(String(failure)),
         );
     };
-    // Not a job: the daemon answers with the view and sends `session.updated`, which moves
-    // the checkbox; a failure lands where a job's does.
-    const unverify = (dir: string): Promise<void> => {
-        setActionError(null);
-        return deleteVerify(dir).then(
-            () => undefined,
-            (failure: unknown) => setActionError(String(failure)),
-        );
-    };
     const dismiss = () => {
         setWatched(undefined);
         setActionError(null);
@@ -247,7 +238,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         void run(`/sessions/${dir}/close`);
     };
     return {
-        sessions, selected, view, busy, run, unverify, job, actionError, dismiss,
+        sessions, selected, view, busy, run, job, actionError, dismiss,
         focus, pick, activate, setActionError, draft, setDraft, seen, middle, setMiddle,
         agentsShown, setAgentsShown, agentPicked, setAgentPicked, reviewText, setReviewText,
         starting, archive,
@@ -514,7 +505,6 @@ export function App() {
             view={view}
             busy={busy}
             run={run}
-            unverify={app.unverify}
             commentsRevision={revisionsOf(state, selected).comments}
             pipelineRevision={revisionsOf(state, selected).pipeline}
             notice={notice}

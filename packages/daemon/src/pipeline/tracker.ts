@@ -1,7 +1,7 @@
 // Glue between `session.yaml` and the pure stage derivation: builds `PipelineFacts` from a
 // session, applies freshly collected PR facts to it, re-derives `stage` and `needs_human`,
 // and reports transitions. Every function here is pure, so the poller's behaviour (a push
-// clears the verify tick, a stage change is a transition) is testable with no GitHub and no
+// replaces the facts, a stage change is a transition) is testable with no GitHub and no
 // disk. The session store writes the file.
 import assert from "node:assert/strict";
 import type {
@@ -35,7 +35,7 @@ export function facts_from_session(
         has_commits: Object.values(session.repos).some((repo) => repo.changed),
         closed: false,
         prs: session_prs(session),
-        pipeline: session.pipeline ?? { verified_locally: false, slack_post: null },
+        pipeline: session.pipeline ?? { slack_post: null },
         bots_expected: config.github.bot_logins.length > 0,
         stale_after_hours: config.threads.stale_after_hours,
         comments_waiting: session.comments?.waiting ?? [],
@@ -44,9 +44,8 @@ export function facts_from_session(
 }
 
 /**
- * Pure: a copy of the session with the new facts for one repo's PR. When the head moved
- * since the operator's tick, `verified_locally` is cleared so the board asks again for what
- * ships. The repo must exist; adopt creates it before the first poll.
+ * Pure: a copy of the session with the new facts for one repo's PR. The repo must exist;
+ * adopt creates it before the first poll.
  */
 export function apply_pr_facts(session: Session, repo: string, pr: PullRequest): Session {
     const entry = session.repos[repo];
@@ -56,12 +55,7 @@ export function apply_pr_facts(session: Session, repo: string, pr: PullRequest):
     assert.ok(next_entry !== undefined);
     next_entry.pr = pr;
     next_entry.changed = true;
-    const pipeline = next.pipeline ?? { verified_locally: false, slack_post: null };
-    const verified_head = pipeline.verified_heads?.[repo];
-    if (pipeline.verified_locally && verified_head !== undefined && verified_head !== pr.head) {
-        pipeline.verified_locally = false;
-    }
-    next.pipeline = pipeline;
+    next.pipeline ??= { slack_post: null };
     return next;
 }
 

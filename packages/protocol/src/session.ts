@@ -15,6 +15,7 @@ export const STAGES = [
     "building",
     "bot-review",
     "fixing",
+    // Not derived since 2026-11-30 (the verify tick is gone); an old file may still say it.
     "verifying",
     "peer-review",
     "addressing",
@@ -117,16 +118,18 @@ export interface RepoSync {
 }
 
 /**
- * Pipeline facts. Hand-written files may omit `verified_heads` and `reviewer`; the daemon
- * treats an absent field as empty and fills it in when it first writes the file.
+ * Pipeline facts. Hand-written files may omit `reviewer`; the daemon treats an absent field
+ * as empty and fills it in when it first writes the file.
  */
 export interface Pipeline {
-    verified_locally: boolean;
-    /** Repo name to head SHA that the operator verified. */
-    verified_heads?: Record<string, string>;
-    /** When and by whom `spinner verify` recorded the tick. Absent until the first tick. */
-    verified_at?: string;
-    verified_by?: string;
+    /**
+     * The record of the verify tick, removed on 2026-11-30. Old files carry these four;
+     * nothing reads them.
+     */
+    verified_locally?: unknown;
+    verified_heads?: unknown;
+    verified_at?: unknown;
+    verified_by?: unknown;
     slack_post: string | null;
     reviewer?: string | null;
     /** When `spinner post` sent the message. Absent until then. */
