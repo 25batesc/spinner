@@ -18,8 +18,8 @@ import type {
     SessionCost,
     SpinnerEvent,
 } from "@spinner/protocol";
-import { COSTS_REFOLD_INTERVAL_MS, EGM_RUNS_DIR } from "@spinner/protocol";
-import { child_key, inside_agents, read_runs } from "../egm/goldfish.js";
+import { COSTS_REFOLD_INTERVAL_MS, SUBAGENT_RUNS_DIR } from "@spinner/protocol";
+import { child_key, inside_agents, read_runs } from "../agents/subagents.js";
 import type { EventBus } from "../event-bus.js";
 import type { SpinnerHome } from "../home.js";
 import { period_totals, totals_of, type LocalClock } from "./periods.js";
@@ -188,7 +188,7 @@ export class CostLedger {
 function child_transcripts(session_path: string, dir: string): TranscriptRef[] {
     const refs: TranscriptRef[] = [];
     const seen = new Set<string>();
-    for (const run of read_runs(join(session_path, EGM_RUNS_DIR))) {
+    for (const run of read_runs(join(session_path, SUBAGENT_RUNS_DIR))) {
         for (const step of run.steps) {
             const file = step.session_file;
             if (file === null || seen.has(file) || !inside_agents(session_path, file)) {

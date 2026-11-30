@@ -37,7 +37,7 @@ import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import {
-    FIXTURE_PORT, egmStatus, initialWorkSessions,
+    FIXTURE_PORT, initialWorkSessions,
     initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
     fixtureProject, pr, session, stackView, view, withContext, type FixtureProject,
 } from "./data.ts";
@@ -147,8 +147,6 @@ class FixtureDaemon {
     ticks = 0;
     /** The operator's settings, as `~/.spinner/settings.yaml` would hold them. */
     settings: Settings = { ...SETTINGS_DEFAULT };
-    /** `GET /egm`: ready at the pin; `POST /egm/fetch` passes `fetching` and is ready again. */
-    egm = egmStatus();
 
     pipeline = new PipelineFixture(this);
     /** The Files view's routes: the tree, a file, a save, and the comment threads. */
@@ -408,27 +406,6 @@ class FixtureDaemon {
         return true;
     }
 
-    /**
-     * `POST /egm/fetch` as a job `egm` with no session: the state is `fetching` while the job
-     * runs, then `ready` with the job's finish time as `fetched_at`, as a refetch at the pin.
-     */
-    fetchEgm(response: ServerResponse): true {
-        this.egm = { ...this.egm, state: "fetching", error: null };
-        const job = this.start("egm", null, async (log) => {
-            for (const line of ["cloning EGM at a119668d7dc5", "writing 9 adapter agents"]) {
-                log(line);
-                await sleep(STEP_DELAY_MS);
-            }
-            const fetched = new Date().toISOString();
-            this.egm = {
-                ...this.egm, state: "ready", fetched_sha: this.egm.pinned_sha, fetched_at: fetched,
-            };
-            log("fetched EGM a119668d7dc5 and 9 adapter agents");
-            return null;
-        });
-        return this.accepted(response, job);
-    }
-
     accepted(response: ServerResponse, job: Job): true {
         sendJson(response, { job }, 202);
         return true;
@@ -636,7 +613,7 @@ class FixtureDaemon {
                 return;
             }
         }
-        const fish = /^\/sessions\/([^/]+)\/egm\//.exec(path)?.[1];
+        const fish = /^\/sessions\/([^/]+)\/subagents\//.exec(path)?.[1];
         const subagents = this.sessions.get(fish ?? "")?.subagents;
         if (fish !== undefined && handleGoldfish(method, path, subagents, response)) {
             return;
@@ -693,10 +670,6 @@ class FixtureDaemon {
             sendJson(response, { ok: true, home: "fixture", started: new Date().toISOString() });
         } else if (method === "POST" && path === "/poll") {
             sendJson(response, { ok: true, at: new Date().toISOString() });
-        } else if (method === "GET" && path === "/egm") {
-            sendJson(response, { egm: this.egm });
-        } else if (method === "POST" && path === "/egm/fetch") {
-            this.fetchEgm(response);
         } else if (method === "POST" && (await this.run(request, response, path))) {
             return;
         } else if (method === "POST") {

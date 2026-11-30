@@ -44,7 +44,7 @@ export interface ViewContext {
     agents_running: (dir: string) => string[];
     /** The session's spend from the cost ledger (s013); absent when not given. */
     cost?: (dir: string) => SessionCost;
-    /** The lead's subagents (`egm/goldfish.ts`); the view lists none when not given. */
+    /** The lead's subagents (`agents/subagents.ts`); the view lists none when not given. */
     subagents?: (summary: SessionSummary) => GoldfishView[];
     now: () => Date;
     log: (line: string) => void;

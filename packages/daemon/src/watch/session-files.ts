@@ -31,7 +31,7 @@ const SKIPPED = new Set([
     "skills",
     "threads",
     "pi",
-    // The Goldfish watcher polls this tree on purpose (EGM, 4.4); here it would only stat
+    // The subagent watcher polls this tree on purpose; here it would only stat
     // pi-subagents' temp files.
     "egm-runs",
     ".git",

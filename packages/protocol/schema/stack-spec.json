@@ -45,7 +45,7 @@
                     "additionalProperties": {}
                 },
                 "designs": {
-                    "description": "Where a design doc went while Spinner ran EGM as a lifecycle (removed on 2026-11-23, `egm.ts`). A `spinner.yaml` written before that can carry the block; nothing reads it."
+                    "description": "Where a design doc went while Spinner ran EGM as a lifecycle (removed on 2026-11-23). A `spinner.yaml` written before that can carry the block; nothing reads it."
                 }
             },
             "required": [

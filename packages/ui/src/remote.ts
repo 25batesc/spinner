@@ -286,7 +286,7 @@ export function useLoaded<T>(
 }
 
 /**
- * `GET /sessions/:dir/egm/goldfish/:run/:step/events`: one subagent step's
+ * `GET /sessions/:dir/subagents/:run/:step/events`: one subagent step's
  * transcript events. Null on a 404, which the daemon answers while the step has no transcript
  * file yet or after its run left the newest runs.
  */
@@ -296,7 +296,7 @@ export async function fetchGoldfishEvents(
     step: number,
     signal: AbortSignal,
 ): Promise<PiEvent[] | null> {
-    const path = `/sessions/${dir}/egm/goldfish/${encodeURIComponent(run)}/${step}/events`;
+    const path = `/sessions/${dir}/subagents/${encodeURIComponent(run)}/${step}/events`;
     const response = await fetch(path, { signal });
     if (response.status === 404) {
         return null;

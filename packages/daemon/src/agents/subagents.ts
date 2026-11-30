@@ -1,6 +1,6 @@
-// The watcher of the lead's subagents. An EGM skill starts its Goldfish reviewers through
-// pi-subagents, and the lead can start any other subagent the same way: each runs as a child
-// inside the lead's pi. The daemon cannot see them as agents, so it reads the files
+// The lead's subagents. A lead whose pi has pi-subagents starts child agents inside its own
+// pi. The daemon cannot see them as agents, so it gives the lead a run directory under the
+// session (`subagent_runs_dir`, the lead's `PI_SUBAGENTS_TEMP_ROOT`) and reads the files
 // pi-subagents writes:
 //
 // 1. An async run writes `<session>/egm-runs/async-subagent-runs/<runId>/status.json`
@@ -14,20 +14,95 @@
 //
 // `read_runs` is pure over the files. `GoldfishWatcher` polls the runs of each session that
 // may have live subagents and tells the daemon when their rows changed.
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
-import type { GoldfishState, GoldfishView } from "@spinner/protocol";
+import type { Hono } from "hono";
+import type {
+    AgentEventsResponse,
+    ErrorResponse,
+    GoldfishState,
+    GoldfishView,
+    SessionSummary,
+} from "@spinner/protocol";
 import {
-    EGM_RUNS_DIR,
     GOLDFISH_POLL_MS,
     GOLDFISH_RUNS_MAX,
     GOLDFISH_SETTLE_POLL_MS,
     LEAD_NAME,
+    SUBAGENT_RUNS_DIR,
+    SUBAGENTS_PACKAGE,
 } from "@spinner/protocol";
-import type { AgentManager } from "../agents/manager.js";
 import type { EventBus } from "../event-bus.js";
 import type { SpinnerHome } from "../home.js";
 import { read_session } from "../store/session-store.js";
+import { events_of_transcript } from "./history.js";
+import type { AgentManager } from "./manager.js";
+
+/** `$PI_CODING_AGENT_DIR/settings.json`, else `~/.pi/agent/settings.json`. */
+export function pi_settings_path(env: NodeJS.ProcessEnv): string {
+    const dir = env["PI_CODING_AGENT_DIR"];
+    const agent_dir = dir !== undefined && dir !== "" ? dir : join(homedir(), ".pi", "agent");
+    return join(agent_dir, "settings.json");
+}
+
+/**
+ * True when the `packages` list of the operator's pi settings has an entry whose source ends
+ * with `pi-subagents` once a trailing `@<version>` is removed. A project's `.pi/settings.json`
+ * is not read. A missing or invalid file is false.
+ */
+export function subagents_installed(env: NodeJS.ProcessEnv): boolean {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(readFileSync(pi_settings_path(env), "utf8"));
+    } catch {
+        return false;
+    }
+    if (typeof parsed !== "object" || parsed === null) {
+        return false;
+    }
+    const packages = (parsed as Record<string, unknown>)["packages"];
+    if (!Array.isArray(packages)) {
+        return false;
+    }
+    return packages.some((entry: unknown) => names_subagents(package_source(entry)));
+}
+
+function package_source(entry: unknown): string | null {
+    if (typeof entry === "string") {
+        return entry;
+    }
+    if (typeof entry === "object" && entry !== null) {
+        const source = (entry as Record<string, unknown>)["source"];
+        return typeof source === "string" ? source : null;
+    }
+    return null;
+}
+
+function names_subagents(source: string | null): boolean {
+    if (source === null) {
+        return false;
+    }
+    // The version follows at least one character, so a scoped name keeps its leading `@`.
+    const unversioned = source.replace(/(?<=.)@[^@/]+$/, "");
+    return unversioned.endsWith(SUBAGENTS_PACKAGE);
+}
+
+/**
+ * The lead's run directory, `<session>/egm-runs`, created; null when the operator's pi has
+ * no pi-subagents, so the lead has no `subagent` tool and nothing would be written there.
+ */
+export function subagent_runs_dir(
+    summary: SessionSummary,
+    env: NodeJS.ProcessEnv,
+): string | null {
+    if (!subagents_installed(env)) {
+        return null;
+    }
+    const dir = join(summary.path, SUBAGENT_RUNS_DIR);
+    mkdirSync(dir, { recursive: true });
+    return dir;
+}
 
 export interface GoldfishStep {
     /** The step's index in its run's `steps`, which `child_key` uses. */
@@ -264,7 +339,7 @@ export function child_key(run: string, step_index: number): string {
  * ended without the file, and the step must not count as live.
  */
 export function session_runs(session_path: string, lead_busy: boolean): GoldfishRun[] {
-    const runs = read_runs(join(session_path, EGM_RUNS_DIR));
+    const runs = read_runs(join(session_path, SUBAGENT_RUNS_DIR));
     if (lead_busy) {
         return runs;
     }
@@ -513,3 +588,34 @@ function string_or_null(value: unknown): string | null {
 function number_or_null(value: unknown): number | null {
     return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
+
+/**
+ * `GET /sessions/:dir/subagents/:run/:step/events`: the transcript of one subagent step, as
+ * the events the chat folds. 404 for an unknown session, run or step, and for a step whose
+ * transcript is outside the session's `agents/`.
+ */
+export function mount_subagent_routes(app: Hono, home: SpinnerHome): void {
+    app.get("/sessions/:dir/subagents/:run/:step/events", (c) => {
+        const read = read_session(home, c.req.param("dir"));
+        if (!read.ok) {
+            const body: ErrorResponse = { error: read.error };
+            return c.json(body, 404);
+        }
+        const run_id = c.req.param("run");
+        const index = Number(c.req.param("step"));
+        const run = read_runs(join(read.summary.path, SUBAGENT_RUNS_DIR)).find(
+            (entry) => entry.run === run_id,
+        );
+        const step = run?.steps.find((entry) => entry.index === index);
+        const file = step?.session_file ?? null;
+        if (file === null || !inside_agents(read.summary.path, file)) {
+            const body: ErrorResponse = { error: `no transcript for subagent ${run_id}/${index}` };
+            return c.json(body, 404);
+        }
+        const body: AgentEventsResponse = {
+            events: events_of_transcript(readFileSync(file, "utf8")),
+        };
+        return c.json(body);
+    });
+}
+

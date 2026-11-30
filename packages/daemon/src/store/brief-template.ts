@@ -55,7 +55,7 @@ export function render_brief(input: BriefTemplateInput): string {
 /**
  * The lead's brief. One way of working (2026-11-12, and since 2026-11-23 the only one):
  * build, verify, open the pull request, keep it ready, with no gate and no plan to approve.
- * The EGM skills are tools the operator asks for; their files are session files. Slack
+ * A document is a session file. Slack
  * posts, approval, landing and closing stay the operator's.
  */
 function render_lead_brief(input: BriefTemplateInput): string {
@@ -180,21 +180,16 @@ function render_lead_brief(input: BriefTemplateInput): string {
         "5. `stack` `up`, then say which preview shows what. A pull request you opened before",
         "   the project existed joins the session with `adopt`.",
         "",
-        "## Documents and the EGM skills",
+        "## Documents",
         "1. Write a document for the operator (a plan, a report, a spec, a writeup) as a",
         "   Markdown file in the session directory: under `artifacts/`, in a directory named",
         "   for what it is. Never in a repo worktree unless it belongs to the change. He reads",
         "   it in the Files view and comments on a passage. A comment reaches you as",
         "   `Doc comment c<n>` with the file, the line and the text he selected: answer with",
         "   `comment_reply`, change the file, then `comment_suggest_resolve`. He resolves.",
-        "2. The EGM skills (`/skill:egm-brainstorm`, `egm-draft`, `egm-review`,",
-        "   `egm-review-loop`, `egm-resolve`, `egm-drift-report`) are tools for a large",
-        "   change, when your Spinner prompt lists them. Run one only when the operator asks",
+        "2. Run a skill that plans, drafts or reviews a design only when the operator asks",
         "   for it. Never propose one and never start one on your own. No step of a session",
         "   needs one, and nothing waits for an approval.",
-        "3. A skill writes its files (the brief, the draft, the design doc, the reports) to",
-        "   the EGM directory your Spinner prompt names, `egm/` in the session directory.",
-        "   Keep them there unless the operator names another place.",
         "",
         "## As you go",
         "1. The Log is for milestones, not turns: started, an assumption, a commit that",

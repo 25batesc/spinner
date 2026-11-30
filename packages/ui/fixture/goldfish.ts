@@ -1,12 +1,12 @@
 // The lead's subagents in the fixture daemon. The seeded session carries six steps in mixed
 // states over two runs (done, stopped; running, running, failed, queued). One step has a
-// transcript, which `GET …/egm/goldfish/:run/:step/events` serves; every other step answers
+// transcript, which `GET …/subagents/:run/:step/events` serves; every other step answers
 // 404, as the daemon does for a step without a transcript file.
 import type { ServerResponse } from "node:http";
 
 import type { GoldfishView, PiAssistantMessage, PiEvent } from "@spinner/protocol";
 
-export const GOLDFISH_ROUTE = /^\/sessions\/([^/]+)\/egm\/goldfish\/([^/]+)\/(\d+)\/events$/;
+export const GOLDFISH_ROUTE = /^\/sessions\/([^/]+)\/subagents\/([^/]+)\/(\d+)\/events$/;
 
 const BRAINSTORM_RUN = "a1b2c3d4";
 const REVIEW_RUN = "e5f6a7b8";
@@ -84,7 +84,7 @@ function criticEvents(): PiEvent[] {
 }
 
 /**
- * Answers `GET …/egm/goldfish/:run/:step/events`; false when `path` is not that route. A step
+ * Answers `GET …/subagents/:run/:step/events`; false when `path` is not that route. A step
  * without a transcript, or one the session does not have, is a 404.
  */
 export function handleGoldfish(

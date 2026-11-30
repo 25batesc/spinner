@@ -28,11 +28,6 @@ import type {
     MissionViewResponse,
     SpinnerEvent,
 } from "@spinner/protocol";
-import type { Session } from "@spinner/protocol";
-import { EGM_ADAPTER_VERSION, EGM_REQUIRED_FILES } from "@spinner/protocol";
-import { EgmFetcher, egm_source_dir, marker_path } from "../egm/fetch.js";
-import type { Runner } from "../git/pinned-clone.js";
-import { EGM_PIN } from "../egm/pins.js";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import type { GhRunner, PrResponse } from "../pipeline/github.js";
 import { start_daemon, type Daemon } from "../server.js";
@@ -251,11 +246,11 @@ describe("POST /sessions with text", () => {
         expect(brief).toContain("7. Open the pull request with the `pr` tool (`open`)");
         expect(brief).toContain("8. Keep it ready.");
         expect(brief).not.toContain("propose a track");
-        // The EGM skills are tools the operator asks for; nothing in the brief is a stage.
-        expect(brief).toContain("## Documents and the EGM skills");
-        expect(brief).toContain("Run one only when the operator asks");
+        // A design skill is a tool the operator asks for; nothing in the brief is a stage.
+        expect(brief).toContain("## Documents");
+        expect(brief).toContain("only when the operator asks");
         expect(brief).toContain("Never propose one and never start one on your own.");
-        expect(brief).toContain("`egm/` in the session directory.");
+        expect(brief).not.toContain("EGM");
         expect(brief).toContain("A comment reaches you as");
         for (const gone of ["ask_question", "design_doc", "a track", "approves the design"]) {
             expect([gone, brief.includes(gone)]).toEqual([gone, false]);
@@ -421,83 +416,19 @@ describe("POST /sessions/:dir/adopt", () => {
     });
 });
 
-describe("the EGM step of a lead start", () => {
-    /** A pi agent dir whose settings list pi-subagents, or list nothing. */
-    function pi_env(installed: boolean): NodeJS.ProcessEnv {
-        const dir = mkdtempSync(join(root, "pi-"));
-        const packages = installed ? ["npm:pi-subagents"] : [];
-        writeFileSync(join(dir, "settings.json"), JSON.stringify({ packages }));
-        return { PI_CODING_AGENT_DIR: dir };
-    }
-
-    const failing: Runner = () =>
-        Promise.resolve({ code: 128, stdout: "", stderr: "network down" });
-
-    let last: Session | null = null;
-
-    /** Starts a lead with the fetcher, or without one. */
-    async function start(egm: EgmFetcher | undefined): Promise<string[]> {
-        const summary = create_session(home, { title: "Egm lead", lead: true });
+describe("a lead start and EGM", () => {
+    it("fetches nothing and logs no EGM line, with pi-subagents installed or not", async () => {
+        const summary = create_session(home, { title: "Plain lead", lead: true });
         const lines: string[] = [];
-        const deps = {
-            home,
-            ctx: { home, cwd: root, gh },
-            agents: daemon.agents,
-            ...(egm === undefined ? {} : { egm }),
-        };
-        const request = { text: "Add a flag" };
-        const started = await start_lead_session(deps, summary, request, (line) =>
+        const deps = { home, ctx: { home, cwd: root, gh }, agents: daemon.agents };
+        const started = await start_lead_session(deps, summary, { text: "Add a flag" }, (line) =>
             lines.push(line),
         );
         // The lead is hosted; its first turn may run already.
         expect(started.session.agents?.["lead"]?.process).not.toBe("exited");
-        last = started.session;
         await daemon.agents.stop(summary.dir, "lead");
-        return lines;
-    }
-
-    function fetched_home(): void {
-        for (const file of EGM_REQUIRED_FILES) {
-            const path = join(egm_source_dir(home), file);
-            mkdirSync(dirname(path), { recursive: true });
-            writeFileSync(path, "x\n");
-        }
-        const marker = { sha: EGM_PIN.sha, adapter_version: EGM_ADAPTER_VERSION, fetched: "x" };
-        writeFileSync(marker_path(home), JSON.stringify(marker));
-    }
-
-    it("starts the lead and logs the reason when the fetch fails", async () => {
-        const lines = await start(new EgmFetcher(home, pi_env(true), failing));
-        expect(lines).toContain(`fetching EGM ${EGM_PIN.sha.slice(0, 12)}`);
-        const reason = lines.find((line) => line.startsWith("EGM unavailable: "));
-        expect(reason).toMatch(/network down[\s\S]*; the lead starts without it$/);
-        expect(lines.some((line) => line.startsWith("lead started"))).toBe(true);
-    });
-
-    it("skips the fetch without pi-subagents and logs the reason", async () => {
-        const lines = await start(new EgmFetcher(home, pi_env(false), failing));
-        expect(lines).toContain(
-            "EGM unavailable: pi-subagents is not in the pi settings; the lead starts without it",
-        );
-        expect(lines.some((line) => line.startsWith("fetching EGM"))).toBe(false);
-    });
-
-    it("skips the fetch on a fetched home", async () => {
-        fetched_home();
-        const lines = await start(new EgmFetcher(home, pi_env(true), failing));
-        expect(lines.filter((line) => line.includes("EGM"))).toEqual([]);
-    });
-
-    it("gives the session no track and no design state, with EGM ready", async () => {
-        fetched_home();
-        const lines = await start(new EgmFetcher(home, pi_env(true), failing));
-        expect(lines.some((line) => line.startsWith("track:"))).toBe(false);
-        expect(last?.design).toBeUndefined();
-    });
-
-    it("logs no EGM line without a fetcher", async () => {
-        const lines = await start(undefined);
         expect(lines.filter((line) => line.includes("EGM"))).toEqual([]);
         expect(lines.some((line) => line.startsWith("lead started"))).toBe(true);
+        expect(existsSync(join(home.root, "egm"))).toBe(false);
     });
 });

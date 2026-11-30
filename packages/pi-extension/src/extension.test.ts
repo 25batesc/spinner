@@ -379,8 +379,8 @@ describe("prompt section", () => {
         }
     });
 
-    it("names the EGM skills as tools to a lead that has them, not to a worker", async () => {
-        const egm = {
+    it("says nothing of EGM, whatever an old environment or an old state file holds", async () => {
+        const old = {
             SPINNER_EGM_ROOT: "/home/egm/src",
             SPINNER_EGM_ARTIFACTS: `${session_dir}/egm`,
         };
@@ -394,31 +394,18 @@ describe("prompt section", () => {
             await pi.handlers.get("before_agent_start")?.[0]?.(event as never, {} as never);
             return event.systemPromptOptions.sections["spinner_session"] ?? "";
         };
-        const lead = await section_for({ ...env_for("lead", ""), ...egm });
-        // One way of working, with or without the skills.
+        const lead = await section_for(env_for("lead", ""));
+        expect(lead).toContain("You are the lead");
         expect(lead).toContain("open the pull request with `pr` `open`");
-        expect(lead).toContain("The EGM skills are installed as tools: /skill:egm-brainstorm");
-        expect(lead).toContain("Run one only when the operator asks\nfor it; never propose one.");
-        expect(lead).toContain(
-            `EGM plugin root: /home/egm/src. EGM artifact directory: ${session_dir}/egm.`,
-        );
-        expect(lead).toContain("read /home/egm/src/docs/harnesses.md once");
-        expect(lead).toContain("launch each one yourself");
-        // Nothing of the lifecycle: no track, no tool for a gate or a design doc.
-        for (const gone of ["Track:", "the Elephant", "ask_question", "design_doc", "Designs"]) {
+        for (const gone of ["EGM", "Track:", "the Elephant", "ask_question", "design_doc"]) {
             expect([gone, lead.includes(gone)]).toEqual([gone, false]);
         }
-        // A state file of the removed tracker changes nothing.
+        // The variables of the removed EGM spawn and a state file of the removed tracker
+        // change nothing.
         mkdirSync(join(session_dir, "design"), { recursive: true });
         const state = { track: "design", designs_dir: "/w/web/docs/designs" };
         writeFileSync(join(session_dir, "design", ".state.json"), JSON.stringify(state));
-        expect(await section_for({ ...env_for("lead", ""), ...egm })).toBe(lead);
-        const worker = await section_for({ ...env_for("worker", ""), ...egm });
-        expect(worker).not.toContain("EGM");
-        const plain = await section_for(env_for("lead", ""));
-        expect(plain).toContain("You are the lead");
-        expect(plain).toContain("open the pull request with `pr` `open`");
-        expect(plain).not.toContain("EGM");
+        expect(await section_for({ ...env_for("lead", ""), ...old })).toBe(lead);
     });
 
     it("mission_read gives the file with a bounded Log tail, or one section", async () => {

@@ -344,7 +344,7 @@ export interface Session {
     /** The Linear tickets of the session's pull requests (`linear.ts`). Absent before one. */
     linear?: SessionLinear;
     /**
-     * The state of the EGM lifecycle, removed on 2026-11-23 (`egm.ts`). A file written before
+     * The state of the EGM lifecycle, removed on 2026-11-23. A file written before
      * that keeps the block; nothing reads it.
      */
     design?: unknown;

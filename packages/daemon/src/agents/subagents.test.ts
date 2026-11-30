@@ -5,11 +5,14 @@
 // writes: a workflow run whose steps are their own child runs shows each step once, and a
 // foreground run (only `subagent-artifacts/`) shows as running, done, or stopped once the
 // lead's turn ended.
+// Also: the run directory a lead gets (only with pi-subagents in the pi settings), and the
+// route that serves one step's transcript.
 // Method: real files in a scratch home made by `create_session`; the lead's busy flag is a
 // stub `is_busy`, the clock is a fake `now`, and the timer is driven by `tick` calls.
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionSummary } from "@spinner/protocol";
 import { GOLDFISH_RUNS_MAX, GOLDFISH_SETTLE_POLL_MS } from "@spinner/protocol";
@@ -20,11 +23,14 @@ import {
     chip_state,
     child_key,
     GoldfishWatcher,
+    mount_subagent_routes,
     parse_status,
+    subagent_runs_dir,
     subagent_views,
+    subagents_installed,
     read_runs,
     session_runs,
-} from "./goldfish.js";
+} from "./subagents.js";
 
 let root: string;
 let home: SpinnerHome;
@@ -301,3 +307,66 @@ describe("GoldfishWatcher", () => {
         watcher.close();
     });
 });
+
+describe("the lead's run directory", () => {
+    /** A pi agent dir whose settings list `packages`; no settings file when undefined. */
+    function pi_env(packages: unknown): NodeJS.ProcessEnv {
+        const dir = mkdtempSync(join(root, "pi-"));
+        if (packages !== undefined) {
+            writeFileSync(join(dir, "settings.json"), JSON.stringify({ packages }));
+        }
+        return { PI_CODING_AGENT_DIR: dir };
+    }
+
+    it("reads the packages list of the pi settings", () => {
+        const installed = (packages: unknown): boolean => subagents_installed(pi_env(packages));
+        expect(installed(["npm:pi-subagents"])).toBe(true);
+        expect(installed(["npm:pi-subagents@0.83.0"])).toBe(true);
+        expect(installed([{ source: "npm:pi-subagents" }])).toBe(true);
+        expect(installed(["npm:pi-subagents-extra"])).toBe(false);
+        expect(installed(["npm:@acme/pi-subagents-x"])).toBe(false);
+        expect(installed([])).toBe(false);
+        expect(installed(undefined)).toBe(false);
+    });
+
+    it("is made for a lead whose pi has pi-subagents, and only then", () => {
+        const summary = session_with("runs");
+        expect(subagent_runs_dir(summary, pi_env([]))).toBeNull();
+        expect(existsSync(join(summary.path, "egm-runs"))).toBe(false);
+        const dir = subagent_runs_dir(summary, pi_env(["npm:pi-subagents"]));
+        expect(dir).toBe(join(summary.path, "egm-runs"));
+        expect(existsSync(join(summary.path, "egm-runs"))).toBe(true);
+    });
+});
+
+describe("GET /sessions/:dir/subagents/:run/:step/events", () => {
+    it("answers a step's transcript, and 404 for what is not one of the session's", async () => {
+        const summary = session_with("events");
+        const pi = join(summary.path, "agents", "lead", "pi");
+        mkdirSync(pi, { recursive: true });
+        const inside = join(pi, "child.jsonl");
+        const message = { role: "assistant", content: [{ type: "text", text: "found one" }] };
+        writeFileSync(inside, `${JSON.stringify({ type: "message", message })}\n`);
+        const outside = join(root, "outside.jsonl");
+        writeFileSync(outside, "{}\n");
+        const steps = [
+            { agent: "scout", status: "complete", sessionFile: inside },
+            { agent: "scout", status: "complete", sessionFile: outside },
+        ];
+        write_run(summary.path, "r-1", status("r-1", "complete", steps));
+        const app = new Hono();
+        mount_subagent_routes(app, home);
+        const get = (path: string) => app.request(`/sessions/${path}`);
+
+        const found = await get(`${summary.dir}/subagents/r-1/0/events`);
+        expect(found.status).toBe(200);
+        const body = (await found.json()) as { events: { type: string }[] };
+        expect(body.events.map((event) => event.type)).toEqual(["message_end"]);
+        // A transcript outside the session's `agents/` is never served.
+        expect((await get(`${summary.dir}/subagents/r-1/1/events`)).status).toBe(404);
+        expect((await get(`${summary.dir}/subagents/r-1/9/events`)).status).toBe(404);
+        expect((await get(`${summary.dir}/subagents/nope/0/events`)).status).toBe(404);
+        expect((await get("s999-none/subagents/r-1/0/events")).status).toBe(404);
+    });
+});
+

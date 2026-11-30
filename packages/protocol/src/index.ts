@@ -16,7 +16,7 @@ export * from "./extension.js";
 export * from "./desktop-bridge.js";
 export * from "./theme.js";
 export * from "./costs.js";
-export * from "./egm.js";
+export * from "./subagents.js";
 export * from "./plan-entries.js";
 export * from "./redact.js";
 export * from "./comments.js";

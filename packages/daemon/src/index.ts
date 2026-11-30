@@ -27,9 +27,7 @@ export { render_compose, compose_project, hostname, type Rendered } from "./stac
 export * from "./stack/runner.js";
 export { run, run_attached } from "./stack/shell.js";
 export { group_alive, read_pid_files } from "./stack/host-service.js";
-export { egm_fetched, read_egm_marker } from "./egm/fetch.js";
-export { EGM_PIN } from "./egm/pins.js";
-export { pi_settings_path, subagents_installed } from "./egm/spawn.js";
+export { pi_settings_path, subagents_installed } from "./agents/subagents.js";
 export { add_worktree, remove_worktree, list_worktrees } from "./git/worktree.js";
 export * from "./pipeline/index.js";
 export * as actions from "./actions.js";

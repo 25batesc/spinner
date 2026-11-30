@@ -210,17 +210,14 @@ describe("a focused write", () => {
 });
 
 describe("render_agents_file", () => {
-    it("names the EGM artifact directory with egm and a path, and only then", () => {
-        const input = { id: "s040", dir: "s040-egm", path: "/home/sessions/s040-egm" };
-        const with_egm = render_agents_file({ ...input, egm: true });
-        expect(with_egm).toContain("## EGM");
-        expect(with_egm.split("\n")).toContain(
-            "EGM artifact directory: /home/sessions/s040-egm/egm",
-        );
-        expect(render_agents_file({ ...input, egm: false })).not.toContain("## EGM");
-        expect(render_agents_file(input)).not.toContain("## EGM");
-        expect(render_agents_file({ id: "s040", dir: "s040-egm", egm: true })).not.toContain(
-            "## EGM",
+    it("names the mission and the briefs by path, and no EGM directory", () => {
+        const input = { id: "s040", dir: "s040-flag", path: "/home/sessions/s040-flag" };
+        const text = render_agents_file(input);
+        expect(text).toContain("The mission is `/home/sessions/s040-flag/MISSION.md`.");
+        expect(text).toContain("`/home/sessions/s040-flag/agents/<your-name>/BRIEF.md`");
+        expect(text).not.toContain("EGM");
+        expect(render_agents_file({ id: "s040", dir: "s040-flag" })).toContain(
+            "The mission is `MISSION.md`.",
         );
     });
 });

@@ -71,8 +71,7 @@
                 "pr",
                 "post",
                 "land",
-                "change",
-                "egm"
+                "change"
             ],
             "description": "The actions the daemon runs as jobs."
         },

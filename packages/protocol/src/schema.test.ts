@@ -30,8 +30,8 @@ describe("session.json schema", () => {
             tsconfig: resolve(package_root, "tsconfig.json"),
             type: "Session",
             additionalProperties: false,
-            // `session.ts` imports the `design` block from `egm.ts`; the generator's own
-            // program lists one root file, so its type check rejects the import (`tsc` checks).
+            // The generator's own program lists one root file, so its type check rejects the
+            // imports of `session.ts` (`tsc` checks them).
             skipTypeCheck: true,
         }).createSchema("Session");
         generated.$id = schema.$id as string;

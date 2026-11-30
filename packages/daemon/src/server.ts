@@ -77,9 +77,11 @@ import { EventBus } from "./event-bus.js";
 import type { SpinnerHome } from "./home.js";
 import { JobRunner, type JobWork } from "./jobs/jobs.js";
 import { mount_file_routes, type FileHooks } from "./files/routes.js";
-import { EgmFetcher } from "./egm/fetch.js";
-import { GoldfishWatcher, subagent_views } from "./egm/goldfish.js";
-import { mount_egm_routes } from "./egm/routes.js";
+import {
+    GoldfishWatcher,
+    mount_subagent_routes,
+    subagent_views,
+} from "./agents/subagents.js";
 import { gh_runner, type GhRunner } from "./pipeline/github.js";
 import { git_runner, type GithubWriter, type GitRunner } from "./pipeline/github-write.js";
 import { event_notifier, macos_notifier, type Notifier } from "./pipeline/notify.js";
@@ -235,8 +237,6 @@ export interface AppDeps {
     poll?: () => Promise<void>;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
-    /** The EGM fetcher; `/egm` mounts and a lead fetches the EGM skills when given. */
-    egm?: EgmFetcher;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -783,9 +783,7 @@ export function create_app(deps: AppDeps): Hono {
 
     // engine: pr, threads, post, land
     mount_pipeline_routes(app, deps);
-    if (deps.egm !== undefined) {
-        mount_egm_routes(app, { fetcher: deps.egm, jobs: deps.jobs, home: deps.home });
-    }
+    mount_subagent_routes(app, deps.home);
     if (deps.writer !== undefined && deps.deliverer !== undefined) {
         // ext: mission section, inbox, context
         mount_agent_routes(app, { ...deps, writer: deps.writer, deliverer: deps.deliverer });
@@ -1151,7 +1149,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         writer,
         deliverer,
         poll,
-        egm: new EgmFetcher(home, process.env),
         files: options.files,
     });
     // The watchers come up before the port opens: a client that sees `/health` answer must
@@ -1220,13 +1217,12 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
  * turns into `session.updated`; the notifier publishes `notify`. `poll_seconds: 0` is
  * off, for tests and for a machine without `gh`.
  */
-/** What `start_lead_session` needs of the daemon: the agents, and EGM when it is wired. */
+/** What `start_lead_session` needs of the daemon. */
 function lead_deps_of(deps: AppDeps): LeadStartDeps {
     return {
         home: deps.home,
         ctx: deps.ctx,
         agents: deps.agents,
-        ...(deps.egm === undefined ? {} : { egm: deps.egm }),
     };
 }
 

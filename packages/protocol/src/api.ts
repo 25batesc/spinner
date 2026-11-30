@@ -24,7 +24,7 @@ import type {
     StackStateName,
     ThinkingLevel,
 } from "./session.js";
-import type { GoldfishView } from "./egm.js";
+import type { GoldfishView } from "./subagents.js";
 import type { SessionCost } from "./costs.js";
 import type { DatabaseMode, DatabaseServer, PreviewMode } from "./stack-spec.js";
 import type { ThreadView, ThreadsView } from "./threads.js";
@@ -261,15 +261,11 @@ export const ROUTES = {
      * waits for the same round. 503 when the daemon has no poller wired.
      */
     "POST /poll": "PollResponse",
-    /** The fetch state and the pin of the EGM skills (`egm.ts`). */
-    "GET /egm": "EgmResponse",
-    /** Fetch or refetch the EGM skills at the pin and regenerate the adapter. A job `egm`. */
-    "POST /egm/fetch": "JobResponse",
     /**
      * The transcript events of one subagent step of the lead, from the step's `sessionFile`.
      * 404 for an unknown run or step, or a file outside `<session>/agents/`.
      */
-    "GET /sessions/:dir/egm/goldfish/:run/:step/events": "AgentEventsResponse",
+    "GET /sessions/:dir/subagents/:run/:step/events": "AgentEventsResponse",
 } as const;
 
 export type Route = keyof typeof ROUTES;
@@ -691,8 +687,7 @@ export type JobAction =
     | "pr"
     | "post"
     | "land"
-    | "change"
-    | "egm";
+    | "change";
 
 export const JOB_ACTIONS: readonly JobAction[] = [
     "new",
@@ -705,7 +700,6 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "post",
     "land",
     "change",
-    "egm",
 ];
 
 export type JobState = "running" | "ok" | "failed";

@@ -1,6 +1,5 @@
 // The MISSION.md a new session starts with. It follows the template in
 // docs/SESSION_PROTOCOL.md, section "MISSION.md", with the operator-owned sections empty.
-import { EGM_ARTIFACT_DIR } from "@spinner/protocol";
 
 export interface MissionTemplateInput {
     id: string;
@@ -71,11 +70,6 @@ export interface AgentsFileInput {
     hosts?: Record<string, string>;
     /** Absolute path of the session directory, so an agent in a worktree can find the mission. */
     path?: string;
-    /**
-     * True for an ordinary session (not a review): with `path` set, the file names the EGM
-     * artifact directory, as EGM's `docs/harnesses.md` defines the override. Default false.
-     */
-    egm?: boolean;
 }
 
 /**
@@ -93,18 +87,6 @@ export function render_agents_file(input: AgentsFileInput): string {
         hosts.length === 0
             ? ["This session has no stack yet."]
             : ["## Stack", "", ...hosts.map(([name, host]) => `- ${name}: http://${host}`)];
-    const egm =
-        input.egm === true && input.path !== undefined
-            ? [
-                  "",
-                  "## EGM",
-                  "",
-                  `EGM artifact directory: ${input.path}/${EGM_ARTIFACT_DIR}`,
-                  "",
-                  "An EGM skill writes its brief, draft, design doc and reports there. " +
-                      "Run a skill only when the operator asks for it.",
-              ]
-            : [];
     return [
         `# Spinner session ${input.id}`,
         "",
@@ -116,7 +98,6 @@ export function render_agents_file(input: AgentsFileInput): string {
         "3. Follow the editing rules in the brief for `MISSION.md`.",
         "",
         ...stack,
-        ...egm,
         "",
     ].join("\n");
 }

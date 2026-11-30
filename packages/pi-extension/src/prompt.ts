@@ -152,9 +152,6 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         );
         lines.push(...github_lines(env.github));
         lines.push(...work_lines());
-        if (env.egm_root !== null) {
-            lines.push(...egm_lines(env.egm_root, env.egm_artifacts ?? ""));
-        }
     }
     if (env.role === "lead") {
         lines.push(...change_lines(files.changes));
@@ -264,28 +261,6 @@ function work_lines(): string[] {
         "A session without a project has no repo worktree, no stack and no preview. When the",
         "work needs one (a new repo, an app to run and show), make the project yourself:",
         "`project` `help`, then `create` and `attach`, then `stack` `up`.",
-    ];
-}
-
-/**
- * The EGM skills, for a lead that has them: tools the operator asks for, not a stage of the
- * session. The lines say where the skills write and how the Goldfish run in pi, which EGM's
- * own files do not know.
- */
-function egm_lines(root: string, artifacts: string): string[] {
-    return [
-        "The EGM skills are installed as tools: /skill:egm-brainstorm, egm-draft, egm-review,",
-        "egm-review-loop, egm-resolve, egm-drift-report. Run one only when the operator asks",
-        "for it; never propose one. Nothing in a session needs one.",
-        `EGM plugin root: ${root}. EGM artifact directory: ${artifacts}. A skill writes every`,
-        "file there, the design doc too, unless the operator names another place.",
-        `You run in pi, not Codex or Claude Code: read ${root}/docs/harnesses.md once, before`,
-        "the first skill. The Goldfish are pi-subagents agents (the `subagent` tool):",
-        "egm-zoom-out, egm-design, egm-comprehension, egm-structural, egm-style,",
-        "egm-implementation-readiness and egm-codebase-details. A Goldfish cannot spawn",
-        "subagents here, so launch each one yourself, with context \"fresh\" and the default",
-        "async launch. Wait for every Goldfish of a stage, with bg_wait if needed, before you",
-        "consolidate. Ask a skill's gate in your reply, with its options, and end your turn.",
     ];
 }
 

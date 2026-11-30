@@ -8,7 +8,7 @@
 // `--extension` with the session directory, the agent name, the daemon URL and the role in
 // the environment (`EXTENSION_ENV`); it adds the mission to the prompt, the tools and
 // `/spinner-reload`, which makes a context edit a reload instead of a restart. A lead also
-// gets the EGM skills, the adapters and the run directory, when they are fetched.
+// gets a run directory for its subagents (`subagents.ts`).
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -25,13 +25,11 @@ import {
     EXTENSION_ENV,
     MESSAGE_IMAGES_MAX,
     SUBAGENTS_TEMP_ROOT_ENV,
-    SUBAGENT_EXTRA_AGENT_DIRS_ENV,
     is_thinking_level,
     role_of_agent,
     split_model,
     type ExtensionRole,
 } from "@spinner/protocol";
-import type { EgmSpawn } from "../egm/spawn.js";
 import {
     model_args,
     PiRefusal,
@@ -52,8 +50,8 @@ export interface AgentSpawnSpec {
     role?: ExtensionRole;
     /** Skill directories beyond the session's `skills/`, each one `--skill` (s015). */
     skills?: string[];
-    /** The EGM paths of a lead in an EGM session (`egm_spawn`); absent everywhere else. */
-    egm?: EgmSpawn;
+    /** A lead's run directory for its subagents (`subagent_runs_dir`); absent elsewhere. */
+    subagent_runs?: string;
 }
 
 /** A command pi lists through `get_commands`: a skill, a prompt template or an extension. */
@@ -203,7 +201,7 @@ export function pi_spawn_options(
             skills_dir: join(session.path, "skills"),
             session_dir: session.path,
             ...(agent.skills === undefined ? {} : { skills: agent.skills }),
-            ...(agent.egm === undefined ? {} : { egm: agent.egm }),
+            ...(agent.subagent_runs === undefined ? {} : { subagent_runs: agent.subagent_runs }),
         },
         options,
     );
@@ -226,8 +224,8 @@ export interface PiSpawnInput {
     skills?: string[];
     /** `SPINNER_SESSION_DIR` for the extension. */
     session_dir: string;
-    /** The EGM skills, adapters, run and artifact directories, for a lead of an EGM session. */
-    egm?: EgmSpawn;
+    /** `PI_SUBAGENTS_TEMP_ROOT`, for a lead whose pi has pi-subagents. */
+    subagent_runs?: string;
 }
 
 /**
@@ -263,15 +261,12 @@ export function pi_spawn_plan(input: PiSpawnInput, options: PiHarnessOptions): P
         [EXTENSION_ENV.role]: input.role,
         [EXTENSION_ENV.github]: options.github_access?.() ?? "guarded",
     };
-    const egm = input.egm;
-    if (egm !== undefined && existsSync(egm.skills_dir)) {
+    if (input.subagent_runs !== undefined) {
         // `subagents_enable` hides `subagent` until the model calls it; a model that sees no
-        // `subagent` tool stops an EGM review (A3 risk 1).
-        extra_args.push("--skill", egm.skills_dir, "--exclude-tools", "subagents_enable");
-        env[SUBAGENT_EXTRA_AGENT_DIRS_ENV] = egm.agents_dir;
-        env[SUBAGENTS_TEMP_ROOT_ENV] = egm.runs_dir;
-        env[EXTENSION_ENV.egm_root] = egm.root;
-        env[EXTENSION_ENV.egm_artifacts] = egm.artifacts_dir;
+        // `subagent` tool stops a skill that fans out (A3 risk 1). The lead has had the
+        // tool without the gate since 2026-11-03, and it keeps it.
+        extra_args.push("--exclude-tools", "subagents_enable");
+        env[SUBAGENTS_TEMP_ROOT_ENV] = input.subagent_runs;
     }
     return {
         env_unset: inherited_agent_env(env),
@@ -293,8 +288,8 @@ const AGENT_ENV_KEYS: readonly string[] = Object.values(EXTENSION_ENV);
  * daemon started from inside an agent (a scratch daemon, or a test run from an agent's
  * shell) inherits that agent's `SPINNER_*` extension variables and its `PI_SUBAGENT_*` and
  * `PI_SUBAGENTS_*` variables: `PI_SUBAGENT_CHILD=1` turns the Spinner extension off, and a
- * lead's `SPINNER_EGM_ROOT` and `PI_SUBAGENTS_TEMP_ROOT` would give a worker the lead's EGM
- * run directory (dogfood r3.7). The variables the plan sets itself stay; `SPINNER_HOME`,
+ * lead's `PI_SUBAGENTS_TEMP_ROOT` would give a worker the lead's run directory (dogfood
+ * r3.7). The variables the plan sets itself stay; `SPINNER_HOME`,
  * `SPINNER_PI` and `PI_CODING_AGENT_DIR` are the daemon's own settings and stay.
  */
 function inherited_agent_env(env: Record<string, string>): string[] {

@@ -1,13 +1,8 @@
 // Canned data for the fixture server. It uses the real protocol types, so a change to
 // `@spinner/protocol` that breaks the fixture also breaks `pnpm --filter ui typecheck`.
 import {
-    EGM_ADAPTER_VERSION,
-    EGM_LICENSE,
-    EGM_NOTICE,
-    EGM_SOURCE_URL,
     type BoardView,
     type ChangeView,
-    type EgmStatus,
     type MachineUsage,
     type PrFacts,
     type ProjectDetailResponse,
@@ -287,28 +282,6 @@ export function stackView(id: string, state: "none" | keyof typeof STACK_STATUS)
         observed: new Date().toISOString(),
         last_job: null,
         usage: stackUsage(STACK_STATUS[state]),
-    };
-}
-
-/** The EGM commit the daemon pins (`packages/daemon/src/egm/pins.ts`), for `GET /egm`. */
-export const EGM_PINNED_SHA = "a119668d7dc5d558664ba711d4671d11fb7270a8";
-
-/**
- * `GET /egm` at the fixture's start: fetched at the pin, pi-subagents installed. The fetch
- * date is a past day, so a driver sees the line change after `POST /egm/fetch`.
- */
-export function egmStatus(): EgmStatus {
-    return {
-        state: "ready",
-        pinned_sha: EGM_PINNED_SHA,
-        fetched_sha: EGM_PINNED_SHA,
-        fetched_at: "2026-10-30T09:00:00Z",
-        adapter_version: EGM_ADAPTER_VERSION,
-        error: null,
-        source: EGM_SOURCE_URL,
-        license: EGM_LICENSE,
-        notice: EGM_NOTICE,
-        subagents: true,
     };
 }
 

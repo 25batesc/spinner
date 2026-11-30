@@ -1,9 +1,9 @@
 // The label and the token count of a subagent of the lead. A subagent is a pi-subagents
-// child that the daemon observes through its `status.json` (a Goldfish of an EGM skill, or
+// child that the daemon observes through its `status.json` (a Goldfish of a skill, or
 // any other); `SessionView.subagents` holds one `GoldfishView` per step.
 import type { GoldfishView } from "@spinner/protocol";
 
-/** The row's name: the EGM persona (`zoom_out`), else the agent (`scout`). */
+/** The row's name: the persona (`zoom_out`), else the agent (`scout`). */
 export function chipLabel(view: GoldfishView): string {
     return view.persona ?? view.agent;
 }

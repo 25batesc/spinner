@@ -5,9 +5,8 @@
 // the test never waits on Docker; those two lines are asserted by shape only.
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { EGM_ADAPTER_VERSION, EGM_REQUIRED_FILES } from "@spinner/protocol";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { run_cli, type CliIo } from "../cli.js";
 
@@ -47,7 +46,7 @@ describe("spinner doctor", () => {
         expect(code).toBe(1);
         expect(err).toEqual([]);
         const lines = out.slice(0, -1);
-        expect(lines).toHaveLength(12);
+        expect(lines).toHaveLength(11);
         for (const line of lines) {
             expect(line).toMatch(/^(ok {2}|FAIL) {2}\S+\s+\S/);
         }
@@ -66,42 +65,26 @@ describe("spinner doctor", () => {
         });
         await run_cli(["doctor"], io);
         const lines = out.filter((line) => /^(ok {2}|FAIL) {2}/.test(line));
-        expect(lines).toHaveLength(12);
+        expect(lines).toHaveLength(11);
         const created = "(not created yet; the daemon creates it)";
         expect(lines[0]).toBe(`ok    home          ${home} ${created}`);
         expect(lines[1]).toMatch(/^ok {4}node {10}v\d+/);
         expect(lines[4]).toBe(`ok    pi            ${process.execPath} (no config.yaml, defaults)`);
         expect(lines[8]).toBe("ok    slack         SLACK_USER_TOKEN present");
-        expect(lines[10]).toBe(
-            "ok    egm           not fetched (Spinner fetches it when a lead starts, " +
-                "or: POST /egm/fetch)",
-        );
         const settings = join(root, "pi", "settings.json");
-        expect(lines[11]).toBe(`ok    pi-subagents  not in ${settings}; EGM stays off`);
+        expect(lines[10]).toBe(
+            `ok    pi-subagents  not in ${settings}; a lead then has no subagents`,
+        );
         expect(out.join("\n")).not.toContain("xoxp-not-a-real-token");
     });
 
-    it("reports a fetched EGM and an installed pi-subagents", async () => {
+    it("reports an installed pi-subagents", async () => {
         const home = join(root, "home");
-        for (const file of EGM_REQUIRED_FILES) {
-            const path = join(home, "egm", "src", file);
-            mkdirSync(dirname(path), { recursive: true });
-            writeFileSync(path, "x\n");
-        }
-        const marker = {
-            sha: "a119668d7dc5d558664ba711d4671d11fb7270a8",
-            adapter_version: EGM_ADAPTER_VERSION,
-            fetched: "2026-11-02T18:00:00.000Z",
-        };
-        writeFileSync(join(home, "egm", "fetched.json"), JSON.stringify(marker));
         mkdirSync(join(root, "pi"));
         writeFileSync(join(root, "pi", "settings.json"), '{"packages":["npm:pi-subagents"]}');
         await run_cli(["doctor"], io_for(home));
         const lines = out.filter((line) => /^(ok {2}|FAIL) {2}/.test(line));
-        expect(lines[10]).toBe(
-            `ok    egm           a119668d7dc5 fetched 2026-11-02 (adapter v${EGM_ADAPTER_VERSION})`,
-        );
-        expect(lines[11]).toBe("ok    pi-subagents  installed");
+        expect(lines[10]).toBe("ok    pi-subagents  installed");
     });
 
     it("rejects arguments", async () => {

@@ -27,7 +27,7 @@ import {
     role_of_agent,
 } from "@spinner/protocol";
 import type { EventBus } from "../event-bus.js";
-import { egm_spawn } from "../egm/spawn.js";
+import { subagent_runs_dir } from "./subagents.js";
 import type { SpinnerHome } from "../home.js";
 import { is_spinner_leader, process_start_time } from "../stack/host-service.js";
 import { render_brief } from "../store/brief-template.js";
@@ -319,18 +319,18 @@ export class AgentManager {
         const model = request.model ?? listed_model ?? settings.default_model;
         this.write_agents_file(summary);
         const skills = extra.skills ?? listed?.skills;
-        // EGM paths are computed on every spawn, not recorded, so a resume after a fetch
-        // picks them up.
-        const egm =
+        // Computed on every spawn, not recorded, so a resume after pi-subagents was
+        // installed picks it up.
+        const subagent_runs =
             role_of_agent(request.name) === "lead"
-                ? egm_spawn(this.home, summary, process.env)
+                ? subagent_runs_dir(summary, process.env)
                 : null;
         const spawned = await this.harness.spawn(summary, {
             name: request.name,
             model,
             cwd,
             ...(skills === undefined ? {} : { skills }),
-            ...(egm === null ? {} : { egm }),
+            ...(subagent_runs === null ? {} : { subagent_runs }),
         });
         const handle = this.with_pending(key, spawned);
         const started = process_start_time(handle.pid);
@@ -445,7 +445,7 @@ export class AgentManager {
 
     /**
      * The running agent, or a listed and stopped one resumed on its transcript. For a message
-     * the operator sends from a place with no `resume` button (an EGM gate card, a skill
+     * the operator sends from a place with no `resume` button (a skill
      * button): the message must not fail because a restart stopped the agent. Throws when
      * the session does not list the agent or pi does not start.
      */
@@ -634,7 +634,6 @@ export class AgentManager {
                 id: summary.session.id,
                 dir: summary.dir,
                 path: summary.path,
-                egm: (summary.session.kind ?? "session") === "session",
                 ...(hosts === undefined ? {} : { hosts }),
             }),
         );
