@@ -50,6 +50,7 @@ WebSockets below.
 | `GET /sessions/:dir/files/raw?path=` | | bytes | An image inline; any other file as a download. |
 | `POST /sessions/:dir/files/reveal` | `SessionFileActionRequest` | `OkResponse` | Shows the file, or the session directory for `""`, in the file manager. |
 | `POST /sessions/:dir/files/download` | `SessionFileActionRequest` | `SessionFileDownloadResponse` | 201. Copies the file to the operator's Downloads folder; never overwrites. |
+| `GET /sessions/:dir/files/site/<path>` | | bytes | A listed file, so an HTML page can load the files beside it. Sandboxed. Below. |
 | `GET /sessions/:dir/post` | | `PostResponse` | The composed Slack message. |
 | `POST /sessions/:dir/post` | `PostRequest` | `JobResponse` | `confirm: true` or 400. |
 | `POST /sessions/:dir/land` | `LandRequest`, optional | `JobResponse` | Enqueue, watch, rebase and re-enqueue on a pop-out. |
@@ -421,9 +422,22 @@ is a 404.
 |---|---|
 | `GET …/files/text?path=` | `SessionFileResponse { path, absolute, text, bytes, mtime, editable }`. 413 past 2 MiB, 415 for a file with a NUL byte in its first 8 KiB. |
 | `PUT …/files/text` | Body `{ path, text, mtime }`; `mtime` is the one the read gave. 409 and nothing written when the file changed since, so an agent's edit is not lost. 409 for `session.yaml` and `MISSION.md`, which Spinner writes. The write is a temporary file and a rename. |
-| `GET …/files/raw?path=` | The bytes. `png`, `jpg`, `gif` and `webp` answer inline; any other file is `application/octet-stream` with `content-disposition: attachment`, so a file an agent wrote never runs as a page of the daemon's origin. |
+| `GET …/files/raw?path=` | The bytes. `png`, `jpg`, `gif` and `webp` answer inline; any other file is `application/octet-stream` with `content-disposition: attachment`, so a file an agent wrote never runs as a page of the daemon's origin. HTML does not run here. |
+| `GET …/files/site/<path>` | The bytes of a listed file. A relative link in an HTML page resolves to a sibling on this route. |
 | `POST …/files/reveal` | Body `{ path }`; `""` is the session directory. `open -R` on macOS; elsewhere the file's directory opens. |
 | `POST …/files/download` | Body `{ path }`. 201 with `{ saved }`, the copy's path in `~/Downloads`. A taken name gets ` (1)`, ` (2)`, …; nothing is overwritten. |
+
+The site route answers a type from one table. HTML, JS, CSS, JSON, SVG and the image types, including AVIF, are in it. Audio, video, PDF, wasm, woff2 and plain text for txt and md are in it. The model types are glb, gltf, obj and fbx. Any other extension is `application/octet-stream`. Each response sets `nosniff` and `cache-control: no-store`.
+
+A non-range read past 64 MB is 413 and reads nothing. A `Range` request answers 206 and streams only that slice. Audio and video need the 206: WebKit will not play media without it.
+
+Every site response except a PDF sets `Content-Security-Policy` to `sandbox allow-scripts allow-pointer-lock allow-downloads` plus a source list. There is no `allow-same-origin` and no `allow-top-navigation`. The document has an opaque origin, also when the URL is opened in a tab. `'self'` does not match that origin, so scripts, styles, images, media, fonts and fetch name the request origin and this session's `/files/site/` prefix. Inline script and style are allowed. `form-action` is `'none'`. `base-uri` is `'none'`. `frame-ancestors` is `'self'`.
+
+A PDF omits `sandbox`. Chrome's viewer is blank under it. The type is `application/pdf`, with `nosniff` and `script-src 'none'`, so the bytes do not run as HTML of the daemon's origin.
+
+The daemon refuses an API request whose `Origin` is `null`, and a WebSocket upgrade with that origin. A GET of the site route is the exception. The desktop app and the Vite server send the page origin, not `null`. The CLI sends no Origin.
+
+What the rule does not stop: a page can read the listed files of its own session, and it can navigate its own frame to another address (a sandbox has no flag for that), so it could carry what it read out in a URL. The rule protects the daemon's API from a page; it is not a wall around a page's data. The agent that wrote the page has a shell and the network already.
 
 A comment on a file is a comment thread as a preview's (`POST /sessions/:dir/comments`), with
 the anchor `{ kind: "doc", path, quote, heading }`: the text the operator selected (`""` for

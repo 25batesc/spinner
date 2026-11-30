@@ -8,7 +8,8 @@ import type { Comment, SessionFileResponse } from "@spinner/protocol";
 
 import { renderMarkdown } from "./markdown.ts";
 import { defaultAgent } from "./preview-comment.ts";
-import { blockOfQuote, rawUrl, resolveLink, viewerOf } from "./session-files.ts";
+import { imageUrl, opensInFiles } from "./file-viewers.ts";
+import { blockOfQuote, resolveLink, viewerOf } from "./session-files.ts";
 
 /** A passage the operator selected, before he writes the comment. `""` is the whole file. */
 export interface Passage {
@@ -79,8 +80,15 @@ function withSessionImages(html: string, dir: string, path: string): string {
     holder.innerHTML = html;
     for (const image of holder.content.querySelectorAll("img")) {
         const target = resolveLink(path, image.getAttribute("src") ?? "");
+        if (target !== null && opensInFiles(viewerOf(target))) {
+            const link = document.createElement("a");
+            link.setAttribute("href", image.getAttribute("src") ?? "");
+            link.textContent = target.slice(target.lastIndexOf("/") + 1);
+            image.replaceWith(link);
+            continue;
+        }
         if (target !== null) {
-            image.setAttribute("src", rawUrl(dir, target));
+            image.setAttribute("src", imageUrl(dir, target));
         }
     }
     return holder.innerHTML;

@@ -1,0 +1,19 @@
+/* Viewers that are not the Markdown column: a page, media, a PDF, a binary card. */
+.sf-view {
+    display: flex; flex-direction: column; flex: 1; min-height: 0; gap: var(--space-2);
+}
+.sf-view-bar { display: flex; align-items: center; gap: var(--space-1); flex: none; }
+.sf-frame {
+    flex: 1 1 auto; width: 100%; min-height: 420px; border: 1px solid var(--line-soft);
+    border-radius: var(--radius-control); background: #fff;
+}
+.sf-video { display: block; max-width: 100%; max-height: 70vh; background: #000; }
+.sf-audio { width: min(100%, 420px); }
+.sf-card {
+    align-self: flex-start; max-width: 360px; margin-top: var(--space-3);
+    padding: var(--space-3) var(--space-4); border: 1px solid var(--line-soft);
+    border-radius: var(--radius-box); background: var(--surface);
+}
+.sf-card p { margin: 0 0 var(--space-1); }
+.sf-card-kind { font-size: var(--text-meta); color: var(--muted); text-transform: uppercase; }
+.sf-card-name { font-family: var(--font-mono); font-weight: 600; overflow-wrap: anywhere; }

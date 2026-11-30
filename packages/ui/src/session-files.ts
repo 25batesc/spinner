@@ -17,8 +17,17 @@ export interface FileNode {
     files: number;
 }
 
-/** How the reader shows a file. */
-export type FileViewer = "markdown" | "image" | "text";
+/** How the reader shows a file. `binary` is a card, not a text fetch. */
+export type FileViewer =
+    | "markdown"
+    | "image"
+    | "text"
+    | "page"
+    | "audio"
+    | "video"
+    | "pdf"
+    | "model"
+    | "binary";
 
 /** The documents the `Recent` list offers. */
 export const RECENT_FILES_MAX = 8;
@@ -289,11 +298,51 @@ export function dirOpen(path: string, toggled: Readonly<Record<string, boolean>>
     return toggled[path] ?? false;
 }
 
+const IMAGE_EXT = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif"]);
+const PAGE_EXT = new Set([".html", ".htm"]);
+const AUDIO_EXT = new Set([".mp3", ".wav", ".ogg", ".m4a", ".flac"]);
+const VIDEO_EXT = new Set([".mp4", ".webm", ".mov"]);
+const MODEL_EXT = new Set([".glb", ".gltf", ".obj", ".fbx"]);
+/** Opened as a card. A page may still load these through the site route. */
+const BINARY_EXT = new Set([
+    ".zip", ".gz", ".tgz", ".tar", ".bz2", ".7z", ".rar", ".psd", ".blend",
+    ".ttf", ".otf", ".woff", ".woff2", ".wasm", ".exe", ".dmg", ".iso",
+    ".sqlite", ".db", ".bin", ".jar", ".class",
+]);
+
+function extensionOf(path: string): string {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    const dot = name.lastIndexOf(".");
+    return dot <= 0 ? "" : name.slice(dot).toLowerCase();
+}
+
 export function viewerOf(path: string): FileViewer {
     if (isDocument(path)) {
         return "markdown";
     }
-    return /\.(png|jpe?g|gif|webp)$/i.test(path) ? "image" : "text";
+    const ext = extensionOf(path);
+    if (IMAGE_EXT.has(ext)) {
+        return "image";
+    }
+    if (PAGE_EXT.has(ext)) {
+        return "page";
+    }
+    if (AUDIO_EXT.has(ext)) {
+        return "audio";
+    }
+    if (VIDEO_EXT.has(ext)) {
+        return "video";
+    }
+    if (ext === ".pdf") {
+        return "pdf";
+    }
+    if (MODEL_EXT.has(ext)) {
+        return "model";
+    }
+    if (BINARY_EXT.has(ext)) {
+        return "binary";
+    }
+    return "text";
 }
 
 /** The daemon's URL of a file's bytes: an image shows inline, anything else downloads. */

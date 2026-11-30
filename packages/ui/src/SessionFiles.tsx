@@ -14,6 +14,8 @@ import type {
 } from "@spinner/protocol";
 
 import { CommentThread } from "./CommentThreads.tsx";
+import { FileViewerPane } from "./FileViewer.tsx";
+import { imageUrl, readsAsText } from "./file-viewers.ts";
 import { Icon } from "./PaneHead.tsx";
 import {
     downloadSessionFile,
@@ -46,7 +48,6 @@ import {
     FILES_POLL_MS,
     LIVE_RELOAD_BYTES_MAX,
     openCommentCounts,
-    rawUrl,
     sizeLabel,
     viewerOf,
 } from "./session-files.ts";
@@ -300,12 +301,13 @@ export function SessionFiles(props: SessionFilesProps) {
     const entry = entries?.find((item) => item.path === shown && item.kind === "file");
     const isFile = shown !== null && shown !== ALL_COMMENTS;
     const viewer = isFile ? viewerOf(shown) : "text";
+    const readsText = isFile && readsAsText(viewer, raw);
     // A link in a document can name a file the session does not have.
     const missing = isFile && entries !== undefined && entry === undefined;
     const frozen = editing !== null || passage !== null || offer !== null;
     const version = useFileVersion(shown, entry, frozen);
     const loaded = useLoaded(`${dir}#file#${shown ?? ""}@${version.mtime}`, (signal) =>
-        version.mtime !== "" && isFile && viewer !== "image"
+        version.mtime !== "" && readsText
             ? fetchSessionFile(dir, shown, signal)
             : Promise.resolve(undefined));
     const file = loaded.value?.path === shown ? loaded.value : undefined;
@@ -557,16 +559,34 @@ export function SessionFiles(props: SessionFilesProps) {
                         <AllComments dir={dir} comments={comments} onShow={show} />
                     )}
                     {isFile && viewer === "image" && (
-                        <img className="sf-image" src={rawUrl(dir, shown)} alt={shown} />
+                        <img className="sf-image" src={imageUrl(dir, shown)} alt={shown} />
                     )}
-                    {isFile && viewer !== "image" && file === undefined && (
-                        <p className={missing || loaded.error !== null
+                    {isFile && entry !== undefined && (
+                        <FileViewerPane
+                            viewer={viewer}
+                            dir={dir}
+                            path={shown}
+                            bytes={entry.bytes}
+                            source={raw}
+                            onSource={() => setRaw(!raw)}
+                            onReveal={() => act(revealSessionFile(dir, shown), () => "shown")}
+                            onDownload={() => act(
+                                downloadSessionFile(dir, shown),
+                                (saved) => `saved to ${saved}`,
+                            )}
+                        />
+                    )}
+                    {isFile && missing && (
+                        <p className="needs-human sf-empty">
+                            {`${shown} is not a file of this session.`}
+                        </p>
+                    )}
+                    {isFile && readsText && !missing && file === undefined && (
+                        <p className={loaded.error !== null
                             ? "needs-human sf-empty"
                             : "muted sf-empty"}
                         >
-                            {missing
-                                ? `${shown} is not a file of this session.`
-                                : loaded.error ?? `Loading ${shown}…`}
+                            {loaded.error ?? `Loading ${shown}…`}
                         </p>
                     )}
                     {file !== undefined && editing !== null && (

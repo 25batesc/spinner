@@ -168,6 +168,83 @@ function png(width: number, height: number): Buffer {
 
 const IMAGE = png(640, 280);
 
+// Viewers: an interactive page with a sibling script and stylesheet, a tone, a binary.
+const DEMO_HTML = [
+    "<!DOCTYPE html>",
+    "<html><head><link rel=\"stylesheet\" href=\"demo.css\"></head>",
+    "<body><p id=\"count\">0</p><canvas id=\"pad\" width=\"320\" height=\"120\"></canvas>",
+    "<script src=\"demo.js\"></script></body></html>",
+].join("");
+const DEMO_JS = [
+    "const count = document.querySelector('#count');",
+    "const pad = document.querySelector('#pad');",
+    "const pen = pad.getContext('2d');",
+    "let n = 0;",
+    "function mark(text) {",
+    "  n += 1;",
+    "  count.textContent = String(n) + ' ' + text;",
+    "  pen.fillStyle = '#1a6';",
+    "  pen.fillRect(8, 8, 80, 40);",
+    "  pen.fillStyle = '#fff';",
+    "  pen.fillText(text, 16, 32);",
+    "}",
+    "pad.addEventListener('click', () => mark('click'));",
+    "window.addEventListener('keydown', (event) => mark(event.key));",
+].join("\n");
+const DEMO_CSS = "body { font: 16px sans-serif; margin: 12px; } canvas { border: 1px solid #ccc; }";
+
+function toneWav(): Buffer {
+    const samples = 800;
+    const data = Buffer.alloc(samples * 2);
+    for (let i = 0; i < samples; i += 1) {
+        const value = Math.sin((2 * Math.PI * 440 * i) / 8000) * 8000;
+        data.writeInt16LE(value | 0, i * 2);
+    }
+    const header = Buffer.alloc(44);
+    header.write("RIFF", 0);
+    header.writeUInt32LE(36 + data.length, 4);
+    header.write("WAVE", 8);
+    header.write("fmt ", 12);
+    header.writeUInt32LE(16, 16);
+    header.writeUInt16LE(1, 20);
+    header.writeUInt16LE(1, 22);
+    header.writeUInt32LE(8000, 24);
+    header.writeUInt32LE(16000, 28);
+    header.writeUInt16LE(2, 32);
+    header.writeUInt16LE(16, 34);
+    header.write("data", 36);
+    header.writeUInt32LE(data.length, 40);
+    return Buffer.concat([header, data]);
+}
+
+/** The viewer seeds that are text: the page and what it loads. */
+const SEEDED_SITE: Record<string, string> = {
+    "artifacts/demo/index.html": DEMO_HTML,
+    "artifacts/demo/demo.js": DEMO_JS,
+    "artifacts/demo/demo.css": DEMO_CSS,
+};
+
+const SEEDED_BYTES: Record<string, Buffer> = {
+    "artifacts/tone.wav": toneWav(),
+    "artifacts/pack.bin": Buffer.from([0, 1, 2, 3, 4, 5, 6, 7]),
+};
+
+function fixtureType(path: string): string {
+    if (path.endsWith(".html")) {
+        return "text/html; charset=utf-8";
+    }
+    if (path.endsWith(".js")) {
+        return "text/javascript; charset=utf-8";
+    }
+    if (path.endsWith(".css")) {
+        return "text/css; charset=utf-8";
+    }
+    if (path.endsWith(".wav")) {
+        return "audio/wav";
+    }
+    return "application/octet-stream";
+}
+
 function sendJson(response: ServerResponse, body: unknown, status = 200): true {
     response.writeHead(status, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
@@ -193,13 +270,17 @@ export class FilesFixture {
         if (files === undefined) {
             files = new Map();
             if (dir !== EMPTY_DIR) {
-                for (const [path, text] of Object.entries(seededTexts())) {
+                const texts = { ...seededTexts(), ...SEEDED_SITE };
+                for (const [path, text] of Object.entries(texts)) {
                     files.set(path, { text, mtime: DOC_MTIME[path] ?? SEEDED_AT });
                 }
                 files.set("design/export-button.png", {
                     text: "", mtime: "2026-11-30T15:00:00.000Z",
                     raw: IMAGE, type: "image/png",
                 });
+                for (const [path, raw] of Object.entries(SEEDED_BYTES)) {
+                    files.set(path, { text: "", raw, mtime: SEEDED_AT });
+                }
             }
             this.files.set(dir, files);
         }
@@ -270,6 +351,9 @@ export class FilesFixture {
             response.end(body);
             return true;
         }
+        if (method === "GET" && rest.startsWith("/site/")) {
+            return this.site(dir, rest.slice("/site/".length), response);
+        }
         const file = this.file(dir, asked);
         if (file === null) {
             return sendJson(response, { error: `no file ${asked}` }, 404);
@@ -292,6 +376,31 @@ export class FilesFixture {
             return sendJson(response, this.file(dir, asked));
         }
         return false;
+    }
+
+    /** The site route the Files viewers load. Same content types as the daemon, no API. */
+    private site(dir: string, encoded: string, response: ServerResponse): boolean {
+        let path = encoded;
+        try {
+            path = decodeURIComponent(encoded);
+        } catch {
+            return sendJson(response, { error: "bad path" }, 400);
+        }
+        const stored = this.of(dir).get(path);
+        if (stored === undefined) {
+            return sendJson(response, { error: `no file ${path}` }, 404);
+        }
+        const body = stored.raw ?? Buffer.from(stored.text);
+        const type = fixtureType(path);
+        response.writeHead(200, {
+            "content-type": type,
+            "content-length": String(body.length),
+            "x-content-type-options": "nosniff",
+            "cache-control": "no-store",
+            "accept-ranges": "bytes",
+        });
+        response.end(body);
+        return true;
     }
 
     private commentsRoute(

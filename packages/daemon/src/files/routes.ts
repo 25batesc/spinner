@@ -1,6 +1,7 @@
 // The session file routes (docs/DAEMON_API.md "Session files"). `GET /sessions/:dir/files`
 // lists the tree; `GET …/files/text` and `PUT …/files/text` read and save a text file;
-// `GET …/files/raw` serves an image inline and anything else as a download; `POST
+// `GET …/files/raw` serves an image inline and anything else as a download; `GET
+// …/files/site/<path>` serves a listed file for a sandboxed HTML artifact; `POST
 // …/files/reveal` shows a file in the file manager of the machine the daemon runs on; `POST
 // …/files/download` copies one to the operator's Downloads folder. The daemon and the
 // operator share one machine, so both work from a browser tab as well as the desktop app.
@@ -16,6 +17,16 @@ import type {
 } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { find_session } from "../store/session-store.js";
+import {
+    parse_byte_range,
+    path_under_site,
+    site_headers,
+    site_policy,
+    site_prefix,
+    SITE_FILE_BYTES_MAX,
+    stat_site_file,
+    stream_file,
+} from "./site.js";
 import {
     download_session_file,
     FileRefusal,
@@ -89,7 +100,8 @@ export function mount_file_routes(app: Hono, deps: FileRouteDeps): void {
             const { absolute, bytes } = raw_session_file(root, path);
             const type = inline_type(absolute);
             // Only an image shows inline. A file an agent wrote must never run as a page of
-            // the daemon's origin, so everything else is a download.
+            // the daemon's origin, so everything else is a download. HTML runs on the site
+            // route, sandboxed, never here.
             const name = encodeURIComponent(basename(absolute));
             const shown = type === null ? "attachment" : "inline";
             return c.body(bytes, 200, {
@@ -99,6 +111,10 @@ export function mount_file_routes(app: Hono, deps: FileRouteDeps): void {
                 "cache-control": "no-store",
             });
         }),
+    );
+
+    app.get("/sessions/:dir/files/site/*", (c) =>
+        guarded(c, deps, (root) => site_response(c, root)),
     );
 
     app.put("/sessions/:dir/files/text", async (c) => {
@@ -135,6 +151,56 @@ export function mount_file_routes(app: Hono, deps: FileRouteDeps): void {
             return c.json(body, 201);
         });
     });
+}
+
+/**
+ * One listed file. A `Range` streams that slice only. A non-range read past
+ * `SITE_FILE_BYTES_MAX` is a 413 and reads nothing: a media element seeks with a range.
+ */
+function site_response(c: Context, root: string): Response {
+    const dir = c.req.param("dir") ?? "";
+    const path = path_under_site(dir, c.req.url);
+    const file = stat_site_file(root, path);
+    const prefix = site_prefix(c.req.url, dir);
+    const range = c.req.header("range");
+    if (range === undefined) {
+        if (file.size > SITE_FILE_BYTES_MAX) {
+            const limit = `${SITE_FILE_BYTES_MAX / (1024 * 1024)} MB`;
+            throw new FileRefusal(
+                `${path} is larger than ${limit}; request a range, or reveal or download it`,
+                413,
+            );
+        }
+        const body = file.size === 0 ? null : stream_file(file.absolute, 0, file.size - 1);
+        return new Response(body, {
+            status: 200,
+            headers: site_headers(path, file.absolute, prefix, file.size, {}),
+        });
+    }
+    try {
+        const slice = parse_byte_range(range, file.size);
+        const length = slice.end - slice.start + 1;
+        return new Response(stream_file(file.absolute, slice.start, slice.end), {
+            status: 206,
+            headers: site_headers(path, file.absolute, prefix, length, {
+                "content-range": `bytes ${slice.start}-${slice.end}/${file.size}`,
+            }),
+        });
+    } catch (failure) {
+        if (failure instanceof FileRefusal && failure.status === 416) {
+            return new Response(null, {
+                status: 416,
+                headers: {
+                    "content-range": `bytes */${file.size}`,
+                    "x-content-type-options": "nosniff",
+                    "cache-control": "no-store",
+                    "accept-ranges": "bytes",
+                    "content-security-policy": site_policy(path, prefix),
+                },
+            });
+        }
+        throw failure;
+    }
 }
 
 /** Runs a route on the session's directory; a `FileRefusal` becomes its status and reason. */

@@ -248,6 +248,8 @@ describe("POST /sessions with text", () => {
         expect(brief).not.toContain("propose a track");
         // A design skill is a tool the operator asks for; nothing in the brief is a stage.
         expect(brief).toContain("## Documents");
+        expect(brief).toContain("runs sandboxed in the");
+        expect(brief).toContain("no network, no daemon API, relative links only");
         expect(brief).toContain("only when the operator asks");
         expect(brief).toContain("Never propose one and never start one on your own.");
         expect(brief).not.toContain("EGM");

@@ -3,9 +3,12 @@
 // a link that leaves the session; every step goes through the HTTP routes, with a recorder
 // in place of the file manager and a temporary folder as the Downloads folder.
 import {
+    closeSync,
     existsSync,
+    ftruncateSync,
     mkdirSync,
     mkdtempSync,
+    openSync,
     readFileSync,
     rmSync,
     symlinkSync,
@@ -26,6 +29,8 @@ import {
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { start_daemon, type Daemon } from "../server.js";
 import { create_session } from "../store/session-store.js";
+import { SITE_FILE_BYTES_MAX } from "./site.js";
+import { WebSocket } from "ws";
 
 let home: SpinnerHome;
 let daemon: Daemon;
@@ -192,6 +197,121 @@ describe("session files", () => {
         expect(page.headers.get("content-disposition")).toContain("attachment");
         expect(page.headers.get("x-content-type-options")).toBe("nosniff");
         expect((await fetch(url("/raw?path=worktrees/backend/README.md"))).status).toBe(400);
+    });
+
+    it("serves a site file sandboxed, and a byte range without the whole file", async () => {
+        put("artifacts/demo/index.html", "<h1>Hi</h1><script>1</script>");
+        put("artifacts/demo/app.js", "export const n = 1;\n");
+        put("artifacts/tone.wav", Buffer.from("RIFF-fake-wav-bytes"));
+        put("artifacts/note.pdf", Buffer.from("%PDF-1.1\n"));
+        put("artifacts/model.glb", Buffer.from([0x67, 0x6c, 0x54, 0x46]));
+        put("artifacts/mesh.fbx", Buffer.from([1, 2, 3, 4]));
+        put("artifacts/blob.bin", Buffer.from([0, 1, 2]));
+        const page = await fetch(url("/site/artifacts/demo/index.html"));
+        expect(page.status).toBe(200);
+        expect(page.headers.get("content-type")).toBe("text/html; charset=utf-8");
+        expect(page.headers.get("x-content-type-options")).toBe("nosniff");
+        expect(page.headers.get("cache-control")).toBe("no-store");
+        expect(await page.text()).toContain("<h1>Hi</h1>");
+        const csp = page.headers.get("content-security-policy") ?? "";
+        const prefix = `http://127.0.0.1:${daemon.port}/sessions/${summary.dir}/files/site/`;
+        expect(csp).toContain("sandbox allow-scripts allow-pointer-lock allow-downloads");
+        expect(csp).not.toContain("allow-same-origin");
+        expect(csp).not.toContain("allow-top-navigation");
+        expect(csp).toContain(`script-src 'unsafe-inline' 'wasm-unsafe-eval' ${prefix}`);
+        expect(csp).toContain(`connect-src ${prefix}`);
+        expect(csp).toContain("form-action 'none'");
+        expect(csp).toContain("base-uri 'none'");
+        expect(csp).toContain("frame-ancestors 'self'");
+        // A relative script resolves beside the page, with the same policy.
+        const script = await fetch(url("/site/artifacts/demo/app.js"));
+        expect(script.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
+        expect(script.headers.get("content-security-policy")).toContain("sandbox ");
+        const types: Array<[string, string]> = [
+            ["/site/artifacts/tone.wav", "audio/wav"],
+            ["/site/artifacts/note.pdf", "application/pdf"],
+            ["/site/artifacts/model.glb", "model/gltf-binary"],
+            ["/site/artifacts/mesh.fbx", "model/fbx"],
+            ["/site/artifacts/blob.bin", "application/octet-stream"],
+        ];
+        for (const [path, type] of types) {
+            const response = await fetch(url(path));
+            expect([path, response.headers.get("content-type")]).toEqual([path, type]);
+        }
+        const pdf = await fetch(url("/site/artifacts/note.pdf"));
+        const pdf_csp = pdf.headers.get("content-security-policy") ?? "";
+        expect(pdf_csp).not.toContain("sandbox");
+        expect(pdf_csp).toContain("script-src 'none'");
+        expect(pdf.headers.get("x-content-type-options")).toBe("nosniff");
+
+        const tone = await fetch(url("/site/artifacts/tone.wav"), {
+            headers: { range: "bytes=0-3" },
+        });
+        expect(tone.status).toBe(206);
+        expect(tone.headers.get("content-range")).toBe("bytes 0-3/19");
+        expect(tone.headers.get("accept-ranges")).toBe("bytes");
+        expect(new Uint8Array(await tone.arrayBuffer())).toEqual(
+            new Uint8Array(Buffer.from("RIFF")),
+        );
+        const past = await fetch(url("/site/artifacts/tone.wav"), {
+            headers: { range: "bytes=40-50" },
+        });
+        expect(past.status).toBe(416);
+        expect(past.headers.get("content-range")).toBe("bytes */19");
+
+        const big = join(summary.path, "artifacts", "big.wav");
+        const fd = openSync(big, "w");
+        ftruncateSync(fd, SITE_FILE_BYTES_MAX + 1);
+        closeSync(fd);
+        const whole = await fetch(url("/site/artifacts/big.wav"));
+        expect(whole.status).toBe(413);
+        const head = await fetch(url("/site/artifacts/big.wav"), {
+            headers: { range: "bytes=0-7" },
+        });
+        expect(head.status).toBe(206);
+        expect((await head.arrayBuffer()).byteLength).toBe(8);
+
+        const refused = [
+            "/site/worktrees/backend/README.md",
+            "/site/artifacts/link.md",
+            "/site/artifacts/linked-dir/secret.md",
+        ];
+        for (const path of refused) {
+            expect([path, (await fetch(url(path))).status]).toEqual([path, 400]);
+        }
+        expect((await fetch(url("/site/artifacts/missing.html"))).status).toBe(404);
+    });
+
+    it("refuses a sandboxed page calling the API, and still serves its own files", async () => {
+        put("artifacts/demo/index.html", "<p>x</p>");
+        const site = await fetch(url("/site/artifacts/demo/index.html"), {
+            headers: { origin: "null" },
+        });
+        expect(site.status).toBe(200);
+        const api = await fetch(`http://127.0.0.1:${daemon.port}/sessions`, {
+            headers: { origin: "null" },
+        });
+        expect(api.status).toBe(403);
+        const prompt = await fetch(
+            `http://127.0.0.1:${daemon.port}/sessions/${summary.dir}/agents/lead/prompt`,
+            {
+                method: "POST",
+                headers: { origin: "null", "content-type": "text/plain" },
+                body: "run",
+            },
+        );
+        expect(prompt.status).toBe(403);
+        const referred = await fetch(`http://127.0.0.1:${daemon.port}/sessions`, {
+            headers: { referer: url("/site/artifacts/demo/index.html") },
+        });
+        expect(referred.status).toBe(403);
+        // The CLI and the app send no opaque origin. That call still lists sessions.
+        expect((await fetch(`http://127.0.0.1:${daemon.port}/sessions`)).status).toBe(200);
+        const socket = new WebSocket(`ws://127.0.0.1:${daemon.port}/events`, {
+            headers: { origin: "null" },
+        });
+        const failure = await new Promise<Error>((resolve) => socket.once("error", resolve));
+        expect(failure.message).toMatch(/403/);
     });
 
     it("reveals a file or the session directory, and copies a file to Downloads", async () => {

@@ -33,7 +33,7 @@ import {
 export class FileRefusal extends Error {
     constructor(
         message: string,
-        readonly status: 400 | 404 | 409 | 413 | 415,
+        readonly status: 400 | 404 | 409 | 413 | 415 | 416,
     ) {
         super(message);
     }

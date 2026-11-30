@@ -15,6 +15,7 @@ import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parse } from "yaml";
+import { artifact_blocked } from "./files/site.js";
 import type {
     ProjectCreateResponse,
     ProjectDetailResponse,
@@ -252,6 +253,18 @@ export function create_app(deps: AppDeps): Hono {
     // The Vite dev server proxies REST calls, but a built UI served from another origin or a
     // curl from a browser extension still benefits from permissive CORS on a loopback daemon.
     app.use("*", cors());
+    // A sandboxed artifact has origin `null`. It may read its own site files. It must not
+    // call the API: CSP is the first gate, and this is the one a `no-cors` request cannot
+    // skip if the browser still sends `Origin: null`.
+    app.use("*", async (c, next) => {
+        if (artifact_blocked(c.req.method, c.req.path, {
+            origin: c.req.header("origin"),
+            referer: c.req.header("referer"),
+        })) {
+            return c.json(error_body("a sandboxed page cannot call the daemon"), 403);
+        }
+        await next();
+    });
 
     app.get("/health", (c) => {
         const body: HealthResponse = {
@@ -1347,6 +1360,12 @@ function attach_events_socket(
     const sockets = new WebSocketServer({ noServer: true });
     server.on("upgrade", (request, socket, head) => {
         const path = new URL(request.url ?? "/", "http://localhost").pathname;
+        // The events socket accepts any page origin. An opaque artifact origin is not one.
+        if (request.headers["origin"] === "null") {
+            socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+            socket.destroy();
+            return;
+        }
         if (path !== EVENTS_PATH) {
             socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
             socket.destroy();
