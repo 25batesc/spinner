@@ -53,14 +53,20 @@ export function list_sessions(home: SpinnerHome): ListResult {
         const read = read_session(home, dir);
         if (read.ok) {
             result.sessions.push(read.summary);
-        } else {
+        } else if (read.retired !== true) {
             result.errors.push({ dir, error: read.error });
         }
     }
     return result;
 }
 
-export type ReadResult = { ok: true; summary: SessionSummary } | { ok: false; error: string };
+/**
+ * `retired` marks a directory that is not a session any more (a review session, removed on
+ * 2026-11-30). Its files stay on disk; the list leaves it out without calling it an error.
+ */
+export type ReadResult =
+    | { ok: true; summary: SessionSummary }
+    | { ok: false; error: string; retired?: true };
 
 /** Reads one session by directory name. Never throws: a bad file is a reported error. */
 export function read_session(home: SpinnerHome, dir: string): ReadResult {
@@ -84,9 +90,11 @@ export function read_session(home: SpinnerHome, dir: string): ReadResult {
     // A planning session of the plans library (removed on 2026-11-23) reads as an ordinary
     // session: it has a lead, a mission and files like any other.
     const record = parsed as Record<string, unknown>;
-    if (record["kind"] === "plan") {
-        delete record["kind"];
+    if (record["kind"] === "review") {
+        const error = `${file}: a review session; review sessions were removed on 2026-11-30`;
+        return { ok: false, error, retired: true };
     }
+    delete record["kind"];
     return { ok: true, summary: { dir, path, session: parsed as Session } };
 }
 

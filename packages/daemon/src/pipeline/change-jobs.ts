@@ -58,9 +58,6 @@ function worktrees_of(summary: SessionSummary): Worktree[] {
 
 /** Why a session cannot have changes started or switched, or null. */
 function change_blocker(session: Session, worktrees: Worktree[]): string | null {
-    if (session.kind === "review") {
-        return "a review session has no changes";
-    }
     if (worktrees.length === 0) {
         return "the session has no worktree";
     }

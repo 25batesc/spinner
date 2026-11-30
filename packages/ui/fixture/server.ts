@@ -38,10 +38,9 @@ import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import {
     FIXTURE_PORT, egmStatus, initialWorkSessions,
-    initialProjects, initialReviews, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
+    initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
     fixtureProject, pr, session, stackView, view, withContext, type FixtureProject,
 } from "./data.ts";
-import { ReviewFixture } from "./reviews.ts";
 import type { AgentTranscriptResponse } from "@spinner/protocol";
 
 /** An agent's context figure after the fixture's compaction: pi's summary and the brief. */
@@ -152,8 +151,6 @@ class FixtureDaemon {
     egm = egmStatus();
 
     pipeline = new PipelineFixture(this);
-    /** The review routes (s015, s016): `POST /reviews`, the swarm, the lead's draft routes. */
-    reviews = new ReviewFixture(this);
     /** The Files view's routes: the tree, a file, a save, and the comment threads. */
     files = new FilesFixture(this);
     /** The projects by name, for the Projects view's routes. */
@@ -162,12 +159,8 @@ class FixtureDaemon {
     port = FIXTURE_PORT;
 
     constructor() {
-        const seeds = [...initialSessions(), ...initialWorkSessions(), ...initialReviews()];
-        for (const item of seeds) {
+        for (const item of [...initialSessions(), ...initialWorkSessions()]) {
             this.sessions.set(item.summary.dir, item);
-            if (item.review !== undefined && "briefing" in item.review) {
-                this.reviews.seedBriefing(item.summary.dir);
-            }
         }
     }
 
@@ -313,19 +306,6 @@ class FixtureDaemon {
             const repos = this.projectRepos(body["project"]);
             sendJson(response, extract(String(body["text"] ?? ""), repos));
             return true;
-        }
-        if (path === "/reviews") {
-            const text = String(body["text"] ?? "");
-            if (text.trim() === "") {
-                sendJson(response, { error: "text is empty" }, 400);
-                return true;
-            }
-            const job = this.reviews.create(text);
-            if (job === null) {
-                sendJson(response, { error: "no PR reference in the text" }, 409);
-                return true;
-            }
-            return this.accepted(response, job);
         }
         if (path === "/sessions" && typeof body["text"] === "string") {
             // Chat first (s014): the paste, the ticked PRs, and a lead agent on its terminal.
@@ -647,22 +627,6 @@ class FixtureDaemon {
         return this.pipeline.handle(method, path, body, response);
     }
 
-    /**
-     * `POST /sessions/:dir/review` on a session with an open PR: the swarm, not the pipeline
-     * step; and the lead's routes of s016 (the session file, the draft, the post).
-     */
-    async reviewRoute(
-        request: IncomingMessage, response: ServerResponse, method: string, path: string,
-    ): Promise<boolean> {
-        const match = /^\/sessions\/([^/]+)\/review$/.exec(path);
-        if (method === "POST" && match !== null) {
-            const job = this.reviews.swarm(match[1] ?? "");
-            return job === null ? false : this.accepted(response, job);
-        }
-        const body = method === "PUT" || method === "POST" ? await readBody(request) : {};
-        return this.reviews.handle(method, path, body, response);
-    }
-
     async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
         const [path = "/", search = ""] = (request.url ?? "/").split("?");
         const method = request.method ?? "GET";
@@ -675,9 +639,6 @@ class FixtureDaemon {
         const fish = /^\/sessions\/([^/]+)\/egm\//.exec(path)?.[1];
         const subagents = this.sessions.get(fish ?? "")?.subagents;
         if (fish !== undefined && handleGoldfish(method, path, subagents, response)) {
-            return;
-        }
-        if (await this.reviewRoute(request, response, method, path)) {
             return;
         }
         if (await this.projectRoute(request, response, method, path)) {

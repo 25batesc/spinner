@@ -4,7 +4,6 @@
 // stale. More tests cover the re-entry arrows, a merge-queue pop-out among them.
 import { describe, expect, it } from "vitest";
 import type { PipelineFacts, PrFacts } from "@spinner/protocol";
-import { REVIEW_DRAFT_NEEDS_HUMAN } from "@spinner/protocol";
 import { derive_stage } from "./derive-stage.js";
 
 const HEAD = "9f3c1e2";
@@ -203,12 +202,3 @@ describe("derive_stage: several PRs", () => {
     });
 });
 
-describe("derive_stage: a review draft waiting on the operator", () => {
-    it("is the next action, before the pipeline's own and before a comment", () => {
-        const waiting = [{ id: "c2", where: "admin /refunds · RefundRow" }];
-        const draft = facts({ review_draft: true, comments_waiting: waiting });
-        expect(derive_stage(draft).needs_human).toBe(REVIEW_DRAFT_NEEDS_HUMAN);
-        const none = facts({ has_commits: false, review_draft: true }, []);
-        expect(derive_stage(none).needs_human).toBe(REVIEW_DRAFT_NEEDS_HUMAN);
-    });
-});

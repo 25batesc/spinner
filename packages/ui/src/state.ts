@@ -182,15 +182,6 @@ function applyEvent(state: UiState, event: SpinnerEvent): UiState {
                 return state;
             }
             return { ...state, missions: { ...state.missions, [event.session]: event.view } };
-        case "review.updated": {
-            // The review fields alone (s015); the cards and the chips move without a view.
-            const view = state.sessions[event.session];
-            if (view === undefined) {
-                return state;
-            }
-            const next = { ...view, review: event.data };
-            return { ...state, sessions: { ...state.sessions, [event.session]: next } };
-        }
         default:
             return state;
     }
@@ -313,19 +304,16 @@ export function sortedSessions(state: UiState): [string, SessionView][] {
 }
 
 /**
- * True while the session works: an agent in a turn (`process: running`), a subagent of the
- * lead still running, or a reviewer of the swarm. The lead settles while its subagents run,
- * so the agents alone would read idle during a review that fans out.
+ * True while the session works: an agent in a turn (`process: running`), or a subagent of
+ * the lead still running. The lead settles while its subagents run, so the agents alone
+ * would read idle during work that fans out.
  */
 export function agentWorking(view: SessionView): boolean {
     const agents = Object.values(view.summary.session.agents ?? {});
     if (agents.some((agent) => agent.process === "running")) {
         return true;
     }
-    if ((view.subagents ?? []).some((step) => step.state === "running")) {
-        return true;
-    }
-    return (view.review?.swarm ?? []).some((member) => member.state === "reading");
+    return (view.subagents ?? []).some((step) => step.state === "running");
 }
 
 /**

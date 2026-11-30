@@ -76,7 +76,6 @@ export interface ChangesRailProps {
 const ACTION_LABELS: Record<PrActionName, string> = {
     test: "test locally",
     create: "create PR",
-    review: "review",
     post: "post",
     merge: "merge",
 };
@@ -122,7 +121,6 @@ function ChangeActions({ dir, stack, change, busy, run, onDialog }: ActionsProps
     const act: Record<Exclude<PrActionName, "merge">, () => void> = {
         test: () => void run(`/sessions/${dir}/up`, { change: change.id }),
         create: () => void run(`/sessions/${dir}/pr`),
-        review: () => void run(`/sessions/${dir}/review`),
         post: () => onDialog({ kind: "post", change: change.id }),
     };
     const button = ({ name, reason }: PrAction) => {

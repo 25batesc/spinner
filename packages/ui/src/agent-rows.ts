@@ -3,8 +3,8 @@
 // The order is fixed by role and record, never by state, so a row does not jump when its
 // agent settles; a finished row only moves into its group's fold. `AgentRows.tsx` draws it.
 import {
-    REVIEW_AGENT_PREFIX, role_of_agent, type AgentSpec, type GoldfishState,
-    type GoldfishView, type RosterRow, type SessionView, type SwarmState,
+    role_of_agent, type AgentSpec, type GoldfishState, type GoldfishView, type RosterRow,
+    type SessionView,
 } from "@spinner/protocol";
 
 import {
@@ -15,10 +15,10 @@ import { chipLabel } from "./goldfish.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
 export type RowState = "working" | "idle" | "stopped" | "done" | "failed" | "queued";
-export type RowRole = "lead" | "worker" | "reviewer" | "goldfish";
+export type RowRole = "lead" | "worker" | "goldfish";
 /** A row's buttons; each one posts to an existing agent route. */
 export type RowAction = "interrupt" | "compact" | "stop" | "resume";
-export type RowGroupId = "session" | "reviewers" | "goldfish";
+export type RowGroupId = "session" | "goldfish";
 
 /** What a click on the row opens below the list: an agent's tabs or a subagent's chat. */
 export type RowTarget =
@@ -57,7 +57,7 @@ export interface RowGroup {
 const NONE = "—";
 const FINISHED: readonly RowState[] = ["stopped", "done", "failed"];
 const ROLE_RANK: Record<RowRole, number> = {
-    lead: 0, worker: 1, reviewer: 2, goldfish: 3,
+    lead: 0, worker: 1, goldfish: 2,
 };
 
 type ToolEntry = Extract<Entry, { kind: "tool" }>;
@@ -88,13 +88,6 @@ export function hostedState(spec: AgentSpec, hosted: boolean): RowState {
         return "stopped";
     }
     return ended.code === 0 ? "done" : "failed";
-}
-
-function swarmState(swarm: SwarmState, spec: AgentSpec | undefined, hosted: boolean): RowState {
-    if (swarm === "reading") {
-        return spec === undefined ? "queued" : hostedState(spec, hosted);
-    }
-    return swarm;
 }
 
 function fishState(state: GoldfishState): RowState {
@@ -150,8 +143,7 @@ function hostedRow(
     if (hosted) {
         actions.push("stop");
     }
-    // A reviewer is started by the swarm, not resumed by hand.
-    if (!hosted && role !== "reviewer") {
+    if (!hosted) {
         actions.push("resume");
     }
     return {
@@ -227,9 +219,8 @@ function group(id: RowGroupId, label: string, rows: AgentRow[]): RowGroup {
 }
 
 /**
- * The groups of the Agents view, empty ones left out: the session agents (the lead, the
- * workers, each in `session.yaml` order), the reviewers (the swarm's order, then
- * any other `review-*` agent) and the lead's subagents.
+ * The groups of the Agents view, empty ones left out: the session agents (the lead, then
+ * the workers in `session.yaml` order) and the lead's subagents.
  */
 export function agentRows(
     view: SessionView,
@@ -242,27 +233,11 @@ export function agentRows(
         hostedRow(view, name, spec, role, state, transcripts, roster);
     const entries = Object.entries(agents);
     const session = entries
-        .filter(([name]) => !name.startsWith(REVIEW_AGENT_PREFIX))
         .map(([name, spec]) => row(name, spec, sessionRole(name), hostedState(spec, hosted(name))))
         .sort((a, b) => ROLE_RANK[a.role] - ROLE_RANK[b.role]);
-    const swarm = view.review?.swarm ?? [];
-    const reviewers = [
-        // A queued reviewer may not be in `session.yaml` yet; its swarm record stands in.
-        ...swarm.map((member) => {
-            const spec = agents[member.name];
-            const state = swarmState(member.state, spec, hosted(member.name));
-            const shown = spec ?? { harness: "rpc", model: member.model, process: "exited" };
-            return row(member.name, shown, "reviewer", state);
-        }),
-        ...entries
-            .filter(([name]) => name.startsWith(REVIEW_AGENT_PREFIX) &&
-                !swarm.some((member) => member.name === name))
-            .map(([name, spec]) => row(name, spec, "reviewer", hostedState(spec, hosted(name)))),
-    ];
     const fish = fishOrder(view.subagents ?? []).map(fishRow);
     return [
         group("session", "Session agents", session),
-        group("reviewers", "Reviewers", reviewers),
         group("goldfish", "Subagents", fish),
     ].filter((item) => item.rows.length + item.finished.length > 0);
 }

@@ -14,17 +14,12 @@ import {
     type SessionFilesResponse,
     type SessionResponse,
     type SessionsResponse,
-    type ReviewCancelResponse,
-    type ReviewFields,
-    type ReviewPostResponse,
-    type SessionView,
     type SpinnerEvent,
 } from "@spinner/protocol";
 import { afterEach, expect, it } from "vitest";
 import { WebSocket } from "ws";
 
-import { initialReviews, initialSessions, initialWorkSessions } from "./data.ts";
-import { isReviewSession } from "./reviews.ts";
+import { initialSessions, initialWorkSessions } from "./data.ts";
 import { COMPACTED_PCT, startFixture } from "./server.ts";
 
 const servers: ReturnType<typeof startFixture>[] = [];
@@ -48,140 +43,8 @@ it("serves GET /sessions as SessionViews", async () => {
     const response = await fetch(`http://127.0.0.1:${port}/sessions`);
     const body = (await response.json()) as SessionsResponse;
     expect(body.sessions.map((s) => s.summary.dir)).toEqual(
-        [...initialSessions(), ...initialWorkSessions(), ...initialReviews()]
-            .map((s) => s.summary.dir),
+        [...initialSessions(), ...initialWorkSessions()].map((s) => s.summary.dir),
     );
-});
-
-it("POST /reviews makes a review per PR and runs the lead's process to the draft, then post",
-    async () => {
-    const port = await start();
-    const socket = new WebSocket(`ws://127.0.0.1:${port}${EVENTS_PATH}`);
-    await new Promise((resolve) => socket.on("open", resolve));
-    const events: { type: string; session: string | null; data?: unknown }[] = [];
-    socket.on("message", (data) => events.push(JSON.parse(data.toString())));
-    const finished = () => new Promise<void>((resolve) => {
-        const timer = setInterval(() => {
-            if (events.some((e) => e.type === "job.finished")) {
-                clearInterval(timer);
-                resolve();
-            }
-        }, 50);
-    });
-    const created = await fetch(`http://127.0.0.1:${port}/reviews`, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: "please look at https://github.com/acme/peanut/pull/9" }),
-    });
-    expect(created.status).toBe(202);
-    await finished();
-    const made = events.find((e) => e.type === "session.created");
-    expect(isReviewSession(made?.data as SessionView)).toBe(true);
-    const dir = made?.session ?? "";
-    expect(dir).toMatch(/^r9-peanut-9/);
-    events.splice(0);
-
-    // The lead and the swarm start on their own after the job (s016): wait for the draft.
-    const updates = () => events
-        .filter((e) => e.type === "review.updated")
-        .map((e) => e.data as ReviewFields);
-    await new Promise<void>((resolve) => {
-        const timer = setInterval(() => {
-            if (updates().some((fields) => fields.draft !== null)) {
-                clearInterval(timer);
-                resolve();
-            }
-        }, 50);
-    });
-    expect(updates().length).toBeGreaterThan(3);
-    const states = updates().map((fields) => fields.swarm.map((m) => m.state).join(","));
-    expect(states).toContain("reading,queued,queued");
-    expect(states.at(-1)).toBe("done,done,failed");
-    const drafted = updates().at(-1) as ReviewFields;
-    expect(drafted.swarm[2]?.error).toContain("not configured");
-    expect(drafted.briefing).toBe(true);
-    expect(drafted.draft?.comments).toHaveLength(2);
-    expect(drafted.posted_url).toBeNull();
-    // The s018 progress fields follow the others; the briefing came while reviewing.
-    expect(drafted).toMatchObject({ state: "drafted", comment_count: 2, event: "COMMENT" });
-    const whileReviewing = updates().find((fields) => fields.briefing && fields.draft === null);
-    expect(whileReviewing).toMatchObject({ state: "reviewing", comment_count: 0, event: null });
-    const views = events.filter((e) => e.type === "session.updated");
-    const view = views.at(-1)?.data as SessionView;
-    expect(Object.keys(view.summary.session.agents).sort())
-        .toEqual(["lead", ...drafted.swarm.map((m) => m.name)].sort());
-    expect(view.summary.session.needs_human).toBe("post or drop the review draft");
-    expect(view.agents_running).toContain("lead");
-    const agents = Object.values(view.summary.session.agents);
-    expect(agents.every((agent) => agent.harness === "rpc")).toBe(true);
-    const base = `http://127.0.0.1:${port}/sessions/${dir}/review`;
-    const briefing = await fetch(`${base}/briefing`);
-    expect(briefing.status).toBe(200);
-    expect(await briefing.text()).toContain("# Retry the upload on 5xx");
-    const edited = { ...drafted.draft, body: "Edited summary." };
-    const put = await fetch(`${base}/draft`, {
-        method: "PUT", headers: { "content-type": "application/json" },
-        body: JSON.stringify(edited),
-    });
-    expect(put.status).toBe(200);
-    expect((updates().at(-1) as ReviewFields).draft?.body).toBe("Edited summary.");
-    const posted = await fetch(`${base}/post`, { method: "POST" });
-    expect(posted.status).toBe(200);
-    const answer = (await posted.json()) as { url: string; event: string; fell_back: boolean };
-    expect(answer.url).toBe("https://github.com/acme/peanut/pull/9#pullrequestreview-9001");
-    expect(answer.event).toBe("COMMENT");
-    socket.close();
-    const last = updates().at(-1) as ReviewFields;
-    expect(last.posted_url).toBe(answer.url);
-    expect(last.draft).toBeNull();
-    expect(last.threads).toBe(2);
-    expect(last).toMatchObject({ state: "posted", comment_count: 0, event: null });
-    expect((await fetch(`${base}/post`, { method: "POST" })).status).toBe(409);
-    // A second round on the session is the swarm alone, as a job.
-    const again = await fetch(base, { method: "POST" });
-    expect(again.status).toBe(202);
-    const empty = await fetch(`http://127.0.0.1:${port}/reviews`, {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: "nothing here" }),
-    });
-    expect(empty.status).toBe(409);
-});
-
-it("cancels a running review for good and approves in one call, as the daemon (#22)", async () => {
-    const port = await start();
-    const base = `http://127.0.0.1:${port}/sessions/r77-web-77`;
-    const fields = async () => {
-        const body = (await (await fetch(base)).json()) as SessionResponse;
-        return body.session;
-    };
-    // A new run: the lead and the queued swarm, state `reviewing`.
-    expect((await fetch(`${base}/review`, { method: "POST" })).status).toBe(202);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect((await fields()).review?.state).toBe("reviewing");
-    const cancelled = await fetch(`${base}/review/cancel`, { method: "POST" });
-    expect(cancelled.status).toBe(200);
-    const answer = (await cancelled.json()) as ReviewCancelResponse;
-    expect(answer.ok).toBe(true);
-    expect(answer.stopped).toContain("lead");
-    const after = await fields();
-    expect(after.review).toMatchObject({ state: "idle", cancelled: true, swarm: [] });
-    expect(after.agents_running).not.toContain("lead");
-    // The process that was running wakes later and must not write over the cancel.
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    expect((await fields()).review).toMatchObject({ state: "idle", cancelled: true });
-
-    const approved = await fetch(`${base}/review/approve`, { method: "POST" });
-    expect(approved.status).toBe(200);
-    const posted = (await approved.json()) as ReviewPostResponse;
-    expect(posted).toEqual({
-        url: "https://github.com/example/web/pull/77#pullrequestreview-9001",
-        event: "APPROVE", fell_back: false,
-    });
-    expect((await fields()).review).toMatchObject({
-        posted_url: posted.url, review_decision: "approved", cancelled: false,
-    });
-    const ordinary = `http://127.0.0.1:${port}/sessions/s001-bootstrap/review`;
-    expect((await fetch(`${ordinary}/approve`, { method: "POST" })).status).toBe(409);
-    expect((await fetch(`${ordinary}/cancel`, { method: "POST" })).status).toBe(409);
 });
 
 it("runs `up` as a job: 202, job.log lines, job.finished, then a healthy stack", async () => {

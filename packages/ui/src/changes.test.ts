@@ -248,16 +248,14 @@ describe("the Changes rail", () => {
         const names = (actions: { name: string; reason: string | null }[]) =>
             actions.map((action) => [action.name, action.reason]);
         expect(names(prActions(change({ prs: [OPEN_PR], current: true }), true, false))).toEqual([
-            ["test", null], ["review", null], ["post", null], ["merge", null],
+            ["test", null], ["post", null], ["merge", null],
         ]);
-        // Not checked out: review and fix need a switch; merge waits on nothing but the queue.
-        expect(names(prActions(FIRST, false, true))).toEqual([
-            ["review", SWITCH_FIRST], ["post", BUSY], ["merge", null],
-        ]);
+        // Not checked out, a job running: merge waits on nothing but the queue.
+        expect(names(prActions(FIRST, false, true))).toEqual([["post", BUSY], ["merge", null]]);
         const quiet = { ...OPEN_PR, threads: { bots_open: 0, humans_open: 0, resolved: 3 } };
         const done = change({ current: true, prs: [quiet], state: "in merge queue" });
         expect(names(prActions(done, false, false))).toEqual([
-            ["review", null], ["post", null], ["merge", "It is in the merge queue."],
+            ["post", null], ["merge", "It is in the merge queue."],
         ]);
         const building = change({ current: true, state: "building" });
         expect(names(prActions(building, true, false))).toEqual([["test", null], ["create", null]]);
@@ -291,7 +289,6 @@ describe("the Changes rail", () => {
         const rows = prRows([
             ["s8-a", view_with([quiet])],
             ["s9-exports", view_with([ROUND, FIRST, EMPTY])],
-            ["s7-review", { ...view_with([FIRST]), kind: "review" } as SessionView],
         ]);
         expect(rows.open.map((row) => [row.dir, row.pr.number])).toEqual([
             ["s9-exports", 482],

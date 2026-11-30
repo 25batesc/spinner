@@ -262,7 +262,7 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .side-compose { flex: none; padding: 0 var(--space-3) var(--space-2); }
 .side-add { width: 100%; justify-content: flex-start; }
-.sidebar .session-list, .sidebar .rv-list {
+.sidebar .session-list {
     flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-3) var(--space-1);
 }
 /* The settings view: the title row names it, so its own pane head hides; it scrolls whole. */
@@ -276,23 +276,16 @@ html, body, #root { height: 100%; margin: 0; }
     color: var(--accent);
 }
 /* The three detail levels follow the column's width (`widthLevel` sets `data-level`): `full`
-   is the whole card; `pills` keeps the title and the pills and drops the meta, the needs-you
-   line and the review actions; `title` keeps the title alone. The title row keeps the count. */
+   is the whole card; `pills` keeps the title and the pills and drops the meta and the
+   needs-you line; `title` keeps the title alone. The title row keeps the count. */
 .sidebar[data-level="pills"] .session { height: 72px; }
 .sidebar[data-level="pills"] .session-needs,
-.sidebar[data-level="pills"] .session .badges > .muted,
-.sidebar[data-level="pills"] .rv-meta,
-.sidebar[data-level="pills"] .rv-cost,
-.sidebar[data-level="pills"] .rv-card-actions { display: none; }
+.sidebar[data-level="pills"] .session .badges > .muted { display: none; }
 .sidebar[data-level="title"] .session { height: 52px; }
 .sidebar[data-level="title"] .session-needs,
-.sidebar[data-level="title"] .session .badges,
-.sidebar[data-level="title"] .rv-meta,
-.sidebar[data-level="title"] .rv-pills,
-.sidebar[data-level="title"] .rv-card-actions { display: none; }
+.sidebar[data-level="title"] .session .badges { display: none; }
 .sidebar[data-level="title"] .side-title-count { display: none; }
-/* The rail's needs-you count, always shown: a warn pill on the corner of the sessions and
-   reviews icons. */
+/* The rail's needs-you count, always shown: a warn pill on the corner of the sessions icon. */
 .bar-item { position: relative; display: flex; }
 .bar-badge {
     position: absolute; top: -2px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
@@ -430,7 +423,7 @@ html, body, #root { height: 100%; margin: 0; }
 .compose-actions button { height: var(--control-form); padding: 0 14px; }
 /* The card's `archive` (s038): a small pill at the top right that shows on hover and on
    keyboard focus; its confirm takes the card's place with a red hairline. */
-.session-item, .rv-card { position: relative; }
+.session-item { position: relative; }
 .card-archive {
     position: absolute; top: var(--space-1); right: var(--space-1); display: inline-flex;
     align-items: center; height: 20px; padding: 0 var(--space-2); opacity: 0;
@@ -438,8 +431,7 @@ html, body, #root { height: 100%; margin: 0; }
     background: var(--surface); border: 1px solid var(--line-soft); border-radius: 999px;
     cursor: pointer; transition: opacity 0.1s;
 }
-.session-item:hover .card-archive, .rv-card:hover .card-archive,
-.card-archive:focus-visible { opacity: 1; }
+.session-item:hover .card-archive, .card-archive:focus-visible { opacity: 1; }
 .card-archive:hover {
     color: var(--fail); border-color: color-mix(in srgb, var(--fail) 50%, transparent);
 }
@@ -450,7 +442,6 @@ html, body, #root { height: 100%; margin: 0; }
     border: 1px solid color-mix(in srgb, var(--fail) 50%, transparent);
     border-radius: var(--radius-box); background: var(--surface);
 }
-.rv-card .card-confirm { margin: 0; border: 0; background: none; }
 .card-confirm-actions { display: flex; gap: var(--space-2); }
 .session.session-selected {
     border-color: color-mix(in srgb, var(--accent) 50%, transparent);
@@ -828,7 +819,6 @@ html, body, #root { height: 100%; margin: 0; }
     display: flex; align-items: center; gap: var(--space-2); min-height: 22px;
     margin: 0 0 var(--space-1); font-size: var(--text-meta); font-weight: 600; color: var(--muted);
 }
-.pr-threads h3 { font-size: var(--text-body); font-weight: 600; margin: 0 0 var(--space-1); }
 .section-body {
     white-space: pre-wrap; margin: 0; font-family: inherit; font-size: var(--text-body);
     line-height: 1.5;
@@ -846,15 +836,10 @@ html, body, #root { height: 100%; margin: 0; }
 .roster-blocked { background: var(--warn-tint); }
 .flash { animation: flash 1.5s ease-out 1; }
 @keyframes flash { from { background: var(--warn-fill); } to { background: transparent; } }
-/* The threads: a toolbar, then per PR a header and one card per thread with its location in
-   mono, as review comments are shown. */
+/* The comment threads: one card per thread with its location in mono. */
 .threads {
     display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-1);
 }
-.thread-toolbar {
-    display: flex; gap: var(--space-2); align-items: center; font-size: var(--text-dense);
-}
-.pr-threads > p { margin: 0 0 var(--space-2); font-size: var(--text-dense); }
 .thread {
     list-style: none; border: 1px solid var(--line-soft); border-radius: var(--radius-box);
     background: var(--surface); padding: var(--space-2) var(--space-3);
@@ -945,16 +930,6 @@ html, body, #root { height: 100%; margin: 0; }
 .setting > span { font-size: var(--text-meta); font-weight: 600; color: var(--muted); }
 .setting select { width: 100%; }
 /* The Review block: a fieldset with its own label row, the fields, the hint, one save. */
-.review-setting {
-    margin: 0; padding: var(--space-3); border: 1px solid var(--line-soft);
-    border-radius: var(--radius-box); gap: var(--space-3);
-}
-.review-setting legend {
-    padding: 0 var(--space-1); font-size: var(--text-meta); font-weight: 600; color: var(--muted);
-}
-.review-setting textarea { font-family: var(--font-mono); font-size: var(--text-dense); }
-.review-setting input[type="number"] { width: 80px; }
-.review-actions { display: flex; }
 
 /* The state line takes the full width under its label: a failed fetch's error or the
    pi-subagents note is long, so the pill wraps instead of clipping. */
@@ -1018,131 +993,8 @@ html, body, #root { height: 100%; margin: 0; }
 }
 [data-theme="rainbow"] .activity-bar { animation: rainbow-hue 12s linear infinite; }
 @keyframes rainbow-hue { from { filter: hue-rotate(0deg); } to { filter: hue-rotate(360deg); } }
-/* The Reviews panel (s015): one card per review. The card follows the session card (surface,
-   6 px radius, the selected one tinted with a left bar) but grows with its content: a title,
-   the author and `branch → base`, the pills, and the two actions on their own row. The PRs the
-   review composer found list under its box. */
-.rv-found {
-    list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px;
-    font-size: var(--text-meta);
-}
-.rv-found-pr { display: flex; gap: var(--space-2); align-items: baseline; min-width: 0; }
-.rv-found-pr code { font-family: var(--font-mono); flex: none; }
-.rv-found-pr .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rv-found-reason, .rv-extracting { margin: 0; font-size: var(--text-meta); }
-.rv-list { list-style: none; margin: 0; padding: 0; }
-.rv-card {
-    display: flex; flex-direction: column; margin-bottom: var(--space-2); overflow: hidden;
-    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
-    background: var(--surface); transition: background-color 0.1s, border-color 0.1s;
-}
-.rv-card:hover { background: color-mix(in srgb, var(--surface) 100%, var(--text) 5%); }
-.rv-card.rv-card-selected {
-    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-    background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent);
-}
-/* The archive confirm (s038) wins over the selection: a red hairline, no accent bar. */
-.rv-card:has(.card-confirm) {
-    border-color: color-mix(in srgb, var(--fail) 50%, transparent); box-shadow: none;
-}
-.rv-card-body {
-    display: flex; flex-direction: column; gap: var(--space-1); width: 100%; min-width: 0;
-    padding: var(--space-2) var(--space-3); border: 0; background: transparent; color: inherit;
-    font: inherit; text-align: left; cursor: pointer;
-}
-.rv-title {
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-    line-height: 16px; font-size: var(--text-body); font-weight: 600;
-}
-.rv-meta {
-    display: flex; gap: var(--space-2); align-items: baseline; min-width: 0;
-    font-size: var(--text-meta);
-}
-.rv-author { flex: none; }
-.rv-branches {
-    font-family: var(--font-mono); font-size: var(--text-meta); overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap; min-width: 0;
-}
-.rv-pills { flex-wrap: wrap; row-gap: var(--space-1); font-size: var(--text-dense); }
-.rv-threads { font-variant-numeric: tabular-nums; }
-.rv-card-actions {
-    display: flex; gap: var(--space-2); align-items: center; padding: var(--space-1) var(--space-3)
-    var(--space-2); font-size: var(--text-dense);
-}
-.rv-card-actions button { height: var(--control-row); }
-/* Approve and cancel review on a review card and the PR header (r4.10, #22): one row of
-   buttons that wraps; on the card the group dissolves into the card's own action row. */
-.rv-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.rv-card-actions .rv-actions { display: contents; }
-.rv-card-actions { flex-wrap: wrap; }
-.rv-github { color: var(--link, var(--accent)); text-decoration: none; }
-.rv-github:hover { text-decoration: underline; }
-/* The middle pane of a review: the PR header, the swarm chips, the sub tabs. A chip's dot
-   follows the reviewer's state: a hollow ring queued, green reading, filled green posted, red
-   failed; the cost sits after the model as meta. */
-.rv-head {
-    display: flex; flex-direction: column; gap: var(--space-1); flex: none;
-    padding: var(--space-2) var(--space-3); background: var(--surface);
-    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
-}
-.rv-head-title { font-size: var(--text-title); font-weight: 600; color: inherit; }
-a.rv-head-title { text-decoration: none; }
-a.rv-head-title:hover { text-decoration: underline; }
-.rv-swarm { min-height: var(--control-row); font-size: var(--text-dense); }
-/* A review chip is a fact, not a control (s018): the agents are headless, so there is no
-   pointer and no hover; the dot, the model and the cost sit in one padded row. */
-.rv-chip { gap: 6px; padding: 0 10px; cursor: default; }
-.rv-chip:hover { border-color: var(--border); }
-.rv-chip-name { font-weight: 500; }
-.rv-chip-cost { font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
-.rv-chip-done .chip-dot { background: var(--ok); border-color: var(--ok); }
-.rv-chip-reading .chip-dot, .rv-chip-running .chip-dot {
-    animation: rv-pulse 1.2s ease-in-out infinite;
-}
-.rv-chip-failed .rv-chip-name { color: var(--fail); }
-.rv-chip-stopped .rv-chip-name { color: var(--muted); }
-/* The review state pill (s018): `reviewing` carries a working dot that pulses. */
-.rv-state { display: inline-flex; align-items: center; gap: 4px; }
-.rv-state-dot {
-    width: 6px; height: 6px; background: var(--accent); border-color: var(--accent);
-    animation: rv-pulse 1.2s ease-in-out infinite;
-}
+/* The working dot of an agent row pulses (agent-rows.css). */
 @keyframes rv-pulse { 50% { opacity: 0.35; } }
-/* The lead's blocks (s016), above the threads: the briefing as markdown, the draft with its
-   event pill, the summary and one row per line comment, each a textarea that saves on blur;
-   `post` is the one primary action, `drop` the danger one. The posted URL takes the draft's
-   place. */
-.rv-briefing, .rv-draft, .rv-posted {
-    display: flex; flex-direction: column; gap: var(--space-2); flex: none;
-    padding: var(--space-2) var(--space-3); background: var(--surface);
-    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
-}
-.rv-block-title {
-    margin: 0; font-size: var(--text-meta); font-weight: 600; color: var(--muted);
-    text-transform: uppercase; letter-spacing: 0.04em;
-}
-.rv-draft-head { display: flex; align-items: center; gap: var(--space-2); }
-.rv-event { cursor: pointer; border: 0; font: inherit; font-size: var(--text-meta); }
-.rv-saving { font-size: var(--text-meta); }
-.rv-draft-body, .rv-comment-body {
-    width: 100%; resize: vertical; font-size: var(--text-dense); line-height: 1.45;
-}
-.rv-comments {
-    list-style: none; margin: 0; padding: 0;
-    display: flex; flex-direction: column; gap: var(--space-2);
-}
-.rv-comment { display: flex; flex-direction: column; gap: var(--space-1); }
-.rv-comment-at { font-family: var(--font-mono); font-size: var(--text-meta); color: var(--muted); }
-.rv-draft-error { margin: 0; }
-.rv-draft-actions { display: flex; align-items: center; gap: var(--space-2); }
-.rv-draft-actions .danger { margin-left: auto; }
-.rv-confirm { display: inline-flex; align-items: center; gap: var(--space-2); }
-.rv-posted-url {
-    font-family: var(--font-mono); font-size: var(--text-dense);
-    color: var(--link, var(--accent)); word-break: break-all;
-}
-.rv-context .rv-branches { max-width: 220px; }
-.rv-toolbar button { height: var(--control-row); }
 /* The PRs tab of the right pane (talk-change-ship.md, 2.9): its table is in pr-table.css. */
 .changes-rail {
     flex: 1 1 auto; min-height: 0; overflow: auto;

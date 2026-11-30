@@ -40,9 +40,6 @@ export async function sync_once(home: SpinnerHome, options: SyncOptions): Promis
     const listed = list_sessions(home);
     let looked = 0;
     for (const entry of listed.sessions) {
-        if (entry.session.kind === "review") {
-            continue;
-        }
         const updates: Record<string, RepoSync> = {};
         for (const [repo, spec] of Object.entries(entry.session.repos)) {
             if (spec.worktree === undefined) {

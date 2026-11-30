@@ -111,8 +111,7 @@ export function untracked(
 }
 
 /**
- * One look over every session. Returns one line per pull request recorded. A review or
- * planning session is skipped: a review session's worktrees hold other people's branches.
+ * One look over every session. Returns one line per pull request recorded.
  */
 export async function track_found_prs(
     home: SpinnerHome,
@@ -147,16 +146,13 @@ export async function track_found_prs(
     return recorded;
 }
 
-/** The repos of the ordinary sessions that have a worktree on disk and a GitHub origin. */
+/** The repos of the sessions that have a worktree on disk and a GitHub origin. */
 async function session_repos(
     sessions: readonly SessionSummary[],
     state: FoundState,
 ): Promise<SessionRepo[]> {
     const found: SessionRepo[] = [];
     for (const summary of sessions) {
-        if (summary.session.kind !== undefined) {
-            continue;
-        }
         for (const [repo, entry] of Object.entries(summary.session.repos)) {
             const worktree = entry.worktree === undefined ? "" : join(summary.path, entry.worktree);
             if (worktree === "" || !existsSync(worktree)) {

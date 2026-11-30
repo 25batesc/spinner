@@ -111,6 +111,5 @@ describe("attach_blocker", () => {
         expect(attach_blocker(summary({ project: "knit" }), "snake")).toMatch(
             /has the project knit; a session keeps its project/,
         );
-        expect(attach_blocker(summary({ kind: "review" }), "snake")).toMatch(/review session/);
     });
 });

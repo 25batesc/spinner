@@ -8,8 +8,6 @@ import { join } from "node:path";
 import type {
     BoardView,
     GoldfishView,
-    ReviewFields,
-    ReviewProgress,
     ServiceStatus,
     ServiceView,
     SessionCost,
@@ -18,12 +16,9 @@ import type {
     SessionView,
     StackSpec,
     StackView,
-    SwarmMember,
 } from "@spinner/protocol";
-import { LEAD_NAME } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { derive_stage } from "../pipeline/derive-stage.js";
-import { briefing_path, read_draft } from "../pipeline/review-draft.js";
 import { config_for } from "../pipeline/poller.js";
 import { facts_from_session, session_prs } from "../pipeline/tracker.js";
 import { changes_view } from "../pipeline/changes.js";
@@ -61,10 +56,8 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
     assert.ok(summary.dir.length > 0);
     const spec = session_spec_or_null(summary);
     const cost = ctx.cost?.(summary.dir);
-    const review = build_review(summary, cost ?? null);
     return {
         summary,
-        kind: summary.session.kind ?? "session",
         board: build_board(ctx, summary),
         stack: build_stack(
             summary,
@@ -74,68 +67,10 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ),
         agents_running: ctx.agents_running(summary.dir),
         ...(cost === undefined ? {} : { cost }),
-        ...(review === null ? {} : { review }),
         subagents: ctx.subagents?.(summary) ?? [],
         // A hand-written file may lack `repos`; it then has no change to show.
         changes: summary.session.repos === undefined ? [] : changes_view(summary.session),
         ...(summary.session.groups === undefined ? {} : { groups: summary.session.groups }),
-    };
-}
-
-/**
- * `SessionView.review` (s015, s016) for a review session, and for an ordinary session once
- * its swarm ran; null otherwise. The PR facts are the first tracked PR's: a review session
- * has one; an ordinary session's chips still show against its first PR. The briefing and
- * the draft are read from the session's artifacts.
- */
-export function build_review(
-    summary: SessionSummary,
-    cost: SessionCost | null,
-): ReviewFields | null {
-    const session = summary.session;
-    if (session.kind !== "review" && session.review === undefined) {
-        return null;
-    }
-    const pr = session_prs(session)[0] ?? null;
-    const swarm: SwarmMember[] = Object.entries(session.review?.swarm ?? {}).map(
-        ([name, record]) => ({
-            name,
-            model: record.model,
-            state: record.state,
-            usd: cost?.agents[name]?.usd ?? 0,
-            pr: record.pr,
-            error: record.state === "failed" ? (record.error ?? null) : null,
-        }),
-    );
-    const draft = read_draft(summary.path);
-    const posted_url = session.review?.posted_url ?? null;
-    // The lead's process stays up after the draft and after the post, waiting for the
-    // operator; only a running turn (reconciling) counts as reviewing.
-    const busy = swarm.some((m) => m.state === "queued" || m.state === "reading");
-    const lead_busy = session.agents?.[LEAD_NAME]?.process === "running";
-    let state: ReviewProgress = "idle";
-    if (draft !== null) {
-        state = "drafted";
-    } else if (busy || lead_busy) {
-        state = "reviewing";
-    } else if (posted_url !== null) {
-        state = "posted";
-    }
-    return {
-        checks: pr?.checks ?? "pending",
-        failing: pr?.checks_failing ?? [],
-        review_decision: pr?.review ?? "none",
-        threads:
-            pr === null ? 0 : pr.threads.bots_open + pr.threads.humans_open + pr.threads.resolved,
-        swarm,
-        briefing: existsSync(briefing_path(summary.path)),
-        draft,
-        posted_url,
-        state,
-        comment_count: draft?.comments.length ?? 0,
-        event: draft?.event ?? null,
-        // The card says `cancelled` until the next action, and only while nothing runs (#22).
-        cancelled: state === "idle" && session.review?.cancelled === true,
     };
 }
 

@@ -18,13 +18,10 @@ import {
     type PopOutRequest,
 } from "./Preview.tsx";
 import {
-    activatePanel, focusedDir, loadFocus, nextAfter, NO_FOCUS, pickFocus, saveFocus, type Focus,
-    type FocusPanel,
+    focusedDir, loadFocus, nextAfter, saveFocus, type Focus,
 } from "./focus.ts";
 import { PreviewPane } from "./PreviewPane.tsx";
 import { useLoaded } from "./remote.ts";
-import { isReview, ordinarySessions, reviewFacts, reviewsByActivity } from "./review.ts";
-import { ReviewPane } from "./ReviewPane.tsx";
 import { prRows, ticketUnits } from "./changes.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
 import { ProjectPage } from "./ProjectPage.tsx";
@@ -32,10 +29,9 @@ import { NEW_PROJECT, projectRows, stackRows } from "./projects.ts";
 import { ProjectsPane } from "./ProjectsPane.tsx";
 import { PrsPane } from "./PrsPane.tsx";
 import { TicketsPane } from "./TicketsPane.tsx";
-import { ReviewsPane } from "./ReviewsPane.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
 import {
-    ComposeForm, EMPTY_DRAFT, ReviewComposeForm, type ComposeDraft, type RunAction,
+    ComposeForm, EMPTY_DRAFT, type ComposeDraft,
 } from "./SessionForms.tsx";
 import { SessionToolbar } from "./SessionToolbar.tsx";
 import { DEFAULT_VIEW } from "./session-views.ts";
@@ -68,22 +64,6 @@ function chatsFor(dir: string | undefined, all: Record<string, ChatState>) {
     return result;
 }
 
-/** The one action of a review session (s015): the swarm, in the context bar. */
-function ReviewToolbar(props: { dir: string; busy: boolean; run: RunAction }) {
-    const { dir, busy, run } = props;
-    return (
-        <div className="actions toolbar rv-toolbar" role="toolbar" aria-label="Review actions">
-            <button
-                disabled={busy}
-                title="Start the review swarm: one reviewer per model"
-                onClick={() => void run(`/sessions/${dir}/review`)}
-            >
-                review
-            </button>
-        </div>
-    );
-}
-
 export interface PaneRoute {
     pane: PaneName;
     session: string | undefined;
@@ -108,13 +88,13 @@ function windowStorage(): Storage | undefined {
 }
 
 /**
- * What the middle pane shows: the selected session, or the composer that `+ New session` or
- * `+ New review` opens (s038).
+ * What the middle pane shows: the selected session, the composer that `+ New session` opens
+ * (s038), or a project's page.
  */
-type Middle = "agents" | "new-session" | "new-review" | "project";
+type Middle = "agents" | "new-session" | "project";
 
 function isComposer(middle: Middle): boolean {
-    return middle === "new-session" || middle === "new-review";
+    return middle === "new-session";
 }
 
 /** View state and the action runner, shared by the main layout and a pane route. */
@@ -125,7 +105,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     const [focus, setFocus] = useState<Focus>(() =>
         route === undefined
             ? loadFocus(windowStorage())
-            : { ...NO_FOCUS, session: route.session },
+            : { session: route.session },
     );
     useEffect(() => {
         if (!inRoute) {
@@ -141,12 +121,8 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     // session nobody picked a view for opens on the default view.
     const [viewPicks, setViewPicks] = useState<Record<string, string>>({});
     const [agentPicked, setAgentPicked] = useState<string | undefined>(undefined);
-    const pick = (panel: FocusPanel, dir: string) => {
-        setFocus((old) => pickFocus(old, panel, dir));
-        leaveComposer();
-    };
-    const activate = (panel: FocusPanel) => {
-        setFocus((old) => activatePanel(old, panel));
+    const pick = (dir: string) => {
+        setFocus({ session: dir });
         leaveComposer();
     };
     // The needs-you lines the operator has looked at: the badges count the rest (`sidebar.ts`).
@@ -161,7 +137,6 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     // The composer's text: it lives here, so a look at a session and back keeps it; the
     // created session clears it.
     const [draft, setDraft] = useState<ComposeDraft>(EMPTY_DRAFT);
-    const [reviewText, setReviewText] = useState("");
 
     const sessions = sortedSessions(state);
     // The composer stands in for a selection: the context bar, the cards and the previews
@@ -177,30 +152,21 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     const busy = selected !== undefined && runningJob(state, selected) !== undefined;
     const job = watched === undefined ? undefined : state.jobs[watched];
 
-    // The kind of composer whose `Start` job runs now: its button waits.
-    const creates = job?.action === "new" || job?.action === "adopt" ||
-        job?.action === "reviews";
-    let starting: "session" | "review" | null = null;
-    if (creates && job.state === "running") {
-        starting = job.action === "reviews" ? "review" : "session";
-    }
-    // A finished `new`, `adopt` or `reviews` names its session; show it. A session opens on
-    // its lead, the agent in charge; a review opens on its pane. The composer's draft clears.
+    // True while the composer's `Start` job runs: its button waits.
+    const creates = job?.action === "new" || job?.action === "adopt";
+    const starting = creates && job.state === "running";
+    // A finished `new` or `adopt` names its session; show it. A session opens on its lead,
+    // the agent in charge. The composer's draft clears.
     useEffect(() => {
         const dir = job?.session ?? null;
         if (!creates || job?.state !== "ok" || dir === null) {
             return;
         }
-        const review = job.action === "reviews";
-        setFocus((old) => pickFocus(old, review ? "reviews" : "sessions", dir));
+        setFocus({ session: dir });
         setMiddle("agents");
-        if (review) {
-            setReviewText("");
-        } else {
-            setDraft(EMPTY_DRAFT);
-            setViewPicks((old) => ({ ...old, [dir]: "agents" }));
-            setAgentPicked("lead");
-        }
+        setDraft(EMPTY_DRAFT);
+        setViewPicks((old) => ({ ...old, [dir]: "agents" }));
+        setAgentPicked("lead");
     }, [job?.state, job?.action, job?.session]);
     const agentsShown = selected === undefined
         ? DEFAULT_VIEW
@@ -223,25 +189,21 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         setActionError(null);
     };
     // The confirmed `archive` (s038) runs the `close` job. When the archived row is the one
-    // shown, the selection moves to the next row of its list at once, so the operator never
+    // shown, the selection moves to the next row of the list at once, so the operator never
     // looks at a session that is going away.
-    const archive = (panel: FocusPanel, dir: string) => {
+    const archive = (dir: string) => {
         if (dir === selected) {
-            const rows = panel === "reviews"
-                ? reviewsByActivity(sessions).map((facts) => facts.dir)
-                : ordinarySessions(sessions).map(([row]) => row);
-            const next = nextAfter(rows, dir);
+            const next = nextAfter(sessions.map(([row]) => row), dir);
             if (next !== undefined) {
-                pick(panel, next);
+                pick(next);
             }
         }
         void run(`/sessions/${dir}/close`);
     };
     return {
         sessions, selected, view, busy, run, job, actionError, dismiss,
-        focus, pick, activate, setActionError, draft, setDraft, seen, middle, setMiddle,
-        agentsShown, setAgentsShown, agentPicked, setAgentPicked, reviewText, setReviewText,
-        starting, archive,
+        focus, pick, leaveComposer, setActionError, draft, setDraft, seen, middle, setMiddle,
+        agentsShown, setAgentsShown, agentPicked, setAgentPicked, starting, archive,
     };
 }
 
@@ -333,7 +295,7 @@ export function App() {
             return;
         }
         return window.spinnerDesktop?.sessions?.subscribeFocus((dir) => {
-            app.pick("sessions", dir);
+            app.pick(dir);
             setMiddle("agents");
         });
         // Once, on mount: `pick` and `setMiddle` only call state setters.
@@ -400,13 +362,9 @@ export function App() {
         }
         const next = pickView(sidebar, id, columnShown);
         setSidebar(next);
-        // The list shown is the list the middle pane follows (`focus.ts` `activatePanel`).
-        if (next.view === "sessions" || next.view === "reviews") {
-            app.activate(next.view);
-        }
-        // The PRs view lists pull requests of ordinary sessions; a row opens its session.
-        if (next.view === "prs" || next.view === "tickets" || next.view === "projects") {
-            app.activate("sessions");
+        // A list of sessions, pull requests, tickets or projects leaves the composer.
+        if (next.view !== null && next.view !== "settings") {
+            app.leaveComposer();
         }
         if (next.view === null) {
             layout.fold("sessions");
@@ -420,66 +378,27 @@ export function App() {
             layout.restore("previews");
         }
     });
-    const review = view === undefined ? null : reviewFacts(view);
     // The composer is the empty state too: a home with no sessions opens on it.
-    let composer: "session" | "review" | null = null;
-    if (middle === "new-review") {
-        composer = "review";
-    } else if (middle === "new-session" || (middle === "agents" && selected === undefined)) {
-        composer = "session";
-    }
-    const reviewsPane = (
-        <ReviewsPane
-            reviews={reviewsByActivity(sessions)}
-            selected={selected}
-            busy={busy}
-            onSelect={(dir) => app.pick("reviews", dir)}
-            onArchive={(dir) => app.archive("reviews", dir)}
-            run={run}
-            onNew={() => setMiddle("new-review")}
-            composing={composer === "review"}
-        />
-    );
+    const composing = middle === "new-session" || (middle === "agents" && selected === undefined);
     const sessionsPane = (
         <SessionsPane
-            sessions={ordinarySessions(sessions)}
+            sessions={sessions}
             usage={state.usage}
             selected={selected}
-            onSelect={(dir) => app.pick("sessions", dir)}
-            onArchive={(dir) => app.archive("sessions", dir)}
+            onSelect={app.pick}
+            onArchive={app.archive}
             run={run}
             onNew={() => setMiddle("new-session")}
-            composing={composer === "session"}
+            composing={composing}
         />
     );
-    const composerForm = composer === "review" ? (
-        <ReviewComposeForm
-            run={run}
-            text={app.reviewText}
-            onText={app.setReviewText}
-            starting={app.starting === "review"}
-        />
-    ) : (
-        <ComposeForm
-            run={run}
-            draft={app.draft}
-            onDraft={app.setDraft}
-            starting={app.starting === "session"}
-        />
+    const composerForm = (
+        <ComposeForm run={run} draft={app.draft} onDraft={app.setDraft} starting={app.starting} />
     );
     const composerPane = (
         <ComposerPane label="Composer" form={composerForm} />
     );
-    const agentsPane = review !== null && view !== undefined ? (
-        <ReviewPane
-            view={view}
-            facts={review}
-            busy={busy}
-            run={run}
-            revisions={revisionsOf(state, selected)}
-            controls={inRoute ? undefined : []}
-        />
-    ) : (
+    const agentsPane = (
         <AgentsPane
             view={view}
             run={run}
@@ -532,28 +451,26 @@ export function App() {
             controls={inRoute ? undefined : []}
         />
     );
-    const ordinary = ordinarySessions(sessions);
-    const reviewRows = sessions.filter(([, row]) => isReview(row));
-    const needs = { sessions: needsCount(ordinary, seen), reviews: needsCount(reviewRows, seen) };
+    const needs = { sessions: needsCount(sessions, seen) };
     // A collapsed panel keeps its column out of the grid; the last view stands in for none,
     // so the cell is never empty while the fold catches up.
     const sideView = sidebar.view ?? "sessions";
     const prsPane = (
         <PrsPane
-            sessions={ordinary}
+            sessions={sessions}
             selected={selected}
-            onSelect={(dir) => app.pick("sessions", dir)}
+            onSelect={app.pick}
         />
     );
-    const openPrs = prRows(ordinary).open.length;
+    const openPrs = prRows(sessions).open.length;
     const ticketsPane = (
         <TicketsPane
-            sessions={ordinary}
+            sessions={sessions}
             selected={selected}
-            onSelect={(dir) => app.pick("sessions", dir)}
+            onSelect={app.pick}
         />
     );
-    const openTickets = ticketUnits(ordinary).open.length;
+    const openTickets = ticketUnits(sessions).open.length;
     const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
     // The projects the daemon finds, read again when a job ends, a session comes or goes, or
     // the operator makes or removes one; the stacks come from the state the events keep.
@@ -566,7 +483,7 @@ export function App() {
         setMiddle("project");
     };
     const openSession = (dir: string) => {
-        app.pick("sessions", dir);
+        app.pick(dir);
         setMiddle("agents");
     };
     const projectsPane = (
@@ -583,11 +500,10 @@ export function App() {
         />
     );
     const sideViews = {
-        sessions: { facts: { count: ordinary.length }, pane: sessionsPane },
+        sessions: { facts: { count: sessions.length }, pane: sessionsPane },
         prs: { facts: { count: openPrs }, pane: prsPane },
         tickets: { facts: { count: openTickets }, pane: ticketsPane },
         projects: { facts: { count: projects.length }, pane: projectsPane },
-        reviews: { facts: { count: reviewRows.length }, pane: reviewsPane },
         settings: { facts: undefined, pane: settingsPane },
     };
     const sidePanel = (
@@ -600,7 +516,7 @@ export function App() {
         </Sidebar>
     );
     let middlePane = agentsPane;
-    if (composer !== null) {
+    if (composing) {
         middlePane = composerPane;
     } else if (middle === "project" && projectName !== undefined) {
         middlePane = (
@@ -663,16 +579,12 @@ export function App() {
                 view={view}
                 usage={state.usage}
                 toolbar={
-                    review !== null && selected !== undefined ? (
-                        <ReviewToolbar dir={selected} busy={busy} run={run} />
-                    ) : (
-                        <SessionToolbar
-                            dir={selected}
-                            busy={busy}
-                            run={run}
-                            onArchive={(dir) => app.archive("sessions", dir)}
-                        />
-                    )
+                    <SessionToolbar
+                        dir={selected}
+                        busy={busy}
+                        run={run}
+                        onArchive={app.archive}
+                    />
                 }
             />
             <div className="shell-body">

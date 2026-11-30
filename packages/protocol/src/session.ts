@@ -279,51 +279,15 @@ export interface AgentEnded {
     at: string;
 }
 
-/**
- * What a session is (s015). `review` is a place for a peer's PR: a detached worktree at the
- * PR head under `<home>/reviews/`, no project, no stack, and `review` as its one action.
- * A file from before 2026-11-23 can say `plan` (a planning session of the removed plans
- * library); the daemon reads it as an ordinary session.
- */
-export type SessionKind = "session" | "review";
-
-/**
- * A reviewer's state (s015, s016). `done`: its verdict is in `artifacts/reviews/` and its pi
- * is stopped. `failed`: it settled without a `VERDICT:` block, or exited.
- */
-export type SwarmState = "queued" | "reading" | "done" | "failed";
-
-/** One reviewer of the swarm (s015), as `session.yaml` records it under `review.swarm`. */
-export interface SwarmRecord {
-    /** `provider/model` the reviewer runs with. */
-    model: string;
-    state: SwarmState;
-    /** Repo key of `repos` whose PR the reviewer reads. */
-    pr: string;
-    /** Why the reviewer is `failed` (s016): the start error, the last text, or the exit code. */
-    error?: string;
-}
-
-/** The review swarm of a session (s015): the daemon writes it, `SessionView.review` reads it. */
-export interface ReviewState {
-    /** By agent name, `review-<model-slug>`. */
-    swarm: Record<string, SwarmRecord>;
-    /** True while `artifacts/review-draft.json` exists (s016); the tracker reads it. */
-    draft?: boolean;
-    /** The posted review's URL (s016), null until `post`. */
-    posted_url?: string | null;
-    /**
-     * True after the operator's `cancel review` (dogfood #22), until the next start, draft,
-     * approve or post. Absent means false.
-     */
-    cancelled?: boolean;
-}
-
 /** The whole of `session.yaml`. */
 export interface Session {
     version: typeof SESSION_VERSION;
-    /** `review` for a review session (s015); absent means an ordinary session. */
-    kind?: SessionKind;
+    /**
+     * What an old file said the session was: `plan` (the plans library, removed on
+     * 2026-11-23) or `review` (review sessions, removed on 2026-11-30). The daemon reads a
+     * `plan` as a session and leaves a `review` out of its list. Never written.
+     */
+    kind?: unknown;
     /** Short id, for example `s17`. */
     id: string;
     /** URL-safe slug; the directory is `<id>-<slug>`. */
@@ -375,8 +339,8 @@ export interface Session {
      * nothing reads it.
      */
     diff?: unknown;
-    /** The review swarm (s015). Absent until the first `review`. */
-    review?: ReviewState;
+    /** The record of the review swarm, removed on 2026-11-30. Nothing reads it. */
+    review?: unknown;
     /** The Linear tickets of the session's pull requests (`linear.ts`). Absent before one. */
     linear?: SessionLinear;
     /**

@@ -1,10 +1,10 @@
-// Reads the sections of MISSION.md the pipeline commands need (`pr` builds a PR body from
-// Goal, Done when and the Log) and appends Log lines for them. Pure functions over the file text; the callers read and
-// write the file. The daemon's serialized mission writer (ext, `store/mission-*.ts`) owns
-// tool writes; these are the pipeline's own, made from inside a job. Since s014 the file
-// also carries ids and times on list items (`- [x] 3. text (owner, 14:02)`); `parse_item`,
-// `render_item` and `mission_view` read and write that form, and the older ones. Since
-// session-workspace (T3) a Plan line can start its text with an entry token (`[1.5] text`)
+// Reads the sections of MISSION.md the pipeline commands need (`pr` builds a PR body from Goal,
+// Done when and the Log) and appends Log lines for them. Pure functions over the file text; the
+// callers read and write the file. The daemon's serialized mission writer (ext,
+// `store/mission-*.ts`) owns tool writes; these are the pipeline's own, made from inside a job.
+// Since s014 the file also carries ids and times on list items (`- [x] 3. text (owner, 14:02)`);
+// `parse_item`, `render_item` and `mission_view` read and write that form, and the older ones.
+// Since session-workspace (T3) a Plan line can start its text with an entry token (`[1.5] text`)
 // that links the item to a design doc entry; the token rule is `@spinner/protocol`'s.
 import assert from "node:assert/strict";
 import type {

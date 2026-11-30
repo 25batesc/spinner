@@ -147,6 +147,37 @@ describe("list_sessions and read_session", () => {
     });
 });
 
+describe("the kinds of session that were removed", () => {
+    const rewrite = (dir: string, edit: (text: string) => string): void => {
+        const file = join(home.sessions, dir, "session.yaml");
+        writeFileSync(file, edit(readFileSync(file, "utf8")));
+    };
+
+    it("reads an old planning session as an ordinary session", () => {
+        const plan = create_session(home, { title: "Plan" });
+        rewrite(plan.dir, (text) => `kind: plan\n${text}`);
+        const read = read_session(home, plan.dir);
+        expect(read.ok && read.summary.session.kind).toBeUndefined();
+        expect(list_sessions(home).sessions.map((entry) => entry.dir)).toEqual([plan.dir]);
+    });
+
+    it("leaves an old review session out of the list, keeps its files, and numbers past it", () => {
+        const kept = create_session(home, { title: "Kept" });
+        const review = create_session(home, { title: "Review" });
+        rewrite(review.dir, (text) => `kind: review\n${text}`);
+        const listed = list_sessions(home);
+        expect(listed.sessions.map((entry) => entry.dir)).toEqual([kept.dir]);
+        // Not a session and not an error: the poller must not report it at every round.
+        expect(listed.errors).toEqual([]);
+        const read = read_session(home, review.dir);
+        expect(read.ok).toBe(false);
+        expect(!read.ok && read.error).toMatch(/review sessions were removed on 2026-11-30/);
+        expect(existsSync(join(home.sessions, review.dir, "session.yaml"))).toBe(true);
+        // Its id stays taken, so a new session cannot land on its directory.
+        expect(next_session_id(home)).toBe("s003");
+    });
+});
+
 describe("a focused write", () => {
     it("stores the change's fields into the file as it is now, and nothing else", () => {
         const created = create_session(home, { title: "Focus" });

@@ -93,7 +93,7 @@ describe("extension manifest", () => {
         expect(EXTENSION_ROLES).toEqual(["worker", "lead"]);
     });
 
-    it("gives the lead the mission, thread, review and comment tools, agent_add, adopt", () => {
+    it("gives the lead the mission, thread and comment tools, agent_add, adopt", () => {
         const lead_tools = EXTENSION_MANIFEST.tools
             .filter((tool) => tool.roles.includes("lead"))
             .map((tool) => tool.name);
@@ -119,8 +119,6 @@ describe("extension manifest", () => {
             "mission_done_when",
             "mission_plan",
             "adopt",
-            "review_briefing",
-            "review_draft",
             "comments_list",
             "comment_reply",
             "comment_suggest_resolve",

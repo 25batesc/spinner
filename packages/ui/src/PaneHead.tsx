@@ -13,9 +13,6 @@ import { ciMark, diffText, prChip, prTone, type Tone } from "./changes.ts";
 import { openChange } from "./ChangesRail.tsx";
 import { formatTokens, formatUsd } from "./costs.ts";
 import type { PaneName } from "./layout.ts";
-import {
-    ciPill, decisionPill, draftPill, reviewFacts, reviewStatePill, type Pill, type ReviewFacts,
-} from "./review.ts";
 import { needsHuman, stageOf } from "./state.ts";
 import {
     machineLine,
@@ -145,8 +142,8 @@ export function IconButton({ icon, label, onClick, active, className }: IconButt
 }
 
 export interface PaneHeadProps {
-    /** The pane, or a view that takes a pane's place (`reviews`, `settings` in the side panel). */
-    name: PaneName | "reviews" | "settings";
+    /** The pane, or a view that takes a pane's place (`settings` in the side panel). */
+    name: PaneName | "settings";
     /** The icon buttons at the right; none when the `?pane=` route renders the pane alone. */
     controls: IconButtonProps[] | undefined;
     /** An icon button at the left of the title, for example the side-panel toggle. */
@@ -195,11 +192,11 @@ export function PaneStrip({ name, popped, onRestore }: PaneStripProps) {
 }
 
 /**
- * A view of the left panel, one icon each in the activity bar: the sessions, the reviews of
- * the peers' PRs (s015), and settings at the bottom.
+ * A view of the left panel, one icon each in the activity bar: the sessions, the pull
+ * requests, the tickets, the projects, and settings at the bottom.
  */
 export interface PanelView {
-    id: "sessions" | "prs" | "tickets" | "projects" | "reviews" | "settings";
+    id: "sessions" | "prs" | "tickets" | "projects" | "settings";
     icon: IconName;
     label: string;
     /** Drawn at the bottom of the bar, apart from the views above. */
@@ -211,7 +208,6 @@ export const PANEL_VIEWS: readonly PanelView[] = [
     { id: "prs", icon: "merge", label: "Pull requests" },
     { id: "tickets", icon: "ticket", label: "Linear tickets" },
     { id: "projects", icon: "projects", label: "Projects" },
-    { id: "reviews", icon: "pull-request", label: "Reviews" },
     { id: "settings", icon: "gear", label: "Settings", bottom: true },
 ];
 
@@ -221,8 +217,8 @@ export interface ActivityBarProps {
     /** True when the left panel lives in its own window; its icon then docks it back. */
     popped: boolean;
     onPick: (view: PanelView["id"]) => void;
-    /** The needs-you count of each list view: a badge on its icon when not zero, always. */
-    needs: Record<"sessions" | "reviews", number>;
+    /** The needs-you count of the sessions view: a badge on its icon when not zero. */
+    needs: Record<"sessions", number>;
 }
 
 /**
@@ -254,7 +250,7 @@ export function ActivityBar(props: ActivityBarProps) {
                 if (view.bottom === true) {
                     return button;
                 }
-                const count = view.id === "sessions" || view.id === "reviews" ? needs[view.id] : 0;
+                const count = view.id === "sessions" ? needs.sessions : 0;
                 return (
                     <span key={view.id} className="bar-item">
                         {button}
@@ -310,15 +306,6 @@ export function ContextFigure({ view }: { view: SessionView }) {
             title={`${agentLabel(fullest.name)}: ${contextTitle(fullest.context)}`}
         >
             {agentLabel(fullest.name)} {contextLabel(fullest.context)}
-        </span>
-    );
-}
-
-/** A state pill of a review (s015): the CI state, the review decision. */
-export function StatePill({ pill, className }: { pill: Pill; className: string }) {
-    return (
-        <span className={`pill ${pill.tone} ${className}`.trim()} title={pill.title}>
-            {pill.text}
         </span>
     );
 }
@@ -484,48 +471,6 @@ function MachineLine({ usage }: { usage: UsageSample | null }) {
     );
 }
 
-/**
- * The review state pill and the draft's count or `approve` (s018), the same on the card,
- * the PR header and the context bar. `reviewing` carries a working dot.
- */
-export function ReviewStatePills({ facts }: { facts: ReviewFacts }) {
-    // After `cancel review` an idle review reads `cancelled` (r4.10, panels' review.ts).
-    const state = reviewStatePill(facts.state, facts.cancelled);
-    const draft = draftPill(facts);
-    return (
-        <>
-            {state !== null && (
-                <span
-                    className={`pill ${state.tone} rv-state rv-state-${facts.state}`}
-                    title={state.title}
-                    data-state={facts.state}
-                >
-                    {facts.state === "reviewing" && <span className="dot rv-state-dot" />}
-                    {state.text}
-                </span>
-            )}
-            {draft !== null && <StatePill pill={draft} className="rv-draft-pill" />}
-        </>
-    );
-}
-
-/** The pills of a review card and PR header: CI, the decision, the threads, the state, the cost. */
-export function ReviewPills({ facts }: { facts: ReviewFacts }) {
-    return (
-        <span className="badges rv-pills">
-            <StatePill pill={ciPill(facts.checks, facts.failing)} className="rv-ci" />
-            <StatePill pill={decisionPill(facts.decision)} className="rv-decision" />
-            <span className="pill rv-threads" title={`${facts.threads} review threads`}>
-                ⑂ {facts.threads}
-            </span>
-            <ReviewStatePills facts={facts} />
-            {facts.usd !== null && (
-                <span className="muted usage-cost rv-cost">{formatUsd(facts.usd)}</span>
-            )}
-        </span>
-    );
-}
-
 export function ContextBar(props: ContextBarProps) {
     const { view, usage, toolbar } = props;
     if (view === undefined) {
@@ -536,35 +481,7 @@ export function ContextBar(props: ContextBarProps) {
             </div>
         );
     }
-    const review = reviewFacts(view);
     const needs = needsHuman(view);
-    if (review !== null) {
-        // A review: the PR's facts in place of the stage and the stack; `review` as the toolbar.
-        // `needs_human` is the lead's draft waiting for `post` or `drop` (s016).
-        return (
-            <div className="context-bar rv-context" aria-label="Review">
-                <span className="context-title" title={review.title}>
-                    {review.title}
-                </span>
-                <span className="badge">review</span>
-                <code className="muted rv-branches">{review.branch} → {review.base}</code>
-                <StatePill pill={ciPill(review.checks, review.failing)} className="rv-ci" />
-                <StatePill pill={decisionPill(review.decision)} className="rv-decision" />
-                <span className="pill rv-threads" title={`${review.threads} review threads`}>
-                    ⑂ {review.threads}
-                </span>
-                <ReviewStatePills facts={review} />
-                <CostFigure cost={view.cost} />
-                <MachineLine usage={usage} />
-                {needs !== null && (
-                    <span className="needs-human pill pill-warn context-needs" title={needs}>
-                        {needs}
-                    </span>
-                )}
-                {toolbar}
-            </div>
-        );
-    }
     const stack = stackUsageOf(view, usage);
     return (
         <div className="context-bar" aria-label="Session">

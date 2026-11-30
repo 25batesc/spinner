@@ -8,7 +8,6 @@ import type {
     Job,
     MachineUsage,
     MissionView,
-    ReviewFields,
     SessionUsage,
     SessionView,
 } from "./api.js";
@@ -250,16 +249,6 @@ export interface CostsEvent {
 }
 
 /**
- * The review facts of a session changed (s015): a reviewer was queued, started, posted or
- * failed, or the poller moved the PR's checks, decision or thread count. The whole
- * `ReviewFields` follows, as `session.updated` carries the view.
- */
-export interface ReviewUpdatedEvent extends EventBase {
-    type: "review.updated";
-    data: ReviewFields;
-}
-
-/**
  * A preview comment (s054) was created, answered, suggested for resolution or resolved. The
  * UI reloads `GET /sessions/:dir/comments`; the event carries what the feed line needs.
  */
@@ -319,7 +308,6 @@ export type SpinnerEvent =
     | UsageEvent
     | SettingsEvent
     | CostsEvent
-    | ReviewUpdatedEvent
     | CommentUpdatedEvent
     | NotifyEvent;
 
@@ -351,7 +339,6 @@ export const EVENT_TYPES: readonly SpinnerEventType[] = [
     "usage",
     "settings",
     "costs",
-    "review.updated",
     "comment.updated",
     "notify",
 ];

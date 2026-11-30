@@ -18,12 +18,10 @@ import type {
     PrThreads,
     QueueState,
     ReviewDecision,
-    SessionKind,
     SessionSummary,
     Stage,
     StackLastJob,
     StackStateName,
-    SwarmState,
     ThinkingLevel,
 } from "./session.js";
 import type { GoldfishView } from "./egm.js";
@@ -97,14 +95,6 @@ export const ROUTES = {
     "GET /sessions/:dir/mission/view": "MissionViewResponse",
     /** Adopt PRs opened outside Spinner. Body: AdoptRequest. The job creates the session. */
     "POST /sessions/adopt": "JobResponse",
-    /**
-     * Reviews (s015): one session of `kind: review` per PR reference in `text`, any repository
-     * the operator's `gh` can read. Body: ReviewsRequest. The job clones or fetches each
-     * repository under `<home>/reviews/` and checks the PR head out detached under the
-     * session, then (s016) starts the agent `lead` with the review lead's brief and the
-     * swarm. 409 when no reference resolves.
-     */
-    "POST /reviews": "JobResponse",
     /** Attach a project to an adopted session: worktrees on the PR branches. Body: AttachRequest */
     "POST /sessions/:dir/attach": "JobResponse",
     /** Bring the stack up. Body: UpRequest (optional). */
@@ -115,46 +105,6 @@ export const ROUTES = {
     "POST /sessions/:dir/close": "JobResponse",
     /** Push every changed repo and open one PR per repo as the operator. Body: PrRequest. */
     "POST /sessions/:dir/pr": "JobResponse",
-    /**
-     * Start the review swarm (s015) on each open PR, or the one `pr` names: one agent per
-     * model in `settings.review.models`, each with the review brief, bounded by the
-     * running-agents cap. Body: ReviewRequest. 409 without an open PR, while a reviewer of
-     * the PR still reads, or when the PR's repo has no worktree.
-     */
-    "POST /sessions/:dir/review": "JobResponse",
-    /** The lead's briefing (s016), `text/markdown`. 404 before `artifacts/briefing.md` exists. */
-    "GET /sessions/:dir/review/briefing": "text/markdown",
-    /** The lead's `review_briefing` tool (s016) writes `artifacts/briefing.md`. Body: markdown. */
-    "PUT /sessions/:dir/review/briefing": "OkResponse",
-    /**
-     * The lead's `review_draft` tool and the operator's edits (s016): validates the draft (the
-     * event, one severity label first in each comment, each `path:line` on the right side of
-     * the PR diff) and writes `artifacts/review-draft.json`; `needs_human` asks to post or
-     * drop. Body: ReviewDraft. 400 with every fault listed; nothing is written then.
-     */
-    "PUT /sessions/:dir/review/draft": "ReviewDraftResponse",
-    /** Drop the draft (s016). 404 without one. */
-    "DELETE /sessions/:dir/review/draft": "OkResponse",
-    /**
-     * Post the draft as one PR review at the head SHA through the operator's `gh` (s016).
-     * `APPROVE` GitHub refuses for the author's own PR is reposted as `COMMENT`. 409 without
-     * a draft; 502 when GitHub refuses. The URL lands in `session.yaml` and the Log.
-     */
-    "POST /sessions/:dir/review/post": "ReviewPostResponse",
-    /**
-     * The operator's one-click approve (dogfood #22): one APPROVE review with the body "LGTM"
-     * on the session's PR at its head, through the operator's `gh`, no swarm and no draft.
-     * GitHub's refusal of APPROVE on the author's own PR reposts it as COMMENT, as `post`
-     * does. 409 without a PR; 502 when GitHub refuses. One Log line names the URL.
-     */
-    "POST /sessions/:dir/review/approve": "ReviewPostResponse",
-    /**
-     * The operator's `cancel review` (dogfood #22): drops the queued reviewers, stops the
-     * running ones, stops the lead of a review session (an ordinary session's lead stays),
-     * moves the verdict files under `artifacts/reviews-cancelled/<stamp>/`, and sets
-     * `review.cancelled`. 409 when the session has no review. One Log line.
-     */
-    "POST /sessions/:dir/review/cancel": "ReviewCancelResponse",
     /** The review threads of every PR, from the last render. 404 without a session. */
     "GET /sessions/:dir/threads": "ThreadsResponse",
     /** Re-render `threads/` from GitHub now and return it. */
@@ -615,11 +565,6 @@ export interface BoardView extends StageResult {
  */
 export interface SessionView {
     summary: SessionSummary;
-    /**
-     * `review` for a review session (s015), `session` otherwise. The daemon always sets it;
-     * optional so a fixture written before s015 still type-checks.
-     */
-    kind?: SessionKind;
     /** Null when the session has no PR yet; the stage is then in `summary.session.stage`. */
     board: BoardView | null;
     stack: StackView;
@@ -630,11 +575,6 @@ export interface SessionView {
      * sets it; optional so a fixture written before s013 still type-checks.
      */
     cost?: SessionCost;
-    /**
-     * The review facts (s015): set for a review session, and for an ordinary session once
-     * its swarm ran. Absent otherwise.
-     */
-    review?: ReviewFields;
     /**
      * The subagents the lead started with pi-subagents (the Goldfish of an EGM skill, or any
      * other), newest run first. The daemon always sets it; optional for older fixtures.
@@ -711,95 +651,7 @@ export interface ChangeView {
     ended: string | null;
 }
 
-/** One reviewer of the swarm, as the chips show it: an agent of the session. */
-export interface SwarmMember {
-    /** The agent name, `review-<model-slug>`. */
-    name: string;
-    model: string;
-    state: SwarmState;
-    /** What the reviewer spent, from `SessionView.cost.agents[name]`. */
-    usd: number;
-    /** Repo key of the PR the reviewer reads. */
-    pr: string;
-    /**
-     * Why a `failed` reviewer failed (s016), truncated; null in the other states. The daemon
-     * always sets it; optional so a fixture written before s016 still type-checks.
-     */
-    error?: string | null;
-}
-
-/**
- * Where a review stands (s016): `drafted` while a draft exists; else `reviewing` while a
- * reviewer is `queued` or `reading` or the lead runs a turn; else `posted` once a review
- * went up; else `idle`.
- */
-export type ReviewProgress = "idle" | "reviewing" | "drafted" | "posted";
-
-/** The review fields of a `SessionView` (s015, s016); the `review.updated` payload. */
-export interface ReviewFields {
-    /** The PR's checks, rolled up, and the names of the failing ones. */
-    checks: CheckState;
-    failing: string[];
-    review_decision: ReviewDecision;
-    /** The PR's review threads, open and resolved. */
-    threads: number;
-    swarm: SwarmMember[];
-    /** True once `artifacts/briefing.md` exists (s016). */
-    briefing: boolean;
-    /** The lead's draft (s016); null before it is written and after `drop` or `post`. */
-    draft: ReviewDraft | null;
-    /** The posted review's URL (s016), null until `post`. */
-    posted_url: string | null;
-    /** The daemon always sets the next three; optional so an older fixture type-checks. */
-    state?: ReviewProgress;
-    /** Line comments in the draft; 0 without one. */
-    comment_count?: number;
-    /** The draft's event (`APPROVE` when the lead found nothing); null without a draft. */
-    event?: ReviewEvent | null;
-    /**
-     * True after the operator cancelled the review (dogfood #22) and `state` is `idle`; the
-     * card says `cancelled` until the next action. Optional, as `state`.
-     */
-    cancelled?: boolean;
-}
-
-/** `POST /sessions/:dir/review/cancel`. */
-export interface ReviewCancelResponse {
-    ok: true;
-    /** The reviewers and the lead that were stopped or taken off the queue. */
-    stopped: string[];
-    /** The verdict files moved, relative to the session directory. */
-    archived: string[];
-}
-
-/** The review events of a PR review, as GitHub names them (s016). */
-export type ReviewEvent = "APPROVE" | "COMMENT";
-
-export const REVIEW_EVENTS: readonly ReviewEvent[] = ["APPROVE", "COMMENT"];
-
-/** One line comment of the draft: the file, the line on the right side of the diff, the body. */
-export interface ReviewDraftComment {
-    path: string;
-    line: number;
-    /** Starts with one of `REVIEW_SEVERITY_LABELS`. */
-    body: string;
-}
-
-/** The lead's draft, `artifacts/review-draft.json` (s016): the operator edits it, then posts. */
-export interface ReviewDraft {
-    event: ReviewEvent;
-    /** The summary only; the line comments are not repeated here. */
-    body: string;
-    comments: ReviewDraftComment[];
-}
-
-/** The labels a line comment starts with, as the `pr-review` skill names them. */
-export const REVIEW_SEVERITY_LABELS = ["BLOCKING:", "BUG:", "NIT:", "SUPER NIT:"] as const;
-
-/** `needs_human` while a draft waits (s016); it wins over the pipeline's own text. */
-export const REVIEW_DRAFT_NEEDS_HUMAN = "post or drop the review draft";
-
-/** The agent that leads a session (s014) and reconciles its review (s016). */
+/** The agent that leads a session (s014). */
 export const LEAD_NAME = "lead";
 
 /**
@@ -809,27 +661,9 @@ export const LEAD_NAME = "lead";
  */
 export const ASSISTANT_NAME = "Remy";
 
-/** Body of `PUT /sessions/:dir/review/briefing`. */
-export interface ReviewBriefingRequest {
-    markdown: string;
-}
-
-/** `PUT .../review/briefing` and `DELETE .../review/draft` answer this. */
+/** The answer of a route that has nothing else to say. */
 export interface OkResponse {
     ok: true;
-}
-
-export interface ReviewDraftResponse {
-    draft: ReviewDraft;
-}
-
-export interface ReviewPostResponse {
-    /** The posted review's `html_url`. */
-    url: string;
-    /** The event GitHub took. */
-    event: ReviewEvent;
-    /** True when `APPROVE` was refused for the author's own PR and `COMMENT` was posted. */
-    fell_back: boolean;
 }
 
 export interface SessionsResponse {
@@ -855,8 +689,6 @@ export type JobAction =
     | "down"
     | "close"
     | "pr"
-    | "review"
-    | "reviews"
     | "post"
     | "land"
     | "change"
@@ -870,8 +702,6 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "down",
     "close",
     "pr",
-    "review",
-    "reviews",
     "post",
     "land",
     "change",
@@ -1017,48 +847,6 @@ export interface PrRequest {
      */
     body?: string;
 }
-
-/** `POST /sessions/:dir/review`: the review swarm on the open PRs (s015). */
-export interface ReviewRequest {
-    /** Repo key of one PR. Every open PR when absent. */
-    pr?: string;
-}
-
-/** `POST /reviews`: PR references in any form `POST /sessions/extract` takes. */
-export interface ReviewsRequest {
-    text: string;
-}
-
-/** `settings.review` when absent: the models of the swarm and how many of them run. */
-export const REVIEW_MODELS_DEFAULT: readonly string[] = [
-    "x-ai/grok-4.6",
-    "anthropic/claude-opus-5-5",
-    "openai/gpt-6-luna",
-];
-export const REVIEW_N_DEFAULT = 3;
-
-/** The agent name of a reviewer: `review-` and the model id as a name. */
-export const REVIEW_AGENT_PREFIX = "review-";
-
-/** `x-ai/grok-4.6` becomes `x-ai-grok-4-6`: lower case, one dash per run of other characters. */
-export function model_slug(model: string): string {
-    return model
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "-")
-        .replace(/^-+|-+$/g, "");
-}
-
-/**
- * The first line of a reviewer's verdict block (s016, the `reviewer` role's contract); the
- * daemon saves the settled turn's last assistant text that carries it as the verdict file.
- */
-export const REVIEW_VERDICT_PREFIX = "VERDICT:";
-
-/** Where the verdict files go, under the session directory: `<model-slug>.md` in it. */
-export const REVIEW_VERDICTS_DIR = "artifacts/reviews";
-export const REVIEW_BRIEFING_FILE = "artifacts/briefing.md";
-export const REVIEW_DRAFT_FILE = "artifacts/review-draft.json";
-export const REVIEW_POSTED_FILE = "artifacts/review-posted.json";
 
 export interface ThreadsResponse {
     threads: ThreadsView;

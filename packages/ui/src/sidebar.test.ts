@@ -7,7 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { initialReviews, initialSessions } from "../fixture/data.ts";
+import { initialSessions } from "../fixture/data.ts";
 import { Sidebar, type ViewFacts } from "./Sidebar.tsx";
 import { needsHuman } from "./state.ts";
 import {
@@ -39,8 +39,8 @@ function memory(initial: Record<string, string> = {}): SidebarStorage & { store:
 
 describe("pickView", () => {
     it("opens one view at a time", () => {
-        expect(pickView(DEFAULT_SIDEBAR, "reviews", true)).toEqual({ view: "reviews" });
-        expect(pickView({ view: "reviews" }, "settings", true)).toEqual({ view: "settings" });
+        expect(pickView(DEFAULT_SIDEBAR, "prs", true)).toEqual({ view: "prs" });
+        expect(pickView({ view: "prs" }, "settings", true)).toEqual({ view: "settings" });
         expect(pickView({ view: null }, "sessions", false)).toEqual({ view: "sessions" });
     });
 
@@ -71,7 +71,6 @@ describe("needsCount", () => {
         const pairs = (views: ReturnType<typeof initialSessions>) =>
             views.map((view) => [view.summary.dir, view] as [string, typeof view]);
         expect(needsCount(pairs(initialSessions()))).toBe(1);
-        expect(needsCount(pairs(initialReviews()))).toBe(2);
         expect(needsCount([])).toBe(0);
     });
 
@@ -142,10 +141,10 @@ describe("Sidebar title row", () => {
 describe("loadSidebar and saveSidebar", () => {
     it("round-trips the record, a collapsed panel included", () => {
         const storage = memory();
-        saveSidebar(storage, { view: "reviews" });
+        saveSidebar(storage, { view: "prs" });
         expect(Object.keys(storage.store)).toEqual([SIDEBAR_KEY]);
         expect(SIDEBAR_KEY).toBe("spinner.sidebar.v2");
-        expect(loadSidebar(storage)).toEqual({ view: "reviews" });
+        expect(loadSidebar(storage)).toEqual({ view: "prs" });
         saveSidebar(storage, { view: null });
         expect(loadSidebar(storage)).toEqual({ view: null });
     });

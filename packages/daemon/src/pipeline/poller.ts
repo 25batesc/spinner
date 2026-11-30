@@ -249,8 +249,7 @@ export function config_for(
     log: (line: string) => void,
 ): PipelineConfig {
     const loaded = load_pipeline_config(session.project, home, cwd);
-    // A review session (s015) has no project by design; the defaults are not news.
-    if (loaded.path === null && session.kind !== "review") {
+    if (loaded.path === null) {
         log(`${session.id}: no spinner.yaml for project "${session.project ?? ""}"; defaults`);
     }
     return loaded.config;
@@ -338,7 +337,7 @@ async function run_autopilot(
     options: PollOptions,
 ): Promise<AutopilotPending | null> {
     const autopilot = options.autopilot;
-    if (autopilot === undefined || !autopilot.enabled() || session.kind === "review") {
+    if (autopilot === undefined || !autopilot.enabled()) {
         return null;
     }
     // A group on hold is work nobody wants done now: the lead hears nothing about its pull
@@ -431,7 +430,7 @@ export function transition_message(session: Session, transition: Transition): st
 
 export interface Poller {
     stop(): void;
-    /** One round now, after the running one when there is one; for the `review` job. */
+    /** One round now, after the running one when there is one; for `POST /poll`. */
     round(): Promise<PollReport>;
 }
 

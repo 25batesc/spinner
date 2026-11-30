@@ -321,20 +321,16 @@ export class PipelineFixture {
         dir: string, rest: string, body: Record<string, unknown>, response: ServerResponse,
         accepted: (job: Job) => true,
     ): boolean {
-        const pipeline = /^(pr|review|post|land)$/.exec(rest);
+        const pipeline = /^(pr|post|land)$/.exec(rest);
         if (pipeline === null) {
             return false;
         }
         const action = pipeline[1] as
-            "pr" | "review" | "post" | "land";
+            "pr" | "post" | "land";
         if (action === "post" && body["confirm"] !== true) {
             return sendJson(response, { error: `${action} needs confirm: true` }, 400);
         }
-        if (action === "review") {
-            // The swarm answered before this (`server.ts`); here only the 409 without a PR.
-            return sendJson(response, { error: "no open PR to review" }, 409);
-        }
-        const lines: Record<Exclude<typeof action, "review">, string[]> = {
+        const lines: Record<typeof action, string[]> = {
             pr: ["pushing web", "opened web#412"],
             post: ["posting through the fixture"],
             land: ["enqueued web#412"],

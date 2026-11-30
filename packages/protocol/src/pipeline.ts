@@ -103,11 +103,6 @@ export interface PipelineFacts {
      * `needs_human` when nothing in the pipeline needs the operator.
      */
     comments_waiting?: CommentWaiting[];
-    /**
-     * True while the review lead's draft waits in `artifacts/review-draft.json` (s016). It
-     * wins over the pipeline's own `needs_human`: the operator posts or drops it first.
-     */
-    review_draft?: boolean;
 }
 
 /** The single next action for the operator, or null when nothing waits on them. */

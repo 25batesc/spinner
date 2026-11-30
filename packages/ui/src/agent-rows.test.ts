@@ -77,7 +77,6 @@ describe("agentRows", () => {
                 "lead working", "engine working", "ui idle",
                 "| docs stopped", "| api done", "| ops failed",
             ],
-            reviewers: ["| review-openai-gpt-6-luna done"],
             // The oldest run first, so a new run lands at the end.
             goldfish: [
                 "critic working", "design working", "readiness queued",
@@ -93,7 +92,7 @@ describe("agentRows", () => {
         expect(rowOf(groups, "agent:docs")?.state).toBe("stopped");
         expect(rowOf(groups, "agent:nobody")).toBeNull();
         expect(rowOf(groups, null)).toBeNull();
-        expect(rowCount(groups)).toBe(13);
+        expect(rowCount(groups)).toBe(12);
     });
 
     it("keeps a row in place when its agent changes state", () => {
@@ -144,7 +143,6 @@ describe("agentRows", () => {
             docs: ["resume"],
             api: ["resume"],
             ops: ["resume"],
-            "review-openai-gpt-6-luna": [],
             zoom_out: [],
         });
     });
@@ -155,30 +153,10 @@ describe("agentRows", () => {
             label: "30 %", tone: "plain", title: "30 % of 1M context (300k tokens)",
         });
         expect(lead?.usd).toBeGreaterThan(0);
-        const fish = agentRows(seeded(), {}, [])[2]?.rows.find((row) => row.name === "critic");
+        const fish = agentRows(seeded(), {}, [])[1]?.rows.find((row) => row.name === "critic");
         expect(fish).toMatchObject({
             key: "fish:e5f6a7b8/0", roleLabel: "subagent", model: "opus-5-5",
             context: null, usd: 0.45, doing: "—",
-        });
-    });
-
-    it("lists a queued reviewer from the swarm before it is in session.yaml", () => {
-        const base = withoutFish(withAgents(seeded(), { lead: spec() }, ["lead"]));
-        const view: SessionView = {
-            ...base,
-            review: {
-                checks: "green", failing: [], review_decision: "none", threads: 0,
-                briefing: false, draft: null, posted_url: null, state: "reviewing",
-                comment_count: 0, event: null,
-                swarm: [
-                    { name: "review-a", model: "x/a", state: "queued", usd: 0, pr: "web" },
-                    { name: "review-b", model: "x/b", state: "failed", usd: 0.1, pr: "web" },
-                ],
-            },
-        };
-        expect(shape(agentRows(view, {}, []))).toEqual({
-            session: ["lead idle"],
-            reviewers: ["review-a queued", "| review-b failed"],
         });
     });
 

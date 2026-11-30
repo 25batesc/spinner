@@ -9,7 +9,7 @@
 // an agent's next prompt (an inbox message or a mission-change notice for an idle agent,
 // docs/SESSION_PROTOCOL.md "Messages"), which `prompt` prepends. `first_turn` is the go
 // signal `POST /sessions/:dir/agents` sends a new agent (dogfood row 37): the other spawn
-// paths (the lead's paste, the swarm) prompt on their own.
+// paths (the lead's paste) prompt on their own.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -125,7 +125,7 @@ export class AgentManager {
         return this.hosted.size;
     }
 
-    /** True when `add` would refuse: the cap is reached (s015, the swarm queues behind it). */
+    /** True when `add` would refuse: the cap is reached. */
     get at_cap(): boolean {
         return this.hosted.size >= this.running_max;
     }
@@ -209,8 +209,8 @@ export class AgentManager {
     }
 
     /**
-     * A one-line notice from the daemon to one agent (the track change, dogfood #44; the
-     * swarm's verdict notice): it starts a turn or enters the running one. A stopped agent, or
+     * A one-line notice from the daemon to one agent: it starts a turn or enters the running
+     * one. A stopped agent, or
      * a failed delivery, queues the text for its next prompt. Answers the disposition, or
      * `queued`.
      */
@@ -356,7 +356,7 @@ export class AgentManager {
         const unsubscribe = handle.on_event((event) => {
             const ts = this.now().toISOString();
             // The chat gets the numbered, bounded form; an event it does not fold stays
-            // whole and unnumbered, for the daemon's own listeners (the review swarm).
+            // whole and unnumbered, for the daemon's own listeners.
             const chat = log.append(event);
             this.bus.publish({
                 type: "agent.event",
@@ -428,8 +428,7 @@ export class AgentManager {
 
     /**
      * Stops the agent's process. The transcript stays; `add` resumes it. The exit is recorded
-     * as the operator's, for the stop route and a review cancel. The swarm's stop of a done
-     * reviewer is recorded the same way; the reviewer's row reads its swarm state instead.
+     * as the operator's, for the stop route.
      */
     async stop(
         dir: string,
@@ -477,8 +476,7 @@ export class AgentManager {
      * the previous daemon. Its pipes died with that daemon, so the pi behind it is stopped
      * when its identity (pid and start time) is still live, then the agent is resumed on the
      * same transcript, whatever harness the record names. Returns the names resumed, as
-     * `dir/name`. A reviewer whose swarm record is `done` or `failed` is marked `exited`: its
-     * work is over (dogfood #59c).
+     * `dir/name`.
      */
     async adopt_all(): Promise<string[]> {
         const resumed: string[] = [];
@@ -488,12 +486,6 @@ export class AgentManager {
                     continue;
                 }
                 await this.stop_leftover(name, spec);
-                const swarm_state = summary.session.review?.swarm[name]?.state;
-                const finished = swarm_state === "done" || swarm_state === "failed";
-                if (finished) {
-                    this.record(summary.dir, name, { process: "exited" }, true);
-                    continue;
-                }
                 try {
                     const request: AddAgentRequest = { name };
                     if (spec.repo !== undefined) {

@@ -2,8 +2,7 @@
 // pi's `docs/session-format.md`; `SessionMessageEntry` is `{ type: "message", message }`),
 // as the `message_end` events the UI folds. The newest file is the transcript
 // `--session-id <name>` resumes. `agent_history_tail` seeds the chat's transcript log when an
-// agent's pi starts; `agent_history` is the whole file, for `GET …/agents/:name/events` and
-// the review swarm.
+// agent's pi starts; `agent_history` is the whole file, for `GET …/agents/:name/events`.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";

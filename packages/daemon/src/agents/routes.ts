@@ -285,10 +285,6 @@ function tracks_pr(summary: SessionSummary): boolean {
  * gained a repo or a service).
  */
 export function attach_blocker(summary: SessionSummary, project: string): string | null {
-    const kind = summary.session.kind ?? "session";
-    if (kind === "review") {
-        return "a review session has no project";
-    }
     const current = summary.session.project;
     if (current !== undefined && current !== project) {
         return `${summary.dir} has the project ${current}; a session keeps its project`;

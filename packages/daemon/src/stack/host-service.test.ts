@@ -144,8 +144,14 @@ describe("Spinner's env inside the wrapper", () => {
             port: 23457,
             env: { DATABASE_URL: "postgres://x/spinner_s17", QUOTED: "it's a b" },
         });
-        await new Promise((resolve) => setTimeout(resolve, 300));
-        const log = readFileSync(join(session_dir, record.log), "utf8");
+        // The shell writes the line when the machine lets it: under a full parallel run a
+        // fixed 300 ms was too short. Poll, bounded at 5 s.
+        const file = join(session_dir, record.log);
+        let log = "";
+        for (let i = 0; i < 50 && !log.includes("db="); i += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            log = existsSync(file) ? readFileSync(file, "utf8") : "";
+        }
         expect(log).toContain("db=postgres://x/spinner_s17 port=23457 quote=it's a b");
         await stop_host_process(record);
     });

@@ -7,7 +7,6 @@ import { opensOnChanges } from "./changes.ts";
 import { ChangesRail, useOpenChange } from "./ChangesRail.tsx";
 import { JobNotice, type JobNoticeProps } from "./JobNotice.tsx";
 import { lacksProject, NoProject } from "./NoProject.tsx";
-import { isReview } from "./review.ts";
 import type { IconButtonProps } from "./PaneHead.tsx";
 import { Preview, type PopOutRequest } from "./Preview.tsx";
 import {
@@ -64,7 +63,7 @@ const VIEW_LABELS: Record<(typeof VIEWS)[number], string> = {
 /** The view tabs a session has. */
 function viewTabs(view: SessionView | undefined): { id: string; label: string }[] {
     const has = {
-        changes: view !== undefined && !isReview(view) && view.changes !== undefined,
+        changes: view?.changes !== undefined,
         previews: true,
     };
     return VIEWS.filter((id) => has[id]).map((id) => ({ id, label: VIEW_LABELS[id] }));

@@ -40,7 +40,6 @@ import type {
     SessionResponse,
     SessionsResponse,
     SessionSummary,
-    Settings,
     SettingsResponse,
     StackLogsResponse,
     StackSpec,
@@ -56,7 +55,6 @@ import {
     EVENTS_PATH,
     LEAD_NAME,
     TRANSCRIPT_EVENTS_MAX,
-    SETTINGS_DEFAULT,
     STACK_LOGS_LINES_DEFAULT,
     STACK_LOGS_LINES_MAX,
     USAGE_INTERVAL_MS,
@@ -71,7 +69,6 @@ import { mount_comment_routes } from "./agents/routes-comments.js";
 import { agent_history, agent_history_tail } from "./agents/history.js";
 import { TranscriptLog } from "./agents/transcript-log.js";
 import { AgentManager, FIRST_TURN } from "./agents/manager.js";
-import { ReviewSwarm } from "./agents/swarm.js";
 import { mount_agent_routes } from "./agents/routes.js";
 import { ModelCatalog, fetch_models } from "./agents/models.js";
 import { PiRefusal, resolve_pi_binary } from "./agents/pi-rpc.js";
@@ -86,7 +83,6 @@ import { mount_egm_routes } from "./egm/routes.js";
 import { gh_runner, type GhRunner } from "./pipeline/github.js";
 import { git_runner, type GithubWriter, type GitRunner } from "./pipeline/github-write.js";
 import { event_notifier, macos_notifier, type Notifier } from "./pipeline/notify.js";
-import { extract_refs } from "./pipeline/extract.js";
 import { new_found_state } from "./pipeline/found-prs.js";
 import type { LinearApi } from "./pipeline/linear.js";
 import {
@@ -97,9 +93,6 @@ import {
     type PollOptions,
 } from "./pipeline/poller.js";
 import { start_syncer, SYNC_SECONDS_DEFAULT, type Syncer } from "./pipeline/sync.js";
-import { mount_review_routes } from "./pipeline/review-routes.js";
-import { start_review_lead } from "./agents/review-lead.js";
-import { create_reviews, type CreateReviewsInput } from "./pipeline/reviews.js";
 import { mount_pipeline_routes } from "./pipeline/routes.js";
 import { watch_stack_jobs } from "./stack/job-record.js";
 import { service_log_lines, StackLogsError } from "./stack/logs.js";
@@ -127,7 +120,6 @@ import {
     parse_agent_thinking,
     parse_extract,
     parse_new_session,
-    parse_reviews,
     parse_session_adopt,
     parse_up,
 } from "./requests.js";
@@ -191,12 +183,8 @@ export interface DaemonOptions {
     default_model?: string;
     /** What `GET /health` reports as the build; `main.ts` reads it from the checkout. */
     build?: BuildInfo;
-    /** `POST /reviews`: where a repository is cloned from; GitHub when absent. Tests: a path. */
-    clone_url?: CreateReviewsInput["clone_url"];
-    /** The cap on hosted agents (s015, the swarm queues behind it); tests lower it. */
+    /** The cap on hosted agents; tests lower it. */
     agents_running_max?: number;
-    /** The review skill when `settings.review.skill` names none; the operator's when absent. */
-    review_skill_default?: string;
     /** The file manager and the Downloads folder of the Files view; tests pass their own. */
     files?: FileHooks;
     /** Linear, for the tickets of the pull requests; `main.ts` builds it from the key. */
@@ -243,13 +231,7 @@ export interface AppDeps {
     /** ext: the mission writer and the deliverer; the agent routes mount when both are set. */
     writer?: MissionWriter;
     deliverer?: Deliverer;
-    /** The operator's settings, for the `review` step. */
-    settings?: () => Settings;
-    /** The review swarm (s015); `review` answers 503 without it. */
-    swarm?: ReviewSwarm;
-    /** `POST /reviews`: where a repository is cloned from; GitHub when absent. Tests: a path. */
-    clone_url?: CreateReviewsInput["clone_url"];
-    /** One GitHub poll round, after a posted review (s016); absent in a route test. */
+    /** One GitHub poll round now, for `POST /poll`; absent in a route test. */
     poll?: () => Promise<void>;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
@@ -435,38 +417,6 @@ export function create_app(deps: AppDeps): Hono {
         return start_job(c, deps, "adopt", null, async (log, set_session) => {
             const summary = await actions.adopt(deps.ctx, request, log);
             set_session(summary.dir);
-        });
-    });
-
-    app.post("/reviews", async (c) => {
-        const request = parse_reviews(await json_body(c));
-        if (typeof request === "string") {
-            return c.json(error_body(request), 400);
-        }
-        // The cheap half of the extractor runs here, so a paste without a PR is a 409 at
-        // once; the job does the GitHub lookups, the clone and the worktree.
-        if (extract_refs(request.text, []).refs.every((ref) => ref.owner === null)) {
-            return c.json(error_body("no PR reference in the text"), 409);
-        }
-        return start_job(c, deps, "reviews", null, async (log, set_session) => {
-            const result = await create_reviews(deps.home, {
-                text: request.text,
-                gh: deps.ctx.gh,
-                log,
-                ...(deps.clone_url === undefined ? {} : { clone_url: deps.clone_url }),
-            });
-            const first = result.sessions[0];
-            assert.ok(first !== undefined, "create_reviews returns at least one session");
-            set_session(first.dir);
-            for (const summary of result.sessions) {
-                await deps.refresh(summary.dir);
-                // s016: the lead and the swarm start on the paste; the paste is the request.
-                if (deps.swarm !== undefined) {
-                    const lead_deps = { agents: deps.agents, swarm: deps.swarm };
-                    await start_review_lead(lead_deps, summary, log);
-                    await deps.refresh(summary.dir);
-                }
-            }
         });
     });
 
@@ -831,19 +781,8 @@ export function create_app(deps: AppDeps): Hono {
         return c.json(body);
     });
 
-    // engine: pr, review, threads, post, land
+    // engine: pr, threads, post, land
     mount_pipeline_routes(app, deps);
-    // engine (s016): the review lead's briefing, draft and post
-    mount_review_routes(app, {
-        home: deps.home,
-        ctx: deps.ctx,
-        refresh: deps.refresh,
-        log: deps.log,
-        ...(deps.writer === undefined ? {} : { writer: deps.writer }),
-        ...(deps.poll === undefined ? {} : { poll: deps.poll }),
-        ...(deps.swarm === undefined ? {} : { swarm: deps.swarm }),
-        agents: deps.agents,
-    });
     if (deps.egm !== undefined) {
         mount_egm_routes(app, { fetcher: deps.egm, jobs: deps.jobs, home: deps.home });
     }
@@ -1119,30 +1058,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         log,
     };
     const view: ViewBuilder = (summary) => build_session_view(view_ctx, summary);
-    // `review.updated` (s015) rides on `session.updated`: every path that changes the
-    // review facts (a poll, a swarm step, a thread write) publishes the view, and the
-    // facts are compared here, so one place emits the event and the UI's chips never miss
-    // a change that came through the file watcher.
-    const review_last = new Map<string, string>();
-    bus.subscribe((event) => {
-        if (event.type === "session.closed") {
-            review_last.delete(event.session);
-            return;
-        }
-        if (event.type !== "session.updated" && event.type !== "session.created") {
-            return;
-        }
-        const fields = event.data.review;
-        if (fields === undefined) {
-            return;
-        }
-        const encoded = JSON.stringify(fields);
-        if (review_last.get(event.session) === encoded) {
-            return;
-        }
-        review_last.set(event.session, encoded);
-        bus.publish({ type: "review.updated", ts: event.ts, session: event.session, data: fields });
-    });
     const publish_view = (dir: string): void => {
         const read = read_session(home, dir);
         if (read.ok) {
@@ -1196,8 +1111,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     });
 
     const build = options.build ?? { version: "0.0.0", commit: null, built: null };
-    // The poller starts after the port opens; a posted review asks it for a round through
-    // this closure, or runs one round itself when polling is off.
+    // The poller starts after the port opens; `POST /poll` asks it for a round through this
+    // closure, or runs one round itself when polling is off.
     let poller: Poller | null = null;
     let syncer: Syncer | null = null;
     const poll_options: PollOptions = {
@@ -1215,17 +1130,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         }
         await poll_once(home, poll_options);
     };
-    const swarm = new ReviewSwarm({
-        home,
-        agents,
-        bus,
-        settings: () => read_settings_or_default(home, log),
-        log,
-        refresh,
-        ...(options.review_skill_default === undefined
-            ? {}
-            : { skill_default: options.review_skill_default }),
-    });
     const ui_source = options.ui_dir === undefined ? default_ui_dir() : options.ui_dir;
     const ui = ui_source === null ? null : snapshot_ui(home, ui_source, build.commit, log);
     const app = create_app({
@@ -1246,12 +1150,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         bus,
         writer,
         deliverer,
-        settings: () => read_settings_or_default(home, log),
-        swarm,
         poll,
         egm: new EgmFetcher(home, process.env),
         files: options.files,
-        ...(options.clone_url === undefined ? {} : { clone_url: options.clone_url }),
     });
     // The watchers come up before the port opens: a client that sees `/health` answer must
     // find the daemon whole, so a session it creates at once is watched, and `main.ts`
@@ -1279,7 +1180,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     for (const resumed of await agents.adopt_all()) {
         log(`adopt: resumed agent ${resumed} on its transcript`);
     }
-    await swarm.prime();
     rederive_design_sessions(home, cwd, log);
 
     return {
@@ -1292,7 +1192,6 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         notify,
         close: async () => {
             unwatch_stack_jobs();
-            swarm.close();
             goldfish.close();
             await agents.stop_all();
             poller?.stop();
@@ -1494,16 +1393,6 @@ function attach_events_socket(
         client.on("error", (error) => log(`ws client error: ${error.message}`));
     });
     return sockets;
-}
-
-/** The settings, or the defaults when the file does not parse; the problem is logged. */
-function read_settings_or_default(home: SpinnerHome, log: (line: string) => void): Settings {
-    try {
-        return read_settings(home).settings;
-    } catch (error) {
-        log(`settings: ${describe_error(error)}`);
-        return SETTINGS_DEFAULT;
-    }
 }
 
 /** The session's title from `session.yaml`, live or archived; the directory name without one. */

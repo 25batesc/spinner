@@ -23,8 +23,7 @@ export const MAKE_PROJECT_PROMPT =
 
 /** True when the session has no project: its stack has no spec. */
 export function lacksProject(view: SessionView): boolean {
-    return view.kind !== "review" && view.stack.project === null &&
-        view.summary.session.project === undefined;
+    return view.stack.project === null && view.summary.session.project === undefined;
 }
 
 export interface NoProjectProps {

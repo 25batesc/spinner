@@ -8,10 +8,6 @@
                 "summary": {
                     "$ref": "#/definitions/SessionSummary"
                 },
-                "kind": {
-                    "$ref": "#/definitions/SessionKind",
-                    "description": "`review` for a review session (s015), `session` otherwise. The daemon always sets it; optional so a fixture written before s015 still type-checks."
-                },
                 "board": {
                     "anyOf": [
                         {
@@ -36,10 +32,6 @@
                 "cost": {
                     "$ref": "#/definitions/SessionCost",
                     "description": "What the session's agents have spent (s013), from their transcripts. The daemon always sets it; optional so a fixture written before s013 still type-checks."
-                },
-                "review": {
-                    "$ref": "#/definitions/ReviewFields",
-                    "description": "The review facts (s015): set for a review session, and for an ordinary session once its swarm ran. Absent otherwise."
                 },
                 "subagents": {
                     "type": "array",
@@ -107,8 +99,7 @@
                     "const": 1
                 },
                 "kind": {
-                    "$ref": "#/definitions/SessionKind",
-                    "description": "`review` for a review session (s015); absent means an ordinary session."
+                    "description": "What an old file said the session was: `plan` (the plans library, removed on 2026-11-23) or `review` (review sessions, removed on 2026-11-30). The daemon reads a `plan` as a session and leaves a `review` out of its list. Never written."
                 },
                 "id": {
                     "type": "string",
@@ -197,8 +188,7 @@
                     "description": "The record of the diff viewers, which were removed on 2026-11-30. Old files carry it; nothing reads it."
                 },
                 "review": {
-                    "$ref": "#/definitions/ReviewState",
-                    "description": "The review swarm (s015). Absent until the first `review`."
+                    "description": "The record of the review swarm, removed on 2026-11-30. Nothing reads it."
                 },
                 "linear": {
                     "$ref": "#/definitions/SessionLinear",
@@ -243,14 +233,6 @@
             ],
             "additionalProperties": false,
             "description": "The whole of `session.yaml`."
-        },
-        "SessionKind": {
-            "type": "string",
-            "enum": [
-                "session",
-                "review"
-            ],
-            "description": "What a session is (s015). `review` is a place for a peer's PR: a detached worktree at the PR head under `<home>/reviews/`, no project, no stack, and `review` as its one action. A file from before 2026-11-23 can say `plan` (a planning session of the removed plans library); the daemon reads it as an ordinary session."
         },
         "ChangeHead": {
             "type": "object",
@@ -1061,75 +1043,6 @@
             "additionalProperties": false,
             "description": "The last exit of an agent's process, as `AgentSpec.ended` records it."
         },
-        "ReviewState": {
-            "type": "object",
-            "properties": {
-                "swarm": {
-                    "type": "object",
-                    "additionalProperties": {
-                        "$ref": "#/definitions/SwarmRecord"
-                    },
-                    "description": "By agent name, `review-<model-slug>`."
-                },
-                "draft": {
-                    "type": "boolean",
-                    "description": "True while `artifacts/review-draft.json` exists (s016); the tracker reads it."
-                },
-                "posted_url": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "The posted review's URL (s016), null until `post`."
-                },
-                "cancelled": {
-                    "type": "boolean",
-                    "description": "True after the operator's `cancel review` (dogfood #22), until the next start, draft, approve or post. Absent means false."
-                }
-            },
-            "required": [
-                "swarm"
-            ],
-            "additionalProperties": false,
-            "description": "The review swarm of a session (s015): the daemon writes it, `SessionView.review` reads it."
-        },
-        "SwarmRecord": {
-            "type": "object",
-            "properties": {
-                "model": {
-                    "type": "string",
-                    "description": "`provider/model` the reviewer runs with."
-                },
-                "state": {
-                    "$ref": "#/definitions/SwarmState"
-                },
-                "pr": {
-                    "type": "string",
-                    "description": "Repo key of `repos` whose PR the reviewer reads."
-                },
-                "error": {
-                    "type": "string",
-                    "description": "Why the reviewer is `failed` (s016): the start error, the last text, or the exit code."
-                }
-            },
-            "required": [
-                "model",
-                "state",
-                "pr"
-            ],
-            "additionalProperties": false,
-            "description": "One reviewer of the swarm (s015), as `session.yaml` records it under `review.swarm`."
-        },
-        "SwarmState": {
-            "type": "string",
-            "enum": [
-                "queued",
-                "reading",
-                "done",
-                "failed"
-            ],
-            "description": "A reviewer's state (s015, s016). `done`: its verdict is in `artifacts/reviews/` and its pi is stopped. `failed`: it settled without a `VERDICT:` block, or exited."
-        },
         "SessionLinear": {
             "type": "object",
             "properties": {
@@ -1680,195 +1593,6 @@
             ],
             "additionalProperties": false,
             "description": "The context use of one agent: the prompt of its latest message against the window."
-        },
-        "ReviewFields": {
-            "type": "object",
-            "properties": {
-                "checks": {
-                    "$ref": "#/definitions/CheckState",
-                    "description": "The PR's checks, rolled up, and the names of the failing ones."
-                },
-                "failing": {
-                    "type": "array",
-                    "items": {
-                        "type": "string"
-                    }
-                },
-                "review_decision": {
-                    "$ref": "#/definitions/ReviewDecision"
-                },
-                "threads": {
-                    "type": "number",
-                    "description": "The PR's review threads, open and resolved."
-                },
-                "swarm": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/SwarmMember"
-                    }
-                },
-                "briefing": {
-                    "type": "boolean",
-                    "description": "True once `artifacts/briefing.md` exists (s016)."
-                },
-                "draft": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ReviewDraft"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "description": "The lead's draft (s016); null before it is written and after `drop` or `post`."
-                },
-                "posted_url": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "The posted review's URL (s016), null until `post`."
-                },
-                "state": {
-                    "$ref": "#/definitions/ReviewProgress",
-                    "description": "The daemon always sets the next three; optional so an older fixture type-checks."
-                },
-                "comment_count": {
-                    "type": "number",
-                    "description": "Line comments in the draft; 0 without one."
-                },
-                "event": {
-                    "anyOf": [
-                        {
-                            "$ref": "#/definitions/ReviewEvent"
-                        },
-                        {
-                            "type": "null"
-                        }
-                    ],
-                    "description": "The draft's event (`APPROVE` when the lead found nothing); null without a draft."
-                },
-                "cancelled": {
-                    "type": "boolean",
-                    "description": "True after the operator cancelled the review (dogfood #22) and `state` is `idle`; the card says `cancelled` until the next action. Optional, as `state`."
-                }
-            },
-            "required": [
-                "checks",
-                "failing",
-                "review_decision",
-                "threads",
-                "swarm",
-                "briefing",
-                "draft",
-                "posted_url"
-            ],
-            "additionalProperties": false,
-            "description": "The review fields of a `SessionView` (s015, s016); the `review.updated` payload."
-        },
-        "SwarmMember": {
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "The agent name, `review-<model-slug>`."
-                },
-                "model": {
-                    "type": "string"
-                },
-                "state": {
-                    "$ref": "#/definitions/SwarmState"
-                },
-                "usd": {
-                    "type": "number",
-                    "description": "What the reviewer spent, from `SessionView.cost.agents[name]`."
-                },
-                "pr": {
-                    "type": "string",
-                    "description": "Repo key of the PR the reviewer reads."
-                },
-                "error": {
-                    "type": [
-                        "string",
-                        "null"
-                    ],
-                    "description": "Why a `failed` reviewer failed (s016), truncated; null in the other states. The daemon always sets it; optional so a fixture written before s016 still type-checks."
-                }
-            },
-            "required": [
-                "name",
-                "model",
-                "state",
-                "usd",
-                "pr"
-            ],
-            "additionalProperties": false,
-            "description": "One reviewer of the swarm, as the chips show it: an agent of the session."
-        },
-        "ReviewDraft": {
-            "type": "object",
-            "properties": {
-                "event": {
-                    "$ref": "#/definitions/ReviewEvent"
-                },
-                "body": {
-                    "type": "string",
-                    "description": "The summary only; the line comments are not repeated here."
-                },
-                "comments": {
-                    "type": "array",
-                    "items": {
-                        "$ref": "#/definitions/ReviewDraftComment"
-                    }
-                }
-            },
-            "required": [
-                "event",
-                "body",
-                "comments"
-            ],
-            "additionalProperties": false,
-            "description": "The lead's draft, `artifacts/review-draft.json` (s016): the operator edits it, then posts."
-        },
-        "ReviewEvent": {
-            "type": "string",
-            "enum": [
-                "APPROVE",
-                "COMMENT"
-            ],
-            "description": "The review events of a PR review, as GitHub names them (s016)."
-        },
-        "ReviewDraftComment": {
-            "type": "object",
-            "properties": {
-                "path": {
-                    "type": "string"
-                },
-                "line": {
-                    "type": "number"
-                },
-                "body": {
-                    "type": "string",
-                    "description": "Starts with one of `REVIEW_SEVERITY_LABELS`."
-                }
-            },
-            "required": [
-                "path",
-                "line",
-                "body"
-            ],
-            "additionalProperties": false,
-            "description": "One line comment of the draft: the file, the line on the right side of the diff, the body."
-        },
-        "ReviewProgress": {
-            "type": "string",
-            "enum": [
-                "idle",
-                "reviewing",
-                "drafted",
-                "posted"
-            ],
-            "description": "Where a review stands (s016): `drafted` while a draft exists; else `reviewing` while a reviewer is `queued` or `reading` or the lead runs a turn; else `posted` once a review went up; else `idle`."
         },
         "GoldfishView": {
             "type": "object",

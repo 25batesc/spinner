@@ -53,7 +53,6 @@ export function PostDialog(props: DialogProps) {
 /** One sentence per button, as its tooltip. */
 export const PIPELINE_TIPS = {
     pr: "Open a pull request from this change, one per changed repo.",
-    review: "Start the review swarm: one reviewer per model on the PR; they post as you.",
     post: "Post the review request to Slack as you, after a preview.",
     land: "Enqueue the PR in the merge queue and watch it to the merge.",
 } as const;

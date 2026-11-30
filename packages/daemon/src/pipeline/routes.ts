@@ -1,4 +1,4 @@
-// The pipeline commands' routes (`pr`, `review`, `threads`, `post`, `land`), mounted
+// The pipeline commands' routes (`pr`, `threads`, `post`, `land`), mounted
 // on the daemon's Hono app by one registry line in `server.ts`. Each write starts a job on
 // `actions.ts`, the same functions the CLI calls; each read answers from the session
 // directory. Bodies are parsed here, so a bad request is a 400 before any job starts.
@@ -15,7 +15,6 @@ import type {
     PostRequest,
     PostResponse,
     PrRequest,
-    ReviewRequest,
     Session,
     PollResponse,
     SessionResponse,
@@ -27,8 +26,6 @@ import type {
     ThreadsResponse,
 } from "@spinner/protocol";
 import { thread_file, type ThreadsDiff } from "./threads.js";
-import { review_targets } from "./review.js";
-import type { ReviewSwarm } from "../agents/swarm.js";
 import * as actions from "../actions.js";
 import type { ActionContext } from "../actions.js";
 import type { EventBus } from "../event-bus.js";
@@ -48,8 +45,6 @@ export interface PipelineRouteDeps {
     refresh: (dir: string) => Promise<void>;
     /** The session as the UI gets it, for a route that answers with the session. */
     view: (summary: SessionSummary) => SessionView;
-    /** The review swarm (s015); `review` answers 503 without it (a route test without agents). */
-    swarm?: ReviewSwarm;
     /** One GitHub poll round over every session; `POST /poll` answers 503 without it. */
     poll?: () => Promise<void>;
 }
@@ -87,48 +82,6 @@ export function mount_pipeline_routes(app: Hono, deps: PipelineRouteDeps): void 
         return start_job(c, deps, "pr", summary.dir, (log) =>
             actions.pr(deps.ctx, summary, request, log).then(() => {}),
         );
-    });
-
-    app.post("/sessions/:dir/review", async (c) => {
-        const request = parse_review(await json_body(c));
-        if (typeof request === "string") {
-            return c.json(error_body(request), 400);
-        }
-        const summary = find_session(deps.home, c.req.param("dir"));
-        if (summary === null) {
-            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
-        }
-        const swarm = deps.swarm;
-        if (swarm === undefined) {
-            return c.json(error_body("the review swarm is not available"), 503);
-        }
-        try {
-            review_targets(summary, request);
-        } catch (error) {
-            return c.json(error_body(describe_error(error)), 409);
-        }
-        // The swarm starts inside the job, so a reviewer that does not start is a failed
-        // job with the reason in its log; the 409s the contract names come first, from
-        // `start` throwing before any agent is touched.
-        try {
-            await swarm.check(summary, request);
-        } catch (error) {
-            return c.json(error_body(describe_error(error)), 409);
-        }
-        const work: JobWork = async (log) => {
-            const result = await swarm.start(summary, request, log);
-            const total = result.started.length + result.queued.length + result.failed.length;
-            const counts = `${result.started.length} started, ${result.queued.length} queued`;
-            const failed = result.failed.length === 0 ? "" : `, ${result.failed.length} failed`;
-            log(`swarm of ${total}: ${counts}${failed}`);
-        };
-        try {
-            const job = deps.jobs.start("review", summary.dir, work, { exclusive: false });
-            const body: JobResponse = { job };
-            return c.json(body, 202);
-        } catch (error) {
-            return c.json(error_body(describe_error(error)), 409);
-        }
     });
 
     app.get("/sessions/:dir/threads", (c) => {
@@ -443,21 +396,6 @@ export function parse_pr(input: unknown): PrRequest | string {
         request.body = body;
     }
     return request;
-}
-
-export function parse_review(input: unknown): ReviewRequest | string {
-    if (input === undefined || input === null) {
-        return {};
-    }
-    const record = as_record(input);
-    if (typeof record === "string") {
-        return record;
-    }
-    const pr = optional_string(record, "pr");
-    if (typeof pr === "string") {
-        return { pr };
-    }
-    return pr === undefined ? {} : "`pr` must be a repo key";
 }
 
 export function parse_thread_reply(input: unknown): ThreadReplyRequest | string {

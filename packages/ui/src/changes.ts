@@ -235,7 +235,7 @@ function updatedFact(pr: ChangePr, now: Date): PrFact | null {
 }
 
 /** The actions of a change's block, in the order they show. */
-export type PrActionName = "test" | "create" | "review" | "post" | "merge";
+export type PrActionName = "test" | "create" | "post" | "merge";
 
 /** An action that applies to the change; `reason` says why it is disabled right now. */
 export interface PrAction {
@@ -267,7 +267,6 @@ export function prActions(change: ChangeView, hasStack: boolean, busy: boolean):
         return actions;
     }
     actions.push(
-        { name: "review", reason: current },
         { name: "post", reason: job },
         {
             name: "merge",
@@ -371,9 +370,6 @@ export function prRows(sessions: readonly [string, SessionView][]): {
     const open: PrRow[] = [];
     const finished: PrRow[] = [];
     for (const [dir, view] of sessions) {
-        if (view.kind === "review") {
-            continue;
-        }
         for (const change of [...(view.changes ?? [])].reverse()) {
             for (const pr of change.prs) {
                 const row = { dir, session: view.summary.session.title, change, pr };
@@ -389,7 +385,7 @@ export function prRows(sessions: readonly [string, SessionView][]): {
 
 /** True when the right pane opens on the rail: nothing to preview, and a change to show. */
 export function opensOnChanges(view: SessionView): boolean {
-    if (view.kind === "review" || view.stack.state === "up" || view.stack.state === "starting") {
+    if (view.stack.state === "up" || view.stack.state === "starting") {
         return false;
     }
     return (view.changes ?? []).some((change) => change.prs.length > 0);
@@ -720,7 +716,7 @@ export function ticketUnits(sessions: readonly [string, SessionView][]): {
     const units: TicketUnit[] = [];
     for (const [dir, view] of sessions) {
         const linear = view.summary.session.linear;
-        if (linear === undefined || view.kind === "review") {
+        if (linear === undefined) {
             continue;
         }
         const groups = view.groups ?? [];

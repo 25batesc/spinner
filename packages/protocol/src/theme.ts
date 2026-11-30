@@ -158,21 +158,6 @@ export interface Settings {
          */
         github?: GithubAccess;
     };
-    /**
-     * The review swarm (s015): one agent per model, each with the review brief. Absent
-     * means `REVIEW_MODELS_DEFAULT`, `REVIEW_N_DEFAULT` and the operator's review skill.
-     */
-    review?: {
-        /** The models of the swarm, as `provider/model` ids. */
-        models?: string[];
-        /** How many of `models` run, from the first. */
-        n?: number;
-        /**
-         * The review skill's directory, passed to every reviewer with `--skill`. The default
-         * is `~/.pi/agent/skills/review-pr` when it exists; none otherwise.
-         */
-        skill?: string;
-    };
 }
 
 export const SETTINGS_DEFAULT: Settings = { theme: THEME_SYSTEM };
