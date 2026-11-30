@@ -22,12 +22,11 @@ import {
 } from "./focus.ts";
 import { PreviewPane } from "./PreviewPane.tsx";
 import { useLoaded } from "./remote.ts";
-import { prRows, ticketUnits } from "./changes.ts";
+import { ticketUnits } from "./changes.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
 import { ProjectPage } from "./ProjectPage.tsx";
 import { NEW_PROJECT, projectRows, stackRows } from "./projects.ts";
 import { ProjectsPane } from "./ProjectsPane.tsx";
-import { PrsPane } from "./PrsPane.tsx";
 import { TicketsPane } from "./TicketsPane.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
 import {
@@ -455,14 +454,6 @@ export function App() {
     // A collapsed panel keeps its column out of the grid; the last view stands in for none,
     // so the cell is never empty while the fold catches up.
     const sideView = sidebar.view ?? "sessions";
-    const prsPane = (
-        <PrsPane
-            sessions={sessions}
-            selected={selected}
-            onSelect={app.pick}
-        />
-    );
-    const openPrs = prRows(sessions).open.length;
     const ticketsPane = (
         <TicketsPane
             sessions={sessions}
@@ -501,7 +492,6 @@ export function App() {
     );
     const sideViews = {
         sessions: { facts: { count: sessions.length }, pane: sessionsPane },
-        prs: { facts: { count: openPrs }, pane: prsPane },
         tickets: { facts: { count: openTickets }, pane: ticketsPane },
         projects: { facts: { count: projects.length }, pane: projectsPane },
         settings: { facts: undefined, pane: settingsPane },

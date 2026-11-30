@@ -39,8 +39,8 @@ function memory(initial: Record<string, string> = {}): SidebarStorage & { store:
 
 describe("pickView", () => {
     it("opens one view at a time", () => {
-        expect(pickView(DEFAULT_SIDEBAR, "prs", true)).toEqual({ view: "prs" });
-        expect(pickView({ view: "prs" }, "settings", true)).toEqual({ view: "settings" });
+        expect(pickView(DEFAULT_SIDEBAR, "tickets", true)).toEqual({ view: "tickets" });
+        expect(pickView({ view: "tickets" }, "settings", true)).toEqual({ view: "settings" });
         expect(pickView({ view: null }, "sessions", false)).toEqual({ view: "sessions" });
     });
 
@@ -141,10 +141,10 @@ describe("Sidebar title row", () => {
 describe("loadSidebar and saveSidebar", () => {
     it("round-trips the record, a collapsed panel included", () => {
         const storage = memory();
-        saveSidebar(storage, { view: "prs" });
+        saveSidebar(storage, { view: "tickets" });
         expect(Object.keys(storage.store)).toEqual([SIDEBAR_KEY]);
         expect(SIDEBAR_KEY).toBe("spinner.sidebar.v2");
-        expect(loadSidebar(storage)).toEqual({ view: "prs" });
+        expect(loadSidebar(storage)).toEqual({ view: "tickets" });
         saveSidebar(storage, { view: null });
         expect(loadSidebar(storage)).toEqual({ view: null });
     });
@@ -155,6 +155,9 @@ describe("loadSidebar and saveSidebar", () => {
         expect(loadSidebar(memory({ [SIDEBAR_KEY]: "nope" }))).toEqual(DEFAULT_SIDEBAR);
         const odd = memory({ [SIDEBAR_KEY]: JSON.stringify({ view: "agents" }) });
         expect(loadSidebar(odd)).toEqual(DEFAULT_SIDEBAR);
+        // The removed Pull requests view of the rail: a saved record loads as the default.
+        const removed = memory({ [SIDEBAR_KEY]: JSON.stringify({ view: "prs" }) });
+        expect(loadSidebar(removed)).toEqual(DEFAULT_SIDEBAR);
         const v1 = memory({ [SIDEBAR_KEY]: JSON.stringify({ sessions: true, reviews: true }) });
         expect(loadSidebar(v1)).toEqual(DEFAULT_SIDEBAR);
         expect(DEFAULT_SIDEBAR).toEqual({ view: "sessions" });

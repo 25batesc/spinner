@@ -40,7 +40,6 @@ export type IconName =
     | "minimize"
     | "gear"
     | "pull-request"
-    | "merge"
     | "projects"
     | "comment"
     | "ping"
@@ -75,10 +74,6 @@ const GLYPHS: Record<IconName, string> = {
     "pull-request":
         "M4 5v8M4 5a1.5 1.5 0 1 0 0-3a1.5 1.5 0 0 0 0 3M4 13a1.5 1.5 0 1 0 0 3" +
         "M12 13V8a3 3 0 0 0-3-3H7M9 3L7 5l2 2M12 13a1.5 1.5 0 1 0 0 3",
-    // Two branches that join: the pull requests Spinner opened (the PRs view).
-    merge:
-        "M4 4.5v7M4 4.5a1.5 1.5 0 1 0 0-3a1.5 1.5 0 0 0 0 3M4 14.5a1.5 1.5 0 1 0 0-3" +
-        "a1.5 1.5 0 0 0 0 3M12 7.5a1.5 1.5 0 1 0 0-3a1.5 1.5 0 0 0 0 3M12 7.5c0 3-4 2.5-8 4",
     // Stacked layers: the projects and their stacks.
     projects: "M8 2.5l5.5 3-5.5 3-5.5-3zM2.5 8.5l5.5 3 5.5-3M2.5 11l5.5 3 5.5-3",
     // A speech bubble: comment on the preview (s054), and an agent's message in the chat.
@@ -192,11 +187,11 @@ export function PaneStrip({ name, popped, onRestore }: PaneStripProps) {
 }
 
 /**
- * A view of the left panel, one icon each in the activity bar: the sessions, the pull
- * requests, the tickets, the projects, and settings at the bottom.
+ * A view of the left panel, one icon each in the activity bar: the sessions, the tickets,
+ * the projects, and settings at the bottom.
  */
 export interface PanelView {
-    id: "sessions" | "prs" | "tickets" | "projects" | "settings";
+    id: "sessions" | "tickets" | "projects" | "settings";
     icon: IconName;
     label: string;
     /** Drawn at the bottom of the bar, apart from the views above. */
@@ -205,7 +200,6 @@ export interface PanelView {
 
 export const PANEL_VIEWS: readonly PanelView[] = [
     { id: "sessions", icon: "sessions", label: "Sessions" },
-    { id: "prs", icon: "merge", label: "Pull requests" },
     { id: "tickets", icon: "ticket", label: "Linear tickets" },
     { id: "projects", icon: "projects", label: "Projects" },
     { id: "settings", icon: "gear", label: "Settings", bottom: true },

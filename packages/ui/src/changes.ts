@@ -1,13 +1,11 @@
 // The changes of a session, as the UI shows them (docs/designs/talk-change-ship.md, 2.9): the
-// blocks of the PR view, their facts and actions, the PR chip of the context bar, the `+n` of
-// the session card, and the rows of the PRs view. The daemon sends `SessionView.changes`; a
-// daemon from before step 2 sends none, and the session then shows no PR view. Pure
-// functions; the components draw them.
+// rows of the PR view, their facts and actions, the PR chip of the context bar, and the `+n`
+// of the session card. The daemon sends `SessionView.changes`; a daemon from before step 2
+// sends none, and the session then shows no PR view. Pure functions; the components draw them.
 import type {
     ChangeGroup,
     ChangeHold,
     ChangePr,
-    ChangeStateName,
     ChangeView,
     LinearTicket,
     SessionLinear,
@@ -59,51 +57,9 @@ export function otherChangeNeeds(view: SessionView): string | null {
     return null;
 }
 
-/** `✓ checks`, `✗ checks (lint, test)`, `… checks`; empty for a round's bare record. */
-export function checksText(pr: ChangePr): string {
-    if (pr.checks === undefined || pr.state === "merged" || pr.state === "closed") {
-        return "";
-    }
-    if (pr.checks === "green") {
-        return "✓ checks";
-    }
-    if (pr.checks === "pending") {
-        return "… checks";
-    }
-    const failing = (pr.checks_failing ?? []).slice(0, 3).join(", ");
-    return failing.length === 0 ? "✗ checks" : `✗ checks (${failing})`;
-}
-
-/** `2 threads`, `1 thread`; empty when none is open. */
-export function threadsText(pr: ChangePr): string {
-    const open = (pr.threads?.bots_open ?? 0) + (pr.threads?.humans_open ?? 0);
-    if (open === 0 || pr.state === "merged" || pr.state === "closed") {
-        return "";
-    }
-    return open === 1 ? "1 thread" : `${open} threads`;
-}
-
 /** `+84 −31`; empty when the daemon sent no size. */
 export function diffText(pr: ChangePr): string {
     return pr.diff === undefined ? "" : `+${pr.diff.additions} −${pr.diff.deletions}`;
-}
-
-/** The tone of a state, for the card's dot and the row's pill. */
-export function stateTone(state: ChangeStateName): "ok" | "warn" | "bad" | "idle" | "done" {
-    switch (state) {
-        case "ready to merge":
-            return "ok";
-        case "fixing CI":
-            return "bad";
-        case "answering review":
-        case "in merge queue":
-            return "warn";
-        case "merged":
-        case "closed":
-            return "done";
-        default:
-            return "idle";
-    }
 }
 
 /** The tones of the PR view and the chip, as the `.pill-*` classes colour them. */
@@ -151,17 +107,23 @@ function approvalFact(pr: ChangePr): PrFact | null {
     return { label: "approval", text, tone: done ? "ok" : "warn" };
 }
 
-const REVIEW_TEXT = { none: "none", changes_requested: "changes requested", approved: "approved" };
+const REVIEW_TEXT = { changes_requested: "changes requested", approved: "approved" };
 const REVIEW_TONE: Record<keyof typeof REVIEW_TEXT, Tone> = {
-    none: "plain", changes_requested: "fail", approved: "ok",
+    changes_requested: "fail", approved: "ok",
 };
 
-/** `1 bot · 2 people open · 3 resolved · 1 flagged`. */
+/**
+ * `1 bot · 2 people open · 3 resolved · 1 flagged`. A pull request nobody commented on has
+ * no such fact: the operator's word of 2026-11-30 is that `threads none` told him nothing.
+ */
 function threadsFact(pr: ChangePr): PrFact | null {
     if (pr.threads === undefined) {
         return null;
     }
     const { bots_open, humans_open, resolved, flagged = 0 } = pr.threads;
+    if (bots_open + humans_open + resolved + flagged === 0) {
+        return null;
+    }
     const parts = [
         bots_open > 0 ? `${bots_open} bot` : "",
         humans_open > 0 ? `${humans_open} ${humans_open === 1 ? "person" : "people"}` : "",
@@ -173,7 +135,7 @@ function threadsFact(pr: ChangePr): PrFact | null {
     ].filter((part) => part !== "");
     const text = [open, ...rest].join(" · ");
     const tone = flagged > 0 ? "fail" : parts.length > 0 && isOpenPr(pr) ? "warn" : "plain";
-    return { label: "threads", text, tone };
+    return { label: "review comments", text, tone };
 }
 
 function queueFact(pr: ChangePr): PrFact | null {
@@ -209,9 +171,9 @@ export function prFacts(pr: ChangePr, now: Date): PrFact[] {
                   text: pr.approval_check,
                   tone: pr.approval_check === "pass" ? "ok" : "fail",
               },
-        pr.review === undefined || !isOpenPr(pr)
+        pr.review === undefined || pr.review === "none" || !isOpenPr(pr)
             ? null
-            : { label: "review", text: REVIEW_TEXT[pr.review], tone: REVIEW_TONE[pr.review] },
+            : { label: "reviewers", text: REVIEW_TEXT[pr.review], tone: REVIEW_TONE[pr.review] },
         threadsFact(pr),
         queueFact(pr),
         pr.diff === undefined
@@ -348,41 +310,6 @@ export function hasStack(view: SessionView): boolean {
     return view.stack.project !== null;
 }
 
-/** One pull request Spinner opened, with the session and the change it belongs to. */
-export interface PrRow {
-    dir: string;
-    session: string;
-    change: ChangeView;
-    pr: ChangePr;
-}
-
-/** Past this many finished rows the PRs view stops; the open ones are never cut. */
-export const PR_ROWS_FINISHED_MAX = 40;
-
-/**
- * Every pull request of the ordinary sessions: the open ones first (those that need the
- * operator at the top), then the finished ones, each group newest session first.
- */
-export function prRows(sessions: readonly [string, SessionView][]): {
-    open: PrRow[];
-    finished: PrRow[];
-} {
-    const open: PrRow[] = [];
-    const finished: PrRow[] = [];
-    for (const [dir, view] of sessions) {
-        for (const change of [...(view.changes ?? [])].reverse()) {
-            for (const pr of change.prs) {
-                const row = { dir, session: view.summary.session.title, change, pr };
-                const done = pr.state === "merged" || pr.state === "closed";
-                (done ? finished : open).push(row);
-            }
-        }
-    }
-    const waits = (row: PrRow) => Number(row.change.needs_human !== null);
-    open.sort((a, b) => waits(b) - waits(a));
-    return { open, finished: finished.slice(0, PR_ROWS_FINISHED_MAX) };
-}
-
 /** True when the right pane opens on the rail: nothing to preview, and a change to show. */
 export function opensOnChanges(view: SessionView): boolean {
     if (view.stack.state === "up" || view.stack.state === "starting") {
@@ -391,91 +318,8 @@ export function opensOnChanges(view: SessionView): boolean {
     return (view.changes ?? []).some((change) => change.prs.length > 0);
 }
 
-/**
- * The columns of the PR table that drop as the pane narrows, in the order they drop. `ci`
- * is the word of the CI cell (its mark stays) and `state` the state text (the dot stays).
- */
-export type PrColumn = "size" | "updated" | "threads" | "review" | "ci" | "state";
-
-/** A cell of the PR table: its text and tone, the link it opens and its tooltip. */
-export interface PrCell {
-    text: string;
-    tone: Tone;
-    href?: string | undefined;
-    title?: string | undefined;
-}
-
-/** A fact of a row's detail; one with a `column` shows only while that column is hidden. */
-export interface DetailFact extends PrFact {
-    column?: PrColumn;
-    href?: string;
-}
-
-/** One row of the PR table: a pull request of a change, or a change without one. */
-export interface PrTableRow {
-    key: string;
-    change: ChangeView;
-    pr: ChangePr | null;
-    tone: ReturnType<typeof stateTone>;
-    /** `web #412`, or `no PR`. */
-    name: string;
-    href: string | null;
-    /** The pull request's title, else the change's. */
-    title: string;
-    /** The change's state; amber with the `needs_human` text when the change needs him. */
-    state: PrCell;
-    ci: (PrCell & { mark: string }) | null;
-    review: PrCell | null;
-    threads: PrCell | null;
-    size: PrCell | null;
-    updated: PrCell | null;
-    facts: DetailFact[];
-    /** The pull request's Linear ticket, or null before one. */
-    ticket: LinearTicket | null;
-}
-
-const FACT_COLUMN: Record<string, PrColumn> = {
-    CI: "ci", review: "review", threads: "threads", size: "size", updated: "updated",
-};
-
 function link(pr: ChangePr, path: string): string | undefined {
     return pr.url === null ? undefined : `${pr.url}/${path}`;
-}
-
-function ciCell(pr: ChangePr): (PrCell & { mark: string }) | null {
-    const fact = ciFact(pr);
-    if (fact === null) {
-        return null;
-    }
-    const failing = (pr.checks_failing ?? []).join(", ");
-    return {
-        mark: ciMark(pr), text: pr.checks ?? "", tone: fact.tone, href: link(pr, "checks"),
-        title: failing === "" ? undefined : failing,
-    };
-}
-
-/**
- * The review decision; `review required` when nobody decided yet and a required approval
- * is missing. A pull request no longer open has none.
- */
-function reviewCell(pr: ChangePr): PrCell | null {
-    if (pr.review === undefined || !isOpenPr(pr)) {
-        return null;
-    }
-    if (pr.review === "none" && approvalFact(pr)?.tone === "warn") {
-        return { text: "review required", tone: "warn" };
-    }
-    return { text: REVIEW_TEXT[pr.review], tone: REVIEW_TONE[pr.review] };
-}
-
-function threadsCell(pr: ChangePr): PrCell | null {
-    const fact = threadsFact(pr);
-    if (fact === null || pr.threads === undefined) {
-        return null;
-    }
-    const open = pr.threads.bots_open + pr.threads.humans_open;
-    const text = open === 0 || !isOpenPr(pr) ? "none" : `${open} open`;
-    return { text, tone: fact.tone, href: link(pr, "files"), title: fact.text };
 }
 
 /**
@@ -525,7 +369,8 @@ export function changeStatus(change: ChangeView): ChangeStatus {
     if (change.state === "ready to merge") {
         return { text: "ready to merge", tone: "ok", rank: 8 };
     }
-    if (open.some((pr) => reviewCell(pr)?.text === "review required")) {
+    // Nobody has decided, and a required approval is still missing.
+    if (open.some((pr) => pr.review === "none" && approvalFact(pr)?.tone === "warn")) {
         return { text: "needs peer review", tone: "warn", rank: 5 };
     }
     return { text: change.state, tone: "plain", rank: 6 };
@@ -549,6 +394,259 @@ export function groupStatus(
     return statuses.reduce((first, next) => (next.rank < first.rank ? next : first));
 }
 
+/** One quiet fact of a row's second line, in the order the row draws them. */
+export type PrLineKind =
+    | "ci"
+    | "repo"
+    | "approval"
+    | "comments"
+    | "size"
+    | "ticket"
+    | "current"
+    | "posted";
+
+export interface PrLineItem {
+    kind: PrLineKind;
+    text: string;
+    tone: Tone;
+    href?: string;
+    title?: string;
+}
+
+/** A fact of the opened detail. */
+export interface DetailFact extends PrFact {
+    href?: string;
+}
+
+/** One pull request of the PR view, or a change that has none yet. */
+export interface PrTableRow {
+    key: string;
+    change: ChangeView;
+    pr: ChangePr | null;
+    status: ChangeStatus;
+    /** `web #412`, or `no PR`. */
+    name: string;
+    /** The pull request's title, else the change's. */
+    title: string;
+    /** `17 min ago`, or null when the daemon sent no time. */
+    age: string | null;
+    /** Line 2, in reading order. CI is first when the pull request has checks. */
+    line: PrLineItem[];
+    /** Why it needs him; null unless the status is `needs you`. */
+    needsYou: string | null;
+    /** `merged` or `closed` once the change is finished; the quiet line's mark. */
+    ended: "merged" | "closed" | null;
+    detail: DetailFact[];
+    /** The pull request's Linear ticket, or null before one. */
+    ticket: LinearTicket | null;
+}
+
+function withHref(href: string | undefined): { href: string } | Record<string, never> {
+    return href === undefined ? {} : { href };
+}
+
+/** `✓ CI green`, `✗ CI failing: lint, test`, `… CI running`; absent without checks. */
+function ciLine(pr: ChangePr): PrLineItem | null {
+    if (pr.checks === undefined || !isOpenPr(pr)) {
+        return null;
+    }
+    const href = link(pr, "checks");
+    if (pr.checks === "green") {
+        return { kind: "ci", text: "✓ CI green", tone: "ok", ...withHref(href) };
+    }
+    if (pr.checks === "pending") {
+        return { kind: "ci", text: "… CI running", tone: "warn", ...withHref(href) };
+    }
+    const failing = (pr.checks_failing ?? []).join(", ");
+    const text = failing === "" ? "✗ CI failing" : `✗ CI failing: ${failing}`;
+    const title = failing === "" ? {} : { title: failing };
+    return { kind: "ci", text, tone: "fail", ...withHref(href), ...title };
+}
+
+/**
+ * The approval in words, never the bare word "review": `needs a reviewer`, `approved by
+ * sam`, `changes requested`. Absent when there is nothing to say.
+ */
+function approvalLine(pr: ChangePr): PrLineItem | null {
+    if (!isOpenPr(pr) || (pr.review === undefined && pr.approvals === undefined)) {
+        return null;
+    }
+    if (pr.review === "changes_requested") {
+        return { kind: "approval", text: "changes requested", tone: "fail" };
+    }
+    const peer = pr.approvals?.peer ?? [];
+    const owner = pr.approvals?.owner === true;
+    const who = [...peer, ...(owner ? ["owner"] : [])];
+    if (pr.review === "approved" || who.length > 0) {
+        const text = who.length === 0 ? "approved" : `approved by ${who.join(", ")}`;
+        return { kind: "approval", text, tone: "ok" };
+    }
+    const required = pr.approvals?.required ?? [];
+    const missing = required.some((role) => (role === "owner" ? !owner : peer.length === 0));
+    if (!missing) {
+        return null;
+    }
+    return { kind: "approval", text: "needs a reviewer", tone: "plain" };
+}
+
+/** `2 open comments`, linking to the files; absent when none are open. */
+function commentsLine(pr: ChangePr): PrLineItem | null {
+    if (!isOpenPr(pr) || pr.threads === undefined) {
+        return null;
+    }
+    const open = pr.threads.bots_open + pr.threads.humans_open;
+    if (open === 0) {
+        return null;
+    }
+    const text = open === 1 ? "1 open comment" : `${open} open comments`;
+    return { kind: "comments", text, tone: "plain", ...withHref(link(pr, "files")) };
+}
+
+function lineOf(pr: ChangePr, ticket: LinearTicket | null, change: ChangeView): PrLineItem[] {
+    const items: (PrLineItem | null)[] = [
+        ciLine(pr),
+        {
+            kind: "repo",
+            text: `${pr.repo} #${pr.number}`,
+            tone: "plain",
+            ...withHref(pr.url ?? undefined),
+        },
+        approvalLine(pr),
+        commentsLine(pr),
+        pr.diff === undefined
+            ? null
+            : { kind: "size", text: diffText(pr), tone: "plain" },
+    ];
+    const line = items.filter((item) => item !== null);
+    if (ticket !== null) {
+        line.push({
+            kind: "ticket", text: ticket.identifier, tone: "plain", href: ticket.url,
+            title: ticket.state,
+        });
+    }
+    if (change.current) {
+        line.push({ kind: "current", text: "current", tone: "plain" });
+    }
+    if (change.posted != null) {
+        line.push({ kind: "posted", text: "Slack", tone: "plain", href: change.posted });
+    }
+    return line;
+}
+
+/**
+ * The third line. The status rule's title is the `needs_human` text; an empty one still
+ * says that the rule saw the change marked as waiting on him.
+ */
+export function needsYouText(change: ChangeView): string | null {
+    const status = changeStatus(change);
+    if (status.text !== "needs you") {
+        return null;
+    }
+    const seen = status.title?.trim() ?? "";
+    return seen === "" ? "Needs you: waiting on you" : `Needs you: ${seen}`;
+}
+
+/**
+ * The one action that answers a `needs you` line, when the PR view can run it. The daemon's
+ * text starts with the verb (`land`, `verify locally`, `post`); anything else has no button.
+ */
+export function answeringAction(
+    change: ChangeView,
+    hasStack: boolean,
+    busy: boolean,
+): PrAction | null {
+    const raw = change.needs_human?.trim() ?? "";
+    const verbs: { verb: RegExp; name: PrActionName }[] = [
+        { verb: /^(?:land|merge)\b/i, name: "merge" },
+        { verb: /^post\b/i, name: "post" },
+        { verb: /^(?:verify|test)\b/i, name: "test" },
+    ];
+    const name = verbs.find((entry) => entry.verb.test(raw))?.name;
+    if (name === undefined) {
+        return null;
+    }
+    return prActions(change, hasStack, busy).find((action) => action.name === name) ?? null;
+}
+
+function activityMs(change: ChangeView, pr: ChangePr | null): number {
+    const stamp = pr?.last_activity ?? change.ended ?? change.started ?? undefined;
+    if (stamp === undefined) {
+        return 0;
+    }
+    const ms = Date.parse(stamp);
+    return Number.isFinite(ms) ? ms : 0;
+}
+
+/** Needs-you first, then the latest activity. Equal activity keeps the earlier row. */
+function compareOpen(a: PrTableRow, b: PrTableRow): number {
+    const rank = a.status.rank - b.status.rank;
+    if (rank !== 0) {
+        return rank;
+    }
+    return activityMs(b.change, b.pr) - activityMs(a.change, a.pr);
+}
+
+function compareActivity(a: PrTableRow, b: PrTableRow): number {
+    return activityMs(b.change, b.pr) - activityMs(a.change, a.pr);
+}
+
+/** How many finished rows show before `show all`. */
+export const FINISHED_PREVIEW = 10;
+
+/** The finished rows, newest first: the first ten, and the rest for `show all`. */
+export function finishedCut(rows: readonly PrTableRow[]): {
+    preview: PrTableRow[];
+    rest: number;
+    all: PrTableRow[];
+} {
+    const all = [...rows].sort(compareActivity);
+    return {
+        preview: all.slice(0, FINISHED_PREVIEW),
+        rest: Math.max(0, all.length - FINISHED_PREVIEW),
+        all,
+    };
+}
+
+/** Counts of the open changes by status, in rank order, the zeroes left out. */
+export interface StatusCount {
+    text: string;
+    tone: Tone;
+    count: number;
+}
+
+export function prSummary(rows: readonly PrTableRow[]): StatusCount[] {
+    const byChange = new Map<string, ChangeStatus>();
+    for (const row of rows) {
+        if (!byChange.has(row.change.id)) {
+            byChange.set(row.change.id, row.status);
+        }
+    }
+    const counts = new Map<string, StatusCount & { rank: number }>();
+    for (const status of byChange.values()) {
+        const found = counts.get(status.text);
+        if (found === undefined) {
+            counts.set(status.text, {
+                text: status.text, tone: status.tone, count: 1, rank: status.rank,
+            });
+        } else {
+            found.count += 1;
+        }
+    }
+    return [...counts.values()]
+        .sort((a, b) => a.rank - b.rank)
+        .map(({ text, tone, count }) => ({ text, tone, count }));
+}
+
+function endedOf(change: ChangeView, pr: ChangePr | null): "merged" | "closed" | null {
+    if (!isFinished(change)) {
+        return null;
+    }
+    if (pr?.state === "closed" || change.state === "closed") {
+        return "closed";
+    }
+    return "merged";
+}
+
 function prRow(
     change: ChangeView,
     pr: ChangePr | null,
@@ -556,60 +654,53 @@ function prRow(
     linear: SessionLinear | undefined,
 ): PrTableRow {
     const status = changeStatus(change);
-    const state: PrCell = {
-        text: status.text,
-        tone: status.tone,
-        ...(status.title === undefined ? {} : { title: status.title }),
-    };
-    const facts: DetailFact[] = [];
+    const detail: DetailFact[] = [];
     if (pr !== null) {
         for (const fact of prFacts(pr, now)) {
-            const detail: DetailFact = { ...fact };
-            const column = FACT_COLUMN[fact.label];
-            if (column !== undefined) {
-                detail.column = column;
-            }
             const sha = fact.label === "head" ? pr.head : undefined;
             const href = sha === undefined ? undefined : link(pr, `commits/${sha}`);
-            if (href !== undefined) {
-                detail.href = href;
-            }
-            facts.push(detail);
+            detail.push(href === undefined ? fact : { ...fact, href });
         }
         if (pr.author !== undefined) {
-            facts.push({ label: "author", text: pr.author, tone: "plain" });
+            detail.push({ label: "author", text: pr.author, tone: "plain" });
         }
     }
-    facts.push(
-        { label: "change", text: change.state, tone: state.tone, column: "state" },
+    detail.push(
+        { label: "change", text: change.state, tone: status.tone },
         { label: "branch", text: change.branch, tone: "plain" },
     );
     if (change.on !== null) {
-        facts.push({ label: "on", text: change.on, tone: "plain" });
+        detail.push({ label: "on", text: change.on, tone: "plain" });
     }
-    const updated = pr === null ? null : agoText(pr.last_activity, now);
+    const ticket = linear?.prs[pr?.url ?? ""] ?? null;
+    const stamp = pr?.last_activity ?? change.ended ?? change.started ?? undefined;
+    const line = pr === null
+        ? [
+            { kind: "repo" as const, text: "no PR", tone: "plain" as const },
+            ...(change.current
+                ? [{ kind: "current" as const, text: "current", tone: "plain" as const }]
+                : []),
+            ...(change.posted != null
+                ? [{
+                    kind: "posted" as const, text: "Slack", tone: "plain" as const,
+                    href: change.posted,
+                }]
+                : []),
+        ]
+        : lineOf(pr, ticket, change);
     return {
         key: pr === null ? change.id : `${change.id}:${pr.repo}#${pr.number}`,
         change,
         pr,
-        tone: stateTone(change.state),
+        status,
         name: pr === null ? "no PR" : `${pr.repo} #${pr.number}`,
-        href: pr?.url ?? null,
         title: pr?.title ?? change.title,
-        ticket: linear?.prs[pr?.url ?? ""] ?? null,
-        state,
-        ci: pr === null ? null : ciCell(pr),
-        review: pr === null ? null : reviewCell(pr),
-        threads: pr === null ? null : threadsCell(pr),
-        size: pr?.diff === undefined
-            ? null
-            : {
-                  text: diffText(pr),
-                  tone: "plain",
-                  title: `${pr.diff.files} file${pr.diff.files === 1 ? "" : "s"}`,
-              },
-        updated: updated === null ? null : { text: updated, tone: "plain" },
-        facts,
+        age: agoText(stamp, now),
+        line,
+        needsYou: needsYouText(change),
+        ended: endedOf(change, pr),
+        detail,
+        ticket,
     };
 }
 
@@ -624,10 +715,10 @@ export interface PrTableGroup {
 }
 
 /**
- * The open rows of the PR table under their groups' headlines, in the order of the first
- * row of each; the changes in no group come last. Without any group there is one bucket and
- * no headline to draw. A group whose changes are all finished has no open row and no
- * headline: its rows are under the finished fold.
+ * The open rows under their groups' headlines. Headlines stay in the order of the first
+ * change of each; inside a group, and among the ungrouped, needs-you comes first, then the
+ * latest activity. Without any group there is one bucket and no headline. A group whose
+ * changes are all finished has no open row and no headline.
  */
 export function prTableGroups(view: SessionView, now: Date): PrTableGroup[] {
     const open = changeCards(view).open;
@@ -652,6 +743,9 @@ export function prTableGroups(view: SessionView, now: Date): PrTableGroup[] {
             : change.prs.map((pr) => prRow(change, pr, now, linear));
         bucket.rows.push(...rows);
     }
+    for (const bucket of buckets.values()) {
+        bucket.rows.sort(compareOpen);
+    }
     const ordered = [...buckets.values()];
     // The changes in no group read as the rest: after every headline.
     return [
@@ -661,8 +755,8 @@ export function prTableGroups(view: SessionView, now: Date): PrTableGroup[] {
 }
 
 /**
- * The rows of the PR table, in the order of the cards: one per pull request, one for a
- * change without any. The finished changes' rows fold apart.
+ * One row per pull request, one for a change without any. Open rows follow the status rank,
+ * then the latest activity. Finished rows are newest first; the view folds them.
  */
 export function prTableRows(
     view: SessionView,
@@ -675,14 +769,10 @@ export function prTableRows(
             : change.prs.map((pr) => prRow(change, pr, now, linear)),
     );
     const cards = changeCards(view);
-    return { open: rows(cards.open), finished: rows(cards.finished) };
-}
-
-/** The row open at the start: the first that needs the operator, else the current one. */
-export function startRow(rows: PrTableRow[]): string | null {
-    const row = rows.find((r) => r.change.needs_human !== null)
-        ?? rows.find((r) => r.change.current);
-    return row?.key ?? null;
+    return {
+        open: rows(cards.open).sort(compareOpen),
+        finished: rows(cards.finished).sort(compareActivity),
+    };
 }
 
 /** One Linear ticket with the pull request it follows, for the Tickets view. */

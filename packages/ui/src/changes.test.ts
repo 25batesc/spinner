@@ -5,27 +5,26 @@ import { describe, expect, it } from "vitest";
 import type { ChangePr, ChangeView, SessionView } from "@spinner/protocol";
 
 import {
+    answeringAction,
     BUSY,
     changeCards,
     changeStatus,
-    checksText,
     ciMark,
     diffText,
+    finishedCut,
+    needsYouText,
     opensOnChanges,
     otherChangeNeeds,
     otherOpenChanges,
     prActions,
     prChip,
     prFacts,
-    prRows,
     groupStatus,
+    prSummary,
     prTableGroups,
     prTableRows,
-    startRow,
     ticketUnits,
-    stateTone,
     SWITCH_FIRST,
-    threadsText,
 } from "./changes.ts";
 
 function change(over: Partial<ChangeView>): ChangeView {
@@ -107,8 +106,8 @@ describe("the groups of the PR table", () => {
         // A group's one status is its most pressing member's; a hold says so whatever else.
         expect(table[0]?.status).toMatchObject({ text: "needs you" });
         expect(table[1]?.status).toMatchObject({ text: "on hold", title: "waits on #5954 (lead)" });
-        // The row keeps its own status in the State column.
-        expect(table[1]?.rows[0]?.state.text).toBe("draft");
+        // The row keeps its own status, apart from the group's.
+        expect(table[1]?.rows[0]?.status.text).toBe("draft");
         expect(groupStatus(groups[0] ?? null, [reviewing])?.text).toBe("needs peer review");
         // Without any group the table is one bucket with no headline.
         const flat = prTableGroups(view_with([reviewing, loose]), new Date());
@@ -195,18 +194,9 @@ describe("the Changes rail", () => {
         expect(otherChangeNeeds(view_with([EMPTY]))).toBeNull();
     });
 
-    it("says a pull request's checks, threads and size in a few words", () => {
-        expect(checksText(OPEN_PR)).toBe("✓ checks");
-        const red = { ...OPEN_PR, checks: "red" as const, checks_failing: ["lint", "test"] };
-        expect(checksText(red)).toBe("✗ checks (lint, test)");
-        expect(checksText({ ...OPEN_PR, checks: "pending" })).toBe("… checks");
-        expect(checksText({ ...OPEN_PR, state: "merged" })).toBe("");
-        expect(threadsText(OPEN_PR)).toBe("2 threads");
-        expect(threadsText({ repo: "a", number: 1, url: null, state: "open" })).toBe("");
+    it("says a pull request's size in a few words", () => {
         expect(diffText(OPEN_PR)).toBe("+84 −31");
         expect(diffText({ repo: "a", number: 1, url: null, state: "merged" })).toBe("");
-        expect(stateTone("ready to merge")).toBe("ok");
-        expect(stateTone("fixing CI")).toBe("bad");
     });
 
     it("lays out a pull request's facts, with the gates only while it is open", () => {
@@ -223,8 +213,8 @@ describe("the Changes rail", () => {
             ["CI", "red: lint, e2e", "fail"],
             ["approval", "needs peer + owner · sam approved", "warn"],
             ["approval check", "fail", "fail"],
-            ["review", "changes requested", "fail"],
-            ["threads", "1 bot · 2 people open · 3 resolved · 1 flagged", "fail"],
+            ["reviewers", "changes requested", "fail"],
+            ["review comments", "1 bot · 2 people open · 3 resolved · 1 flagged", "fail"],
             ["merge queue", "popped: conflict", "fail"],
             ["size", "+84 −31 in 4 files", "plain"],
             ["head", "0123456", "plain"],
@@ -239,7 +229,7 @@ describe("the Changes rail", () => {
         expect(green.some((fact) => fact.label === "approval check")).toBe(false);
         // Merged: no gates; a round's bare record has only its state.
         const merged = prFacts({ ...pr, state: "merged" }, now).map((fact) => fact.label);
-        expect(merged).toEqual(["state", "threads", "size", "head", "updated"]);
+        expect(merged).toEqual(["state", "review comments", "size", "head", "updated"]);
         const bare = prFacts({ repo: "a", number: 1, url: null, state: "merged" }, now);
         expect(bare).toEqual([{ label: "state", text: "merged", tone: "done" }]);
     });
@@ -284,26 +274,13 @@ describe("the Changes rail", () => {
         expect(ciMark({ ...OPEN_PR, state: "merged" })).toBe("");
     });
 
-    it("lists every pull request across sessions, the ones that need him first", () => {
-        const quiet = change({ id: "c1", prs: [{ ...OPEN_PR, number: 9 }] });
-        const rows = prRows([
-            ["s8-a", view_with([quiet])],
-            ["s9-exports", view_with([ROUND, FIRST, EMPTY])],
-        ]);
-        expect(rows.open.map((row) => [row.dir, row.pr.number])).toEqual([
-            ["s9-exports", 482],
-            ["s8-a", 9],
-        ]);
-        expect(rows.finished.map((row) => row.change.id)).toEqual(["r1"]);
-    });
-
     it("opens the right pane on the rail when the stack is down and a PR exists", () => {
         expect(opensOnChanges(view_with([FIRST, EMPTY]))).toBe(true);
         expect(opensOnChanges(view_with([FIRST, EMPTY], "up"))).toBe(false);
         expect(opensOnChanges(view_with([EMPTY]))).toBe(false);
     });
 
-    it("draws the PR table: a row per pull request or change, its cells, links and detail", () => {
+    it("draws a two-line row: CI first, the reason, and no bare review or none", () => {
         const now = new Date("2026-11-12T10:16:00Z");
         const api: ChangePr = {
             ...OPEN_PR, repo: "api", number: 87, url: "https://github.com/acme/api/pull/87",
@@ -313,64 +290,124 @@ describe("the Changes rail", () => {
             threads: { bots_open: 0, humans_open: 0, resolved: 2 },
         };
         const red: ChangePr = {
-            ...OPEN_PR, number: 9, url: "https://github.com/acme/backend/pull/9", checks: "red", checks_failing: ["lint", "e2e"],
-            review: "changes_requested",
+            ...OPEN_PR, number: 9, url: "https://github.com/acme/backend/pull/9",
+            checks: "red", checks_failing: ["lint", "e2e"], review: "changes_requested",
         };
-        const two = change({ prs: [OPEN_PR, api], needs_human: "land backend#482", on: "c0" });
+        const two = change({
+            prs: [OPEN_PR, api], needs_human: "land backend#482", on: "c0",
+            posted: "https://slack.example/p1",
+        });
         const fixing = change({ id: "c3", title: "Fix it", state: "fixing CI", prs: [red] });
-        const bare = change({ id: "c4", title: "Copy edits", state: "building", current: true });
+        const bare = change({
+            id: "c4", title: "Copy edits", state: "building", current: true,
+        });
         const rows = prTableRows(view_with([ROUND, two, fixing, bare]), now);
-        expect(rows.open.map((row) => [row.key, row.name, row.title, row.tone])).toEqual([
-            ["c4", "no PR", "Copy edits", "idle"],
-            ["c3:backend#9", "backend #9", "Fix it", "bad"],
-            ["c1:backend#482", "backend #482", "Parallel exports", "idle"],
-            ["c1:api#87", "api #87", "POST /refunds", "idle"],
+        // Needs you first, then CI failing, then the change with no pull request.
+        expect(rows.open.map((row) => [row.key, row.name, row.status.text])).toEqual([
+            ["c1:api#87", "api #87", "needs you"],
+            ["c1:backend#482", "backend #482", "needs you"],
+            ["c3:backend#9", "backend #9", "CI failing"],
+            ["c4", "no PR", "building"],
         ]);
-        expect(rows.finished.map((row) => [row.key, row.ci, row.review])).toEqual([
-            ["r1:backend#482", null, null],
+        const [newer, older, fail, none] = rows.open;
+        expect(newer?.age).toBe("16 min ago");
+        expect(newer?.needsYou).toBe("Needs you: land backend#482");
+        expect(newer?.line.map((item) => [item.kind, item.text])).toEqual([
+            ["ci", "✓ CI green"],
+            ["repo", "api #87"],
+            ["approval", "needs a reviewer"],
+            ["size", "+84 −31"],
+            ["posted", "Slack"],
         ]);
-        const [none, fail, first, second] = rows.open;
-        expect(none?.ci).toBeNull();
-        expect(none?.facts.map((fact) => [fact.label, fact.text])).toEqual([
-            ["change", "building"], ["branch", "feat/exports"],
+        expect(older?.line.map((item) => item.text)).toEqual([
+            "✓ CI green", "backend #482", "2 open comments", "+84 −31", "Slack",
         ]);
         const url = "https://github.com/acme/backend/pull/9";
-        expect(fail?.ci).toEqual({
-            mark: "✗", text: "red", tone: "fail", href: `${url}/checks`, title: "lint, e2e",
-        });
-        expect(fail?.review).toEqual({ text: "changes requested", tone: "fail" });
-        expect(fail?.threads).toMatchObject({ text: "2 open", tone: "warn", href: `${url}/files` });
-        // The State column says where the change stands in the operator's words.
-        expect(fail?.state).toEqual({ text: "CI failing", tone: "fail", title: "lint, e2e" });
-        expect(first?.state).toEqual({
-            text: "needs you", tone: "warn", title: "land backend#482",
-        });
-        expect([first?.ci?.mark, first?.ci?.text, first?.ci?.title]).toEqual([
-            "✓", "green", undefined,
+        expect(fail?.line.map((item) => [item.kind, item.text, item.href])).toEqual([
+            ["ci", "✗ CI failing: lint, e2e", `${url}/checks`],
+            ["repo", "backend #9", url],
+            ["approval", "changes requested", undefined],
+            ["comments", "2 open comments", `${url}/files`],
+            ["size", "+84 −31", undefined],
         ]);
-        expect(first?.size).toEqual({ text: "+84 −31", tone: "plain", title: "4 files" });
-        // Nobody reviewed and a required approval is missing: review required.
-        expect(second?.review).toEqual({ text: "review required", tone: "warn" });
-        expect(second?.threads?.text).toBe("none");
-        expect(second?.updated).toEqual({ text: "16 min ago", tone: "plain" });
+        expect(fail?.status).toEqual({
+            text: "CI failing", tone: "fail", title: "lint, e2e", rank: 1,
+        });
+        const bareWord = fail?.line.some((item) => item.text === "none" || item.text === "review");
+        expect(bareWord).toBe(false);
+        expect(none?.line.map((item) => item.text)).toEqual(["no PR", "current"]);
+        expect(none?.detail.map((fact) => [fact.label, fact.text])).toEqual([
+            ["change", "building"], ["branch", "feat/exports"],
+        ]);
         const pull = "https://github.com/acme/api/pull/87";
-        expect(second?.facts.map((fact) => [fact.label, fact.column, fact.href])).toEqual([
-            ["state", undefined, undefined],
-            ["CI", "ci", undefined],
-            ["approval", undefined, undefined],
-            ["review", "review", undefined],
-            ["threads", "threads", undefined],
-            ["size", "size", undefined],
-            ["head", undefined, `${pull}/commits/0123456789abcdef`],
-            ["updated", "updated", undefined],
-            ["author", undefined, undefined],
-            ["change", "state", undefined],
-            ["branch", undefined, undefined],
-            ["on", undefined, undefined],
+        expect(newer?.detail.map((fact) => [fact.label, fact.href])).toEqual([
+            ["state", undefined],
+            ["CI", undefined],
+            ["approval", undefined],
+            ["review comments", undefined],
+            ["size", undefined],
+            ["head", `${pull}/commits/0123456789abcdef`],
+            ["updated", undefined],
+            ["author", undefined],
+            ["change", undefined],
+            ["branch", undefined],
+            ["on", undefined],
         ]);
-        // The row that needs him opens first, else the current one, else none.
-        expect(startRow(rows.open)).toBe("c1:backend#482");
-        expect(startRow(rows.open.filter((row) => row.change.id !== "c1"))).toBe("c4");
-        expect(startRow(rows.finished)).toBeNull();
+        const done = rows.finished.map((row) => [
+            row.key, row.ended, row.line.some((item) => item.kind === "ci"),
+        ]);
+        expect(done).toEqual([["r1:backend#482", "merged", false]]);
+        expect(prSummary(rows.open)).toEqual([
+            { text: "needs you", tone: "warn", count: 1 },
+            { text: "CI failing", tone: "fail", count: 1 },
+            { text: "building", tone: "plain", count: 1 },
+        ]);
+        const running = change({
+            id: "c8", state: "PR open",
+            prs: [{
+                ...OPEN_PR, checks: "pending", review: "approved",
+                approvals: { required: ["peer"], peer: ["sam"], owner: false },
+                threads: { bots_open: 0, humans_open: 0, resolved: 0 },
+            }],
+        });
+        const quiet = prTableRows(view_with([running]), now).open[0];
+        expect(quiet?.line.map((item) => item.text)).toEqual([
+            "… CI running", "backend #482", "approved by sam", "+84 −31",
+        ]);
+    });
+
+    it("names the action that answers needs-you, and says so when the text is empty", () => {
+        expect(needsYouText(FIRST)).toBe("Needs you: land backend#482");
+        expect(needsYouText(change({ needs_human: "" }))).toBe("Needs you: waiting on you");
+        expect(needsYouText(EMPTY)).toBeNull();
+        expect(answeringAction(FIRST, false, false)?.name).toBe("merge");
+        const verify = change({ needs_human: "verify locally (web#77)", prs: [OPEN_PR] });
+        expect(answeringAction(verify, true, false)?.name).toBe("test");
+        expect(answeringAction(verify, false, false)).toBeNull();
+        const approve = change({ needs_human: "approve backend#412", prs: [OPEN_PR] });
+        expect(answeringAction(approve, true, false)).toBeNull();
+        const post = change({ needs_human: "post the review", prs: [OPEN_PR] });
+        expect(answeringAction(post, false, true)).toEqual({ name: "post", reason: BUSY });
+    });
+
+    it("shows the newest ten finished rows and counts the rest", () => {
+        const finished = Array.from({ length: 12 }, (_, index) => {
+            const day = String(20 - index).padStart(2, "0");
+            return change({
+                id: `f${index}`, state: "merged", ended: `2026-09-${day}T12:00:00Z`,
+                prs: [{
+                    ...OPEN_PR, number: 100 + index, state: "merged",
+                    last_activity: `2026-09-${day}T12:00:00Z`,
+                }],
+            });
+        });
+        const rows = prTableRows(view_with(finished), new Date("2026-11-12T10:00:00Z")).finished;
+        const cut = finishedCut(rows);
+        expect(cut.preview.map((row) => row.change.id)).toEqual(
+            Array.from({ length: 10 }, (_, index) => `f${index}`),
+        );
+        expect(cut.rest).toBe(2);
+        expect(cut.all).toHaveLength(12);
+        expect(cut.all[0]?.change.id).toBe("f0");
     });
 });

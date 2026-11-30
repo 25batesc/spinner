@@ -332,13 +332,71 @@ export function fixtureChanges(base: Session, prs: PrFacts[]): ChangeView[] {
         on: null, started: base.created, ended: null,
         posted: base.pipeline?.slack_post ?? null,
     };
-    return open.length > 1
-        ? [
-              FIXTURE_CLOSED_CHANGE, FIXTURE_MERGED_CHANGE, FIXTURE_PARKED_CHANGE,
-              FIXTURE_REVIEW_CHANGE, FIXTURE_DRAFT_CHANGE, current,
-          ]
-        : [current];
+    if (open.length <= 1) {
+        return [current];
+    }
+    // Open rows read as recent; the finished ones stay in September so the fold is older.
+    const fresh = [
+        FIXTURE_PARKED_CHANGE, FIXTURE_REVIEW_CHANGE, FIXTURE_VERIFY_CHANGE,
+        FIXTURE_DRAFT_CHANGE, current,
+    ].map((change, index) => ({
+        ...change,
+        prs: change.prs.map((pr) => ({
+            ...pr,
+            last_activity: new Date(Date.now() - (index + 1) * 17 * 60_000).toISOString(),
+        })),
+    }));
+    return [
+        FIXTURE_CLOSED_CHANGE, FIXTURE_MERGED_CHANGE, ...finishedFixtures(), ...fresh,
+    ];
 }
+
+/** Finished changes past the ten the fold shows first, so `show all` has a rest. */
+function finishedFixtures(): ChangeView[] {
+    return Array.from({ length: 12 }, (_, index) => {
+        const day = String(20 - index).padStart(2, "0");
+        const closed = index % 4 === 0;
+        const repo = index % 2 === 0 ? "api" : "web";
+        return {
+            id: `f${index}`,
+            title: `Earlier refund change ${index + 1}: the quiet finished line`,
+            branch: `feat/old-${index}`,
+            current: false,
+            state: closed ? "closed" : "merged",
+            stage: "merged",
+            needs_human: null,
+            on: null,
+            started: `2026-09-${day}T09:00:00Z`,
+            ended: `2026-09-${day}T18:00:00Z`,
+            posted: null,
+            prs: [{
+                repo, number: 40 + index,
+                url: `https://github.com/example/${repo}/pull/${40 + index}`,
+                state: closed ? "closed" : "merged",
+                title: `Earlier refund change ${index + 1}: the quiet finished line`,
+                last_activity: `2026-09-${day}T18:00:00Z`,
+                diff: { files: 1, additions: 10 + index, deletions: index },
+            }],
+        };
+    });
+}
+
+/** A change that needs the operator to try it, so the row's button is `test locally`. */
+const FIXTURE_VERIFY_CHANGE: ChangeView = {
+    id: "c6", title: "Check the refund form on the stack",
+    branch: "feat/refund-form-check", current: false, state: "PR open", stage: "verifying",
+    needs_human: "verify locally (web#90)", on: null,
+    started: "2026-10-25T09:00:00Z", ended: null, posted: null,
+    prs: [{
+        repo: "web", number: 90, url: "https://github.com/example/web/pull/90", state: "open",
+        title: "Check the refund form on the stack", author: "operator", head: "aabbccd",
+        checks: "green", review: "none",
+        approvals: { required: ["peer"], peer: [], owner: false },
+        threads: { bots_open: 0, humans_open: 0, resolved: 0 },
+        last_activity: "2026-10-26T17:45:00Z",
+        diff: { files: 2, additions: 40, deletions: 3 },
+    }],
+};
 
 /** A finished change: its one pull request closed unmerged. */
 export const FIXTURE_CLOSED_CHANGE: ChangeView = {
@@ -455,6 +513,17 @@ export function initialSessions(): SessionView[] {
         project: "webshop",
         stage: "peer-review",
         needs_human: "Approve the refund copy in PR #412",
+        pipeline: { slack_post: "https://slack.example/archives/C0FIXTURE/p1" },
+        linear: {
+            prs: {
+                "https://github.com/example/web/pull/412": {
+                    id: "lin-412", identifier: "GKA-9", title: "Refund button",
+                    url: "https://linear.app/knit/issue/GKA-9", state: "In Review",
+                    parent: null, synced: "",
+                },
+            },
+            parents: {},
+        },
         repos: {
             web: { path: "~/code/web", worktree: "repos/web", changed: true },
             api: { path: "~/code/api", worktree: "repos/api", changed: false },
@@ -489,10 +558,21 @@ export function initialSessions(): SessionView[] {
     const refundView = view(
         "s17-refund-flow", refund, stackView("s17", "up"), refundPrs, ["backend"],
     );
+    const grouped = {
+        ...refundView,
+        groups: [{
+            id: "g1", name: "Refund flow", purpose: "A buyer can ask for money back",
+        }],
+        changes: (refundView.changes ?? []).map((change) =>
+            change.state === "merged" || change.state === "closed"
+                ? change
+                : { ...change, group: "g1" },
+        ),
+    };
     return [
         view("s001-bootstrap", boot, stackView("s001", "down")),
         // The hosted backend's figure shows plain; the stopped frontend's is unknown.
-        withContext(refundView, { backend: 45, frontend: null }),
+        withContext(grouped, { backend: 45, frontend: null }),
     ];
 }
 

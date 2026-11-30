@@ -1,29 +1,26 @@
-/* The PR table of the right pane (`ChangesRail.tsx`): one line per pull request. The rows
-   share the table's columns through `subgrid`, so a column is as wide as its widest cell. As
-   the pane narrows, a container query drops whole columns (a track and its cells) in the
-   order the brief gives, and the detail of a row shows the facts of the dropped ones. */
+/* The PR view of the right pane (`ChangesRail.tsx`): a two-line row per pull request. The
+   second line wraps, so a narrow pane hides nothing. Finished rows are one quiet line. */
 .changes-rail { container: pr-rail / inline-size; }
-/* The line above the table: when GitHub was read, and the button that reads it now. */
 .pr-refresh {
-    display: flex; align-items: baseline; justify-content: flex-end; gap: var(--space-2);
-    font-size: var(--text-meta); padding: 0 var(--space-1);
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end;
+    gap: var(--space-1) var(--space-2); font-size: var(--text-meta);
+    padding: 0 var(--space-1);
 }
+.pr-summary {
+    margin: 0; margin-right: auto; display: flex; flex-wrap: wrap;
+    font-weight: 600;
+}
+/* `pre` keeps the spaces around the dot: a flex item drops the one that leads it. */
+.pr-summary-sep { color: var(--muted); font-weight: 400; white-space: pre; }
+.pr-summary [data-tone="ok"] { color: var(--ok); }
+.pr-summary [data-tone="warn"] { color: var(--warn); }
+.pr-summary [data-tone="fail"] { color: var(--fail); }
+.pr-summary [data-tone="plain"] { color: var(--muted); }
 .pr-refresh-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pr-refresh button:disabled { color: var(--muted); cursor: default; }
-.pr-table {
-    --pr-columns: 8px max-content minmax(0, 1fr) max-content max-content max-content
-        max-content max-content max-content 14px;
-    display: grid; grid-template-columns: var(--pr-columns); column-gap: var(--space-2);
-    font-size: var(--text-dense);
-}
-.pr-table-row[data-tone="done"] { opacity: 0.75; }
-.pr-table > .changes-finished-toggle {
-    grid-column: 1 / -1; justify-self: start; margin: var(--space-2) 0 var(--space-1);
-}
-/* The headline of a group: its name, what it is for, one status, and the hold. It spans the
-   table; the rows under it are the group's pull requests. */
+
 .pr-group-head {
-    grid-column: 1 / -1; display: flex; align-items: baseline; gap: var(--space-2);
+    display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2);
     min-width: 0; margin-top: var(--space-3); padding: var(--space-1);
     border-bottom: 1px solid var(--border);
 }
@@ -31,120 +28,113 @@
 .pr-group-head button { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .pr-group-name { flex: none; font-size: var(--text-body); font-weight: 600; color: var(--text); }
 .pr-group-purpose {
-    flex: 1 1 10ch; min-width: 6ch; text-align: left; color: var(--muted); overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap;
+    flex: 1 1 12ch; min-width: 6ch; text-align: left; color: var(--muted);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pr-group-none .pr-group-name { color: var(--muted); font-weight: 500; }
 .pr-group-status { flex: none; }
-.pr-group-hold {
-    flex: 0 2 auto; min-width: 0; max-width: 45%; color: var(--muted); overflow: hidden;
-    text-overflow: ellipsis; white-space: nowrap;
-}
+.pr-group-hold { flex: 1 1 10ch; min-width: 0; color: var(--muted); }
 .pr-group-action { flex: none; color: var(--muted); }
 .pr-group-action:hover { color: var(--text); }
 .pr-group-input {
     font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--accent);
     border-radius: var(--radius-control); padding: 0 var(--space-1); min-width: 0;
 }
-.pr-group-input.pr-group-purpose, .pr-group-input.pr-group-reason { flex: 1 1 0; }
+.pr-group-input.pr-group-purpose, .pr-group-input.pr-group-reason { flex: 1 1 8ch; }
 .pr-group-error { flex: none; }
-.pr-table-row {
-    grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center;
-    height: 26px; padding: 0 var(--space-1); white-space: nowrap; cursor: pointer;
-    border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums;
+
+.pr-block { min-width: 0; border-bottom: 1px solid var(--line-soft); }
+.pr-item {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer;
+    padding: var(--space-2) var(--space-1) var(--space-2) var(--space-2);
+    border-left: 2px solid transparent;
 }
-.pr-table-row > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.pr-table-row > :first-child { display: flex; overflow: visible; }
-.pr-table-row:not(.pr-table-head):hover, .pr-table-row[data-open="true"] {
-    background: var(--fill);
+.pr-item[data-tone="warn"] { border-left-color: var(--warn); }
+.pr-item[data-tone="fail"] { border-left-color: var(--fail); }
+.pr-item[data-tone="ok"] { border-left-color: var(--ok); }
+.pr-item:hover, .pr-block[data-open="true"] > .pr-item { background: var(--fill-soft); }
+.pr-line1 {
+    display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0;
 }
-.pr-table-head {
-    height: 22px; cursor: default; color: var(--muted); font-size: var(--text-meta);
-    border-bottom-color: var(--border);
+.pr-status { flex: none; margin-top: 1px; }
+.pr-title { flex: 1 1 auto; min-width: 0; }
+.pr-title-text {
+    font-size: var(--text-body); line-height: 1.35;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
 }
-.pr-table-row a { color: inherit; text-decoration: none; }
-.pr-table-row a:hover { text-decoration: underline; }
-.pr-table-row a.change-pr-name { color: var(--accent); }
-.pr-table-title { display: flex; align-items: center; gap: var(--space-1); }
-.pr-table-title-text {
-    flex: 0 1 auto; min-width: 4em; overflow: hidden; text-overflow: ellipsis;
+.pr-line1-end {
+    flex: none; display: flex; align-items: center; gap: var(--space-1);
+    color: var(--muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
 }
-.pr-table-title .badge {
-    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+.pr-age { white-space: nowrap; }
+button.pr-chevron {
+    border: 0; padding: 0; background: none; color: var(--muted); font: inherit;
+    font-size: var(--text-meta); cursor: pointer; line-height: 1;
 }
-/* The ticket's id: a small link to Linear after the title, and in a group's headline. */
+.pr-line2 {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2);
+    min-width: 0; color: var(--muted); font-size: var(--text-meta); line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+.pr-line2 a { color: inherit; text-decoration: none; }
+.pr-line2 a:hover { text-decoration: underline; }
+.pr-line2 [data-kind="ci"] { font-weight: 600; }
+.pr-line2 a[data-kind="repo"] {
+    color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.pr-line2 [data-tone="ok"] { color: var(--ok); }
+.pr-line2 [data-tone="warn"] { color: var(--warn); }
+.pr-line2 [data-tone="fail"] { color: var(--fail); }
+.pr-line2 [data-kind="size"] { font-variant-numeric: tabular-nums; white-space: nowrap; }
 a.pr-ticket {
     flex: none; gap: 3px; color: var(--muted); text-decoration: none;
     font-variant-numeric: tabular-nums;
 }
 a.pr-ticket:hover { color: var(--accent); text-decoration: none; }
 .pr-ticket .icon { width: 11px; height: 11px; }
-.pr-table-row [data-tone="ok"] { color: var(--ok); }
-.pr-table-row [data-tone="warn"] { color: var(--warn); }
-.pr-table-row [data-tone="fail"] { color: var(--fail); }
-.pr-table-row [data-tone="done"] { color: var(--accent); }
-button.pr-table-chevron {
-    border: 0; padding: 0; background: none; color: var(--muted); font: inherit;
-    font-size: var(--text-body); cursor: pointer;
+.pr-needs {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+    color: var(--warn); font-size: var(--text-meta); line-height: 1.4;
 }
-.pr-table-detail {
-    grid-column: 1 / -1; min-width: 0; overflow-wrap: break-word;
+.pr-needs .change-actions { display: inline-flex; }
+
+.pr-detail {
+    min-width: 0; overflow-wrap: anywhere;
     display: flex; flex-direction: column; gap: var(--space-1);
     padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-    border-bottom: 1px solid var(--line-soft); background: var(--fill-soft);
+    background: var(--fill-soft);
 }
-/* The facts flow and wrap between pairs: a pair breaks inside only when it alone is wider
-   than the pane, so a label never ends a line with its value on the next. */
-.pr-table-facts {
+.pr-facts {
     display: flex; flex-wrap: wrap; gap: 2px var(--space-3); margin: 0;
     font-size: var(--text-dense); line-height: 1.5;
 }
-.pr-table-fact { display: block; min-width: 0; }
-.pr-table-fact dt { display: inline; margin-right: var(--space-1); color: var(--muted); }
-.pr-table-fact dd { display: inline; margin: 0; font-variant-numeric: tabular-nums; }
-.pr-table-fact a { color: var(--accent); text-decoration: none; }
-.pr-table-fact[data-tone="ok"] dd { color: var(--ok); }
-.pr-table-fact[data-tone="warn"] dd { color: var(--warn); }
-.pr-table-fact[data-tone="fail"] dd { color: var(--fail); }
-.pr-table-fact[data-tone="done"] dd { color: var(--accent); }
-/* A fact whose column shows stays out of the detail until its column drops. */
-.pr-table-fact[data-column] { display: none; }
+.pr-fact { display: block; min-width: 0; }
+.pr-fact dt { display: inline; margin-right: var(--space-1); color: var(--muted); }
+.pr-fact dd { display: inline; margin: 0; font-variant-numeric: tabular-nums; }
+.pr-fact a { color: var(--accent); text-decoration: none; }
+.pr-fact[data-tone="ok"] dd { color: var(--ok); }
+.pr-fact[data-tone="warn"] dd { color: var(--warn); }
+.pr-fact[data-tone="fail"] dd { color: var(--fail); }
+.pr-fact[data-tone="done"] dd { color: var(--accent); }
 
-/* The columns drop: Size, Updated, Threads, Review, the word of CI, the State text. */
-@container pr-rail (max-width: 780px) {
-    .pr-table {
-        --pr-columns: 8px max-content minmax(0, 1fr) max-content max-content max-content
-            max-content max-content 14px;
-    }
-    .pr-table [data-column="size"] { display: none; }
-    .pr-table-fact[data-column="size"] { display: block; }
+.changes-finished-toggle, .pr-show-all {
+    align-self: flex-start; margin: var(--space-2) 0 var(--space-1);
 }
-@container pr-rail (max-width: 700px) {
-    .pr-table {
-        --pr-columns: 8px max-content minmax(0, 1fr) max-content max-content max-content
-            max-content 14px;
-    }
-    .pr-table [data-column="updated"] { display: none; }
-    .pr-table-fact[data-column="updated"] { display: block; }
+.pr-finished {
+    display: flex; align-items: baseline; gap: var(--space-2); min-width: 0;
+    padding: 2px var(--space-1); cursor: pointer;
+    color: var(--muted); font-size: var(--text-meta); opacity: 0.72;
 }
-@container pr-rail (max-width: 630px) {
-    .pr-table {
-        --pr-columns: 8px max-content minmax(0, 1fr) max-content max-content max-content 14px;
-    }
-    .pr-table [data-column="threads"] { display: none; }
-    .pr-table-fact[data-column="threads"] { display: block; }
+.pr-finished:hover, .pr-finished-block[data-open="true"] > .pr-finished {
+    background: var(--fill-soft);
 }
-@container pr-rail (max-width: 560px) {
-    .pr-table { --pr-columns: 8px max-content minmax(0, 1fr) max-content max-content 14px; }
-    .pr-table [data-column="review"] { display: none; }
-    .pr-table-fact[data-column="review"] { display: block; }
+.pr-done-mark { flex: none; width: 1.2em; text-align: center; }
+.pr-done-mark[data-state="merged"] { color: var(--accent); }
+.pr-finished .pr-repo {
+    flex: none; color: var(--accent); font-weight: 600; text-decoration: none;
+    font-variant-numeric: tabular-nums;
 }
-@container pr-rail (max-width: 460px) {
-    .pr-table [data-column="ci"] { display: none; }
-    .pr-table-fact[data-column="ci"] { display: block; }
+.pr-finished-title {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-@container pr-rail (max-width: 400px) {
-    .pr-table { --pr-columns: 8px max-content minmax(0, 1fr) max-content 14px; }
-    .pr-table [data-column="state"] { display: none; }
-    .pr-table-fact[data-column="state"] { display: block; }
-}
+.pr-finished .pr-age { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }

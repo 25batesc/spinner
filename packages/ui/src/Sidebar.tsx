@@ -26,7 +26,7 @@ export interface SidebarProps {
 }
 
 const TITLES: Record<SidebarView, string> = {
-    sessions: "Sessions", prs: "Pull requests", tickets: "Linear tickets",
+    sessions: "Sessions", tickets: "Linear tickets",
     projects: "Projects", settings: "Settings",
 };
 

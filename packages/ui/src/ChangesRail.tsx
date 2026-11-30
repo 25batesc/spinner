@@ -1,30 +1,29 @@
-// The PR view (docs/designs/talk-change-ship.md, 2.9; the operator's asks of 2026-11-13 and
-// 2026-11-15): a table with one line per pull request of the session's changes, and one for a
-// change without any. A click on a row opens its detail under it: what the change needs from
-// the operator, the facts the narrowed columns no longer show, and the PR actions that were
-// the top toolbar's. `merge` and `post` act on that change, checked out or not
-// (`?change=<id>`); `create PR`, `review` and `fix` on the current one. Finished changes fold
+// The PR view (the operator's ask of 2026-11-30): a two-line row per pull request, the status
+// first and CI on the quiet second line, which wraps instead of dropping columns. A click
+// opens the detail under the row. `merge` and `post` act on that change, checked out or not
+// (`?change=<id>`); `create PR` and `test locally` on the current one. Finished changes fold
 // under a count.
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 
 import type { ChangeView, LinearTicket, SessionView } from "@spinner/protocol";
 
 import "./pr-view.css";
 import "./pr-table.css";
 import {
-    changeCards,
+    answeringAction,
+    finishedCut,
     hasStack,
     isFinished,
     prActions,
+    prSummary,
     prTableGroups,
     prTableRows,
-    startRow,
     type PrAction,
     type PrActionName,
-    type PrCell,
-    type PrColumn,
+    type PrLineItem,
     type PrTableGroup,
     type PrTableRow,
+    type StatusCount,
 } from "./changes.ts";
 import { postAgent, sendJson } from "./events-client.ts";
 import { Icon } from "./PaneHead.tsx";
@@ -108,11 +107,16 @@ interface ActionsProps {
     busy: boolean;
     run: RunAction;
     onDialog: (dialog: Dialog) => void;
+    /** Set while `merge` is armed, so the row's button and the detail share the confirm. */
+    armed: boolean;
+    setArmed: (armed: boolean) => void;
+    /** When set, only that action is drawn (the one that answers a needs-you line). */
+    only?: PrActionName;
 }
 
-function ChangeActions({ dir, stack, change, busy, run, onDialog }: ActionsProps) {
-    // `merge` cannot be undone, so the first click arms it and the second sends it.
-    const [armed, setArmed] = useState(false);
+function ChangeActions({
+    dir, stack, change, busy, run, onDialog, armed, setArmed, only,
+}: ActionsProps) {
     const query = `?change=${encodeURIComponent(change.id)}`;
     const merge = () => {
         setArmed(false);
@@ -128,6 +132,7 @@ function ChangeActions({ dir, stack, change, busy, run, onDialog }: ActionsProps
             return (
                 <button
                     key={name}
+                    type="button"
                     disabled={reason !== null}
                     title={reason ?? actionTip(name, change)}
                     onClick={act[name]}
@@ -136,17 +141,21 @@ function ChangeActions({ dir, stack, change, busy, run, onDialog }: ActionsProps
                 </button>
             );
         }
+        // `merge` cannot be undone, so the first click arms it and the second sends it.
         if (armed) {
             return (
                 <span key={name} className="pr-merge-confirm">
-                    <button className="danger" onClick={merge}>confirm merge</button>
-                    <button onClick={() => setArmed(false)}>cancel</button>
+                    <button type="button" className="danger" onClick={merge}>
+                        confirm merge
+                    </button>
+                    <button type="button" onClick={() => setArmed(false)}>cancel</button>
                 </span>
             );
         }
         return (
             <button
                 key={name}
+                type="button"
                 className="danger"
                 disabled={reason !== null}
                 title={reason ?? actionTip(name, change)}
@@ -156,155 +165,14 @@ function ChangeActions({ dir, stack, change, busy, run, onDialog }: ActionsProps
             </button>
         );
     };
-    const actions = prActions(change, stack, busy);
+    const actions = prActions(change, stack, busy)
+        .filter((action) => only === undefined || action.name === only);
     return actions.length > 0 && <div className="change-actions">{actions.map(button)}</div>;
 }
 
-/** A cell's text, a link in a new tab when it has one. */
-function CellText({ cell }: { cell: PrCell | null }) {
-    if (cell === null) {
-        return null;
-    }
-    if (cell.href === undefined) {
-        return <span title={cell.title}>{cell.text}</span>;
-    }
-    return (
-        <a href={cell.href} target="_blank" rel="noreferrer" title={cell.title}>
-            {cell.text}
-        </a>
-    );
-}
-
-const HEADINGS: [string, PrColumn | undefined][] = [
-    ["", undefined], ["PR", undefined], ["Title", undefined], ["State", "state"],
-    ["CI", undefined], ["Review", "review"], ["Threads", "threads"], ["Size", "size"],
-    ["Updated", "updated"], ["", undefined],
-];
-
-interface RowProps extends Omit<ActionsProps, "change"> {
-    row: PrTableRow;
-    open: boolean;
-    onToggle: () => void;
-}
-
-function TableRow({ row, open, onToggle, ...actions }: RowProps) {
-    const { change, ci } = row;
-    return (
-        <>
-            <div
-                className="pr-table-row"
-                role="row"
-                data-change={change.id}
-                data-tone={row.tone}
-                data-open={open}
-                onClick={(event) => {
-                    // A link opens GitHub or Slack; it does not fold the row.
-                    if (event.target instanceof Element && event.target.closest("a") !== null) {
-                        return;
-                    }
-                    onToggle();
-                }}
-            >
-                <span role="cell"><span className="dot change-dot" aria-hidden="true" /></span>
-                <span role="cell">
-                    {row.href === null ? (
-                        <span className="change-pr-name">{row.name}</span>
-                    ) : (
-                        <a
-                            className="change-pr-name"
-                            href={row.href}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="Open on GitHub"
-                        >
-                            {row.name} ↗
-                        </a>
-                    )}
-                </span>
-                <span role="cell" className="pr-table-title">
-                    <span className="pr-table-title-text" title={row.title}>{row.title}</span>
-                    {row.ticket !== null && <TicketBadge ticket={row.ticket} />}
-                    {change.current && (
-                        <span className="badge" title="Checked out in the session's worktrees">
-                            current
-                        </span>
-                    )}
-                    {change.posted != null && (
-                        <a
-                            className="badge change-posted"
-                            href={change.posted}
-                            target="_blank"
-                            rel="noreferrer"
-                            title="The review request on Slack"
-                        >
-                            posted ↗
-                        </a>
-                    )}
-                </span>
-                <span role="cell" data-column="state" data-tone={row.state.tone}>
-                    <CellText cell={row.state} />
-                </span>
-                <span role="cell" data-tone={ci?.tone}>
-                    {ci !== null && (
-                        <a href={ci.href} target="_blank" rel="noreferrer" title={ci.title}>
-                            {ci.mark}
-                            <span data-column="ci"> {ci.text}</span>
-                        </a>
-                    )}
-                </span>
-                <span role="cell" data-column="review" data-tone={row.review?.tone}>
-                    <CellText cell={row.review} />
-                </span>
-                <span role="cell" data-column="threads" data-tone={row.threads?.tone}>
-                    <CellText cell={row.threads} />
-                </span>
-                <span role="cell" data-column="size">
-                    <CellText cell={row.size} />
-                </span>
-                <span role="cell" data-column="updated">
-                    <CellText cell={row.updated} />
-                </span>
-                <span role="cell">
-                    <button
-                        className="pr-table-chevron"
-                        aria-expanded={open}
-                        aria-label={open ? "Close the detail" : "Open the detail"}
-                    >
-                        {open ? "▾" : "▸"}
-                    </button>
-                </span>
-            </div>
-            {open && (
-                <div className="pr-table-detail">
-                    {change.needs_human !== null && (
-                        <div className="needs-human">needs you: {change.needs_human}</div>
-                    )}
-                    <dl className="pr-table-facts">
-                        {row.facts.map((fact) => (
-                            <div
-                                key={fact.label}
-                                className="pr-table-fact"
-                                data-column={fact.column}
-                                data-tone={fact.tone}
-                            >
-                                <dt>{fact.label}</dt>
-                                <dd title={fact.title}>
-                                    {fact.href === undefined ? (
-                                        fact.text
-                                    ) : (
-                                        <a href={fact.href} target="_blank" rel="noreferrer">
-                                            {fact.text}
-                                        </a>
-                                    )}
-                                </dd>
-                            </div>
-                        ))}
-                    </dl>
-                    <ChangeActions change={change} {...actions} />
-                </div>
-            )}
-        </>
-    );
+/** A link opens GitHub or Slack; a button runs an action. Neither folds the row. */
+function ignoresToggle(event: MouseEvent): boolean {
+    return event.target instanceof Element && event.target.closest("a, button") !== null;
 }
 
 /** The Linear ticket of a pull request or of a group: its id, a link to Linear. */
@@ -323,6 +191,172 @@ function TicketBadge({ ticket }: { ticket: LinearTicket }) {
     );
 }
 
+function LineItem({ item, ticket }: { item: PrLineItem; ticket: LinearTicket | null }) {
+    if (item.kind === "ticket" && ticket !== null) {
+        return <TicketBadge ticket={ticket} />;
+    }
+    if (item.kind === "current") {
+        return (
+            <span className="badge" title="Checked out in the session's worktrees">
+                current
+            </span>
+        );
+    }
+    if (item.kind === "posted" && item.href !== undefined) {
+        return (
+            <a
+                className="badge change-posted"
+                href={item.href}
+                target="_blank"
+                rel="noreferrer"
+                title="The review request on Slack"
+            >
+                Slack
+            </a>
+        );
+    }
+    if (item.href === undefined) {
+        return <span data-kind={item.kind} data-tone={item.tone}>{item.text}</span>;
+    }
+    const mark = item.kind === "repo" ? `${item.text} ↗` : item.text;
+    return (
+        <a
+            href={item.href}
+            target="_blank"
+            rel="noreferrer"
+            title={item.title}
+            data-kind={item.kind}
+            data-tone={item.tone}
+        >
+            {mark}
+        </a>
+    );
+}
+
+function Detail({ row, actions }: { row: PrTableRow; actions: ActionsProps }) {
+    return (
+        <div className="pr-detail">
+            <dl className="pr-facts">
+                {row.detail.map((fact) => (
+                    <div key={fact.label} className="pr-fact" data-tone={fact.tone}>
+                        <dt>{fact.label}</dt>
+                        <dd title={fact.title}>
+                            {fact.href === undefined ? (
+                                fact.text
+                            ) : (
+                                <a href={fact.href} target="_blank" rel="noreferrer">
+                                    {fact.text}
+                                </a>
+                            )}
+                        </dd>
+                    </div>
+                ))}
+            </dl>
+            <ChangeActions {...actions} />
+        </div>
+    );
+}
+
+interface RowProps extends Omit<ActionsProps, "change" | "armed" | "setArmed"> {
+    row: PrTableRow;
+    open: boolean;
+    onToggle: () => void;
+}
+
+function OpenRow({ row, open, onToggle, ...actions }: RowProps) {
+    const [armed, setArmed] = useState(false);
+    const answer = answeringAction(row.change, actions.stack, actions.busy);
+    const shared = { ...actions, change: row.change, armed, setArmed };
+    return (
+        <div className="pr-block" data-open={open}>
+            <div
+                className="pr-item"
+                data-change={row.change.id}
+                data-tone={row.status.tone}
+                data-open={open}
+                onClick={(event) => {
+                    if (!ignoresToggle(event)) {
+                        onToggle();
+                    }
+                }}
+            >
+                <div className="pr-line1">
+                    <span
+                        className={`pill pill-${row.status.tone} pr-status`}
+                        title={row.status.title}
+                    >
+                        {row.status.text}
+                    </span>
+                    <span className="pr-title">
+                        <span className="pr-title-text" title={row.title}>{row.title}</span>
+                    </span>
+                    <span className="pr-line1-end">
+                        {row.age !== null && <span className="pr-age">{row.age}</span>}
+                        <button
+                            type="button"
+                            className="pr-chevron"
+                            aria-expanded={open}
+                            aria-label={open ? "Close the detail" : "Open the detail"}
+                            onClick={onToggle}
+                        >
+                            {open ? "▾" : "▸"}
+                        </button>
+                    </span>
+                </div>
+                <div className="pr-line2">
+                    {row.line.map((item) => (
+                        <LineItem key={item.kind} item={item} ticket={row.ticket} />
+                    ))}
+                </div>
+                {row.needsYou !== null && (
+                    <div className="pr-needs">
+                        <span>{row.needsYou}</span>
+                        {answer !== null && (
+                            <ChangeActions {...shared} only={answer.name} />
+                        )}
+                    </div>
+                )}
+            </div>
+            {open && <Detail row={row} actions={shared} />}
+        </div>
+    );
+}
+
+function FinishedRow({ row, open, onToggle, ...actions }: RowProps) {
+    const [armed, setArmed] = useState(false);
+    const shared = { ...actions, change: row.change, armed, setArmed };
+    const repo = row.line.find((item) => item.kind === "repo");
+    return (
+        <div className="pr-block pr-finished-block" data-open={open}>
+            <div
+                className="pr-finished"
+                data-change={row.change.id}
+                onClick={(event) => {
+                    if (!ignoresToggle(event)) {
+                        onToggle();
+                    }
+                }}
+            >
+                <span className="pr-done-mark" data-state={row.ended ?? "merged"} title={
+                    row.ended ?? "merged"
+                }>
+                    {row.ended === "closed" ? "×" : "✓"}
+                </span>
+                {repo?.href === undefined ? (
+                    <span className="pr-repo">{repo?.text ?? row.name}</span>
+                ) : (
+                    <a className="pr-repo" href={repo.href} target="_blank" rel="noreferrer">
+                        {repo.text} ↗
+                    </a>
+                )}
+                <span className="pr-finished-title" title={row.title}>{row.title}</span>
+                {row.age !== null && <span className="pr-age">{row.age}</span>}
+            </div>
+            {open && <Detail row={row} actions={shared} />}
+        </div>
+    );
+}
+
 /** The text of a headline's field while the operator edits it; null while he does not. */
 type GroupEdit = { field: "name" | "purpose" | "hold"; text: string } | null;
 
@@ -337,7 +371,7 @@ function GroupHead({ dir, bucket }: { dir: string; bucket: PrTableGroup }) {
     const { group, status } = bucket;
     if (group === null) {
         return (
-            <div className="pr-group-head pr-group-none" role="row">
+            <div className="pr-group-head pr-group-none">
                 <span className="pr-group-name">Not in a group</span>
             </div>
         );
@@ -397,7 +431,7 @@ function GroupHead({ dir, bucket }: { dir: string; bucket: PrTableGroup }) {
         );
     const hold = group.hold;
     return (
-        <div className="pr-group-head" role="row" data-hold={hold !== undefined}>
+        <div className="pr-group-head" data-hold={hold !== undefined}>
             {field("name", group.name, "The group's name")}
             {field(
                 "purpose",
@@ -463,11 +497,11 @@ type Refresh =
     | { state: "failed"; reason: string };
 
 /**
- * The line above the PR table: how often Spinner reads GitHub, and a button that reads it
- * now. The daemon answers when the round over every session ended; the rows then follow
- * from the events, as after a round of its own.
+ * The line above the rows: how many changes sit in each status, how often Spinner reads
+ * GitHub, and a button that reads it now. The daemon answers when the round over every
+ * session ended; the rows then follow from the events.
  */
-function RefreshLine() {
+function RefreshLine({ summary }: { summary: StatusCount[] }) {
     const [refresh, setRefresh] = useState<Refresh>({ state: "idle" });
     const check = () => {
         setRefresh({ state: "checking" });
@@ -485,6 +519,16 @@ function RefreshLine() {
     }
     return (
         <div className="pr-refresh">
+            {summary.length > 0 && (
+                <p className="pr-summary">
+                    {summary.map((item, index) => (
+                        <span key={item.text}>
+                            {index > 0 && <span className="pr-summary-sep"> · </span>}
+                            <span data-tone={item.tone}>{item.count} {item.text}</span>
+                        </span>
+                    ))}
+                </p>
+            )}
             {refresh.state === "failed" ? (
                 <span className="needs-human pr-refresh-note" title={refresh.reason}>
                     {refresh.reason}
@@ -508,14 +552,18 @@ function RefreshLine() {
 export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailProps) {
     const [dialog, setDialog] = useState<Dialog | null>(null);
     const [showFinished, setShowFinished] = useState(false);
+    const [showAllFinished, setShowAllFinished] = useState(false);
     const list = useRef<HTMLDivElement | null>(null);
     const dir = view.summary.dir;
-    const rows = prTableRows(view, new Date());
-    const groups = prTableGroups(view, new Date());
-    // A headline is drawn once the session has a group; before that the table is flat.
+    const now = new Date();
+    const rows = prTableRows(view, now);
+    const groups = prTableGroups(view, now);
+    const summary = prSummary(rows.open);
+    const cut = finishedCut(rows.finished);
+    // A headline is drawn once the session has a group; before that the list is flat.
     const headed = (view.groups ?? []).length > 0;
-    const finished = changeCards(view).finished.length;
-    const [openRow, setOpenRow] = useState(() => startRow(rows.open));
+    // No row starts open: the row itself says why it needs the operator.
+    const [openRow, setOpenRow] = useState<string | null>(null);
     const focused = focus === undefined
         ? undefined
         : (view.changes ?? []).find((change) => change.id === focus.change);
@@ -525,6 +573,10 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
         }
         if (isFinished(focused)) {
             setShowFinished(true);
+            const inPreview = cut.preview.some((row) => row.change.id === focused.id);
+            if (!inPreview) {
+                setShowAllFinished(true);
+            }
         }
         const first = [...rows.open, ...rows.finished].find((row) => row.change.id === focused.id);
         setOpenRow(first?.key ?? null);
@@ -534,52 +586,63 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
             row?.scrollIntoView({ block: "start", behavior: "smooth" });
         });
     }, [focus?.seq]);
-    const tableRow = (row: PrTableRow) => (
-        <TableRow
+    const shared = {
+        dir,
+        stack: hasStack(view),
+        busy,
+        run,
+        onDialog: setDialog,
+    };
+    const openRowView = (row: PrTableRow) => (
+        <OpenRow
             key={row.key}
             row={row}
             open={openRow === row.key}
             onToggle={() => setOpenRow(openRow === row.key ? null : row.key)}
-            dir={dir}
-            stack={hasStack(view)}
-            busy={busy}
-            run={run}
-            onDialog={setDialog}
+            {...shared}
         />
     );
+    const finishedRows = showAllFinished ? cut.all : cut.preview;
     const close = () => setDialog(null);
     return (
         <div className="changes-rail" aria-label="Pull requests" ref={list}>
             {rows.open.length === 0 && rows.finished.length === 0 && (
                 <p className="muted">No change yet. Tell the agent what to build.</p>
             )}
-            {rows.open.length + rows.finished.length > 0 && <RefreshLine />}
-            {rows.open.length + rows.finished.length > 0 && (
-                <div className="pr-table" role="table">
-                    <div className="pr-table-row pr-table-head" role="row">
-                        {HEADINGS.map(([name, column], index) => (
-                            <span key={index} role="columnheader" data-column={column}>
-                                {name}
-                            </span>
-                        ))}
-                    </div>
-                    {groups.map((bucket) => (
-                        <Fragment key={bucket.key}>
-                            {headed && <GroupHead dir={dir} bucket={bucket} />}
-                            {bucket.rows.map(tableRow)}
-                        </Fragment>
-                    ))}
-                    {rows.finished.length > 0 && (
-                        <button
-                            className="link changes-finished-toggle"
-                            aria-expanded={showFinished}
-                            onClick={() => setShowFinished(!showFinished)}
-                        >
-                            {showFinished ? "▾" : "▸"} {finished} finished
-                        </button>
-                    )}
-                    {showFinished && rows.finished.map(tableRow)}
-                </div>
+            {rows.open.length + rows.finished.length > 0 && <RefreshLine summary={summary} />}
+            {groups.map((bucket) => (
+                <Fragment key={bucket.key}>
+                    {headed && <GroupHead dir={dir} bucket={bucket} />}
+                    {bucket.rows.map(openRowView)}
+                </Fragment>
+            ))}
+            {rows.finished.length > 0 && (
+                <button
+                    type="button"
+                    className="link changes-finished-toggle"
+                    aria-expanded={showFinished}
+                    onClick={() => setShowFinished(!showFinished)}
+                >
+                    {showFinished ? "▾" : "▸"} {rows.finished.length} finished
+                </button>
+            )}
+            {showFinished && finishedRows.map((row) => (
+                <FinishedRow
+                    key={row.key}
+                    row={row}
+                    open={openRow === row.key}
+                    onToggle={() => setOpenRow(openRow === row.key ? null : row.key)}
+                    {...shared}
+                />
+            ))}
+            {showFinished && !showAllFinished && cut.rest > 0 && (
+                <button
+                    type="button"
+                    className="link pr-show-all"
+                    onClick={() => setShowAllFinished(true)}
+                >
+                    show all {rows.finished.length}
+                </button>
             )}
             {dialog?.kind === "post" && (
                 <PostDialog
