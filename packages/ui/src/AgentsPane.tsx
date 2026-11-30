@@ -1,7 +1,7 @@
 // The middle pane of a session: one row of view tabs and one view at a time. Agents is the
 // agent rows and the picked agent's chat; Files is the session directory, with comments
 // (`SessionFiles.tsx`); Services is the stack. Every session has the same three views.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { agentRows, type RowAction } from "./agent-rows.ts";
 import { AddAgent, AgentChat } from "./AgentChat.tsx";
@@ -36,8 +36,6 @@ export interface AgentsPaneProps {
     revisions: Revisions;
     /** The structured mission from the last `mission.changed`, for the agent rows. */
     mission: MissionView | undefined;
-    /** The activity drawer, at the bottom of the pane. */
-    children?: ReactNode;
     /** Header icons; absent when the pane is rendered alone by the `?pane=` route. */
     controls?: IconButtonProps[] | undefined;
     /** The side-panel toggle, at the left of the title. */
@@ -47,7 +45,7 @@ export interface AgentsPaneProps {
     onShown: (view: string) => void;
     picked: string | undefined;
     onPicked: (name: string | undefined) => void;
-    /** Where a failed row action goes: the drawer, as a failed job's error does. */
+    /** Where a failed row action goes: the job notice, as a failed job's error does. */
     onError: (message: string) => void;
 }
 
@@ -71,7 +69,7 @@ function transcriptsOf(chats: Record<string, ChatState>): Record<string, Transcr
 }
 
 export function AgentsPane(props: AgentsPaneProps) {
-    const { view, run, chats, onPage, usage, revisions, mission, children } = props;
+    const { view, run, chats, onPage, usage, revisions, mission } = props;
     const transcripts = useMemo(() => transcriptsOf(chats), [chats]);
     const { controls, leading, picked } = props;
     const shown = shownView(props.shown);
@@ -208,7 +206,6 @@ export function AgentsPane(props: AgentsPaneProps) {
                             </>
                         ))}
                 </div>
-                {children}
             </div>
         </section>
     );

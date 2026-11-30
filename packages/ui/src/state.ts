@@ -2,7 +2,7 @@
 // nothing here is invented by the UI. View choices (which session, tab or job is selected, pane
 // widths) live in components, not in this state, because the daemon never sends them.
 // A session changes only through `session.created` and `session.updated`, which carry the whole
-// `SessionView`; partial events such as `stack.state` show up in the feed but do not edit it.
+// `SessionView`; partial events such as `stack.state` do not edit it.
 import type {
     AgentTranscriptResponse,
     CostsEvent,
@@ -13,7 +13,6 @@ import type {
     SpinnerEvent,
 } from "@spinner/protocol";
 
-import { describeEvent } from "./describe.ts";
 import {
     applyLive,
     applyPage,
@@ -24,22 +23,14 @@ import {
 import type { UsageSample } from "./usage.ts";
 import { otherChangeNeeds } from "./changes.ts";
 
-export const FEED_LIMIT = 100;
 export const JOB_LOG_LIMIT = 500;
 
 export type ConnectionStatus = "connecting" | "open" | "closed";
-
-export interface FeedLine {
-    ts: string;
-    session: string;
-    text: string;
-}
 
 export interface UiState {
     sessions: Record<string, SessionView>;
     /** Jobs by id, from `job.*` events and the jobs snapshot. */
     jobs: Record<string, Job>;
-    feed: FeedLine[];
     /**
      * What each agent's chat shows, per `<session dir>/<agent>`: a page of the daemon's
      * transcript, then the numbered `agent.event`s after it (`transcript-sync.ts`).
@@ -99,7 +90,6 @@ export type Action =
 export const initialState: UiState = {
     sessions: {},
     jobs: {},
-    feed: [],
     chats: {},
     connection: "connecting",
     revisions: {},
@@ -241,15 +231,6 @@ export function revisionsOf(state: UiState, dir: string | undefined): Revisions 
     return (dir === undefined ? undefined : state.revisions[dir]) ?? NO_REVISIONS;
 }
 
-function appendFeed(state: UiState, event: SpinnerEvent): UiState {
-    const text = describeEvent(event);
-    if (text === null || event.session === null) {
-        return state;
-    }
-    const line: FeedLine = { ts: event.ts, session: event.session, text };
-    return { ...state, feed: keepLast([...state.feed, line], FEED_LIMIT) };
-}
-
 /** Adds what the stream has not told us about yet; an event is never older than a snapshot. */
 function applySnapshot(state: UiState, views: SessionView[]): UiState {
     const sessions = { ...state.sessions };
@@ -278,10 +259,7 @@ export function reduce(state: UiState, action: Action): UiState {
         case "jobs":
             return applyJobs(state, action.jobs);
         case "event":
-            return appendFeed(
-                bumpRevision(applyEvent(state, action.event), action.event),
-                action.event,
-            );
+            return bumpRevision(applyEvent(state, action.event), action.event);
         case "transcript": {
             const key = transcriptKey(action.session, action.agent);
             const chat = applyPage(state.chats[key] ?? emptyChat, action.page);

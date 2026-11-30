@@ -11,7 +11,6 @@ import {
 } from "@spinner/protocol";
 
 import { fetchProjects, postAgent } from "./events-client.ts";
-import "./activity.css";
 import type { RunAction } from "./SessionsPane.tsx";
 
 /** What the agent is asked: make a project for this session's work, attach it, run it. */

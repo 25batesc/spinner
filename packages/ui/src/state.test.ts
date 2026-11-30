@@ -7,7 +7,6 @@ import { initialSessions, session, stackView, view } from "../fixture/data.ts";
 import { missionView } from "../fixture/mission-view.ts";
 import { MISSION } from "../fixture/pipeline.ts";
 import {
-    FEED_LIMIT,
     initialState,
     reduce,
     revisionsOf,
@@ -105,12 +104,11 @@ describe("reduce", () => {
         expect(state.jobs["j-1"]?.state).toBe("ok");
     });
 
-    it("keeps null-session job events out of the feed", () => {
+    it("keeps a job that names no session", () => {
         const adopt: Job = { ...job, id: "j-2", action: "adopt", session: null };
         const state = apply(loaded, {
             type: "job.started", ts, session: null, job: "j-2", data: adopt,
         });
-        expect(state.feed).toEqual([]);
         expect(state.jobs["j-2"]?.session).toBeNull();
     });
 
@@ -122,19 +120,6 @@ describe("reduce", () => {
         });
         const again = reduce(streamed, { kind: "snapshot", sessions: initialSessions() });
         expect(again.sessions["s001-bootstrap"]?.stack.state).toBe("up");
-    });
-
-    it("bounds the feed and keeps raw agent output out of it", () => {
-        let state = loaded;
-        const event: SpinnerEvent = {
-            type: "pipeline.transition", ts, session: "s17-refund-flow",
-            from: "peer-review", to: "addressing", why: "A human left 2 threads",
-        };
-        for (let i = 0; i < FEED_LIMIT + 20; i += 1) {
-            state = apply(state, event);
-        }
-        expect(state.feed.length).toBe(FEED_LIMIT);
-        expect(state.feed[0]?.text).toBe("peer-review \u2192 addressing: A human left 2 threads");
     });
 
     it("follows the costs event: the figures move and a changed session gets its cost", () => {
@@ -150,7 +135,6 @@ describe("reduce", () => {
         expect(state.costs?.revision).toBe(1);
         expect(state.sessions["s17-refund-flow"]?.cost?.usd).toBe(9.5);
         expect(state.sessions["gone"]).toBeUndefined();
-        expect(state.feed).toEqual(loaded.feed);
         const again = apply(state, {
             type: "costs", ts, session: null,
             today: totals(1.5), week: totals(2), month: totals(3), changed: {},

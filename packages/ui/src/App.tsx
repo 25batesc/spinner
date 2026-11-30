@@ -2,13 +2,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 
 import { AgentsPane } from "./AgentsPane.tsx";
 import { fetchProjects, fetchThemes, postAction, putSettings } from "./events-client.ts";
-import {
-    ActivityPanel,
-    activityLabel,
-    drawerOpens,
-    openActivity,
-    type DrawerWatch,
-} from "./ActivityDrawer.tsx";
+import { failureAppeared, type JobWatch } from "./JobNotice.tsx";
 import { ComposerPane } from "./Composer.tsx";
 import { isOpen, isStrip, PANES, type PaneName } from "./layout.ts";
 import {
@@ -180,7 +174,6 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
             setSeen((old) => markSeen(old, selected, view));
         }
     }, [selected, view === undefined ? null : needsHuman(view)]);
-    const feed = selected === undefined ? [] : state.feed.filter((l) => l.session === selected);
     const busy = selected !== undefined && runningJob(state, selected) !== undefined;
     const job = watched === undefined ? undefined : state.jobs[watched];
 
@@ -254,7 +247,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         void run(`/sessions/${dir}/close`);
     };
     return {
-        sessions, selected, view, feed, busy, run, unverify, job, actionError, dismiss,
+        sessions, selected, view, busy, run, unverify, job, actionError, dismiss,
         focus, pick, activate, setActionError, draft, setDraft, seen, middle, setMiddle,
         agentsShown, setAgentsShown, agentPicked, setAgentPicked, reviewText, setReviewText,
         starting, archive,
@@ -265,7 +258,7 @@ export function App() {
     const route = paneRouteOf(window.location.search);
     const [state, dispatch] = useSpinner();
     const app = useAppState(state, route);
-    const { sessions, selected, view, feed, busy, run, seen } = app;
+    const { sessions, selected, view, busy, run, seen } = app;
     const layout = useLayout();
     // The side panel's view, or none, remembered per window (`sidebar.ts`).
     const inRoute = route !== undefined;
@@ -296,37 +289,22 @@ export function App() {
             applyPalette(palette, document.documentElement, themeName);
         }
     }, [themeName, themes]);
-    // The drawer opens itself for a failed job, a failed action or a new needs-you on the shown
-    // session (row 4); the previous read lives in a ref, so a render compares against it.
-    const watchNow: DrawerWatch = {
+    // A failed job or a failed action shows as a notice in the right pane, so the pane comes
+    // back from its strip; the previous read lives in a ref, so a render compares against it.
+    const watchNow: JobWatch = {
         jobId: app.job?.id ?? null,
         jobState: app.job?.state ?? null,
         error: app.actionError,
-        dir: selected ?? null,
-        needs: view === undefined ? null : needsHuman(view),
     };
-    const watchBefore = useRef<DrawerWatch>(watchNow);
+    const watchBefore = useRef<JobWatch>(watchNow);
     useEffect(() => {
-        if (drawerOpens(watchBefore.current, watchNow)) {
-            // The activity is a tab of the right pane: bring the pane back and show it.
-            if (layout.fitted.panes.previews.collapsed) {
-                layout.restore("previews");
-            }
-            openActivity();
+        const failed = failureAppeared(watchBefore.current, watchNow);
+        if (failed && layout.fitted.panes.previews.collapsed) {
+            layout.restore("previews");
         }
         watchBefore.current = watchNow;
-    }, [watchNow.jobId, watchNow.jobState, watchNow.error, watchNow.dir, watchNow.needs]);
-    const activity = {
-        label: activityLabel(app.job, app.actionError),
-        panel: (
-            <ActivityPanel
-                feed={feed}
-                job={app.job}
-                error={app.actionError}
-                onDismiss={app.dismiss}
-            />
-        ),
-    };
+    }, [watchNow.jobId, watchNow.jobState, watchNow.error]);
+    const notice = { job: app.job, error: app.actionError, onDismiss: app.dismiss };
     const popped = useRef<Partial<Record<PaneName, PoppedOut>>>({});
 
     const docked = (pane: PaneName) => () => {
@@ -539,7 +517,7 @@ export function App() {
             unverify={app.unverify}
             commentsRevision={revisionsOf(state, selected).comments}
             pipelineRevision={revisionsOf(state, selected).pipeline}
-            activity={activity}
+            notice={notice}
             controls={
                 inRoute
                     ? undefined
