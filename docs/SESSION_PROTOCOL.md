@@ -59,7 +59,7 @@ Rules:
 │   └── .env              # ports, hostnames, DB name, secrets refs
 ├── inbox/                # agent↔agent and operator↔agent messages, one file each
 ├── threads/              # open review threads per PR, rendered by spinnerd from GitHub
-│   ├── backend-412.md    #   bot and human comments with ids, for the fixer agent
+│   ├── backend-412.md    #   bot and human comments with ids, for the lead
 │   └── admin-98.md
 ├── log/                  # rotated MISSION log chunks, stack logs, daemon events
 └── artifacts/            # screenshots, test reports, PR bodies, anything worth keeping
@@ -90,7 +90,7 @@ slug: refund-flow
 title: "Payments: refund flow"
 created: 2026-10-20T11:40:00-04:00
 stage: fixing               # derived, see "Pipeline stages" below
-needs_human: null           # or the single next action: "verify locally", "approve backend#412", "T3 on backend#412 flagged"
+needs_human: null           # or the single next action: "approve backend#412", "T3 on backend#412 flagged"
 branch: feat/refund-flow    # same name in every repo that changes
 base: dev
 repos:
@@ -170,10 +170,9 @@ comments:                     # absent while no preview comment waits on the ope
 in the pipeline needs the operator, the oldest one becomes `needs_human`:
 `answer preview comment c1 on admin /refunds · RefundQueue`.
 
-### Changes, groups and `rounds`
+### Changes and groups
 
-Optional blocks record the changes of the session, their groups and the earlier rounds.
-`version` stays 1.
+Optional blocks record the changes of the session and their groups. `version` stays 1.
 
 ```yaml
 change:                    # the current change; absent in a file from before 2026-11-12 (reads as c1)
@@ -185,22 +184,17 @@ changes:                   # every other change, open or finished, at most 200
     title: CSV export
     branch: feat/csv-export
     repos: { web: { changed: true, pr: { number: 41, state: open } } }   # `pr` as under `repos`
-    pipeline: { verified_locally: false, slack_post: null }
+    pipeline: { slack_post: null }
     stage: peer-review
     needs_human: null
     started: 2026-11-04T09:30:00+01:00
-rounds:                    # appended by reset, at most 200
-  - round: 1
-    branch: feat/csv-export
-    prs: [{ repo: web, number: 41, url: "https://github.com/acme/web/pull/41", state: merged, merged_at: 2026-11-05T16:02:00+01:00 }]
-    started: 2026-11-04T09:30:00+01:00
-    ended: 2026-11-05T17:10:00+01:00
 ```
 
 `groups` lists the groups of changes: `{ id: g1, name, purpose, hold?: { by, reason, at } }`.
 A change names its group by id (`group: g1`); a group without a change is dropped.
-`rounds` has one record per finished round. `merged_at` is the PR's `last_activity` when it
-merged, else null.
+A file from before 2026-11-30 can also hold `round` and `rounds` (the rounds of the removed
+`reset`), `diff`, `review`, and the `verified_*` keys of `pipeline`. They load and are not
+read.
 
 A file written before 2026-11-23 can also hold a `design` block (the track, the stage, the
 gate and the approvals of the EGM lifecycle), an `outcomes` block (its counters) and
@@ -366,7 +360,7 @@ A *thread* is a GitHub review thread. The daemon renders one file per PR from Gi
 ## Resolved (7) · collapsed · `spinner threads s17 --all` to list
 ```
 
-Fixer rules. The fixer's brief carries them and the tools enforce them:
+Thread rules. The lead's brief carries them and the tools enforce them:
 
 1. For each open thread, do one of two things. Fix it and reply with one line that says what changed. Or reply with a one-line reason and flag it for the operator (`thread_flag`).
 2. Do not skip a thread.
@@ -374,17 +368,17 @@ Fixer rules. The fixer's brief carries them and the tools enforce them:
 4. With `threads.resolve_human: true` the agent answers and resolves human threads too. With `false`, the agent replies and leaves them open for the reviewer.
 5. Flag a thread that asks a design question, disagrees with the approach, or touches something outside the session. Do not argue with it.
 6. Make one commit per batch of fixes: `fix(review): address N review comments`, with the usual trailers.
-7. Append one Log line per batch: `09:40 fixer: resolved T1, T2 on backend#412; T3 flagged (design question)`.
+7. Append one Log line per batch: `09:40 lead: resolved T1, T2 on backend#412; T3 flagged (design question)`.
 8. Do not wait for a review bot to come back. Bots re-review after a large push or after some time. New bot threads re-enter *fixing* at any stage.
 
 ## Lifecycle and pipeline stages
 
-A session's `stage` is **derived** by the daemon from facts it collects (PR state, checks, review threads, merge-queue events, the operator's "verified locally" tick, the Slack post). Nobody sets it by hand, so the board is always true. A session with several PRs is at the earliest stage of its open PRs; the board shows per-PR detail underneath.
+A session's `stage` is **derived** by the daemon from facts it collects (PR state, checks, review threads, merge-queue events, the Slack post). Nobody sets it by hand, so the board is always true. A session with several PRs is at the earliest stage of its open PRs; the board shows per-PR detail underneath.
 
 ```
-planned → building → bot-review → fixing → verifying → peer-review → addressing → approving → queued → merged → closed
-                        ▲            │                                    │                      │ popped
-                        └────────────┘  (new bot threads after any push)  └──────────────────────┘ (rebase, re-queue)
+planned → building → bot-review → fixing → peer-review → addressing → approving → queued → merged → closed
+                        ▲            │                        │                      │ popped
+                        └────────────┘  (new bot threads)     └──────────────────────┘ (rebase, re-queue)
 ```
 
 | Stage | Entered when | The daemon does | You do |
@@ -392,10 +386,9 @@ planned → building → bot-review → fixing → verifying → peer-review →
 | **planned** | session created, no commits | — | write *Goal* / *Done when*, add agents |
 | **building** | commits on the branch, no PR or a draft PR | tracks agents and the mission | review the plan; `spinner pr` when ready |
 | **bot-review** | PR open; a configured review bot has not yet posted on it, or checks still pending | polls GitHub; notifies when the bot posts or checks finish | nothing. This is the wait you used to babysit. |
-| **fixing** | any open bot thread, or checks red (at any later stage too: bots re-review after substantial pushes or after a while) | writes `threads/`; starts or steers the fixer (`spinner fix`, or automatically per `threads.autofix`); the agent pushes and resolves | skim the fix commits |
-| **verifying** | no open threads, checks green, head not yet verified | `spinner up` if the stack is down; surfaces the previews | test it in the previews; tick **verified** (`spinner verify`) |
-| **peer-review** | the PR set is posted to Slack (verified or not); no reviewer activity yet | posts only on your command; then watches replies to the Slack post, mentions and GitHub reviews; notifies on activity; marks `stale` after N quiet hours | nothing until a reviewer responds; nudge if stale |
-| **addressing** | human threads open, or `changes_requested` | updates `threads/`; runs the fixer (with `threads.resolve_human: true` the agent answers, fixes and resolves human threads too); threads it flagged show up in `needs_human` | decide the flagged ones |
+| **fixing** | any open bot thread, or checks red (at any later stage too: bots re-review after substantial pushes or after a while) | writes `threads/`; the autopilot tells the lead, which fixes, pushes and answers the threads | skim the fix commits |
+| **peer-review** | checks green, no open thread, no reviewer activity yet | posts to Slack only on your command; watches replies to the post, mentions and GitHub reviews; notifies on activity; marks `stale` after N quiet hours | post it when you want a review; nudge if stale |
+| **addressing** | human threads open, or `changes_requested` | updates `threads/`; the autopilot tells the lead (with `threads.resolve_human: true` the lead resolves human threads too); threads it flagged show up in `needs_human` | decide the flagged ones |
 | **approving** | threads resolved, checks green; the configured approval check is still waiting. The rule comes from `approval_policy` by PR author (example: a human-authored PR needs one peer approval; a bot-authored PR needs the peer **and** the person who instructed the bot) | tracks `approvals.required` vs. received per PR; `needs_human: "approve admin#98"` the moment a PR whose rule includes you has its peer approval and lacks yours | `spinner approve` (your GitHub approval, as you), or nudge the peer |
 | **queued** | approval check passed and enqueued (`spinner land`) | polls the queue entry; on removal sets `queue: popped`, has an agent rebase onto `base`, waits for green checks, re-enqueues, notifies | nothing, unless the rebase hits a conflict that needs a decision |
 | **merged** | every PR merged into `base` | notifies; `needs_human` is null | nothing; the next request is a new change, or `spinner close` |
@@ -403,19 +396,15 @@ planned → building → bot-review → fixing → verifying → peer-review →
 
 With a GitHub merge queue, a PR can be enqueued as soon as its checks pass, the approval check included. A pop-out then means a conflict or a failure against newer `base`, which is what the re-queue loop handles.
 
-`needs_human` is the one line the board shows per session: `null` when nothing is waiting on you, otherwise the single next action ("verify locally", "approve backend#412", "T3 on backend#412 flagged: design question", "popped out of queue: conflict in migrations/"). The board sorts sessions by it, so the top of the list is always your to-do.
+`needs_human` is the one line the board shows per session: `null` when nothing is waiting on you, otherwise the single next action ("approve backend#412", "T3 on backend#412 flagged: design question", "popped out of queue: conflict in migrations/"). The board sorts sessions by it, so the top of the list is always your to-do.
 
 Commands and what they change:
 
 - **new**: session directory, `session.yaml`, `MISSION.md` from template, worktrees on `base`, branch created in each repo.
 - **up / down**: start or stop the stack. Worktrees and agents are untouched.
 - **pr**: for each repo with commits ahead of `base`, push and `gh pr create` with a body generated from *Goal*, *Done when* and the Log. PR numbers go into `session.yaml` and the Log. Stage becomes *bot-review*.
-- **fix**: start (or steer) the fixer agent on every open thread in `threads/`. Allowed in *fixing* and *addressing*. `threads.autofix` decides what the daemon starts without asking: `all` (bot and human threads alike), `bots`, or `off`.
-- **verify**: records your local test (`verified_locally: true`, the head SHA per repo, who, when, an optional note). It does not gate *post* (2026-11-17). Any later push to a branch clears it, so you re-verify what actually ships.
 - **post**: composes the Slack message (one post per session: the PR links as a set, the *Goal* in one line, a tagged reviewer if you name one) and shows it; posts on confirmation (`--yes` to skip). Stores the post URL in `slack_post`. The daemon never posts to Slack on its own initiative; it only reads the replies afterwards.
-- **approve**: submits your approving review through `gh pr review --approve`, as you, after showing you what you are approving (head SHA, diff stat, open threads = 0). Needed only for PRs whose approval rule includes you, such as bot-authored PRs you adopted. PRs that Spinner opens are authored by you, and GitHub does not let an author approve (see [PR authorship](ARCHITECTURE.md#pr-authorship)).
 - **land**: requires every PR's approval check passing, all other checks green, no open threads; enqueues each PR in the GitHub merge queue with `expectedHeadOid`; watches until merged; handles pop-outs as above.
-- **reset**: after merge, start another round on the same session: new branch from fresh `base`, worktrees fast-forwarded, stack recreated, DB re-cloned, pipeline facts cleared. `MISSION.md` keeps its history under a `## Previous rounds` heading; agent transcripts stay resumable.
 - **close**: stop the stack, drop the DB, remove the worktrees (branches stay in the repos), move the session directory to `~/.spinner/archive/`.
 
 ## Commit and branch conventions
@@ -423,7 +412,7 @@ Commands and what they change:
 - Branch name is identical across repos: `feat/<slug>` (or `fix/`), from `session.yaml`.
 - Agents commit their own work, small and often. The daemon's `git` wrapper adds trailers so history stays attributable: `Spinner-Session: s17` and `Spinner-Agent: backend-api`.
 - Repos with no commits ahead of `base` stay on `base` and get no PR.
-- Never force-push a session branch; `reset` makes a new branch instead.
+- Never force-push a session branch; a new change makes a new branch instead.
 
 ## What the pi extension provides (M2)
 
@@ -580,3 +569,5 @@ The protocol freezes at each milestone exit. A change needs a dated entry here b
 - 2026-11-24 Linear tickets. For a project whose `pipeline.linear` names a team, the daemon keeps one Linear ticket per pull request and a parent ticket over a unit of work (a group of changes, or a change in no group) with two or more pull requests. It makes the ticket when the pull request is first seen open, attaches the pull request through Linear's own GitHub link, and moves the state with the pull request: draft, open, merged (`In Progress`, `In Review`, `In Dev Env` by default). A pull request closed without a merge, and an open one whose group is on hold, close the ticket (`Canceled` by default); the ticket opens again when the pull request reopens or the hold ends. It adopts a ticket Linear already links, never rewrites that ticket's words and never closes it. It sends no comment and sets no state past `merged`. `session.linear` records the tickets. The key is `LINEAR_API_KEY` in `<home>/env`.
 - 2026-11-24 `POST /poll` reads GitHub now; the PR view has a `refresh` above its table.
 - 2026-11-30 The trim, first cut. Removed: the diff tab (`diffview` viewers, the `diff_comments` and `diff_reply` tools; no session had run a viewer since 2026-11-09), `spinner approve` and the approve action of the PR view (no session ever recorded one; GitHub refuses an author's own approval), and the e2e drivers that drove removed screens and the removed `/tty` route. `session.diff` and `pipeline.approved_heads` in an old `session.yaml` still load and are not read. `<home>/diffview/` stays on disk. The reason and the list of what is still to decide: the evaluation of 2026-11-30 (`~/pi-docs/plans/spinner-rust/evaluation.md`).
+- 2026-11-30 The trim, second cut (the operator's answers to the first interview round). Removed: the activity tab (a failed job is a notice under the tabs of the right pane); the verify tick and the stage `verifying` (a green pull request is `peer-review` at once); `reset` and rounds (one session holds many changes); the fixer agent and `threads.autofix` (the autopilot tells the lead, which keeps the `thread_*` tools); review sessions, the review swarm, the briefing, the draft and the `review` action (a directory with `kind: review` is left out of the list, its files stay); the EGM fetch, adapter and prompt (the watcher of the lead's subagents stays, as `agents/subagents.ts`, because the cost ledger prices subagents through it). Kept by the operator's word: `land`, the Slack post, the usage sampler, the context tab, the CLI, pop-out windows, themes, costs. Old `session.yaml` values of every removed feature load and are not read.
+- 2026-11-30 A session file that an agent names in the chat (`artifacts/…`, or an absolute path under the session) is a link that opens it in the Files view.

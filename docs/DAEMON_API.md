@@ -23,7 +23,6 @@ WebSockets below.
 | `POST /sessions` | `NewSessionRequest` | `JobResponse` | With `title`: the job attaches the project. With `text` (chat first, below): the job attaches, adopts, starts the lead and sends it the text. `track: design` asks for the EGM design track; absent means `direct`, the fast path. `design` falls back to `direct` when EGM is not ready or a pull request is adopted. |
 | `POST /sessions/extract` | `ExtractRequest` | `ExtractResponse` | The PR references in a paste, resolved against the project and looked up. Synchronous; below. |
 | `POST /sessions/adopt` | `AdoptRequest` | `JobResponse` | PRs opened outside Spinner. |
-| `POST /reviews` | `ReviewsRequest` | `JobResponse` | One session of `kind: review` per PR reference in `text`, with its `lead` and its swarm started; below. 409 without a reference. |
 | `POST /sessions/:dir/adopt` | `SessionAdoptRequest` | `JobResponse` | PR references into an existing session; the lead's `adopt` tool. 409 without a project. |
 | `PUT /sessions/:dir/title` | `SessionTitleRequest` | `SessionResponse` | `session.yaml` and the mission heading. Query `author`, default `operator`. The operator's `title` pins it (`title_pinned`), `{ pinned: false }` unpins; an agent's write is a 409 while pinned and a 400 with `pinned`. A changed title writes the Log line `title: <new> (was <old>)` by its author. |
 | `GET /sessions/:dir/mission/view` | | `MissionViewResponse` | The structured mission; below. |
@@ -31,18 +30,7 @@ WebSockets below.
 | `POST /sessions/:dir/up` | `UpRequest`, optional | `JobResponse` | `build: true` rebuilds the dev images. |
 | `POST /sessions/:dir/down` | | `JobResponse` | Volumes and the database stay. |
 | `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. |
-| `POST /sessions/:dir/verify` | `VerifyRequest`, optional | `JobResponse` | The operator's local test. |
-| `DELETE /sessions/:dir/verify` | | `SessionResponse` | Clears the tick. Synchronous; the new view answers. 404 without the session. |
 | `POST /sessions/:dir/pr` | `PrRequest` | `JobResponse` | One PR per changed repo, as the operator. |
-| `POST /sessions/:dir/fix` | `FixRequest` | `JobResponse` | Renders `threads/`, then starts or steers the fixer. |
-| `POST /sessions/:dir/review` | `ReviewRequest`, optional | `JobResponse` | Starts the review swarm on each open PR; below. 409 without an open PR, without a worktree for it, or while a reviewer of it reads. |
-| `GET /sessions/:dir/review/briefing` | | `text/markdown` | The lead's briefing, `artifacts/briefing.md`. 404 before it exists. |
-| `PUT /sessions/:dir/review/briefing` | `ReviewBriefingRequest` | `OkResponse` | The lead's `review_briefing` tool writes the briefing. 400 when `markdown` is empty. |
-| `PUT /sessions/:dir/review/draft` | `ReviewDraft` | `ReviewDraftResponse` | The lead's `review_draft` tool and the operator's edits; validated against the PR diff, below. 400 with every fault; 409 without a PR. |
-| `DELETE /sessions/:dir/review/draft` | | `OkResponse` | Drops the draft. 404 without one. |
-| `POST /sessions/:dir/review/post` | | `ReviewPostResponse` | Posts the draft as one PR review through the operator's `gh`; below. 409 without a draft; 502 when GitHub refuses. |
-| `POST /sessions/:dir/review/approve` | | `ReviewPostResponse` | Posts one APPROVE review with the body "LGTM", no swarm and no draft; below. 409 without a PR; 502 when GitHub refuses. |
-| `POST /sessions/:dir/review/cancel` | | `ReviewCancelResponse` | Stops a running review: the swarm, a review session's lead, the verdict files; below. 409 without a review. |
 | `GET /sessions/:dir/threads` | | `ThreadsResponse` | From the last render. |
 | `POST /sessions/:dir/threads/refresh` | | `ThreadsResponse` | Re-renders from GitHub now. |
 | `POST /sessions/:dir/threads/:id/reply` | `ThreadReplyRequest` | `ThreadResponse` | As the operator. |
@@ -65,7 +53,6 @@ WebSockets below.
 | `GET /sessions/:dir/post` | | `PostResponse` | The composed Slack message. |
 | `POST /sessions/:dir/post` | `PostRequest` | `JobResponse` | `confirm: true` or 400. |
 | `POST /sessions/:dir/land` | `LandRequest`, optional | `JobResponse` | Enqueue, watch, rebase and re-enqueue on a pop-out. |
-| `POST /sessions/:dir/reset` | `ResetRequest`, optional | `JobResponse` | The next round. Kept for one release; a new change replaces it. |
 | `POST /sessions/:dir/changes` | `ChangeStartRequest` | `JobResponse` | Start a change: a new branch in every worktree. |
 | `POST /sessions/:dir/changes/:id/switch` | none | `JobResponse` | Check out the branch of change `:id` in every worktree. |
 | `PUT /sessions/:dir/mission/section` | `MissionSectionRequest` | `MissionSectionResponse` | The daemon serializes writes. The `item` mode is below. |
@@ -93,10 +80,7 @@ WebSockets below.
 | `GET /jobs` | | `JobsResponse` | Running jobs and the last finished ones. |
 | `GET /jobs/:id` | | `JobResponse` | 404 when the daemon never ran it. |
 | `POST /poll` | | `PollResponse` | Reads every session's pull requests from GitHub now; the poller does it every 60 s (`SPINNER_POLL_SECONDS`). Answers `{ ok, at }` when the round ended; a call during a round waits for that round. 503 without a poller. The PR view's `refresh` calls it. |
-| `GET /egm` | | `EgmResponse` | The EGM fetch state and the pin; below. |
-| `POST /egm/fetch` | | `JobResponse` | The `egm` job: fetches EGM again at the pin and regenerates the adapter; below. |
-| `GET /sessions/:dir/rounds/:round/log` | | `text/markdown` | The Log of an earlier round from `## Previous rounds`. 400 unless `:round` is an integer from 1 to 200, 404 for a round without one. |
-| `GET /sessions/:dir/egm/goldfish/:run/:step/events` | | `AgentEventsResponse` | The transcript events of one subagent step of the lead; below. 404 for an unknown run or step, or a transcript outside `<session>/agents/`. |
+| `GET /sessions/:dir/subagents/:run/:step/events` | | `AgentEventsResponse` | The transcript events of one subagent step of the lead; below. 404 for an unknown run or step, or a transcript outside `<session>/agents/`. |
 
 ## Events WebSocket
 
@@ -116,7 +100,7 @@ click on it opens the session in the app. With `SPINNER_NOTIFY=off`, the daemon 
 
 ## Stack jobs: `stack.last_job` and the notice to the agent
 
-When an `up`, `down` or `reset` job ends, the daemon writes `stack.last_job` into
+When an `up` or `down` job ends, the daemon writes `stack.last_job` into
 `session.yaml`. The record holds `action`, `state` (`ok` or `failed`), `error` (the job's
 error message, or null), `finished` (ISO 8601) and `tail` (the last 40 log lines). `GET /sessions/:dir`
 carries it as `stack.last_job`, null before the first job. The extension's `stack show` prints
@@ -127,33 +111,25 @@ session. The text holds the first error line, the tail in a code fence, and a po
 `stack` tool. It starts a turn of an idle agent and enters the turn of a busy one. One notice
 per failed job.
 
-## EGM skills and the lead's subagents
+## The lead's subagents
 
-Spinner fetches Google's Elephant-Goldfish Model (EGM, Apache-2.0) at a pinned commit into
-`<home>/egm/` and gives its skills to each lead ([ARCHITECTURE.md](ARCHITECTURE.md#egm-skills)).
-The skills are tools the operator asks for: `/skill:egm-brainstorm`, `egm-draft`,
-`egm-review`, `egm-review-loop`, `egm-resolve`, `egm-drift-report`. Nothing in a session
-needs one. A skill writes its files to `<session>/egm/`, where the Files view shows them.
+A lead whose pi has pi-subagents (`packages` of the pi settings) starts child agents inside
+its own pi. The daemon gives the lead a run directory, `PI_SUBAGENTS_TEMP_ROOT=
+<session>/egm-runs`, reads the status files pi-subagents writes there, and lists the steps
+in `SessionView.subagents`: one `GoldfishView` per step with `run`, `step`, `agent`,
+`persona` (set for an `egm-*` agent), `state`, `model`, `tokens`, `usd`, `started`,
+`last_activity` and `transcript`. The Agents view shows them as rows under `Subagents`, and
+the cost ledger prices each step's transcript. `GET /sessions/:dir/subagents/:run/:step/events`
+answers the transcript events of one step, or 404 for an unknown run or step, or a file
+outside `<session>/agents/`. The directory keeps the name it had while Spinner ran EGM,
+because sessions on disk have it.
 
-Until 2026-11-23 the daemon also ran EGM as a lifecycle: a design track, stages, gates, an
-approval and tabs for each step, and a plans library. All of that is removed, with its routes
-(`…/design/*`, `/plans*`) and the `design_doc` and `ask_question` tools. A `session.yaml`
-from before keeps its `design` and `outcomes` blocks; nothing reads them. `kind: plan` reads
-as an ordinary session.
-
-`GET /egm` answers `{ egm: EgmStatus }`: `state` (`absent`, `fetching`, `ready`, `failed`),
-the pinned and the fetched commit, the time of the fetch, `error`, and `subagents` (whether
-the operator's pi settings list pi-subagents). `POST /egm/fetch` starts the job `egm`, which
-clones the pin again and regenerates the adapter. `spinner doctor` reports the same facts.
-
-The Goldfish of a skill run as pi-subagents children of the lead, as any other subagent the
-lead starts. The daemon reads the status files pi-subagents writes under
-`<session>/egm-runs/` and lists the steps in `SessionView.subagents`: one `GoldfishView` per
-step with `run`, `step`, `agent`, `persona` (set for an `egm-*` agent), `state`, `model`,
-`tokens`, `usd`, `started`, `last_activity` and `transcript`. The Agents view shows them as
-rows under `Subagents`. `GET /sessions/:dir/egm/goldfish/:run/:step/events` answers the
-transcript events of one step, or 404 for an unknown run or step, or a file outside
-`<session>/agents/`.
+Spinner no longer fetches or hands out Google's Elephant-Goldfish Model. Until 2026-11-23
+the daemon ran EGM as a lifecycle (a design track, stages, gates, a plans library); until
+2026-11-30 it fetched EGM at a pin into `<home>/egm/` and gave its skills to each lead. Both
+are removed, with `GET /egm`, `POST /egm/fetch` and the `design_doc` and `ask_question`
+tools. `<home>/egm/` stays on disk. A `session.yaml` from before keeps its `design` and
+`outcomes` blocks; nothing reads them. `kind: plan` reads as an ordinary session.
 
 ## Stack logs
 
@@ -268,10 +244,7 @@ Slack) stays in `config.yaml`. The document is `Settings`:
 | `theme` | `system`, `light`, `dark`, `rainbow`, or the name of a valid `~/.spinner/themes/<name>.json`. `system` follows the OS. |
 | `default_model` | Optional. `provider/model` for an agent tab that names none. |
 | `agents.github` | Optional. `guarded` (the default) or `full`. With `full` a session's lead acts on GitHub as the operator. Its shell may run `git push`, `gh pr create`, `comment`, `review`, `merge` and a writing `gh api`. Its tools `pr` `open`, `thread_reply` and `thread_resolve` work. The autopilot runs (below). The extension reads the setting at each spawn as `SPINNER_GITHUB`. Slack posts, `approve`, `land`, `reset` and `close` stay the operator's. The operator agent stays guarded. |
-| `agents.harness`, `operator` | Accepted and ignored: the terminal harness and the operator agent are gone, and an old file must load. |
-| `review.models` | Optional. The swarm's models, `provider/model`; default `x-ai/grok-4.6`, `anthropic/claude-opus-5-5`, `openai/gpt-6-luna`. |
-| `review.n` | Optional, 1 to 20. How many of `models` run, from the first; default 3. |
-| `review.skill` | Optional. The `pr-review` skill's directory; the rulebook (`engineer-conventions`, `backend-conventions`, `principles`, `interrogate/references/lead-judgment.md`) is read from the `skills/` directory next to it; default `~/.pi/agent/skills/pr-review`. |
+| `agents.harness`, `operator`, `review` | Accepted and ignored: the terminal harness, the operator agent and the review swarm are gone, and an old file must load. |
 
 `GET /settings` answers `SettingsResponse { settings, path }`; without a file, `settings` is
 `{ theme: "system" }`. `PUT /settings` takes the whole document as the body, validates it, and
@@ -309,7 +282,7 @@ branch. It starts the agent `lead` in the lead role with the lead brief, in the 
 worktree when the project has one repo. It prompts the lead with the text, one `Adopted:`
 line per worktree and one `Mentioned:` line per other reference. The lead owns the mission
 from there: it sets the title, writes Goal, Done when and the Plan, ticks, logs, asks, and
-adds agents. It never pushes, posts, approves, lands, resets or closes. The old body with
+adds agents. It never posts to Slack, approves, lands or closes. The old body with
 `title` alone still works for the CLI and the templates.
 
 ## The mission view
@@ -350,116 +323,6 @@ with `id` (the question's position) and `text`. `answer` writes `  - HH:MM autho
 under the question; any author may answer. `resolve` writes `  - HH:MM author: [resolved]
 text`; only `lead` and `operator` may resolve, and a question resolves once. Neither writes
 a Log line. An older daemon reads the new lines as a question and its answer lines.
-
-## Reviews
-
-A review (s015) is a session of `kind: review`: a place for a peer's PR. `POST /reviews
-{ text }` runs the extractor over the paste and makes one session per PR, in one job
-(action `reviews`). Full URLs and `owner/repo#N` resolve; there is no project, so a bare
-`#N` does not. The job's `session` is the first one; its log names each. For each PR the
-daemon clones the repository once under `<home>/reviews/<owner>-<name>/` and fetches
-`refs/pull/<n>/head`. It checks the PR head out detached under the session's
-`worktrees/<name>`, so nothing can be pushed from it. The session has no project and no
-stack. `branch` and `base` are the PR's. `repos.<name>.pr` holds the facts as an adopted
-PR's, so the poller, the board and the threads track it. A reference GitHub does not know
-is skipped with the reason in the log; a paste with no reference is a 409.
-
-The same job then starts the review (s016): the agent `lead` in the PR worktree, with
-model `settings.default_model` and the review lead's brief (the operator's `pr-review`
-skill, with the daemon in the loop), the PR as its first message; then the swarm, below.
-A lead that does not start is one job log line; the swarm runs either way.
-
-`SessionView.kind` is `review` for such a session and `session` otherwise.
-`SessionView.review` (`ReviewFields`) carries the PR's `checks` with the `failing` check
-names, the `review_decision` and the `threads` count (open and resolved). Its `swarm` is
-one `SwarmMember { name, model, state, usd, pr, error }` per reviewer, `error` the reason of
-a `failed` one (null otherwise). `state` sums the review up: `drafted` while a draft exists,
-else `reviewing` while a reviewer is `queued` or `reading` or the lead runs a turn, else
-`posted` once a review went up, else `idle`; `comment_count` and `event` are the draft's
-(`0` and null without one). `briefing` is true once
-`artifacts/briefing.md` exists; `draft` is the `ReviewDraft` of `artifacts/review-draft.json`
-or null; `posted_url` is the posted review's URL or null. `review.updated { data }` goes on
-the bus whenever those fields change, right after the `session.updated` that carries them.
-An ordinary session gets `review` too once its swarm ran, so its chips show. Every PR the
-poller tracks carries `checks_failing`, the names of the red checks.
-
-## The review step
-
-`POST /sessions/:dir/review { pr? }` starts the review swarm in one job (action `review`).
-It runs on each open or draft PR of the session, or on the one repo key `pr` names. The
-swarm is one headless (rpc) agent per model in `settings.review.models`, the first `n` of
-them. A
-reviewer is named `review-<model-slug>`: the model id in lower case, one dash per run of
-other characters. With several target PRs the name is `review-<repo>-<model-slug>`. Each
-reviewer starts in the PR repo's worktree with `agents/<name>/BRIEF.md`, written once from
-the reviewer brief: the operator's `reviewer` role word for word, with the PR, the detached
-checkout, the rulebook by path, the skill's comment format and the `VERDICT` contract. The
-reviewer reads only: it never comments, reviews, posts, edits or pushes. It ends its turn
-with the verdict block. The role's skills (`engineer-conventions`, `principles`) go in with
-`--skill` when they exist next to `settings.review.skill`; `agents.<name>.skills` in
-`session.yaml` keeps the paths, so a resumed reviewer loads them.
-
-The states live in `session.yaml` under `review.swarm.<name>`. `queued` is a reviewer the
-running-agents cap (24) holds back. `reading` is one that started. `done` is one whose
-settled turn ended with an assistant text that carries `VERDICT: BLOCKING` or `VERDICT:
-CLEAR`: the daemon saves that text as `artifacts/reviews/<model-slug>.md` and stops the
-reviewer's pi, so the slot frees and the next queued reviewer starts. `failed` is one whose
-pi did not start or exited without that line; `review.swarm.<name>.error` holds the reason
-(the start error, else the last assistant text, else the exit code; 300 characters at
-most). The transcript stays. When no reviewer is `queued` or `reading` any more, the lead
-gets the verdicts notice: the files by absolute path, the reviewers that failed, the
-lead-judgment rules and the `review_draft` contract. A lead that is not running gets it with
-its next prompt. The reviewers hear no mission or notes notices. On daemon start,
-queued reviewers go back in the queue and reading ones without a process are failed.
-
-A review holds no session lock: it runs beside another job on the session. The route is a
-409 for a session without an open PR, for a PR whose repo has no worktree, and while a
-reviewer of that PR still reads. A second `review` after the swarm settled runs it again.
-On an ordinary session the lead is the session's own `lead`; the notice reaches it the
-same way.
-
-## The review draft and the post
-
-The lead's two tools write through two routes. `PUT /sessions/:dir/review/briefing
-{ markdown }` writes `artifacts/briefing.md`; the UI reads it from `GET
-/sessions/:dir/review/briefing` as `text/markdown`. `PUT /sessions/:dir/review/draft` takes
-a `ReviewDraft { event, body, comments: [{ path, line, body }] }`, from the lead's
-`review_draft` tool (whose `comments` is a JSON array text) or from the operator's edits in
-the review pane. The daemon reads the PR diff once per write (`gh api
-repos/:owner/:repo/pulls/:n/files`, a read) and checks: `event` is `APPROVE` or `COMMENT`,
-and not `APPROVE` with a `BLOCKING:` comment; `body` is not empty; each comment body starts
-with `BLOCKING:`, `BUG:`, `NIT:` or `SUPER NIT:`; each `path:line` is on the right side of
-the diff (an added or a context line). A fault is a 400 whose `error` lists every one, and
-nothing is written. A whole draft is written to `artifacts/review-draft.json`,
-`review.draft` in `session.yaml` is true, and the tracker sets `needs_human` to `post or
-drop the review draft` (`REVIEW_DRAFT_NEEDS_HUMAN`), which wins over the pipeline's own
-text until the draft goes. `DELETE /sessions/:dir/review/draft` drops it.
-
-`POST /sessions/:dir/review/post` is the operator's click and the only path that posts a
-review. It runs `gh api --method POST repos/:owner/:repo/pulls/:n/reviews --input <file>`
-through the GitHub writer with `commit_id` at the PR head, `event`, `body` and `comments[]`
-with `side: RIGHT`. An `APPROVE` GitHub refuses for the author's own PR is reposted as
-`COMMENT`; the answer `ReviewPostResponse { url, event, fell_back }` says so. The URL lands
-in `session.yaml` (`review.posted_url`), in `artifacts/review-posted.json` (the draft as
-posted) and in one Log line by `operator`; the draft file goes, `needs_human` clears, one
-GitHub poll follows, and `review.updated` carries the change. The write guard applies: a
-review session's PR repo is allowed; an ordinary session's PR must be on its project's
-`pipeline.github.write_repos`. 409 without a draft; 502 with GitHub's reason when it
-refuses. The lead role's bash guard refuses `gh pr review`, `gh pr comment` and `gh api`
-writes, so the lead cannot post by hand.
-
-`POST /sessions/:dir/review/approve` (dogfood #22) is the operator's one-click approve.
-It posts one review with `event: APPROVE`, the body "LGTM" and no comments, at the PR head, through the same writer and the same allow-list as `post`.
-It needs no swarm and no draft; a draft that exists stays.
-GitHub's refusal of APPROVE on the author's own PR reposts it as `COMMENT`, as `post` does.
-The URL lands in `review.posted_url` and `artifacts/review-posted.json`, and one Log line by `operator` reads `approved <owner/repo>#<n> as <event>: <url>`.
-
-`POST /sessions/:dir/review/cancel` (dogfood #22) stops a running review as one.
-The swarm drops its queued reviewers, clears `review.swarm` and sets `review.cancelled`, then stops the running reviewers; a stopped reviewer is therefore not recorded as failed.
-In a review session the lead stops too; in an ordinary session the lead is the session's own and stays.
-The verdict files under `artifacts/reviews/` move to `artifacts/reviews-cancelled/<stamp>/`.
-The answer is `ReviewCancelResponse { ok, stopped, archived }`, and one Log line by `operator` names what stopped.
-`ReviewFields.cancelled` is true while the review is `idle` after a cancel; the next start, draft, drop, approve or post clears it.
 
 ## Themes
 
@@ -613,7 +476,7 @@ The lead's tools for it:
 
 - `stack` `up` runs the `up` job and waits up to 2 minutes. A longer start keeps running; `stack` `show` reads it.
 - `pr` `open` runs the `pr` job: a push, one pull request per changed repo, with `body` as the description. It needs `agents.github: full`.
-- `thread_list`, `thread_reply`, `thread_resolve` and `thread_flag` are the lead's as well as the fixer's. For a lead, `thread_reply` and `thread_resolve` need `agents.github: full`.
+- `thread_list`, `thread_reply`, `thread_resolve` and `thread_flag` are the lead's. `thread_reply` and `thread_resolve` need `agents.github: full`.
 
 The autopilot runs inside the GitHub poll, for each session with an open pull request, when `agents.github` is `full`. It sends one message to the session's lead per poll, with what is new:
 
@@ -653,7 +516,7 @@ An agent can open a pull request outside a change: it makes a worktree of its ow
 4. It records the pull request in that session. A change on that branch without a pull request for the repo takes it. Else it becomes a new record in `changes`, with the pull request's title and creation time.
 5. It appends the Log line `pr: found <repo>#<n> on <branch>, opened outside a change: tracked as <id>`.
 
-The poll of the same round then reads the pull request's facts. A review session and a planning session are skipped. A pull request that no session's worktree had is left alone. A failed `gh` call is logged and does not stop the poll.
+The poll of the same round then reads the pull request's facts. A pull request that no session's worktree had is left alone. A failed `gh` call is logged and does not stop the poll.
 
 The `pr` job opens the pull requests of the current change. The title is the change's title. `PrRequest.body` is the description. Without it the first change takes the mission's Goal and Log, and a later change takes its title. A change started `on` another opens against that change's branch while that pull request is open.
 
@@ -661,7 +524,7 @@ The `pr` job opens the pull requests of the current change. The title is the cha
 
 The GitHub poll reads the open pull requests of every change. It derives each change's `stage` and `needs_human`. The autopilot keeps its state per change. For a change that is not checked out, its message tells the lead to commit, switch to it, fix, and switch back. A merged change has `needs_human: null`.
 
-`SessionView.changes` lists every change, oldest first: the rounds of earlier resets as `r<n>`, the records, the current one. Each entry has `id`, `title`, `branch`, `current`, `state`, `stage`, `needs_human`, `prs`, `on`, `started` and `ended`. `state` is one of `empty`, `building`, `PR open`, `fixing CI`, `answering review`, `in review`, `ready to merge`, `in merge queue`, `merged`, `closed`. A pull request carries `diff` (`files`, `additions`, `deletions`) from the poll. `repos.<key>.sync.commits` counts the commits on the branch that the base lacks.
+`SessionView.changes` lists every change, oldest first: the records, then the current one. Each entry has `id`, `title`, `branch`, `current`, `state`, `stage`, `needs_human`, `prs`, `on`, `started` and `ended`. `state` is one of `empty`, `building`, `PR open`, `fixing CI`, `answering review`, `in review`, `ready to merge`, `in merge queue`, `merged`, `closed`. A pull request carries `diff` (`files`, `additions`, `deletions`) from the poll. `repos.<key>.sync.commits` counts the commits on the branch that the base lacks.
 
 The lead's `change` tool has `list`, `start` and `switch`. The extension guard refuses `git checkout -b`, `git switch` and `git branch <name>` for a session's agents and names the tool. A command with `git -C <dir>` is allowed, for a scratch repository.
 
@@ -674,7 +537,7 @@ In the UI, the right pane has a `PRs` tab (its id is still `changes`): a table w
 3. It stops a stack that was up, so every service starts on the change's code.
 4. It starts the stack.
 
-The database is kept across a switch. `ChangeView.verified` is true when the operator's tick stands at the head of every open pull request of the change. With more than one change, the lead's prompt section lists the open changes and marks the one that is checked out.
+The database is kept across a switch. With more than one change, the lead's prompt section lists the open changes and marks the one that is checked out.
 
 `change start` gives the branch a number when a repository already has the name, locally or on the remote. The stack jobs write only the `stack` field of `session.yaml`, into the file as it is at that moment.
 
@@ -766,7 +629,7 @@ An image pasted or dropped on the message box is saved with `POST /sessions/:dir
 
 ## The PR view and the Agents view
 
-`ChangeView` carries what the session's PR view shows. A `ChangePr` has, besides the fields of the Changes section, `author`, `approvals` (`required`, `peer`, `owner`), `approval_check`, `bot_reviewed_head`, `queue_reason` and `last_activity`. A `ChangeView` has `posted` (the Slack permalink of the change's post, or null) and `approved` (true when `pipeline.approved_heads` holds the head of every open pull request). `GET` and `POST /sessions/:dir/approve` take `?change=<id>`, as `post` and `land` do.
+`ChangeView` carries what the session's PR view shows. A `ChangePr` has, besides the fields of the Changes section, `author`, `approvals` (`required`, `peer`, `owner`), `approval_check`, `bot_reviewed_head`, `queue_reason` and `last_activity`. A `ChangeView` has `posted` (the Slack permalink of the change's post, or null). `post` and `land` take `?change=<id>`.
 
 The PR view is a table. Each pull request is one line at every width of the pane. The columns are `PR` (a link to GitHub), `Title`, `State`, `CI` (a link to the checks), `Review`, `Threads` (a link to the files), `Size` and `Updated`. As the pane narrows the columns drop from the right; `PR` and `Title` stay. A click on a line opens its detail: what the change needs, the facts of the dropped columns, the branch, the head, the author, the approval, and the actions. One detail is open at a time. A change without a pull request is one line with `no PR`.
 

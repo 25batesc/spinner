@@ -33,7 +33,7 @@ Spinner is a local daemon with three clients: a CLI, a web UI, and (later) a des
 Long-running local process. Responsibilities:
 
 - **Sessions**: create/open/close/reset; read and write `session.yaml`; watch `MISSION.md`, `agents/*/NOTES.md`, `inbox/` and turn changes into events and agent steer messages.
-- **Pipeline**: collect PR facts from GitHub and the Slack post, derive each session's `stage` and `needs_human`, render `threads/`, run the fixer and the re-queue loop. Detailed below.
+- **Pipeline**: collect PR facts from GitHub and the Slack post, derive each session's `stage` and `needs_human`, render `threads/`, tell the lead through the autopilot and run the re-queue loop. Detailed below.
 - **Agents**: spawn, resume, stop pi processes; multiplex their event streams to the UI; route prompts, steers, aborts; serialize `MISSION.md` writes made through the Spinner pi extension.
 - **Stacks**: render `spinner.yaml` + session into `stack/compose.yaml`; `up`/`down`/`logs`/`exec`; clone the seed DB; healthchecks; expose state.
 - **Git**: worktree add/remove, branch create, commit trailers, `gh pr create/view`.
@@ -59,7 +59,7 @@ The part that answers "what does each session need from me right now". It is a f
 
 **Actions**:
 
-- *Fixer*: an agent run with a fixed brief (`agents/fixer/BRIEF.md`, generated) and the `thread_*` tools, pointed at `threads/<repo>-<pr>.md`. Started by `spinner fix`, or automatically on new threads per `threads.autofix` (`all`: the agent answers, fixes and resolves human comments too; `bots`: humans handle humans; `off`). Threads the agent flags are surfaced in `needs_human`.
+- *Threads*: the daemon renders `threads/<repo>-<pr>.md` from GitHub, and the autopilot tells the session's lead about a new review or a failed check. The lead answers with the `thread_*` tools, fixes, pushes and resolves; a thread it cannot decide it flags for the operator. There is no separate fixer agent (removed on 2026-11-30).
 - *Re-queue loop*: on `queue: popped`, the daemon runs an agent (or plain `git rebase` when there is no conflict) to update the branch onto `base`, waits for green checks, re-enqueues with the new head, and logs it. Note that a rebase produces a new head, which invalidates your approval and the peer's; the loop re-requests approvals through `needs_human` rather than pretending the old ones carry over. If the rebase needs a decision, `needs_human` says so with the conflicting paths.
 - *Landed*: when every PR is merged, stage *merged*, notification. A merged change needs nothing; the session goes on with the next change.
 
@@ -99,11 +99,10 @@ Thin client of the daemon. Starts the daemon if it is not running. The CLI is th
 spinner new <title> [--repos backend,admin]     spinner agent add <session> <name> [--model ...]
 spinner up|down|show|logs <session>           spinner agent prompt|steer|stop <session> <name>
 spinner pr <session>                            spinner msg <session> <to> "<text>"
-spinner fix <session> [--pr backend]            spinner board            # all sessions: stage, needs_human
-spinner verify <session> [-m "note"]            spinner threads <session> [--all]
-spinner post <session> [--to @name] [--yes]
-spinner land <session>                          spinner seed rebuild
-spinner reset|close <session>                   spinner open <session>   # opens the UI on that session
+spinner post <session> [--to @name] [--yes]     spinner board            # all sessions: stage, needs_human
+spinner land <session>                          spinner threads <session> [--all]
+spinner close <session>                         spinner seed rebuild
+spinner doctor                                  spinner open <session>   # opens the UI on that session
 ```
 
 ### Agent adapter (packages/daemon/src/agents)
@@ -171,73 +170,6 @@ read, and `mission.changed` carries it, so the UI's workspace renders the file w
 parsing markdown. The file stays the source of truth; the workspace writes through the
 section route's `item` mode.
 
-### Reviews (packages/daemon/src/pipeline/reviews.ts, agents/swarm.ts, agents/review-lead.ts)
-
-A review (s015) is a session of `kind: review`: a place for a peer's PR, with no project and
-no stack. `POST /reviews { text }` runs the extractor over a paste and makes one session per
-PR. The repository is cloned once under `<home>/reviews/<owner>-<name>/` and fetched per
-review (`refs/pull/<n>/head`, so a fork's PR works too). The PR head is checked out detached
-under the session's `worktrees/<name>`, so nothing can be pushed from it. The PR facts go
-into `session.yaml` as an adopted PR's, and the poller, the threads and the board track it
-with no new machinery. The view adds `kind` and `review` (`ReviewFields`: the checks with
-the failing names, the decision, the thread count, the swarm, and since s016 `briefing`,
-`draft` and `posted_url`), and `review.updated` follows each change.
-
-The review process (s016) is the operator's `pr-review` skill, end to end, with the daemon
-in the loop. The paste starts two kinds of agent in the PR worktree, as one job. Their
-outputs are the briefing, the verdict files and the draft:
-
-- The agent `lead` (model `settings.default_model`), with the skill as its brief
-  (`store/review-brief.ts`, `render_review_lead_brief`: the skill's rules word for word;
-  where the skill launches three `subagent` calls, the daemon has started the reviewers;
-  where it posts after the user's yes, the lead writes a draft and the operator posts). The
-  lead reads the PR and writes the briefing with `review_briefing` while the reviewers read,
-  then waits.
-- The swarm: one agent per model of `settings.review.models`, named
-  `review-<model-slug>`, with the operator's `reviewer` role as its brief word for word, the
-  rulebook (`engineer-conventions`, `backend-conventions`, `principles`) named by path next
-  to `settings.review.skill`, and the role's two skills through `--skill`. A reviewer reads
-  only, never posts, and ends with the role's `VERDICT` block.
-
-Each reviewer is an ordinary agent of the session, so its transcript and its cost come from
-what exists; the deliverer leaves the `review-*` agents out of mission and notes notices. The swarm keeps each reviewer's state in `session.yaml` under `review.swarm`.
-`queued` is a reviewer behind the running-agents cap. `reading` is one that started. `done`
-is one whose settled turn ended with a `VERDICT: BLOCKING` or `VERDICT: CLEAR` line: the
-daemon saves that text as `artifacts/reviews/<model-slug>.md` and stops the pi, so the slot
-frees and the next queued reviewer starts. `failed` is a start that failed or an exit
-without one; the record carries the reason (the start error, else the last assistant text,
-else the exit code, truncated to 300 characters) and the chip shows it as
-`SwarmMember.error`. When no reviewer is `queued` or
-`reading` any more, the lead gets the verdicts notice, with the files by absolute path and
-the lead-judgment rules; a lead that is not running gets it with its next prompt. The lead reconciles and writes the
-one review with `review_draft`.
-
-The draft (`pipeline/review-draft.ts`) is validated before it is written: `event` is
-`APPROVE` or `COMMENT` (`APPROVE` with a `BLOCKING:` comment is refused), each comment body
-starts with `BLOCKING:`, `BUG:`, `NIT:` or `SUPER NIT:`, and each `path:line` is on the
-right side of the PR diff, read from `gh api repos/:o/:r/pulls/:n/files` (added and context
-lines). A bad draft returns every fault and writes nothing. A good one is
-`artifacts/review-draft.json`; `review.draft: true` in `session.yaml` makes the tracker set
-`needs_human` to `post or drop the review draft`, which wins over the pipeline's own text.
-The operator edits the draft through the same route, drops it, or posts it:
-`POST /sessions/:dir/review/post` is the only path that posts, one PR review through the
-operator's `gh` (`gh api --method POST .../reviews --input`) at the head SHA with
-`comments[]` on `side: RIGHT`; an `APPROVE` GitHub refuses for the author's own PR is
-reposted as `COMMENT` and the answer says so. The URL lands in `session.yaml`
-(`review.posted_url`), in `artifacts/review-posted.json` and in one Log line; the draft file
-goes. The write guard applies: a review session's PR repo is allowed (the session exists
-for it, on the operator's paste); an ordinary session's PR must be on its project's
-`write_repos`. The lead role's bash guard refuses `gh pr review`, `gh pr comment` and `gh
-api` writes, so the lead cannot post by hand.
-
-`review` on an ordinary session with an open PR runs the same headless swarm (`POST
-/sessions/:dir/review`); its lead is the session's own `lead`, which gets the
-same notice. On a review session the route runs a second round. `review-blast` is no longer
-called. The view sums the review up for the card: `review.state` is `drafted` while a draft
-exists, else `reviewing` while a reviewer is `queued` or `reading` or the lead runs a turn,
-else `posted` once a review went up, else `idle`; `review.comment_count` and `review.event`
-are the draft's.
-
 ### Skills and context files
 
 Two things the operator asked for by name, and the daemon treats them as first-class:
@@ -257,52 +189,11 @@ The operator asked how much each session costs the machine. A sampler runs every
 
 The view carries the last sample as `stack.usage` and `services[].usage`. `GET /usage` and the `usage` event carry the machine line (total and available memory, cpu count, load) and every up stack with its services. The UI shows the stack line on each session card, the machine line in the context bar, and six columns in the `services` view. The reason for one sampler over per-request probes: `docker stats` takes about a second, and every open window would otherwise run it. [DAEMON_API.md](DAEMON_API.md#resource-usage) has the fields.
 
-### EGM skills
+### The lead's subagents (packages/daemon/src/agents/subagents.ts)
 
-Elephant-Goldfish Model by Google, Apache-2.0. Spinner runs its skills from a pinned copy. Not an officially supported Google product. Source: https://github.com/google/elephant-goldfish-model.
+A lead whose pi has pi-subagents starts child agents inside its own pi. The daemon gives the lead a run directory under the session (`PI_SUBAGENTS_TEMP_ROOT=<session>/egm-runs`), reads the status files pi-subagents writes there, and shows each step as a row under `Subagents` in the Agents view. The cost ledger prices each step's transcript through the same files, so a subagent's spend is in the session's cost. The lead starts without the `subagents_enable` gate.
 
-The skills are tools: `/skill:egm-brainstorm`, `egm-draft`, `egm-review`, `egm-review-loop`, `egm-resolve`, `egm-drift-report`. A lead runs one when the operator asks for it. Nothing in a session needs one, and no stage waits on one. A skill writes its files (the brief, the draft, the design doc, the reports) to `<session>/egm/`, and the Files view shows them like any other session file.
-
-Until 2026-11-23 Spinner also ran EGM as a lifecycle: a design track with derived stages, gates, an approval that seeded the Plan, a tab for each step, and a plans library. The operator found it too slow and too costly, and it grew the scope of every project. That code is removed: the design tracker, the gates, the approval, the plans library, the `design_doc` and `ask_question` tools, and the UI of each. [designs/egm-adoption.md](designs/egm-adoption.md) and [designs/session-workspace.md](designs/session-workspace.md) describe what was built and are kept as history.
-
-The daemon fetches EGM as a shallow clone of one commit, with no install step and no code run from the checkout. The pin is `EGM_PIN` in `packages/daemon/src/egm/pins.ts`. A moved pin, or a moved `EGM_ADAPTER_VERSION`, fetches again. A lead start fetches it when pi-subagents is installed, and `POST /egm/fetch` refetches it on request.
-
-```text
-~/.spinner/egm/
-├── src/            google/elephant-goldfish-model at the pin
-├── pi/agents/      one pi-subagents agent file per persona, generated at fetch time
-└── fetched.json    { sha, adapter_version, fetched }, written last
-```
-
-The adapter mirrors EGM's `.claude-plugin/agents/*.md`. Each generated file names the canonical persona under `src/agents/` and restricts the child's tools and context. Every adapter sets `systemPromptMode: replace`, the three `inherit*` fields to false, an empty `extensions:` and `defaultContext: fresh`.
-
-| Kind | Persona file | `tools` |
-| --- | --- | --- |
-| reviewer | every file except the two below | `read, grep, find, ls`, with `acceptanceRole: read-only` |
-| synthesizer | `synthesizer.md` | `read, grep, find, ls, write`; no `subagent`, so the lead dispatches each Goldfish itself |
-| bootstrap | `bootstrap_orchestrator.md` | `read, grep, find, ls, write, edit, bash, subagent` |
-
-`AgentManager.add` asks `egm_spawn` for EGM paths when four conditions hold. The agent is the `lead`, the session is of kind `session`, EGM is fetched, and the operator's pi settings list pi-subagents. The paths are computed at each spawn, so a resume after a fetch picks them up. `pi_spawn_plan` then adds:
-
-| Item | Value | Why |
-| --- | --- | --- |
-| `--skill` | `<home>/egm/src/skills` | pi discovers the 7 EGM skills. |
-| `--exclude-tools` | `subagents_enable` | Keeps `subagent` active from the first request. |
-| `PI_SUBAGENT_EXTRA_AGENT_DIRS` | `<home>/egm/pi/agents` | pi-subagents loads the adapters as user agents. |
-| `PI_SUBAGENTS_TEMP_ROOT` | `<session>/egm-runs` | Async run status files land inside the session. |
-| `SPINNER_EGM_ROOT` | `<home>/egm/src` | The extension's prompt section names the plugin root. |
-| `SPINNER_EGM_ARTIFACTS` | `<session>/egm` | The extension's prompt section names the artifact directory. |
-
-The session `AGENTS.md` of every ordinary session names the EGM artifact directory, as EGM's `docs/harnesses.md` defines that override. A review session has no EGM lines.
-
-Four layers keep a Goldfish free of the lead's context:
-
-1. The adapter's `defaultContext: fresh`, `systemPromptMode: replace` and the three `inherit*: false` fields.
-2. The adapter's empty `extensions:`, which disables discovered extensions in the child.
-3. The Spinner extension registers nothing when `PI_SUBAGENT_CHILD` is `1`. Without this check a child would carry `MISSION.md` and take the lead's commands.
-4. The `tools:` allowlist, which pi enforces. It is not a filesystem sandbox.
-
-The Goldfish of a skill are pi-subagents children of the lead, as any other subagent the lead starts. They are not daemon agents. `egm/goldfish.ts` reads the files pi-subagents writes (`<session>/egm-runs/async-subagent-runs/<runId>/status.json` for an async run, `agents/lead/pi/subagent-artifacts/` for a foreground one), `GoldfishWatcher` polls them every 2 s while the lead may have live children, and `SessionView.subagents` lists each step with its state, tokens and cost. The cost ledger folds their transcripts into the session's spend ([DAEMON_API.md](DAEMON_API.md#egm-skills-and-the-leads-subagents)).
+Spinner ran Google's Elephant-Goldfish Model (EGM) as a lifecycle until 2026-11-23 and handed its skills to every lead until 2026-11-30. Both are removed: the operator keeps the skills as plain pi skills, outside Spinner. `<home>/egm/` stays on disk; the run directory keeps its name because sessions on disk have it.
 
 ### Storage
 
@@ -415,7 +306,6 @@ stack.state      (per service: starting | healthy | unhealthy | stopped) | stack
 mission.changed  (section diff, author) | inbox.message
 usage            (machine, every up stack and its services; once per sample)
 settings         (the whole settings document, after a PUT)
-review.updated   (the review facts: checks, failing, decision, threads, the swarm)
 ```
 
 `agent.event` is pi's own JSON event stream forwarded untouched, so the UI renders exactly what a pi TUI would and nothing is lost in translation.
@@ -426,11 +316,11 @@ review.updated   (the review facts: checks, failing, decision, threads, the swar
 - The pipeline stage is derived from collected facts, never set by hand; `needs_human` is a single line per session and the board sorts by it.
 - GitHub via `gh api graphql` polling first; webhooks optional later. Bot vs human review threads are told apart by author login.
 - Slack is read-only except `spinner post`, which posts only after you confirm the composed message.
-- The fixer's reach is configuration (`threads.autofix`, `threads.resolve_human`); the example team runs `all`. Design questions get flagged, not argued.
+- Whether the lead may resolve a human reviewer's thread is configuration (`threads.resolve_human`). Design questions get flagged, not argued.
 - Files, no database. A SQLite index is allowed later only as a rebuildable cache.
 - The core (sessions, worktrees, stacks, agents, mission, previews) is generic. The pipeline tracker is configuration with plain-GitHub defaults. Private config lives in `~/.spinner/` or `local/`, never in the repo.
 - Your harness configuration is inherited: pi runs with your agent directory, so your skills, extensions and `AGENTS.md` apply.
-- `spinner verify` is an explicit operator gate, cleared by any new push. `spinner approve` was removed on 2026-11-30: no session used it, and GitHub refuses an author's own approval.
+- No operator gate stands between green checks and the review: the verify tick and `spinner approve` were removed on 2026-11-30 (the tick gated nothing since 2026-11-17; no session ever used approve). `land` is the operator's.
 - No stage waits for a bot re-review; new bot threads re-enter *fixing* whenever they appear.
 - One `pi --mode rpc` subprocess per agent; the daemon holds the transcript and the tab is a chat (2026-11-23; the pseudo-terminal harness was removed). The adapter interface is kept narrow so another harness can be added.
 - The daemon's configuration and the operator's preferences are two files; the app edits only the second.

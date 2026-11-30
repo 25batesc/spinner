@@ -217,8 +217,7 @@ spinner up s17                            # containers + seeded DB + temporal, ~
 spinner agent add s17 backend-api         # a pi tab with a brief (planned; the UI does it today)
 spinner agent add s17 admin-ui
 spinner pr s17                            # gh pr create in each repo that changed → stage: bot-review
-spinner fix s17                           # agent resolves open bot and peer threads
-spinner verify s17                        # you tested it in the preview: tick the box
+                                          # the lead answers bot and peer threads as they arrive
 spinner post s17                          # post the PR set to Slack → peer-review
 spinner land s17                          # checks pass: enqueue; re-enqueue on pop-out; watch until merged
 spinner board                             # every session, its stage, and what it needs from you
@@ -253,7 +252,7 @@ A local daemon (`spinnerd`) owns sessions, stacks, agent processes and the pipel
 
 ## Credits
 
-A lead can run the skills of Google's Elephant-Goldfish Model (EGM, Apache-2.0, https://github.com/google/elephant-goldfish-model) when you ask for one: brainstorm, draft, review. Spinner fetches a pinned copy; what a skill writes is a file of the session, under `egm/`. EGM is not an officially supported Google product.
+Spinner's subagent rows and several of its ideas come from running Google's Elephant-Goldfish Model (EGM, Apache-2.0, https://github.com/google/elephant-goldfish-model). Spinner no longer fetches or bundles EGM; its skills work as ordinary pi skills. EGM is not an officially supported Google product.
 
 ## License
 
