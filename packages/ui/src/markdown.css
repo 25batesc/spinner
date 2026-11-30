@@ -35,6 +35,13 @@
 .md strong { font-weight: 600; }
 .md a { color: var(--link); text-decoration: none; }
 .md a:hover { text-decoration: underline; text-underline-offset: 2px; }
+/* A session file an agent names in the chat: the link opens it in the Files view. The
+   dotted line tells it from a link that leaves the app. */
+.md a.file-link {
+    text-decoration: underline dotted; text-underline-offset: 2px; cursor: pointer;
+}
+.md a.file-link:hover { text-decoration-style: solid; }
+.md a.file-link code { color: var(--link); }
 .md code {
     padding: 0.1em 0.35em; border-radius: 3px; background: var(--fill-soft);
     font-family: var(--font-mono); font-size: 0.9em;

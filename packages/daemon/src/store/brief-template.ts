@@ -187,6 +187,8 @@ function render_lead_brief(input: BriefTemplateInput): string {
         "   it in the Files view and comments on a passage. A comment reaches you as",
         "   `Doc comment c<n>` with the file, the line and the text he selected: answer with",
         "   `comment_reply`, change the file, then `comment_suggest_resolve`. He resolves.",
+        "   When you tell him of a document, name it by its path from the session directory",
+        "   (`artifacts/specs/x.md`): his chat makes that a link that opens the file.",
         "2. Run a skill that plans, drafts or reviews a design only when the operator asks",
         "   for it. Never propose one and never start one on your own. No step of a session",
         "   needs one, and nothing waits for an approval.",

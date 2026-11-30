@@ -1,5 +1,7 @@
 import {
+    createContext,
     memo,
+    useContext,
     useEffect,
     useLayoutEffect,
     useMemo,
@@ -9,6 +11,7 @@ import {
     type DragEvent,
     type FormEvent,
     type KeyboardEvent,
+    type MouseEvent,
 } from "react";
 
 import {
@@ -59,7 +62,7 @@ import { ChatPrompt } from "./ChatPrompt.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { fetchModels, fetchProjects, fetchTranscript, postAgent } from "./events-client.ts";
 import "./chat.css";
-import { renderChatMarkdown } from "./markdown.ts";
+import { renderChatMarkdown, SESSION_FILE_ATTR } from "./markdown.ts";
 import {
     fetchContext,
     fetchDefaultBrief,
@@ -71,11 +74,41 @@ import type { RunAction } from "./SessionsPane.tsx";
 import { emptyChat, needsPage, type ChatState } from "./transcript-sync.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
-/** The agent's answer as markdown. Memoized: only the message that streams renders again. */
+/**
+ * The session whose agents write the chat: where its files are, and how the pane opens one
+ * in the Files view. Null outside a session's pane; a path in a message is then plain text.
+ */
+export interface SessionFileLinks {
+    /** The absolute path of the session directory. */
+    path: string;
+    open: (file: string) => void;
+}
+
+export const SessionFileLinksContext = createContext<SessionFileLinks | null>(null);
+
+/**
+ * The agent's answer as markdown. A session file it names is a link that opens the file in
+ * the Files view. Memoized: only the message that streams renders again.
+ */
 const Answer = memo(function Answer({ text }: { text: string }) {
-    const html = useMemo(() => renderChatMarkdown(text), [text]);
+    const links = useContext(SessionFileLinksContext);
+    const html = useMemo(() => renderChatMarkdown(text, links?.path), [text, links?.path]);
+    const onClick = (event: MouseEvent<HTMLDivElement>) => {
+        const target = event.target instanceof Element ? event.target : null;
+        const file = target?.closest(`a[${SESSION_FILE_ATTR}]`)?.getAttribute(SESSION_FILE_ATTR);
+        if (file != null && links !== null) {
+            event.preventDefault();
+            links.open(file);
+        }
+    };
     // The HTML passed through DOMPurify in `renderChatMarkdown`.
-    return <div className="md chat-answer" dangerouslySetInnerHTML={{ __html: html }} />;
+    return (
+        <div
+            className="md chat-answer"
+            onClick={onClick}
+            dangerouslySetInnerHTML={{ __html: html }}
+        />
+    );
 });
 
 type ToolEntry = Extract<Entry, { kind: "tool" }>;

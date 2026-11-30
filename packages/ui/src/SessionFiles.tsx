@@ -58,6 +58,11 @@ export interface SessionFilesProps {
     active: boolean;
     /** Moves on `comment.updated` for the session. */
     commentsRevision: number;
+    /**
+     * A file to show, asked for from outside the view (a link in the chat). `seq` moves with
+     * each ask, so the same file can be asked for twice.
+     */
+    request?: { path: string; seq: number } | undefined;
 }
 
 /** Room kept for the `Comment` button at the right edge of the view. */
@@ -355,7 +360,8 @@ function AllComments({ dir, comments, onShow }: AllCommentsProps) {
     );
 }
 
-export function SessionFiles({ view, active, commentsRevision }: SessionFilesProps) {
+export function SessionFiles(props: SessionFilesProps) {
+    const { view, active, commentsRevision, request } = props;
     const dir = view.summary.dir;
     const agents = useMemo(() => Object.keys(view.summary.session.agents ?? {}), [view]);
     const [tick, bump] = useFilesTick(active, dir);
@@ -442,6 +448,15 @@ export function SessionFiles({ view, active, commentsRevision }: SessionFilesPro
             return next;
         });
     };
+    // A link in the chat names a file the agent may have written a moment ago: read the tree
+    // again, so the file is found.
+    const asked = request?.seq;
+    useEffect(() => {
+        if (request !== undefined) {
+            open(request.path);
+            bump();
+        }
+    }, [asked]);
     /** Runs an action of the header and says how it ended. */
     const act = <Value,>(work: Promise<Value>, done: (value: Value) => string) => {
         work.then(

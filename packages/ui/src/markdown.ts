@@ -14,10 +14,12 @@ import sql from "highlight.js/lib/languages/sql";
 import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
 import yaml from "highlight.js/lib/languages/yaml";
-import MarkdownIt, { type RendererRule } from "markdown-it";
+import MarkdownIt, { type Env, type RendererRule, type Token } from "markdown-it";
 import anchor from "markdown-it-anchor";
 import footnote from "markdown-it-footnote";
 import taskLists from "markdown-it-task-lists";
+
+import { filePieces, sessionFileOf } from "./file-links.ts";
 
 // A short list keeps the bundle small; an unknown language renders as plain escaped text.
 const LANGUAGES: Record<string, Parameters<typeof hljs.registerLanguage>[1]> = {
@@ -48,10 +50,14 @@ md.use(footnote);
 md.use(taskLists, { enabled: false, label: true });
 md.renderer.rules.table_open = () => '<div class="table-wrap"><table>\n';
 md.renderer.rules.table_close = () => "</table></div>\n";
-// Links leave the app in a new tab; the page keeps its sockets.
+/** The attribute of a link to a session file; the chat opens it in the Files view. */
+export const SESSION_FILE_ATTR = "data-session-file";
+
+// Links leave the app in a new tab; the page keeps its sockets. A link to a session file
+// stays in the app.
 const linkOpen: RendererRule = (tokens, idx, options, _env, self) => {
     const token = tokens[idx];
-    if (token !== undefined) {
+    if (token !== undefined && token.attrGet(SESSION_FILE_ATTR) === null) {
         token.attrSet("target", "_blank");
         token.attrSet("rel", "noopener noreferrer");
     }
@@ -76,14 +82,111 @@ chat.use(footnote);
 chat.use(taskLists, { enabled: false, label: true });
 chat.renderer.rules["link_open"] = linkOpen;
 
-/** The markdown-it stage of the chat's renderer alone, for the node tests. */
-export function renderChatMarkdownUnsafe(text: string): string {
-    return chat.render(text);
+/** What the chat's renderer knows of the session whose agent wrote the text. */
+interface ChatEnv extends Env {
+    /** The absolute path of the session directory; absent when the text has no session. */
+    sessionPath?: string;
+}
+
+/** `a%20b.md` as `a b.md`; a target that is not valid percent-encoding stays as written. */
+function decodedHref(href: string): string {
+    try {
+        return decodeURI(href);
+    } catch {
+        return href;
+    }
+}
+
+/** The opening tag of a link to the session file `file`. */
+function fileLinkOpen(state: { Token: typeof Token }, file: string): Token {
+    const open = new state.Token("link_open", "a", 1);
+    open.attrSet("href", "#");
+    open.attrSet("class", "file-link");
+    open.attrSet(SESSION_FILE_ATTR, file);
+    open.attrSet("title", "Open in Files");
+    return open;
+}
+
+/**
+ * The children of one inline token with every session file as a link (`file-links.ts`): a
+ * path in plain text, a path in backticks, and a markdown link whose target is one. Text
+ * inside a link that goes elsewhere stays as it is.
+ */
+function linkSessionFiles(
+    state: { Token: typeof Token },
+    children: Token[],
+    sessionPath: string,
+): Token[] {
+    const out: Token[] = [];
+    let inLink = 0;
+    for (const child of children) {
+        if (child.type === "link_open") {
+            inLink += 1;
+            const href = String(child.attrGet("href") ?? "");
+            const file = sessionFileOf(decodedHref(href), sessionPath);
+            if (file !== null) {
+                child.attrSet("href", "#");
+                child.attrJoin("class", "file-link");
+                child.attrSet(SESSION_FILE_ATTR, file);
+                child.attrSet("title", "Open in Files");
+            }
+            out.push(child);
+        } else if (child.type === "link_close") {
+            inLink -= 1;
+            out.push(child);
+        } else if (inLink > 0) {
+            out.push(child);
+        } else if (child.type === "code_inline") {
+            const file = sessionFileOf(child.content, sessionPath);
+            if (file === null) {
+                out.push(child);
+            } else {
+                out.push(fileLinkOpen(state, file), child, new state.Token("link_close", "a", -1));
+            }
+        } else if (child.type === "text") {
+            for (const piece of filePieces(child.content, sessionPath)) {
+                const text = new state.Token("text", "", 0);
+                text.content = piece.text;
+                if (piece.file === null) {
+                    out.push(text);
+                } else {
+                    const close = new state.Token("link_close", "a", -1);
+                    out.push(fileLinkOpen(state, piece.file), text, close);
+                }
+            }
+        } else {
+            out.push(child);
+        }
+    }
+    return out;
+}
+
+// After `linkify`, so a web address that holds a path (`https://x/artifacts/a.md`) is one
+// link already and its text is left alone.
+chat.core.ruler.push("session_files", (state) => {
+    const sessionPath = (state.env as ChatEnv).sessionPath;
+    if (sessionPath === undefined || sessionPath === "") {
+        return;
+    }
+    for (const token of state.tokens) {
+        if (token.type === "inline" && token.children !== null) {
+            token.children = linkSessionFiles(state, token.children, sessionPath);
+        }
+    }
+});
+
+/**
+ * The markdown-it stage of the chat's renderer alone, for the node tests. With `sessionPath`
+ * a session file the text names is a link the chat opens in the Files view.
+ */
+export function renderChatMarkdownUnsafe(text: string, sessionPath?: string): string {
+    const env: ChatEnv = sessionPath === undefined ? {} : { sessionPath };
+    return chat.render(text, env);
 }
 
 /** An agent's answer as HTML that is safe to set as a node's content. Needs a DOM. */
-export function renderChatMarkdown(text: string): string {
-    return DOMPurify.sanitize(renderChatMarkdownUnsafe(text), PURIFY);
+export function renderChatMarkdown(text: string, sessionPath?: string): string {
+    return DOMPurify.sanitize(renderChatMarkdownUnsafe(text, sessionPath), PURIFY);
 }
 
 /** Renders markdown to HTML that is safe to set as a node's content. Needs a DOM. */

@@ -4,7 +4,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { agentRows, type RowAction } from "./agent-rows.ts";
-import { AddAgent, AgentChat } from "./AgentChat.tsx";
+import {
+    AddAgent, AgentChat, SessionFileLinksContext, type SessionFileLinks,
+} from "./AgentChat.tsx";
 import { AgentRows } from "./AgentRows.tsx";
 import { postAgent } from "./events-client.ts";
 import { ContextTab } from "./ContextTab.tsx";
@@ -87,6 +89,25 @@ export function AgentsPane(props: AgentsPaneProps) {
     // The picked subagent row, per session: its transcript replaces the agent's tabs until an
     // agent row or `+ add agent` is picked.
     const [fish, setFish] = useState<{ run: string; step: number; dir: string } | null>(null);
+    // A session file an agent names in the chat opens in the Files view. The ask names its
+    // session, so it is not carried into the next session the pane shows. The context's
+    // value changes only with the session: a new one would render every message again.
+    const [fileAsk, setFileAsk] = useState<{ dir: string; path: string; seq: number }>();
+    const showFiles = useRef(setShown);
+    showFiles.current = setShown;
+    const sessionPath = view?.summary.path;
+    const sessionDir = view?.summary.dir;
+    const fileLinks = useMemo<SessionFileLinks | null>(() => {
+        if (sessionPath === undefined || sessionDir === undefined) {
+            return null;
+        }
+        const open = (path: string) => {
+            setFileAsk((old) => ({ dir: sessionDir, path, seq: (old?.seq ?? 0) + 1 }));
+            showFiles.current("files");
+        };
+        return { path: sessionPath, open };
+    }, [sessionPath, sessionDir]);
+    const fileRequest = fileAsk !== undefined && fileAsk.dir === sessionDir ? fileAsk : undefined;
     const fishView = fish === null || fish.dir !== view?.summary.dir
         ? undefined
         : (view.subagents ?? []).find((item) => item.run === fish.run && item.step === fish.step);
@@ -124,6 +145,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                         view={view}
                         active={shown === "files"}
                         commentsRevision={revisions.comments}
+                        request={fileRequest}
                     />
                 )}
                 {view !== undefined && shown === "services" && (
@@ -131,6 +153,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                 )}
                 {/* Hidden, not unmounted, while another view shows: the chat keeps what was
                     typed and where it was scrolled. */}
+                <SessionFileLinksContext.Provider value={fileLinks}>
                 <div className="agents-view" hidden={shown !== "agents"}>
                     {view !== undefined && (
                         <AgentRows
@@ -206,6 +229,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                             </>
                         ))}
                 </div>
+                </SessionFileLinksContext.Provider>
             </div>
         </section>
     );
