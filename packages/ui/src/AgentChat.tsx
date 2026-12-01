@@ -810,7 +810,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         }
     };
 
-    // The lead is Remy to the operator; another agent keeps its own name.
+    // The lead is Spinner to the operator; another agent keeps its own name.
     const who = agentLabel(agent);
     let status = `${who} is resting. Send a message to wake ${who} up.`;
     if (hosted) {
@@ -865,7 +865,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         data-quiet={quiet >= QUIET_HINT_MS}
                     >
                         {agent === LEAD_NAME ? (
-                            // Remy's face: a small round mark that breathes while Remy works.
+                            // Spinner's face: a small round mark that breathes while Spinner works.
                             <span className="chat-avatar" data-working={working} aria-hidden="true">
                                 R
                             </span>

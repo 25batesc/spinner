@@ -63,8 +63,8 @@ describe("fullestContext", () => {
     });
 });
 
-it("calls the session's lead Remy, and every other agent by its own name", () => {
-    expect(agentLabel("lead")).toBe("Remy");
+it("calls the session's lead Spinner, and every other agent by its own name", () => {
+    expect(agentLabel("lead")).toBe("Spinner");
     expect(agentLabel("engine")).toBe("engine");
     expect(agentLabel("review-openai-gpt")).toBe("review-openai-gpt");
 });

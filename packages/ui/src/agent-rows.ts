@@ -73,13 +73,13 @@ function byActivity(a: AgentRow, b: AgentRow): number {
 
 /** What an agent's round mark shows: its initials and a hue of its own. */
 export interface Avatar {
-    /** One or two characters: `R` for Remy, `b2` for `bot2`, `ZO` for `zoom_out`. */
+    /** One or two characters: `R` for Spinner, `b2` for `bot2`, `ZO` for `zoom_out`. */
     initials: string;
     /** 0 to 359, the same for the same name on every render. */
     hue: number;
 }
 
-/** The lead's hue is the app's accent, so Remy reads as the app's own voice. */
+/** The lead's hue is the app's accent, so Spinner reads as the app's own voice. */
 export const LEAD_HUE = 222;
 
 /**

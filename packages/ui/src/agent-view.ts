@@ -77,7 +77,7 @@ export function fullestContext(
 }
 
 /**
- * The name the app shows for an agent: the session's lead is `ASSISTANT_NAME` (Remy), the
+ * The name the app shows for an agent: the session's lead is `ASSISTANT_NAME` (Spinner), the
  * one the operator talks to; every other agent keeps the name its brief gave it.
  */
 export function agentLabel(name: string): string {

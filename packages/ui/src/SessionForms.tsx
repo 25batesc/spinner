@@ -212,4 +212,4 @@ export function ComposeForm({ run, draft, onDraft, starting }: ComposeFormProps)
 }
 
 const SESSION_PLACEHOLDER =
-    "Tell Remy what you need. Paste a ticket, a PR link, or a sentence.";
+    "Tell Spinner what you need. Paste a ticket, a PR link, or a sentence.";

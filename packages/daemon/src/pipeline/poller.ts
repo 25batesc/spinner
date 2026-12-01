@@ -482,7 +482,7 @@ function is_open(state: PrFacts["state"]): boolean {
 
 /**
  * A session from before 2026-11-23 can carry a `needs_human` that the removed design tracker
- * wrote (`review the design`, `answer Remy: …`). No pipeline writer runs for a session
+ * wrote (`review the design`, `answer Spinner: …`). No pipeline writer runs for a session
  * without a pull request, so nothing else would clear it: each such session's stage and
  * `needs_human` are derived once at start from the facts the pipeline has.
  */

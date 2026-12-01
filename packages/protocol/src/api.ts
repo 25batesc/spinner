@@ -655,7 +655,7 @@ export const LEAD_NAME = "lead";
  * and what the lead answers to. The agent's name in `session.yaml`, in MISSION.md and in
  * every route stays `LEAD_NAME`.
  */
-export const ASSISTANT_NAME = "Remy";
+export const ASSISTANT_NAME = "Spinner";
 
 /** The answer of a route that has nothing else to say. */
 export interface OkResponse {
