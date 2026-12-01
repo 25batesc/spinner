@@ -1,8 +1,9 @@
 // `spinner daemon start|stop|restart|status|logs|install|uninstall`: the daemon as a tool.
 // `start` runs the checkout's build (`packages/daemon/dist/main.js`) in the background with
 // its output in `<home>/daemon.log`; the daemon writes `<home>/daemon.pid` itself, so `status`
-// and `stop` find a daemon no matter who started it, the CLI or launchd. `restart` is `stop`
-// then `start`. `start` sources `<home>/env` as the launch agent does, so a daemon has the
+// and `stop` find a daemon no matter who started it, the CLI or launchd. `restart` checks
+// the home's build record before it stops a running daemon, then stops and starts. `start`
+// sources `<home>/env` as the launch agent does, so a daemon has the
 // same secrets whoever starts it: a shell, the desktop app's tray, or launchd. `install` writes a
 // macOS launch agent that starts the daemon at login; it sources `<home>/env` for secrets
 // (mode 600, written by the user, never by Spinner). The port comes from `config.yaml` or
@@ -24,17 +25,30 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+    EXIT_OLDER_BUILD,
+    UNDER_LAUNCHD_ENV,
+    build_checkout,
+    build_identity,
     daemon_log_file,
     daemon_pid_file,
     describe_build,
     load_config,
     pid_alive,
     read_daemon_pid,
+    read_home_build,
+    refusal_sentence,
     run,
     run_attached,
+    stamp_of,
+    verdict_against,
     type SpinnerHome,
 } from "@spinner/daemon";
-import { DAEMON_HOST, DAEMON_PORT, type HealthResponse } from "@spinner/protocol";
+import {
+    DAEMON_HOST,
+    DAEMON_PORT,
+    type HealthResponse,
+    type HomeBuildRecord,
+} from "@spinner/protocol";
 import { describe_error, type CliIo, type Command } from "./command.js";
 
 export const daemon_command: Command = {
@@ -67,13 +81,11 @@ async function run_daemon(args: string[], home: SpinnerHome, io: CliIo): Promise
     const target: Target = { home, port, url: `http://${DAEMON_HOST}:${port}` };
     switch (verb) {
         case "start":
-            return start(target, io);
+            return start(target, io, rest);
         case "stop":
             return stop(target, io);
-        case "restart": {
-            const stopped = await stop(target, io);
-            return stopped === 0 ? start(target, io) : stopped;
-        }
+        case "restart":
+            return restart(target, io, rest);
         case "status":
             return status(target, io);
         case "logs":
@@ -115,7 +127,20 @@ function presence(home: SpinnerHome): Presence {
     return { state: "stale", pid };
 }
 
-async function start(target: Target, io: CliIo): Promise<number> {
+async function restart(target: Target, io: CliIo, args: string[]): Promise<number> {
+    // An older checkout must not stop a daemon a newer build is running. `build.json` is
+    // the check; `/health`'s `home_build` covers a record the file no longer has.
+    if (!allow_older(args, io.env)) {
+        const blocked = await refuse_restart(target, io);
+        if (blocked !== null) {
+            return blocked;
+        }
+    }
+    const stopped = await stop(target, io);
+    return stopped === 0 ? start(target, io, args) : stopped;
+}
+
+async function start(target: Target, io: CliIo, args: string[]): Promise<number> {
     const found = presence(target.home);
     if (found.state === "alive") {
         io.out(`spinner daemon: already running (pid ${found.pid}) at ${target.url}`);
@@ -136,7 +161,7 @@ async function start(target: Target, io: CliIo): Promise<number> {
     // `detached` gives the daemon its own session: it is no job of the caller's terminal.
     const child = spawn("/bin/sh", ["-c", ENV_THEN_EXEC, process.execPath, main], {
         cwd: repo_root(),
-        env: { ...io.env, SPINNER_HOME: target.home.root },
+        env: daemon_env(target, io, args),
         detached: true,
         stdio: ["ignore", log_fd, log_fd],
     });
@@ -151,10 +176,7 @@ async function start(target: Target, io: CliIo): Promise<number> {
     const deadline = Date.now() + START_WAIT_MS;
     while (Date.now() < deadline) {
         if (exited !== undefined) {
-            const how = exited ?? "a signal";
-            io.err(`spinner daemon: spinnerd exited with ${how} before it listened`);
-            io.err(tail(log_file, LOG_TAIL_LINES));
-            return 1;
+            return report_early_exit(exited, log_file, target.home.root, io);
         }
         const health = await fetch_health(target.url);
         if (health !== null) {
@@ -213,6 +235,10 @@ async function status(target: Target, io: CliIo): Promise<number> {
     const ui = health.ui_commit ?? "none";
     io.out(`spinner daemon: build ${describe_build(health.build)}, ui ${ui}`);
     io.out(`spinner daemon: started ${health.started}, home ${health.home}`);
+    const recorded = home_record_line(health);
+    if (recorded !== null) {
+        io.out(recorded);
+    }
     return 0;
 }
 
@@ -312,6 +338,8 @@ function render_plist(label: string, target: Target, main: string, env: NodeJS.P
         HOME: home_dir,
         PATH: path,
         SPINNER_HOME: target.home.root,
+        // A refused start exits 0 here, so `KeepAlive` does not start it again and again.
+        [UNDER_LAUNCHD_ENV]: "1",
     };
     const extras = ["SPINNER_PORT", "SPINNER_PI", "SPINNER_PROXY_DIR"] as const;
     for (const name of extras) {
@@ -388,6 +416,93 @@ function daemon_main_path(): string {
 
 function repo_root(): string {
     return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+}
+
+function allow_older(args: string[], env: NodeJS.ProcessEnv): boolean {
+    return args.includes("--allow-older") || env["SPINNER_ALLOW_OLDER_BUILD"] === "1";
+}
+
+function daemon_env(target: Target, io: CliIo, args: string[]): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { ...io.env, SPINNER_HOME: target.home.root };
+    if (args.includes("--allow-older")) {
+        env["SPINNER_ALLOW_OLDER_BUILD"] = "1";
+    }
+    return env;
+}
+
+/**
+ * Exit 78 is the home-build refusal. Print the daemon's sentence alone: the operator can
+ * act on it, and a log tail would bury it.
+ */
+function report_early_exit(
+    exited: number | null,
+    log_file: string,
+    home: string,
+    io: CliIo,
+): number {
+    if (exited === EXIT_OLDER_BUILD) {
+        const text = existsSync(log_file) ? readFileSync(log_file, "utf8") : "";
+        io.err(refusal_sentence(text) ?? `spinner daemon: spinnerd refused to start over ${home}`);
+        return EXIT_OLDER_BUILD;
+    }
+    const how = exited ?? "a signal";
+    io.err(`spinner daemon: spinnerd exited with ${how} before it listened`);
+    io.err(tail(log_file, LOG_TAIL_LINES));
+    return 1;
+}
+
+/**
+ * When a running daemon's home was last used by a build this checkout must not follow,
+ * refuse before `stop`. Returns the exit code, or null when restart may proceed.
+ */
+async function refuse_restart(target: Target, io: CliIo): Promise<number | null> {
+    if (presence(target.home).state !== "alive") {
+        return null;
+    }
+    const recorded = await recorded_build(target);
+    if (recorded === null) {
+        return null;
+    }
+    const verdict = verdict_against(
+        stamp_of(build_identity(io.env)),
+        recorded,
+        build_checkout(io.env),
+        target.home.root,
+    );
+    if (verdict.action !== "refuse") {
+        return null;
+    }
+    io.err(verdict.sentence);
+    return EXIT_OLDER_BUILD;
+}
+
+async function recorded_build(target: Target): Promise<HomeBuildRecord | null> {
+    const read = read_home_build(target.home);
+    if (read.record !== null) {
+        return read.record;
+    }
+    const health = await fetch_health(target.url);
+    return health?.home_build ?? null;
+}
+
+function home_record_line(health: HealthResponse): string | null {
+    const recorded = health.home_build;
+    if (recorded == null) {
+        return null;
+    }
+    const same_version = recorded.version === health.build.version;
+    if (same_version && same_commit(health.build.commit, recorded.commit)) {
+        return null;
+    }
+    const short = recorded.commit === null ? "no git" : recorded.commit.slice(0, 7);
+    return `spinner daemon: home last used by ${short}, ${recorded.version}`;
+}
+
+function same_commit(running: string | null, recorded: string | null): boolean {
+    if (running === null || recorded === null) {
+        return running === recorded;
+    }
+    return recorded.startsWith(running) || running.startsWith(recorded);
 }
 
 async function fetch_health(url: string): Promise<HealthResponse | null> {

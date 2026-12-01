@@ -40,6 +40,7 @@ import { PaneWindows, type PaneWindowHost } from "./pane-windows.js";
 import { PreviewRegistry, window_rect } from "./previews.js";
 import {
     NodeMissingError,
+    daemon_failure_message,
     repo_root,
     run_start_command,
     start_command,
@@ -379,7 +380,7 @@ async function ensure_daemon(): Promise<void> {
             show_down(`The daemon did not answer /health within the wait.`);
         }
     } catch (error) {
-        show_down(error instanceof Error ? error.message : String(error));
+        show_down(daemon_failure_message(error));
     }
 }
 
@@ -422,7 +423,7 @@ async function restart_daemon(): Promise<void> {
             show_down("The daemon did not answer /health after the restart.");
         }
     } catch (error) {
-        show_down(error instanceof Error ? error.message : String(error));
+        show_down(daemon_failure_message(error));
     }
 }
 

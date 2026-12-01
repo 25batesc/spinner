@@ -85,6 +85,7 @@ import { PiRefusal, resolve_pi_binary } from "./agents/pi-rpc.js";
 import { message_images, parse_upload, save_upload, UPLOAD_BODY_MAX } from "./agents/uploads.js";
 import { EventBus } from "./event-bus.js";
 import type { SpinnerHome } from "./home.js";
+import { read_home_build } from "./home-build.js";
 import { JobRunner, type JobWork } from "./jobs/jobs.js";
 import { mount_file_routes, type FileHooks } from "./files/routes.js";
 import {
@@ -337,6 +338,7 @@ export function create_app(deps: AppDeps): Hono {
             started: deps.started,
             build: deps.build,
             ui_commit: deps.ui_commit,
+            home_build: read_home_build(deps.home).record,
         };
         return c.json(body);
     });

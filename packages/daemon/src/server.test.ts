@@ -116,7 +116,17 @@ describe("REST", () => {
             ok: true,
             home: home.root,
             home_default: false,
+            home_build: null,
         });
+        const record = {
+            commit: "a".repeat(40),
+            version: "9.9.9",
+            commit_time: null,
+            written: "2026-12-01T00:00:00.000Z",
+        };
+        writeFileSync(join(home.root, "build.json"), `${JSON.stringify(record)}\n`);
+        const again = (await (await fetch(`${base}/health`)).json()) as { home_build: unknown };
+        expect(again.home_build).toEqual(record);
     });
 
     it("GET /sessions reads sessions fresh from disk", async () => {

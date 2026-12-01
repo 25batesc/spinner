@@ -331,6 +331,23 @@ export interface HealthResponse {
      * `unversioned` outside a git checkout. Null when the daemon serves no UI.
      */
     ui_commit: string | null;
+    /**
+     * The newest build that has used this home, from `<home>/build.json`. Null when that
+     * file is missing or unreadable. Absent from a daemon that does not record it.
+     */
+    home_build?: HomeBuildRecord | null;
+}
+
+/** `<home>/build.json`: the newest build that has run on this home. */
+export interface HomeBuildRecord {
+    /** Full 40-character commit, or null when that build had no git commit. */
+    commit: string | null;
+    /** `@spinner/daemon`'s package version. */
+    version: string;
+    /** Committer time of `commit`, ISO 8601, or null. */
+    commit_time: string | null;
+    /** When this record was written, ISO 8601. */
+    written: string;
 }
 
 export interface BuildInfo {
@@ -340,6 +357,10 @@ export interface BuildInfo {
     commit: string | null;
     /** Modification time of the daemon's `dist/main.js`, ISO 8601, or null when not built. */
     built: string | null;
+    /** Full 40-character commit. Absent from a daemon that only reported the short one. */
+    commit_full?: string | null;
+    /** Committer time, ISO 8601. Absent from a daemon that did not record it. */
+    commit_time?: string | null;
 }
 
 /** A `spinner.yaml` the daemon found: in `<home>/projects`, `local/` or `examples/`. */

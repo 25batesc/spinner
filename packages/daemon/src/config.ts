@@ -214,21 +214,45 @@ export function pid_alive(pid: number): boolean {
 }
 
 // ---------------------------------------------------------------------------------------
-// Build identity, for `GET /health` and `spinner daemon status`. The daemon runs from the
-// checkout's `packages/daemon/dist` in M3, so the identity is the checkout's commit plus the
-// time `dist/main.js` was built, which tells a stale build from a fresh one.
+// Build identity, for `GET /health`, `spinner daemon status`, and the home-build guard.
+// The daemon runs from the checkout's `packages/daemon/dist`. The order of two builds is the
+// commit, not `built`: a stale checkout can be compiled later. `built` stays on `/health`
+// so a status line can still say when this dist was written.
+
+/** Bound for the one git call that names this build. */
+export const GIT_IDENTITY_TIMEOUT_MS = 5_000;
+
+/** `SPINNER_BUILD_DIR` points git at another checkout. Tests use a temp repository. */
+export const BUILD_DIR_ENV = "SPINNER_BUILD_DIR";
 
 export interface BuildIdentity {
     /** `@spinner/daemon`'s package version. */
     version: string;
     /** Short commit of the checkout the daemon runs from, or null outside a git checkout. */
     commit: string | null;
+    /** Full 40-character commit, or null outside a git checkout. */
+    commit_full: string | null;
+    /** Committer time of `commit_full`, ISO 8601, or null outside a git checkout. */
+    commit_time: string | null;
     /** Modification time of `dist/main.js`, ISO 8601, or null when it does not exist. */
     built: string | null;
 }
 
-/** Read once at start: `git rev-parse` is cheap but not free, and the answer does not change. */
-export function build_identity(): BuildIdentity {
+/** The checkout whose HEAD is this build. `SPINNER_BUILD_DIR` overrides, for tests. */
+export function build_checkout(env: NodeJS.ProcessEnv = process.env): string {
+    const override = env[BUILD_DIR_ENV];
+    if (override !== undefined && override !== "") {
+        return resolve(override);
+    }
+    return resolve(dirname(fileURLToPath(import.meta.url)), "..");
+}
+
+/**
+ * Read once at start. One `git log` names the full commit, the short commit and the
+ * committer time. The version is this package's `package.json`, not the override checkout:
+ * a temp repository has no package, and the code that runs is this build.
+ */
+export function build_identity(env: NodeJS.ProcessEnv = process.env): BuildIdentity {
     const package_dir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
     const package_json = JSON.parse(readFileSync(join(package_dir, "package.json"), "utf8")) as {
         version?: string;
@@ -236,22 +260,44 @@ export function build_identity(): BuildIdentity {
     const version = package_json.version ?? "0.0.0";
     const main = join(package_dir, "dist", "main.js");
     const built = existsSync(main) ? statSync(main).mtime.toISOString() : null;
-    let commit: string | null = null;
+    const named = git_commit(build_checkout(env));
+    return {
+        version,
+        commit: named.short,
+        commit_full: named.full,
+        commit_time: named.time,
+        built,
+    };
+}
+
+interface NamedCommit {
+    short: string | null;
+    full: string | null;
+    time: string | null;
+}
+
+function git_commit(checkout: string): NamedCommit {
+    const missing: NamedCommit = { short: null, full: null, time: null };
     try {
-        commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
-            cwd: package_dir,
+        const text = execFileSync("git", ["log", "-1", "--format=%H%n%h%n%cI"], {
+            cwd: checkout,
             encoding: "utf8",
             stdio: ["ignore", "pipe", "ignore"],
-            timeout: 5_000,
+            timeout: GIT_IDENTITY_TIMEOUT_MS,
         }).trim();
+        const [full, short, time] = text.split("\n");
+        const full_ok = full !== undefined && /^[0-9a-f]{40}$/.test(full);
+        if (!full_ok || short === undefined || short === "") {
+            return missing;
+        }
+        return { short, full, time: time === undefined || time === "" ? null : time };
     } catch {
-        commit = null;
+        return missing;
     }
-    return { version, commit, built };
 }
 
 /** `0.0.0 (abc1234, built 2026-10-29T09:41:00Z)`, the one-line form for status and logs. */
-export function describe_build(build: BuildIdentity): string {
+export function describe_build(build: Pick<BuildIdentity, "version" | "commit" | "built">): string {
     const commit = build.commit ?? "no git";
     const built = build.built === null ? "not built" : `built ${build.built}`;
     const parts = [commit, built];

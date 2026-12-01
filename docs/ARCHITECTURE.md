@@ -38,6 +38,7 @@ Long-running local process. Responsibilities:
 - **Stacks**: render `spinner.yaml` + session into `stack/compose.yaml`; `up`/`down`/`logs`/`exec`; clone the seed DB; healthchecks; expose state.
 - **Git**: worktree add/remove, branch create, commit trailers, `gh pr create/view`.
 - **API**: REST for commands, WebSocket for events. Single-user, local only, no auth in v1 (bind to loopback).
+- **Home build**: `<home>/build.json` remembers the newest build that has run on that home. At start the daemon refuses when that commit is not an ancestor of its own, so an older checkout or a side branch cannot rewrite settings and sessions through an older schema. The mtime of `dist/main.js` is not an order: a stale checkout can be built later. Git ancestry is the order. Version, then commit time, is the fallback when git cannot answer. `SPINNER_ALLOW_OLDER_BUILD=1` starts anyway and leaves the record.
 
 ### Pipeline tracker (packages/daemon/src/pipeline)
 

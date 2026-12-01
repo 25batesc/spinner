@@ -3,11 +3,23 @@
 // a stale pid file does not block a start, and stop ends the process. Method: the built
 // `packages/daemon/dist/main.js` (the build runs before the tests), a temporary SPINNER_HOME
 // and a port the OS hands out, through the public `run_cli` entry.
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { EXIT_OLDER_BUILD } from "@spinner/daemon";
 import { run_cli, type CliIo } from "../cli.js";
 
 const daemon_dir = join(import.meta.dirname, "..", "..", "..", "daemon");
@@ -132,8 +144,129 @@ describe.skipIf(!existsSync(main_js))("spinner daemon", () => {
         expect(err[0]).toMatch(/"slack.token" looks like a secret/);
         expect(existsSync(join(root, "daemon.pid"))).toBe(false);
     });
+
+    it("records this build on a home that has no build.json", async () => {
+        await setup();
+        expect(existsSync(join(root, "build.json"))).toBe(false);
+        expect(await run_cli(["daemon", "start"], io)).toBe(0);
+        const record = JSON.parse(readFileSync(join(root, "build.json"), "utf8")) as {
+            commit: unknown;
+            version: string;
+        };
+        expect(record.version).toBe(daemon_version);
+        expect(record.commit).toMatch(/^[0-9a-f]{40}$/);
+        const health = (await (await fetch(`${url()}/health`)).json()) as {
+            home_build: { commit: string };
+            build: { commit_full?: string };
+        };
+        expect(health.home_build.commit).toBe(record.commit);
+        expect(health.build.commit_full).toBe(record.commit);
+    }, 60_000);
+
+    it("refuses an older build without changing the home, unless allowed", async () => {
+        await setup();
+        writeFileSync(join(root, "settings.yaml"), "themes:\n  - kept\n");
+        mkdirSync(join(root, "sessions", "s001-old"), { recursive: true });
+        writeFileSync(join(root, "sessions", "s001-old", "session.yaml"), "title: kept\n");
+        const recorded = {
+            commit: "ab".repeat(20),
+            version: "9.9.9",
+            commit_time: "2026-12-01T00:00:00.000Z",
+            written: "2026-12-01T00:00:00.000Z",
+        };
+        writeFileSync(join(root, "build.json"), `${JSON.stringify(recorded, null, 2)}\n`);
+        const before = hash_tree(root);
+
+        expect(await run_cli(["daemon", "start"], io)).toBe(EXIT_OLDER_BUILD);
+        expect(err).toEqual([
+            expect.stringMatching(/^This Spinner build \([0-9a-f]{7}, 0\.35\.0\) is older than /),
+        ]);
+        expect(err[0]).toContain(root);
+        expect(err[0]).toContain("abababa, 9.9.9");
+        expect(err.join("\n")).not.toMatch(/exited with/);
+        expect(hash_tree(root)).toBe(before);
+        expect(existsSync(join(root, "daemon.pid"))).toBe(false);
+        const logged = readFileSync(join(root, "daemon.log"), "utf8")
+            .split("\n")
+            .filter((line) => line.startsWith("This Spinner build ("));
+        expect(logged).toEqual([err[0]]);
+
+        expect(await run_cli(["daemon", "start", "--allow-older"], io)).toBe(0);
+        const after = JSON.parse(readFileSync(join(root, "build.json"), "utf8")) as {
+            version: string;
+        };
+        expect(after.version).toBe("9.9.9");
+        expect(await run_cli(["daemon", "status"], io)).toBe(0);
+        expect(out.at(-1)).toBe("spinner daemon: home last used by abababa, 9.9.9");
+    }, 60_000);
+
+    it("leaves a running newer daemon up when an older checkout restarts", async () => {
+        await setup();
+        const built = pair();
+        expect(await run_cli(["daemon", "start"], io)).toBe(0);
+        const pid = Number.parseInt(readFileSync(join(root, "daemon.pid"), "utf8"), 10);
+        writeFileSync(
+            join(root, "build.json"),
+            `${JSON.stringify({
+                commit: built.B,
+                version: daemon_version,
+                commit_time: "2026-12-01T00:00:00.000Z",
+                written: "2026-12-01T00:00:00.000Z",
+            })}\n`,
+        );
+        io.env["SPINNER_BUILD_DIR"] = built.worktree;
+
+        expect(await run_cli(["daemon", "restart"], io)).toBe(EXIT_OLDER_BUILD);
+        expect(err.at(-1)).toMatch(/is older than the one that last used/);
+        expect(err.join("\n")).not.toMatch(/stopped/);
+        expect(readFileSync(join(root, "daemon.pid"), "utf8")).toBe(`${pid}\n`);
+        expect((await fetch(`${url()}/health`)).ok).toBe(true);
+        rmSync(built.repo, { recursive: true, force: true });
+    }, 60_000);
 });
 
 function url(): string {
     return `http://127.0.0.1:${io.env["SPINNER_PORT"] ?? ""}`;
+}
+
+/** Every file under `root` except the daemon log, which a refusal is allowed to append to. */
+function hash_tree(dir: string): string {
+    const hash = createHash("sha256");
+    const walk = (current: string) => {
+        for (const name of readdirSync(current).sort()) {
+            const path = join(current, name);
+            if (name === "daemon.log") {
+                continue;
+            }
+            const stats = statSync(path);
+            hash.update(path.slice(dir.length));
+            if (stats.isDirectory()) {
+                walk(path);
+            } else {
+                hash.update(readFileSync(path));
+            }
+        }
+    };
+    walk(dir);
+    return hash.digest("hex");
+}
+
+/** Commits A → B, and a worktree checked out at A. The caller deletes `repo`. */
+function pair(): { repo: string; worktree: string; B: string } {
+    const repo = mkdtempSync(join(tmpdir(), "spinner-daemon-git-"));
+    const git = (...args: string[]) => {
+        execFileSync("git", ["-C", repo, ...args], {
+            encoding: "utf8",
+            stdio: ["ignore", "pipe", "pipe"],
+        });
+    };
+    const identity = ["-c", "user.email=t@t", "-c", "user.name=t"];
+    git("init", "-q", "-b", "main");
+    git(...identity, "commit", "-q", "--allow-empty", "-m", "A");
+    const A = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    git(...identity, "commit", "-q", "--allow-empty", "-m", "B");
+    const B = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+    const worktree = join(repo, "at-a");
+    git("worktree", "add", "--detach", worktree, A);
+    return { repo, worktree, B };
 }

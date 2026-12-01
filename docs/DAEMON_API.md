@@ -6,6 +6,24 @@ below lists every route with its body and response type from `@spinner/protocol`
 sections document the two WebSockets and the routes the Spinner pi extension calls, because
 those are not plain request and response pairs.
 
+## Home build guard
+
+`<home>/build.json` records the newest build that has run on that home. The fields are the full commit, the package version, the commit time, and when the record was written.
+
+The daemon reads that file once, before it writes anything else and before it adopts a session.
+
+No file, or a file it cannot read: it starts and writes the record. It logs the unreadable file.
+
+The same commit: it starts. The record stays.
+
+Both commits known: it starts only when the recorded commit is an ancestor of its own. That is `git merge-base --is-ancestor`. An older build exits 78. A side branch exits 78 with `is not a later version of` in the sentence. The process writes nothing but one log line.
+
+Git cannot answer (no git, an unknown commit, or a 5 s timeout): a lower version refuses, then an earlier commit time refuses. If those cannot be compared, it starts and logs that the order could not be checked. It does not move the record backwards.
+
+`SPINNER_ALLOW_OLDER_BUILD=1`, or `spinner daemon start --allow-older`, starts anyway and leaves the record. `spinner daemon restart` runs the same check before it stops a running daemon.
+
+`GET /health` reports `home_build`. `build` also carries `commit_full` and `commit_time`. `spinner daemon status` adds a line when the record differs from the running build.
+
 ## Routes
 
 A request body is JSON. A route without a body takes none. A `JobResponse` names a job; its
@@ -15,7 +33,7 @@ WebSockets below.
 
 | Route | Body | Response | Notes |
 |---|---|---|---|
-| `GET /health` | | `HealthResponse` | The home, the start time, the build and `ui_commit`, the UI snapshot served. |
+| `GET /health` | | `HealthResponse` | The home, the start time, the build, `ui_commit`, and `home_build` (the newest build that used this home). |
 | `GET /projects` | | `ProjectsResponse` | Every `spinner.yaml` the daemon can find. |
 | `GET /sessions` | | `SessionsResponse` | Every live session as the daemon sees it. |
 | `GET /archive` | | `ArchiveListResponse` | Archived sessions from `session.yaml` and the cost ledger. Nothing is started. The list does not walk the directories, so it carries no size. |

@@ -2,6 +2,7 @@
 // `spinnerd` binary in `main.ts` wires the store to the HTTP server and the watcher.
 export { resolve_home, is_inside_git_repo, type SpinnerHome } from "./home.js";
 export * from "./config.js";
+export * from "./home-build.js";
 export {
     SESSION_FILES,
     SESSION_SUBDIRS,

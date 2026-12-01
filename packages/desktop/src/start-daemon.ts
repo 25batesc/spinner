@@ -138,6 +138,32 @@ export function start_command(
     };
 }
 
+const REFUSAL_PREFIX = "This Spinner build (";
+
+/**
+ * The daemon's refusal sentence, when `text` carries one. Kept here so the app does not
+ * depend on the daemon package. The CLI prints this sentence alone on exit 78.
+ */
+export function refusal_sentence(text: string): string | null {
+    const lines = text.split("\n");
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+        const trimmed = (lines[index] ?? "").trim();
+        if (trimmed.startsWith(REFUSAL_PREFIX)) {
+            return trimmed;
+        }
+    }
+    return null;
+}
+
+/**
+ * What the window shows when start or restart fails. A home-build refusal is the sentence
+ * alone, not the CLI wrapper and not the generic `/health` wait message.
+ */
+export function daemon_failure_message(error: unknown): string {
+    const text = error instanceof Error ? error.message : String(error);
+    return refusal_sentence(text) ?? text;
+}
+
 /** Resolves when the CLI exits 0; rejects with its last output otherwise. */
 export function run_start_command(command: StartCommand, log: (line: string) => void) {
     return new Promise<void>((resolve_promise, reject) => {

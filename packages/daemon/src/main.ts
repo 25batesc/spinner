@@ -6,10 +6,12 @@
 // status|stop` find it, and refuses to start while another daemon holds that file. Stops on
 // SIGINT or SIGTERM.
 import { AssertionError } from "node:assert";
-import { mkdirSync } from "node:fs";
+import { appendFileSync, fstatSync, mkdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import {
+    build_checkout,
     build_identity,
+    daemon_log_file,
     describe_build,
     load_config,
     pid_alive,
@@ -18,6 +20,7 @@ import {
     write_daemon_pid,
     type LoadedConfig,
 } from "./config.js";
+import { check_home_build, refusal_exit_code, stamp_of } from "./home-build.js";
 import { resolve_home } from "./home.js";
 import { github_fixture } from "./pipeline/github-fixture.js";
 import { linear_client } from "./pipeline/linear-client.js";
@@ -52,7 +55,23 @@ if (previous !== null && previous !== process.pid && pid_alive(previous)) {
     process.exit(3);
 }
 
+// Before any session is adopted or any other home file is written. A refusal leaves the
+// home as it was, apart from one log line, so an older schema cannot drop fields.
 const build = build_identity();
+const guard = check_home_build(
+    home,
+    stamp_of(build),
+    build_checkout(),
+    process.env["SPINNER_ALLOW_OLDER_BUILD"] === "1",
+    new Date().toISOString(),
+);
+if (guard.action === "refuse" && guard.sentence !== null) {
+    refuse_home(guard.sentence);
+}
+if (guard.log !== null) {
+    console.error(guard.log);
+}
+
 const options: DaemonOptions = { home, build };
 if (config.port !== undefined) {
     options.port = config.port;
@@ -115,6 +134,31 @@ process.on("unhandledRejection", (reason) => {
         process.exit(70);
     }
 });
+
+function refuse_home(sentence: string): never {
+    const log_file = daemon_log_file(home);
+    console.error(sentence);
+    // The CLI already points stderr at the log. A second append would write the sentence twice.
+    if (!stderr_is(log_file)) {
+        try {
+            appendFileSync(log_file, `${sentence}\n`);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            console.error(`spinnerd: could not write the refusal to the log (${message})`);
+        }
+    }
+    process.exit(refusal_exit_code(process.env));
+}
+
+function stderr_is(path: string): boolean {
+    try {
+        const stderr = fstatSync(2);
+        const file = statSync(path);
+        return stderr.dev === file.dev && stderr.ino === file.ino;
+    } catch {
+        return false;
+    }
+}
 
 function integer_env(name: string): number | undefined {
     const text = process.env[name];

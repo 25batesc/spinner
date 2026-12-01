@@ -5,7 +5,9 @@ page, so an app whose login lives in `SameSite=Lax` cookies stays logged in. Eac
 session's previews share one cookie partition (`persist:<session dir>`), so two sessions of
 one app hold two logins, and a pop-out keeps the view and with it the login. The app
 connects to the daemon on `localhost:7777` and starts one with `spinner daemon start` when
-none answers. The web UI in a browser keeps working unchanged.
+none answers. When that start refuses because this checkout is older than the build that
+last used the home, the window shows that sentence instead of a wait timeout. The web UI
+in a browser keeps working unchanged.
 
 ## Run in dev
 

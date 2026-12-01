@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
     NodeMissingError,
+    daemon_failure_message,
     daemon_path,
     find_node_on_path,
     repo_root,
@@ -58,6 +59,25 @@ describe("start_command", () => {
     it("refuses a checkout without a built CLI", () => {
         const root = mkdtempSync(join(tmpdir(), "spinner-desktop-empty-"));
         expect(() => start_command(root, { PATH: "" }, "/Electron")).toThrow(/pnpm -r build/);
+    });
+});
+
+describe("daemon_failure_message", () => {
+    const sentence =
+        "This Spinner build (d4e3a50, 0.35.0) is older than the one that last used " +
+        "/Users/x/.spinner (dc64d34, 0.35.0); start the newer Spinner, or set " +
+        "SPINNER_ALLOW_OLDER_BUILD=1 to run this one anyway.";
+
+    it("shows the refusal sentence instead of the CLI wrapper", () => {
+        const error = new Error(`spinner daemon exited 78:\n${sentence}`);
+        expect(daemon_failure_message(error)).toBe(sentence);
+        const side = sentence.replace("is older than", "is not a later version of");
+        expect(daemon_failure_message(new Error(`spinner daemon exited 78:\n${side}`))).toBe(side);
+    });
+
+    it("leaves any other failure as the command reported it", () => {
+        const error = new Error("spinner daemon exited 1:\nspinnerd: config.yaml: bad");
+        expect(daemon_failure_message(error)).toBe(error.message);
     });
 });
 
