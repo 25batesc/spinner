@@ -17,6 +17,7 @@ import {
     loadDock,
     movePanel,
     normalize,
+    openIn,
     openPanel,
     parse,
     railClick,
@@ -28,6 +29,7 @@ import {
     sideColumn,
     toggleMaximize,
     toggleMinimize,
+    walk,
     revealPanel,
     settle,
     defaultState,
@@ -645,5 +647,48 @@ describe("minimize", () => {
             tree: WORKING_TREE, sideHidden: false, minimized: ["g-side", "g-none"],
         });
         expect(applied.minimized).toEqual(["g-side"]);
+    });
+});
+
+describe("a closed panel comes back", () => {
+    const names = (tree: DockTree) => walk(tree).groups.map((entry) => entry.panels.join("+"));
+
+    it("reopens the Library under Sessions and keeps every other group", () => {
+        const closed = closePanel(WORKING_TREE, "library");
+        expect(names(closed.tree)).toEqual(["sessions", "agents+services", "prs+previews"]);
+        const opened = openPanel(closed.tree, "library", closed.lastPlace);
+        expect(names(opened)).toEqual(
+            ["sessions", "library", "agents+services", "prs+previews"],
+        );
+        // The same shape as before: a row of three whose first child is the side column,
+        // at the width it had. The column's own split is new, so its halves are equal.
+        const root = opened.root as DockSplit;
+        expect(root.direction).toBe("row");
+        expect(root.sizes).toEqual((WORKING_TREE.root as DockSplit).sizes);
+        const side = root.children[0] as DockSplit;
+        expect(side.direction).toBe("column");
+        expect(side.children.map((child) => (child as DockGroup).panels)).toEqual(
+            [["sessions"], ["library"]],
+        );
+    });
+
+    it("reopens a group that stood alone in a column of any preset", () => {
+        for (const tree of [DEFAULT_TREE, WORKING_TREE, BUILD_TREE, REVIEW_TREE]) {
+            for (const panel of PANELS.filter((entry) => isOpen(tree, entry))) {
+                const closed = closePanel(tree, panel);
+                const opened = openPanel(closed.tree, panel, closed.lastPlace);
+                const before = PANELS.filter((entry) => isOpen(tree, entry));
+                expect(PANELS.filter((entry) => isOpen(opened, entry)), panel).toEqual(before);
+            }
+        }
+    });
+
+    it("opens a closed panel as the last tab of the group whose + was pressed", () => {
+        const closed = closePanel(DEFAULT_TREE, "library").tree;
+        const opened = openIn(closed, "library", "g-side");
+        expect(names(opened)).toEqual(["sessions", "agents+services", "prs+previews+library"]);
+        expect(walk(opened).groups.find((entry) => entry.id === "g-side")?.active)
+            .toBe("library");
+        expect(isOpen(openIn(closed, "library", "g-none"), "library")).toBe(true);
     });
 });

@@ -20,6 +20,7 @@ export type IconName =
     | "forward"
     | "more"
     | "close"
+    | "plus"
     | "minimize"
     | "gear"
     | "pull-request"
@@ -69,6 +70,7 @@ const GLYPHS: Record<IconName, string> = {
     forward: "M6 3l5 5-5 5",
     more: "M3 8h.01M8 8h.01M13 8h.01",
     close: "M4 4l8 8M12 4l-8 8",
+    plus: "M8 3.5v9M3.5 8h9",
     minimize: "M3 11h10",
     gear:
         "M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" +

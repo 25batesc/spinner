@@ -958,10 +958,16 @@ function recreate(tree: DockTree, panel: PanelId, place: LastPlace): DockTree {
             : replaceAt(tree.root, parentPath, nextParent, 0);
         return normalize({ root });
     }
+    // The split that held the group is gone (its last other child took its place). Split
+    // that child again, IN ITS PLACE: the new split replaces the node at `parentPath`. Making
+    // it the root dropped every other group of the window (Library closed and opened again
+    // in the Working layout left Sessions and Library alone, 2026-12-01).
     const host = parent ?? tree.root;
-    return normalize({
-        root: splitBeside(host, place.edge, panel, { group: id, split: nextId(tree, "s") }),
-    });
+    const beside = splitBeside(host, place.edge, panel, { group: id, split: nextId(tree, "s") });
+    const root = parent === undefined || parentPath.length === 0
+        ? beside
+        : replaceAt(tree.root, parentPath, beside, 0);
+    return normalize({ root });
 }
 
 function groupShare(node: DockNode, share: number, depth: number): { id: string; share: number }[] {
@@ -1097,6 +1103,14 @@ export function openPanel(tree: DockTree, panel: PanelId, lastPlace: LastPlace |
         return recreate(tree, panel, lastPlace);
     }
     return openDefault(tree, panel);
+}
+
+/** Opens a closed panel as the last tab of `groupId` (the bar's `+`), or shows it there. */
+export function openIn(tree: DockTree, panel: PanelId, groupId: string): DockTree {
+    if (groupNode(tree, groupId) === undefined) {
+        return openPanel(tree, panel, null);
+    }
+    return normalize(insert(tree, panel, groupId, MAX_GROUPS + PANELS.length));
 }
 
 function clampFractions(sizes: number[]): number[] {

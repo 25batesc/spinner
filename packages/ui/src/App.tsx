@@ -26,7 +26,7 @@ import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
 import { DockArea } from "./DockArea.tsx";
 import { useDock } from "./useDock.ts";
 import {
-    groupNode, groupOf, isOpen, railClick, type DockTree, type PanelId,
+    groupNode, groupOf, isOpen, PANELS, railClick, type DockTree, type PanelId,
 } from "./dock.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
 import { ServiceTable } from "./ServiceTable.tsx";
@@ -792,6 +792,10 @@ export function App() {
                             sideHidden={dock.sideHidden}
                             minimized={dock.minimized}
                             onToggleMin={dock.toggleMin}
+                            addable={PANELS.filter((panel) => (
+                                !isOpen(dock.tree, panel) && !(panel === "tickets" && linearOff)
+                            ))}
+                            onOpenIn={dock.openIn}
                             marks={prsHidden ? { prs: true } : undefined}
                             notice={notice === undefined ? undefined : (
                                 <div className="dock-notice">{notice}</div>

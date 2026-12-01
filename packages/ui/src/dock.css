@@ -20,6 +20,13 @@
 .dock-tab:hover .dock-tab-close,
 .dock-tab[aria-selected="true"] .dock-tab-close { display: inline; }
 .dock-tab-close:hover { color: var(--text); }
+/* The way back for a closed panel, where the operator looks for it: at the end of the tabs. */
+.dock-add {
+    flex: none; align-self: center; width: 22px; height: 22px; margin-left: var(--space-1);
+    padding: 0; border: 0; border-radius: var(--radius-control); background: none;
+    color: var(--text-3); font: inherit; font-size: 15px; line-height: 1; cursor: pointer;
+}
+.dock-add:hover, .dock-add:focus-visible { color: var(--text); background: var(--bg-raised); }
 .dock-empty {
     position: absolute; inset: 0; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: var(--space-2);

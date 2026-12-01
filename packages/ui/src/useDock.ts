@@ -9,6 +9,7 @@ import {
     isOpen,
     loadDock,
     movePanel,
+    openIn,
     openPanel,
     resize,
     revealPanel,
@@ -47,6 +48,7 @@ export interface DockApi {
     reset(): void;
     close(panel: PanelId): void;
     open(panel: PanelId): void;
+    openIn(panel: PanelId, groupId: string): void;
     show(panel: PanelId): void;
     toggleSide(): void;
 }
@@ -146,6 +148,13 @@ export function useDock(): DockApi {
         });
     }, [keepMax]);
 
+    const openInGroup = useCallback((panel: PanelId, groupId: string) => {
+        put((current) => revealPanel({
+            ...current,
+            tree: openIn(current.tree, panel, groupId),
+        }, panel));
+    }, [put]);
+
     const show = useCallback((panel: PanelId) => {
         put((current) => {
             const tree = isOpen(current.tree, panel)
@@ -182,6 +191,7 @@ export function useDock(): DockApi {
         reset,
         close,
         open,
+        openIn: openInGroup,
         show,
         toggleSide,
     };

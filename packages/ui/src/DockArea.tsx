@@ -58,6 +58,9 @@ export interface DockAreaProps {
     onResize: (path: number[], sizes: number[]) => void;
     onToggleMax: (groupId: string) => void;
     onToggleMin?: ((groupId: string) => void) | undefined;
+    /** The closed panels this build offers, and how one opens in a group (the bar's `+`). */
+    addable?: readonly PanelId[] | undefined;
+    onOpenIn?: ((panel: PanelId, groupId: string) => void) | undefined;
     onClose: (panel: PanelId) => void;
     onFocus: (groupId: string) => void;
     onPopOut?: (() => void) | undefined;
@@ -151,6 +154,8 @@ export function DockArea(props: DockAreaProps) {
     const [box, setBox] = useState({ width: 0, height: 0 });
     const [drag, setDrag] = useState<DragSession | null>(null);
     const [menu, setMenu] = useState<MenuState | null>(null);
+    const [addMenu, setAddMenu] = useState<{ group: string; x: number; y: number } | null>(null);
+    const addable = props.addable ?? [];
     const [note, setNote] = useState<string | null>(null);
     const dragRef = useRef<DragSession | null>(null);
     const drawn = visibleTree(tree, props.sideHidden === true);
@@ -303,6 +308,9 @@ export function DockArea(props: DockAreaProps) {
                                     onMenu={(panel, x, y) => setMenu({ panel, x, y })}
                                     onToggleMax={() => onToggleMax(group.id)}
                                     onToggleMin={() => toggleMin(group.id)}
+                                    onAddMenu={addable.length === 0 ? undefined : (x, y) => {
+                                        setAddMenu({ group: group.id, x, y });
+                                    }}
                                     onPopOut={props.onPopOut}
                                 />
                             }
@@ -384,6 +392,18 @@ export function DockArea(props: DockAreaProps) {
                             setMenu(null);
                         }}
                         onPopOut={menu.panel === "previews" ? props.onPopOut : undefined}
+                    />
+                )}
+                {addMenu !== null && (
+                    <AddMenu
+                        at={addMenu}
+                        panels={addable}
+                        onClose={() => setAddMenu(null)}
+                        onPick={(panel) => {
+                            onFocus(addMenu.group);
+                            props.onOpenIn?.(panel, addMenu.group);
+                            setAddMenu(null);
+                        }}
                     />
                 )}
                 {note !== null && <div className="dock-note" data-dock-note="">{note}</div>}
@@ -554,6 +574,51 @@ const SPLITS: { edge: Edge; label: string }[] = [
     { edge: "left", label: "Split left" },
     { edge: "up", label: "Split up" },
 ];
+
+/** The closed panels, at a group's `+`: a pick opens the panel as that group's last tab. */
+function AddMenu(props: {
+    at: { x: number; y: number };
+    panels: readonly PanelId[];
+    onClose: () => void;
+    onPick: (panel: PanelId) => void;
+}) {
+    const ref = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const close = (event: PointerEvent | KeyboardEvent) => {
+            const target = event.target;
+            const outside = target instanceof Node && !ref.current?.contains(target);
+            if (event instanceof KeyboardEvent ? event.key === "Escape" : outside) {
+                props.onClose();
+            }
+        };
+        document.addEventListener("pointerdown", close, true);
+        document.addEventListener("keydown", close, true);
+        return () => {
+            document.removeEventListener("pointerdown", close, true);
+            document.removeEventListener("keydown", close, true);
+        };
+    }, [props]);
+    return (
+        <div
+            ref={ref}
+            className="menu dock-menu"
+            role="menu"
+            aria-label="Add a panel"
+            style={{ left: props.at.x, top: props.at.y }}
+        >
+            {props.panels.map((panel) => (
+                <button
+                    key={panel}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => props.onPick(panel)}
+                >
+                    {PANEL_LABELS[panel]}
+                </button>
+            ))}
+        </div>
+    );
+}
 
 function TabMenu(props: {
     tree: DockTree;

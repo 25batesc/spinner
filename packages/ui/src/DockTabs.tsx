@@ -23,6 +23,8 @@ export interface DockTabsProps {
     onMenu: (panel: PanelId, x: number, y: number) => void;
     onToggleMax: () => void;
     onToggleMin: () => void;
+    /** Set when a panel is closed: the bar's `+` lists the closed panels at this point. */
+    onAddMenu?: ((x: number, y: number) => void) | undefined;
     onPopOut?: (() => void) | undefined;
 }
 
@@ -93,7 +95,9 @@ export function DockTabs(props: DockTabsProps) {
                 // own buttons keep their double click, and a minimized group has no size to
                 // fill the window from: its first click opens it.
                 const target = event.target instanceof Element ? event.target : null;
-                const onButton = target?.closest(".pane-controls, .dock-tab-close") != null;
+                const onButton = target?.closest(
+                    ".pane-controls, .dock-tab-close, .dock-add",
+                ) != null;
                 if (!onButton && props.minimized === undefined) {
                     props.onToggleMax();
                 }
@@ -149,6 +153,21 @@ export function DockTabs(props: DockTabsProps) {
                         </button>
                     );
                 })}
+                {props.onAddMenu !== undefined && props.minimized === undefined && (
+                    <button
+                        type="button"
+                        className="dock-add"
+                        aria-label="Add a panel here"
+                        title="Add a panel here"
+                        aria-haspopup="menu"
+                        onClick={(event) => {
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            props.onAddMenu?.(rect.left, rect.bottom);
+                        }}
+                    >
+                        +
+                    </button>
+                )}
             </div>
             {props.minimized !== undefined ? (
                 <span className="pane-controls">
