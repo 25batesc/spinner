@@ -209,6 +209,17 @@
     .fb-row[aria-selected="true"] .fb-actions { visibility: visible; }
 }
 
+/* A side-column width (the Library docked under Sessions): the name needs the room, so the
+   buttons get no column of their own. They take the Modified cell of the selected row. */
+@container fb (max-width: 340px) {
+    .fb-head, .fb-row, .fb-flat .fb-head, .fb-flat .fb-row {
+        grid-template-columns: minmax(0, 1fr) 64px;
+    }
+    .fb-head .fb-actions-col, .fb-row .fb-actions { display: none; }
+    .fb-row[aria-selected="true"] .fb-actions { display: flex; }
+    .fb-row[aria-selected="true"] .fb-mod { display: none; }
+}
+
 @container sf (max-width: 620px) {
     .fb { grid-template-columns: minmax(0, 1fr); }
     .fb-places { display: none; }

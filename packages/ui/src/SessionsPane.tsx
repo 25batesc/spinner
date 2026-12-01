@@ -19,7 +19,6 @@ import {
     type ListedSession,
 } from "./session-cards.ts";
 import { Icon, IconButton } from "./PaneHead.tsx";
-import { NewButton } from "./Sidebar.tsx";
 import { useMenu } from "./useMenu.ts";
 
 export type { RunAction } from "./SessionForms.tsx";
@@ -375,5 +374,23 @@ export function SessionsPane(props: SessionsPaneProps) {
                 />
             )}
         </section>
+    );
+}
+
+/**
+ * The pinned "+ New …" button that opens the composer in the working area (s038). It is
+ * pressed while the composer it opens shows.
+ */
+function NewButton(props: { label: string; active: boolean; onClick: () => void }) {
+    return (
+        <button
+            type="button"
+            className="side-add ui-btn"
+            onClick={props.onClick}
+            aria-label={props.label}
+            aria-pressed={props.active}
+        >
+            + {props.label}
+        </button>
     );
 }

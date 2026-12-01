@@ -1,18 +1,30 @@
-// The work area as a tree of splits and tab groups. Five panels each exist once.
-// Pure: no React, no DOM. `normalize` is the only place the bounds are applied, and
-// it is idempotent. A move that would pass a bound returns the same tree and a reason.
-// Recursion is bounded: a trusted tree is at most 3 splits deep, and a walk of
-// untrusted JSON stops at `WALK_LIMIT`.
+// The work area as a tree of splits and tab groups. Nine panels each exist at most
+// once; the tree holds only the open ones. Pure: no React, no DOM. `normalize` is
+// the only place the bounds are applied, and it is idempotent. A move that would
+// pass a bound returns the same tree and a reason. Recursion is bounded: a trusted
+// tree is at most 4 splits deep, and a walk of untrusted JSON stops at `WALK_LIMIT`.
 
-export const PANELS = ["agents", "library", "services", "prs", "previews"] as const;
+export const PANELS = [
+    "sessions", "tickets", "projects", "settings",
+    "agents", "library", "services", "prs", "previews",
+] as const;
 
 export type PanelId = (typeof PANELS)[number];
+
+/** Views of the app, not of the selected session. */
+export const GLOBAL_PANELS = ["sessions", "tickets", "projects", "settings"] as const;
+
+export type GlobalPanelId = (typeof GLOBAL_PANELS)[number];
 
 export type SplitDir = "row" | "column";
 
 export type Edge = "left" | "right" | "up" | "down";
 
 export const PANEL_LABELS: Record<PanelId, string> = {
+    sessions: "Sessions",
+    tickets: "Tickets",
+    projects: "Projects",
+    settings: "Settings",
     agents: "Agents",
     library: "Library",
     services: "Services",
@@ -36,7 +48,14 @@ export interface DockSplit {
     children: DockNode[];
 }
 
-export type DockNode = DockSplit | DockGroup;
+/** No open panels. Valid, and `fit` draws nothing. */
+export interface DockEmpty {
+    kind: "empty";
+}
+
+export type DockNode = DockSplit | DockGroup | DockEmpty;
+
+export const EMPTY_NODE: DockEmpty = { kind: "empty" };
 
 export interface DockTree {
     root: DockNode;
@@ -130,30 +149,67 @@ export const HANDLE_PX = 6;
 export const COLLAPSED_MIN_W = 96;
 /** The band at the work area's edge that splits the root. */
 export const OUTER_BAND_PX = 12;
-const EDGE_FRACTION = 0.22;
-const MAX_SPLITS = 3;
-const MAX_GROUPS = 6;
+const MAX_SPLITS = 4;
+const MAX_GROUPS = 9;
 const WALK_LIMIT = 8;
 const MIN_FRACTION = 0.05;
 
 const AGENTS_W = 640;
 const PREVIEWS_W = 520;
+/** Sessions column of an upgraded revision-1 tree: 300 px of a 1,710 px window. */
+export const UPGRADE_SIDE_PX = 300;
+export const UPGRADE_WINDOW_PX = 1710;
+const SIDE_FRACTION = UPGRADE_SIDE_PX / UPGRADE_WINDOW_PX;
 
 function group(id: string, panels: PanelId[], active?: PanelId): DockGroup {
     return { kind: "group", id, panels, active: active ?? panels[0] ?? "agents" };
 }
 
+const WORK_SHARE = AGENTS_W / (AGENTS_W + PREVIEWS_W);
+const PREVIEW_SHARE = PREVIEWS_W / (AGENTS_W + PREVIEWS_W);
+
+/** Sessions | agents, library, services | prs, previews. */
 export const DEFAULT_TREE: DockTree = {
     root: {
         kind: "split",
         id: "s-main",
         direction: "row",
         sizes: [
-            AGENTS_W / (AGENTS_W + PREVIEWS_W),
-            PREVIEWS_W / (AGENTS_W + PREVIEWS_W),
+            SIDE_FRACTION,
+            (1 - SIDE_FRACTION) * WORK_SHARE,
+            (1 - SIDE_FRACTION) * PREVIEW_SHARE,
         ],
         children: [
+            group("g-sessions", ["sessions"]),
             group("g-work", ["agents", "library", "services"], "agents"),
+            group("g-side", ["prs", "previews"], "previews"),
+        ],
+    },
+};
+
+/** Sessions over library in the side column | agents, services | prs, previews. */
+export const WORKING_TREE: DockTree = {
+    root: {
+        kind: "split",
+        id: "s-working",
+        direction: "row",
+        sizes: [
+            SIDE_FRACTION,
+            (1 - SIDE_FRACTION) * WORK_SHARE,
+            (1 - SIDE_FRACTION) * PREVIEW_SHARE,
+        ],
+        children: [
+            {
+                kind: "split",
+                id: "s-working-side",
+                direction: "column",
+                sizes: [0.62, 0.38],
+                children: [
+                    group("g-sessions", ["sessions"]),
+                    group("g-library", ["library"]),
+                ],
+            },
+            group("g-work", ["agents", "services"], "agents"),
             group("g-side", ["prs", "previews"], "previews"),
         ],
     },
@@ -205,13 +261,21 @@ export const REVIEW_TREE: DockTree = {
     },
 };
 
-export const PRESETS = {
-    Default: DEFAULT_TREE,
-    Build: BUILD_TREE,
-    Review: REVIEW_TREE,
-} as const;
+export interface LayoutPreset {
+    tree: DockTree;
+    sideHidden: boolean;
+}
 
-export type PresetName = keyof typeof PRESETS;
+export const PRESET_NAMES = ["Default", "Working", "Build", "Review"] as const;
+
+export type PresetName = (typeof PRESET_NAMES)[number];
+
+export const PRESETS: Record<PresetName, LayoutPreset> = {
+    Default: { tree: DEFAULT_TREE, sideHidden: false },
+    Working: { tree: WORKING_TREE, sideHidden: false },
+    Build: { tree: BUILD_TREE, sideHidden: true },
+    Review: { tree: REVIEW_TREE, sideHidden: false },
+};
 
 function isPanel(value: string): value is PanelId {
     return (PANELS as readonly string[]).includes(value);
@@ -237,6 +301,9 @@ export function walk(tree: DockTree): Walk {
         const item = stack.pop();
         if (item === undefined) {
             break;
+        }
+        if (item.node.kind === "empty") {
+            continue;
         }
         if (item.node.kind === "group") {
             groups.push(item.node);
@@ -283,6 +350,9 @@ function fixSizes(sizes: number[], count: number): number[] {
 }
 
 function panelsIn(node: DockNode): PanelId[] {
+    if (node.kind === "empty") {
+        return [];
+    }
     if (node.kind === "group") {
         return node.panels;
     }
@@ -297,7 +367,7 @@ function panelsIn(node: DockNode): PanelId[] {
         }
         if (current.kind === "group") {
             found.push(...current.panels);
-        } else {
+        } else if (current.kind === "split") {
             for (let i = current.children.length - 1; i >= 0; i -= 1) {
                 const child = current.children[i];
                 if (child !== undefined) {
@@ -317,7 +387,7 @@ function freshGroup(id: string, panels: PanelId[]): DockGroup {
 
 /** Drop unknown and duplicate panels. The first occurrence wins. */
 function dedupe(node: DockNode, seen: Set<PanelId>, depth: number): DockNode | undefined {
-    if (depth > WALK_LIMIT) {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
         return undefined;
     }
     if (node.kind === "group") {
@@ -352,7 +422,7 @@ function dedupe(node: DockNode, seen: Set<PanelId>, depth: number): DockNode | u
 }
 
 function unwrap(node: DockNode, depth: number): DockNode {
-    if (depth > WALK_LIMIT || node.kind === "group") {
+    if (depth > WALK_LIMIT || node.kind !== "split") {
         return node;
     }
     const children = node.children.map((child) => unwrap(child, depth + 1));
@@ -364,7 +434,7 @@ function unwrap(node: DockNode, depth: number): DockNode {
 
 /** A split inside a split of the same direction becomes one split. */
 function flatten(node: DockNode, depth: number): DockNode {
-    if (depth > WALK_LIMIT || node.kind === "group") {
+    if (depth > WALK_LIMIT || node.kind !== "split") {
         return node;
     }
     const children = node.children.map((child) => flatten(child, depth + 1));
@@ -390,29 +460,13 @@ function flatten(node: DockNode, depth: number): DockNode {
     };
 }
 
-function firstGroup(node: DockNode, depth: number): DockGroup | undefined {
-    if (depth > WALK_LIMIT) {
-        return undefined;
-    }
-    if (node.kind === "group") {
-        return node;
-    }
-    for (const child of node.children) {
-        const found = firstGroup(child, depth + 1);
-        if (found !== undefined) {
-            return found;
-        }
-    }
-    return undefined;
-}
-
 function mapGroup(
     node: DockNode,
     id: string,
     next: DockGroup,
     depth: number,
 ): DockNode {
-    if (depth > WALK_LIMIT) {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
         return node;
     }
     if (node.kind === "group") {
@@ -424,29 +478,17 @@ function mapGroup(
     };
 }
 
-function addMissing(node: DockNode): DockNode {
-    const have = new Set(panelsIn(node));
-    const missing = PANELS.filter((panel) => !have.has(panel));
-    if (missing.length === 0) {
-        return node;
+function collapseSplit(node: DockSplit): DockNode {
+    const panels = panelsIn(node);
+    if (panels.length === 0) {
+        return EMPTY_NODE;
     }
-    const first = firstGroup(node, 0);
-    if (first === undefined) {
-        return freshGroup("g-main", [...PANELS]);
-    }
-    return mapGroup(node, first.id, {
-        ...first,
-        panels: [...first.panels, ...missing],
-    }, 0);
-}
-
-function collapseSplit(node: DockSplit): DockGroup {
-    return freshGroup(node.id, panelsIn(node));
+    return freshGroup(node.id, panels);
 }
 
 /** A split past the third level becomes one group, so a saved tree cannot break the window. */
 function capDepth(node: DockNode, splits: number): DockNode {
-    if (node.kind === "group") {
+    if (node.kind !== "split") {
         return node;
     }
     if (splits >= MAX_SPLITS) {
@@ -464,7 +506,7 @@ function capDepth(node: DockNode, splits: number): DockNode {
 }
 
 function removeIds(node: DockNode, drop: Set<string>, depth: number): DockNode | undefined {
-    if (depth > WALK_LIMIT) {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
         return undefined;
     }
     if (node.kind === "group") {
@@ -502,7 +544,7 @@ function capGroups(node: DockNode): DockNode {
 }
 
 function uniqueIds(node: DockNode, used: Set<string>, prefix: string, depth: number): DockNode {
-    if (depth > WALK_LIMIT) {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
         return node;
     }
     let id = node.id;
@@ -526,10 +568,15 @@ function uniqueIds(node: DockNode, used: Set<string>, prefix: string, depth: num
 }
 
 function passes(node: DockNode): DockNode {
-    const deduped = dedupe(node, new Set(), 0) ?? freshGroup("g-main", [...PANELS]);
-    const flat = flatten(unwrap(deduped, 0), 0);
-    const filled = addMissing(unwrap(flat, 0));
-    const capped = unwrap(flatten(capGroups(capDepth(filled, 0)), 0), 0);
+    const deduped = dedupe(node, new Set(), 0);
+    if (deduped === undefined) {
+        return EMPTY_NODE;
+    }
+    const flat = unwrap(flatten(unwrap(deduped, 0), 0), 0);
+    const capped = unwrap(flatten(capGroups(capDepth(flat, 0)), 0), 0);
+    if (capped.kind === "empty") {
+        return capped;
+    }
     return uniqueIds(capped, new Set(), "s", 0);
 }
 
@@ -550,7 +597,7 @@ function replaceAt(node: DockNode, path: number[], next: DockNode, depth: number
     if (path.length === 0 || depth > WALK_LIMIT) {
         return next;
     }
-    if (node.kind === "group") {
+    if (node.kind !== "split") {
         return node;
     }
     const index = path[0] ?? 0;
@@ -571,6 +618,9 @@ function pathOf(tree: DockTree, id: string): number[] | undefined {
         if (item === undefined) {
             break;
         }
+        if (item.node.kind === "empty") {
+            continue;
+        }
         if (item.node.id === id) {
             return item.path;
         }
@@ -590,7 +640,7 @@ function nodeAt(node: DockNode, path: number[], depth: number): DockNode | undef
     if (path.length === 0 || depth > WALK_LIMIT) {
         return node;
     }
-    if (node.kind === "group") {
+    if (node.kind !== "split") {
         return undefined;
     }
     const child = node.children[path[0] ?? -1];
@@ -601,7 +651,7 @@ function nodeAt(node: DockNode, path: number[], depth: number): DockNode | undef
 }
 
 function withoutPanel(node: DockNode, panel: PanelId, depth: number): DockNode {
-    if (depth > WALK_LIMIT) {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
         return node;
     }
     if (node.kind === "group") {
@@ -627,6 +677,9 @@ function nextId(tree: DockTree, prefix: string): string {
         const node = stack.pop();
         if (node === undefined) {
             break;
+        }
+        if (node.kind === "empty") {
+            continue;
         }
         used.add(node.id);
         if (node.kind === "split") {
@@ -667,17 +720,20 @@ function splitBeside(node: DockNode, edge: Edge, panel: PanelId, ids: {
 
 /** Empty groups gone, same-direction splits merged, bounds not yet forced. */
 function settled(tree: DockTree): DockTree {
-    const node = dedupe(tree.root, new Set(), 0) ?? freshGroup("g-main", [...PANELS]);
+    const node = dedupe(tree.root, new Set(), 0);
+    if (node === undefined) {
+        return { root: EMPTY_NODE };
+    }
     return { root: unwrap(flatten(node, 0), 0) };
 }
 
 function overBounds(tree: DockTree): string | undefined {
     const { groups, depth } = walk(settled(tree));
     if (groups.length > MAX_GROUPS) {
-        return "That would make a seventh group.";
+        return "That would make a tenth group.";
     }
     if (depth > MAX_SPLITS) {
-        return "That would nest splits more than three deep.";
+        return "That would nest splits more than four deep.";
     }
     return undefined;
 }
@@ -697,6 +753,9 @@ function finish(original: DockTree, candidate: DockTree): MoveOutcome {
 /** Structure without ids, so a no-op move keeps the same tree. */
 function structure(tree: DockTree): unknown {
     const strip = (node: DockNode): unknown => {
+        if (node.kind === "empty") {
+            return { kind: "empty" };
+        }
         if (node.kind === "group") {
             return { kind: "group", panels: node.panels, active: node.active };
         }
@@ -781,6 +840,259 @@ export function setActive(tree: DockTree, panel: PanelId): DockTree {
     return { root: mapGroup(tree.root, host.id, { ...host, active: panel }, 0) };
 }
 
+/** Where a closed panel sat, so opening it can put the group back. */
+export interface LastPlace {
+    group: string;
+    index: number;
+    path: number[];
+    edge: Edge;
+}
+
+export interface CloseResult {
+    tree: DockTree;
+    lastPlace: LastPlace | null;
+}
+
+export function isOpen(tree: DockTree, panel: PanelId): boolean {
+    return groupOf(tree, panel) !== undefined;
+}
+
+function holdsPanel(node: DockNode, panel: PanelId, depth: number): boolean {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
+        return false;
+    }
+    if (node.kind === "group") {
+        return node.panels.includes(panel);
+    }
+    return node.children.some((child) => holdsPanel(child, panel, depth + 1));
+}
+
+/** First or last child of the root row, when that child holds `sessions`. */
+export function sideColumn(tree: DockTree): DockNode | null {
+    const root = tree.root;
+    if (root.kind !== "split" || root.direction !== "row") {
+        return null;
+    }
+    const first = root.children[0];
+    const last = root.children[root.children.length - 1];
+    if (first !== undefined && holdsPanel(first, "sessions", 0)) {
+        return first;
+    }
+    if (last !== undefined && last !== first && holdsPanel(last, "sessions", 0)) {
+        return last;
+    }
+    return null;
+}
+
+function edgeAt(tree: DockTree, path: number[]): Edge {
+    if (path.length === 0 || tree.root.kind !== "split") {
+        return "left";
+    }
+    const parentPath = path.slice(0, -1);
+    const parent = parentPath.length === 0 ? tree.root : nodeAt(tree.root, parentPath, 0);
+    const index = path[path.length - 1] ?? 0;
+    if (parent === undefined || parent.kind !== "split") {
+        return "left";
+    }
+    const leading = index <= (parent.children.length - 1) / 2;
+    if (parent.direction === "row") {
+        return leading ? "left" : "right";
+    }
+    return leading ? "up" : "down";
+}
+
+export function closePanel(tree: DockTree, panel: PanelId): CloseResult {
+    const id = groupOf(tree, panel);
+    const host = id === undefined ? undefined : groupNode(tree, id);
+    if (id === undefined || host === undefined || tree.root.kind === "empty") {
+        return { tree, lastPlace: null };
+    }
+    const index = Math.max(0, host.panels.indexOf(panel));
+    const path = pathOf(tree, id) ?? [];
+    const lastPlace: LastPlace = { group: id, index, path, edge: edgeAt(tree, path) };
+    return {
+        tree: normalize({ root: withoutPanel(tree.root, panel, 0) }),
+        lastPlace,
+    };
+}
+
+function insertSize(sizes: number[], index: number): number[] {
+    const share = 1 / (sizes.length + 1);
+    const scaled = sizes.map((size) => size * (1 - share));
+    const next = [...scaled];
+    next.splice(index, 0, share);
+    return fixSizes(next, next.length);
+}
+
+function recreate(tree: DockTree, panel: PanelId, place: LastPlace): DockTree {
+    const id = place.group.length > 0 ? place.group : nextId(tree, "g");
+    const fresh = group(id, [panel], panel);
+    if (tree.root.kind === "empty") {
+        return { root: fresh };
+    }
+    const parentPath = place.path.slice(0, -1);
+    const index = place.path.length === 0 ? 0 : (place.path[place.path.length - 1] ?? 0);
+    const parent = place.path.length === 0
+        ? undefined
+        : (parentPath.length === 0 ? tree.root : nodeAt(tree.root, parentPath, 0));
+    const sameDir = parent !== undefined
+        && parent.kind === "split"
+        && parent.direction === directionOf(place.edge);
+    if (sameDir && parent.kind === "split") {
+        const at = Math.max(0, Math.min(index, parent.children.length));
+        const children = [...parent.children];
+        children.splice(at, 0, fresh);
+        const nextParent: DockSplit = {
+            ...parent,
+            children,
+            sizes: insertSize(parent.sizes, at),
+        };
+        const root = parentPath.length === 0
+            ? nextParent
+            : replaceAt(tree.root, parentPath, nextParent, 0);
+        return normalize({ root });
+    }
+    const host = parent ?? tree.root;
+    return normalize({
+        root: splitBeside(host, place.edge, panel, { group: id, split: nextId(tree, "s") }),
+    });
+}
+
+function groupShare(node: DockNode, share: number, depth: number): { id: string; share: number }[] {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
+        return [];
+    }
+    if (node.kind === "group") {
+        return [{ id: node.id, share }];
+    }
+    const found: { id: string; share: number }[] = [];
+    node.children.forEach((child, index) => {
+        found.push(...groupShare(child, share * (node.sizes[index] ?? 0), depth + 1));
+    });
+    return found;
+}
+
+function largestGroup(tree: DockTree): DockGroup | undefined {
+    const groups = walk(tree).groups;
+    if (groups.length === 0) {
+        return undefined;
+    }
+    const ranked = groupShare(tree.root, 1, 0).sort((a, b) => b.share - a.share);
+    const id = ranked[0]?.id;
+    return groups.find((entry) => entry.id === id) ?? groups[0];
+}
+
+function sideGroup(tree: DockTree): string | undefined {
+    const side = sideColumn(tree);
+    if (side !== null) {
+        return side.kind === "group" ? side.id : groupOf(tree, "sessions");
+    }
+    const root = tree.root;
+    if (root.kind !== "split" || root.direction !== "row") {
+        return undefined;
+    }
+    const first = root.children[0];
+    if (first?.kind === "group" && first.panels.some((panel) => panel === "tickets")) {
+        return first.id;
+    }
+    return undefined;
+}
+
+function openInSide(tree: DockTree, panel: PanelId): DockTree {
+    const id = sideGroup(tree);
+    if (id !== undefined) {
+        const host = groupNode(tree, id);
+        return normalize(insert(tree, panel, id, host?.panels.length ?? 0));
+    }
+    if (tree.root.kind === "empty") {
+        return { root: group("g-sessions", [panel], panel) };
+    }
+    return normalize({
+        root: splitBeside(tree.root, "left", panel, {
+            group: nextId(tree, "g"),
+            split: nextId(tree, "s"),
+        }),
+    });
+}
+
+function openDefault(tree: DockTree, panel: PanelId): DockTree {
+    if (panel === "sessions" || panel === "tickets") {
+        return openInSide(tree, panel);
+    }
+    const host = largestGroup(tree);
+    if (host === undefined) {
+        return { root: group("g-main", [panel], panel) };
+    }
+    return normalize(insert(tree, panel, host.id, host.panels.length));
+}
+
+/** The tree drawn when the side column is hidden. The stored tree is unchanged. */
+export function visibleTree(tree: DockTree, sideHidden: boolean): DockTree {
+    if (!sideHidden) {
+        return tree;
+    }
+    const side = sideColumn(tree);
+    const root = tree.root;
+    if (side === null || root.kind !== "split") {
+        return tree;
+    }
+    const children: DockNode[] = [];
+    const sizes: number[] = [];
+    root.children.forEach((child, index) => {
+        if (child !== side) {
+            children.push(child);
+            sizes.push(root.sizes[index] ?? 0);
+        }
+    });
+    if (children.length === 0) {
+        return { root: EMPTY_NODE };
+    }
+    const only = children[0];
+    if (children.length === 1 && only !== undefined) {
+        return { root: only };
+    }
+    return normalize({
+        root: { ...root, children, sizes },
+    });
+}
+
+export type RailAction = "open" | "show" | "hide-side" | "close";
+
+export interface RailInput {
+    tree: DockTree;
+    panel: GlobalPanelId;
+    /** Active tab of a group that is on screen, not collapsed and not in the hidden side. */
+    showing: boolean;
+}
+
+/** A rail click. Closed opens; hidden shows; the showing Sessions icon hides the side column. */
+export function railClick(input: RailInput): RailAction {
+    if (!isOpen(input.tree, input.panel)) {
+        return "open";
+    }
+    if (!input.showing) {
+        return "show";
+    }
+    if (input.panel === "sessions" && sideColumn(input.tree) !== null) {
+        return "hide-side";
+    }
+    return "close";
+}
+
+/** Last group if it still exists; else the group recreated from `lastPlace`; else the default. */
+export function openPanel(tree: DockTree, panel: PanelId, lastPlace: LastPlace | null): DockTree {
+    if (isOpen(tree, panel)) {
+        return setActive(tree, panel);
+    }
+    if (lastPlace !== null && groupNode(tree, lastPlace.group) !== undefined) {
+        return normalize(insert(tree, panel, lastPlace.group, lastPlace.index));
+    }
+    if (lastPlace !== null && lastPlace.group !== "") {
+        return recreate(tree, panel, lastPlace);
+    }
+    return openDefault(tree, panel);
+}
+
 function clampFractions(sizes: number[]): number[] {
     const count = sizes.length;
     if (count === 0) {
@@ -825,292 +1137,6 @@ export function resize(tree: DockTree, path: readonly number[], sizes: number[])
     return { root: replaceAt(tree.root, [...path], next, 0) };
 }
 
-export interface Point {
-    x: number;
-    y: number;
-}
-
-export interface Rect {
-    x: number;
-    y: number;
-    width: number;
-    height: number;
-}
-
-function inside(point: Point, rect: Rect): boolean {
-    return point.x >= rect.x && point.x < rect.x + rect.width
-        && point.y >= rect.y && point.y < rect.y + rect.height;
-}
-
-function minMain(node: DockNode, collapsed: ReadonlySet<string>, horizontal: boolean): number {
-    if (node.kind === "group") {
-        const closed = collapsed.has(node.id);
-        if (horizontal) {
-            return closed ? COLLAPSED_MIN_W : MIN_GROUP_W;
-        }
-        return closed ? TAB_ROW_PX : MIN_GROUP_H;
-    }
-    const handles = HANDLE_PX * Math.max(0, node.children.length - 1);
-    const sum = node.children.reduce(
-        (total, child) => total + minMain(child, collapsed, node.direction === "row"),
-        0,
-    );
-    return sum + handles;
-}
-
-function distribute(available: number, mins: number[], sizes: number[]): number[] {
-    const count = mins.length;
-    if (count === 0) {
-        return [];
-    }
-    if (available <= 0) {
-        return Array.from({ length: count }, () => 0);
-    }
-    const minSum = mins.reduce((total, size) => total + size, 0);
-    if (minSum >= available) {
-        const scale = available / minSum;
-        return mins.map((size) => size * scale);
-    }
-    const px = sizes.map((size) => size * available);
-    for (let pass = 0; pass < count; pass += 1) {
-        let deficit = 0;
-        let flex = 0;
-        for (let i = 0; i < count; i += 1) {
-            const at = px[i] ?? 0;
-            const floor = mins[i] ?? 0;
-            if (at < floor) {
-                deficit += floor - at;
-                px[i] = floor;
-            } else {
-                flex += at - floor;
-            }
-        }
-        if (deficit <= 0 || flex <= 0) {
-            break;
-        }
-        for (let i = 0; i < count; i += 1) {
-            const at = px[i] ?? 0;
-            const floor = mins[i] ?? 0;
-            if (at > floor) {
-                px[i] = at - ((at - floor) / flex) * deficit;
-            }
-        }
-    }
-    const sum = px.reduce((total, size) => total + size, 0);
-    if (sum > available && sum > 0) {
-        const scale = available / sum;
-        return px.map((size) => Math.max(0, size * scale));
-    }
-    return px.map((size) => Math.max(0, size));
-}
-
-function layout(
-    node: DockNode,
-    rect: Rect,
-    collapsed: ReadonlySet<string>,
-    path: number[],
-    out: Fit,
-): void {
-    if (node.kind === "group") {
-        out.groups.push({
-            id: node.id,
-            ...rect,
-            collapsed: collapsed.has(node.id),
-        });
-        return;
-    }
-    const horizontal = node.direction === "row";
-    const main = horizontal ? rect.width : rect.height;
-    const handles = HANDLE_PX * Math.max(0, node.children.length - 1);
-    const mins = node.children.map((child) => minMain(child, collapsed, horizontal));
-    const sizes = distribute(Math.max(0, main - handles), mins, node.sizes);
-    let offset = horizontal ? rect.x : rect.y;
-    node.children.forEach((child, index) => {
-        const size = sizes[index] ?? 0;
-        const childRect = horizontal
-            ? { x: offset, y: rect.y, width: size, height: rect.height }
-            : { x: rect.x, y: offset, width: rect.width, height: size };
-        if (index > 0) {
-            out.dividers.push({
-                path,
-                index: index - 1,
-                direction: node.direction,
-                x: horizontal ? offset - HANDLE_PX : rect.x,
-                y: horizontal ? rect.y : offset - HANDLE_PX,
-                width: horizontal ? HANDLE_PX : rect.width,
-                height: horizontal ? rect.height : HANDLE_PX,
-            });
-        }
-        layout(child, childRect, collapsed, [...path, index], out);
-        offset += size + HANDLE_PX;
-    });
-}
-
-function overflows(frames: Fit, width: number, height: number): boolean {
-    return frames.groups.some((frame) => (
-        frame.x < -0.5 || frame.y < -0.5
-        || frame.width < -0.5 || frame.height < -0.5
-        || frame.x + frame.width > width + 0.5
-        || frame.y + frame.height > height + 0.5
-        || (!frame.collapsed && width >= MIN_GROUP_W
-            && frame.width + 0.5 < Math.min(MIN_GROUP_W, width))
-        || (!frame.collapsed && height >= MIN_GROUP_H
-            && frame.height + 0.5 < Math.min(MIN_GROUP_H, height))
-    ));
-}
-
-/**
- * Pixel rectangles for each group. When the area cannot hold every minimum, the
- * smallest groups collapse to their tab row, largest last. Nothing is negative.
- */
-export function fit(tree: DockTree, widthPx: number, heightPx: number): Fit {
-    const width = Math.max(0, widthPx);
-    const height = Math.max(0, heightPx);
-    const collapsed = new Set<string>();
-    const area = { x: 0, y: 0, width, height };
-    let frames: Fit = { groups: [], dividers: [] };
-    const groups = walk(tree).groups;
-    for (let i = 0; i <= groups.length; i += 1) {
-        frames = { groups: [], dividers: [] };
-        layout(tree.root, area, collapsed, [], frames);
-        if (!overflows(frames, width, height) || collapsed.size >= groups.length) {
-            return frames;
-        }
-        const open = frames.groups
-            .filter((frame) => !frame.collapsed)
-            .sort((a, b) => a.width * a.height - b.width * b.height);
-        const victim = open[0];
-        if (victim === undefined) {
-            break;
-        }
-        collapsed.add(victim.id);
-    }
-    return frames;
-}
-
-function outerEdge(area: Rect, point: Point): Edge | undefined {
-    const left = point.x - area.x;
-    const right = area.x + area.width - point.x;
-    const up = point.y - area.y;
-    const down = area.y + area.height - point.y;
-    const near = Math.min(left, right, up, down);
-    if (near > OUTER_BAND_PX) {
-        return undefined;
-    }
-    if (near === left) {
-        return "left";
-    }
-    if (near === right) {
-        return "right";
-    }
-    if (near === up) {
-        return "up";
-    }
-    return "down";
-}
-
-function tabIndex(group: GroupHit, x: number): number {
-    if (group.tabs.length === 0) {
-        return 0;
-    }
-    for (let i = 0; i < group.tabs.length; i += 1) {
-        const tab = group.tabs[i];
-        if (tab !== undefined && x < tab.x + tab.width / 2) {
-            return i;
-        }
-    }
-    return group.tabs.length;
-}
-
-function bodyEdge(group: GroupHit, point: Point): Edge | "centre" {
-    const dx = (point.x - group.x) / Math.max(1, group.width);
-    const dy = (point.y - group.y) / Math.max(1, group.height);
-    const left = dx < EDGE_FRACTION;
-    const right = dx > 1 - EDGE_FRACTION;
-    const up = dy < EDGE_FRACTION;
-    const down = dy > 1 - EDGE_FRACTION;
-    if (!left && !right && !up && !down) {
-        return "centre";
-    }
-    const xDist = left ? dx : right ? 1 - dx : 1;
-    const yDist = up ? dy : down ? 1 - dy : 1;
-    if (xDist <= yDist) {
-        return left ? "left" : "right";
-    }
-    return up ? "up" : "down";
-}
-
-/** Which zone of which group, or the work area's outer edge, or null. */
-export function dropTarget(rects: HitRects, point: Point): DropHit | null {
-    if (!inside(point, rects.area)) {
-        return null;
-    }
-    // A tab row wins over the outer band: the top of the work area is the tabs.
-    const group = rects.groups.find((entry) => inside(point, entry));
-    if (group !== undefined && point.y < group.y + TAB_ROW_PX) {
-        return { kind: "reorder", group: group.id, index: tabIndex(group, point.x) };
-    }
-    const outer = outerEdge(rects.area, point);
-    if (outer !== undefined) {
-        return { kind: "outer", edge: outer };
-    }
-    if (group === undefined) {
-        return null;
-    }
-    const edge = bodyEdge(group, point);
-    if (edge === "centre") {
-        return { kind: "join", group: group.id };
-    }
-    return { kind: "split", group: group.id, edge };
-}
-
-/** The neighbouring group in that direction, if one exists. Used by the tab menu. */
-export function adjacentGroup(tree: DockTree, groupId: string, edge: Edge): string | undefined {
-    const frames = fit(tree, 1600, 1000);
-    const here = frames.groups.find((frame) => frame.id === groupId);
-    if (here === undefined) {
-        return undefined;
-    }
-    const cx = here.x + here.width / 2;
-    const cy = here.y + here.height / 2;
-    const candidates = frames.groups.filter((frame) => {
-        if (frame.id === groupId) {
-            return false;
-        }
-        const x = frame.x + frame.width / 2;
-        const y = frame.y + frame.height / 2;
-        if (edge === "left") {
-            return x < cx - 8;
-        }
-        if (edge === "right") {
-            return x > cx + 8;
-        }
-        if (edge === "up") {
-            return y < cy - 8;
-        }
-        return y > cy + 8;
-    });
-    candidates.sort((a, b) => {
-        const da = Math.abs(a.x - here.x) + Math.abs(a.y - here.y);
-        const db = Math.abs(b.x - here.x) + Math.abs(b.y - here.y);
-        return da - db;
-    });
-    return candidates[0]?.id;
-}
-
-export function hitToTarget(hit: DropHit): MoveTarget {
-    if (hit.kind === "reorder") {
-        return { group: hit.group, index: hit.index };
-    }
-    if (hit.kind === "join") {
-        return { group: hit.group, index: 999 };
-    }
-    if (hit.kind === "split") {
-        return { group: hit.group, edge: hit.edge };
-    }
-    return { edge: hit.edge };
-}
-
 interface JsonObject {
     [key: string]: JsonValue;
 }
@@ -1140,6 +1166,9 @@ function readNode(value: unknown, depth: number): DockNode | undefined {
         return undefined;
     }
     const id = typeof value["id"] === "string" ? value["id"] : "";
+    if (value["kind"] === "empty") {
+        return EMPTY_NODE;
+    }
     if (value["kind"] === "group") {
         const panels = readPanels(value["panels"]);
         if (panels === undefined) {
@@ -1172,6 +1201,9 @@ function readNode(value: unknown, depth: number): DockNode | undefined {
 }
 
 function nodeJson(node: DockNode): JsonObject {
+    if (node.kind === "empty") {
+        return { kind: "empty" };
+    }
     if (node.kind === "group") {
         return { kind: "group", id: node.id, panels: node.panels, active: node.active };
     }
@@ -1188,14 +1220,45 @@ export function serialize(tree: DockTree): JsonObject {
     return { root: nodeJson(tree.root) };
 }
 
-/** Anything malformed is the default tree. Never throws. */
-export function parse(value: unknown): DockTree {
+function readTree(value: unknown): DockTree {
     const root = isObject(value) && "root" in value ? value["root"] : value;
     const node = readNode(root, 0);
     if (node === undefined) {
         return DEFAULT_TREE;
     }
     return normalize({ root: node });
+}
+
+function hasGlobal(tree: DockTree): boolean {
+    return GLOBAL_PANELS.some((panel) => isOpen(tree, panel));
+}
+
+/**
+ * A revision-1 tree has the five work panels and no global panel. It gains a
+ * sessions column at the left, 300 px of a 1,710 px window. The other global
+ * panels stay closed.
+ */
+export function upgradeV1(tree: DockTree): DockTree {
+    if (hasGlobal(tree)) {
+        return normalize(tree);
+    }
+    if (tree.root.kind === "empty") {
+        return { root: group("g-sessions", ["sessions"]) };
+    }
+    return normalize({
+        root: {
+            kind: "split",
+            id: "s-upgrade",
+            direction: "row",
+            sizes: [SIDE_FRACTION, 1 - SIDE_FRACTION],
+            children: [group("g-sessions", ["sessions"]), tree.root],
+        },
+    });
+}
+
+/** A tree, or the tree inside a dock state. Does not add missing panels. */
+export function parse(value: unknown): DockTree {
+    return parseState(value).tree;
 }
 
 function finiteWidth(value: unknown, fallback: number): number {
@@ -1206,9 +1269,25 @@ function finiteWidth(value: unknown, fallback: number): number {
     return typeof width === "number" && Number.isFinite(width) && width > 0 ? width : fallback;
 }
 
+function revision1Tree(agents: number, previews: number): DockTree {
+    const sum = agents + previews;
+    return {
+        root: {
+            kind: "split",
+            id: "s-main",
+            direction: "row",
+            sizes: [agents / sum, previews / sum],
+            children: [
+                group("g-work", ["agents", "library", "services"], "agents"),
+                group("g-side", ["prs", "previews"], "previews"),
+            ],
+        },
+    };
+}
+
 /**
- * Today's three-pane record becomes the default tree. The agents and previews
- * widths become the two sizes; the side panel is not a work panel.
+ * The three-column record becomes the revision-1 tree, then the same upgrade as
+ * a saved five-panel tree: sessions at the left, the other global panels closed.
  */
 export function fromLegacy(record: unknown): DockTree {
     if (!isObject(record)) {
@@ -1220,14 +1299,7 @@ export function fromLegacy(record: unknown): DockTree {
     }
     const agents = finiteWidth(panes["agents"], AGENTS_W);
     const previews = finiteWidth(panes["previews"], PREVIEWS_W);
-    const sum = agents + previews;
-    const root = DEFAULT_TREE.root;
-    if (root.kind !== "split") {
-        return DEFAULT_TREE;
-    }
-    return normalize({
-        root: { ...root, sizes: [agents / sum, previews / sum] },
-    });
+    return upgradeV1(revision1Tree(agents, previews));
 }
 
 export const DOCK_STORAGE_KEY = "spinner.dock.v1";
@@ -1239,23 +1311,129 @@ export interface DockStorage {
 }
 
 export interface StoredDock {
+    version: 2;
     tree: DockTree;
     /** Group id filling the work area, or null. A flag beside the tree, not a tree edit. */
     maximized: string | null;
+    sideHidden: boolean;
+    lastPlaces: Partial<Record<PanelId, LastPlace>>;
+}
+
+export function defaultState(): StoredDock {
+    return {
+        version: 2,
+        tree: DEFAULT_TREE,
+        maximized: null,
+        sideHidden: false,
+        lastPlaces: {},
+    };
+}
+
+function readPath(value: unknown): number[] | undefined {
+    if (!Array.isArray(value) || value.length > 8) {
+        return undefined;
+    }
+    const path: number[] = [];
+    for (const entry of value) {
+        if (typeof entry !== "number" || !Number.isInteger(entry) || entry < 0) {
+            return undefined;
+        }
+        path.push(entry);
+    }
+    return path;
+}
+
+function readPlace(value: unknown): LastPlace | undefined {
+    if (!isObject(value) || typeof value["group"] !== "string") {
+        return undefined;
+    }
+    const index = value["index"];
+    const edge = value["edge"];
+    const path = readPath(value["path"]);
+    if (typeof index !== "number" || !Number.isInteger(index) || index < 0 || index > 20) {
+        return undefined;
+    }
+    if (typeof edge !== "string" || !isEdge(edge) || path === undefined) {
+        return undefined;
+    }
+    return { group: value["group"], index, path, edge };
+}
+
+function readPlaces(value: unknown): Partial<Record<PanelId, LastPlace>> {
+    if (!isObject(value)) {
+        return {};
+    }
+    const places: Partial<Record<PanelId, LastPlace>> = {};
+    for (const panel of PANELS) {
+        const place = readPlace(value[panel]);
+        if (place !== undefined) {
+            places[panel] = place;
+        }
+    }
+    return places;
+}
+
+function stateAround(tree: DockTree, maximized: string | null): StoredDock {
+    const max = maximized !== null && groupNode(tree, maximized) !== undefined ? maximized : null;
+    return { version: 2, tree, maximized: max, sideHidden: false, lastPlaces: {} };
+}
+
+/** Version 2 as written. Version 1 (a five-panel tree, or `{ tree, maximized }`) is upgraded. */
+export function parseState(value: unknown): StoredDock {
+    if (!isObject(value)) {
+        return defaultState();
+    }
+    if (value["version"] === 2) {
+        const tree = readTree(value["tree"]);
+        const max = typeof value["maximized"] === "string" ? value["maximized"] : null;
+        return {
+            version: 2,
+            tree,
+            maximized: max !== null && groupNode(tree, max) !== undefined ? max : null,
+            sideHidden: value["sideHidden"] === true,
+            lastPlaces: readPlaces(value["lastPlaces"]),
+        };
+    }
+    const maximized = typeof value["maximized"] === "string" ? value["maximized"] : null;
+    const treeValue = "tree" in value ? value["tree"] : value;
+    return stateAround(upgradeV1(readTree(treeValue)), maximized);
+}
+
+function placeJson(place: LastPlace): JsonObject {
+    return {
+        group: place.group,
+        index: place.index,
+        path: place.path,
+        edge: place.edge,
+    };
+}
+
+function placesJson(places: StoredDock["lastPlaces"]): JsonObject {
+    const out: JsonObject = {};
+    for (const panel of PANELS) {
+        const place = places[panel];
+        if (place !== undefined) {
+            out[panel] = placeJson(place);
+        }
+    }
+    return out;
+}
+
+export function serializeState(stored: StoredDock): JsonObject {
+    return {
+        version: 2,
+        tree: serialize(stored.tree),
+        maximized: stored.maximized,
+        sideHidden: stored.sideHidden,
+        lastPlaces: placesJson(stored.lastPlaces),
+    };
 }
 
 export function loadDock(storage: DockStorage | undefined): StoredDock {
     try {
         const raw = storage?.getItem(DOCK_STORAGE_KEY);
         if (raw !== null && raw !== undefined) {
-            const parsed: unknown = JSON.parse(raw);
-            if (isObject(parsed)) {
-                const tree = parse(parsed["tree"]);
-                const max = parsed["maximized"];
-                const maximized = typeof max === "string" && groupNode(tree, max) !== undefined
-                    ? max : null;
-                return { tree, maximized };
-            }
+            return parseState(JSON.parse(raw));
         }
     } catch {
         // Fall through to the old record or the default.
@@ -1263,20 +1441,17 @@ export function loadDock(storage: DockStorage | undefined): StoredDock {
     try {
         const legacy = storage?.getItem(LEGACY_LAYOUT_KEY);
         if (legacy !== null && legacy !== undefined) {
-            return { tree: fromLegacy(JSON.parse(legacy)), maximized: null };
+            return { ...defaultState(), tree: fromLegacy(JSON.parse(legacy)) };
         }
     } catch {
-        return { tree: DEFAULT_TREE, maximized: null };
+        return defaultState();
     }
-    return { tree: DEFAULT_TREE, maximized: null };
+    return defaultState();
 }
 
 export function saveDock(storage: DockStorage | undefined, stored: StoredDock): void {
     try {
-        storage?.setItem(DOCK_STORAGE_KEY, JSON.stringify({
-            tree: serialize(stored.tree),
-            maximized: stored.maximized,
-        }));
+        storage?.setItem(DOCK_STORAGE_KEY, JSON.stringify(serializeState(stored)));
     } catch {
         // Private mode or a full quota: the layout lasts for this page only.
     }
@@ -1287,7 +1462,38 @@ export function toggleMaximize(stored: StoredDock, groupId: string): StoredDock 
         return stored;
     }
     return {
-        tree: stored.tree,
+        ...stored,
         maximized: stored.maximized === groupId ? null : groupId,
+    };
+}
+
+/**
+ * A preset or a saved layout. Panels the layout closes remember where they were;
+ * the hosts stay mounted in the UI, this only changes the tree.
+ */
+export function applyLayout(
+    current: StoredDock,
+    next: { tree: DockTree; sideHidden: boolean },
+): StoredDock {
+    const lastPlaces = { ...current.lastPlaces };
+    for (const panel of PANELS) {
+        if (!isOpen(current.tree, panel) || isOpen(next.tree, panel)) {
+            continue;
+        }
+        const closed = closePanel(current.tree, panel);
+        if (closed.lastPlace !== null) {
+            lastPlaces[panel] = closed.lastPlace;
+        }
+    }
+    const tree = normalize(next.tree);
+    const max = current.maximized !== null && groupNode(tree, current.maximized) !== undefined
+        ? current.maximized
+        : null;
+    return {
+        version: 2,
+        tree,
+        maximized: max,
+        sideHidden: next.sideHidden,
+        lastPlaces,
     };
 }

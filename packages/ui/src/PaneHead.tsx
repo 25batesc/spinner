@@ -4,7 +4,7 @@
 // link text.
 import type { ReactNode } from "react";
 
-import type { PaneName, SessionView } from "@spinner/protocol";
+import type { PaneName } from "@spinner/protocol";
 
 export type IconName =
     | "sessions"
@@ -211,31 +211,28 @@ export const PANEL_VIEWS: readonly PanelView[] = [
 ];
 
 export interface ActivityBarProps {
-    /** The view the side panel shows on screen, or undefined while it is collapsed. */
-    shown: PanelView["id"] | undefined;
-    /** True when the left panel lives in its own window; its icon then docks it back. */
-    popped: boolean;
+    /** Icons whose panels are showing. More than one can be lit. */
+    shown: ReadonlySet<PanelView["id"]>;
+    /** Linear is off: the tickets icon is not drawn. */
+    linearOff: boolean;
     onPick: (view: PanelView["id"]) => void;
     /** The needs-you count of the sessions view: a badge on its icon when not zero. */
     needs: Record<"sessions", number>;
 }
 
 /**
- * The rail, always at the far left (s020, round 2: VS Code's activity bar). A click on an icon
- * opens its view in the side panel; a click on the lit icon collapses the panel.
+ * The rail, always at the far left. A launcher, not a side panel: a click opens a closed
+ * panel, shows one that is hidden, or closes the one that is showing.
  */
 export function ActivityBar(props: ActivityBarProps) {
-    const { shown, popped, onPick, needs } = props;
+    const { shown, onPick, needs } = props;
+    const views = PANEL_VIEWS.filter((view) => view.id !== "tickets" || !props.linearOff);
     return (
         <nav className="activity-bar" aria-label="Views">
-            {PANEL_VIEWS.map((view) => {
-                const on = shown === view.id;
-                const label = popped
-                    ? `Dock ${view.label.toLowerCase()} back`
-                    : `${on ? "Hide" : "Show"} ${view.label.toLowerCase()}`;
-                const classes = [
-                    popped ? "bar-popped" : "", view.bottom === true ? "bar-bottom" : "",
-                ];
+            {views.map((view) => {
+                const on = shown.has(view.id);
+                const label = `${on ? "Hide" : "Show"} ${view.label.toLowerCase()}`;
+                const classes = [view.bottom === true ? "bar-bottom" : ""];
                 const button = (
                     <IconButton
                         key={view.id}
@@ -273,27 +270,17 @@ export function ActivityBar(props: ActivityBarProps) {
  * repeat them.
  */
 export interface ContextBarProps {
-    view: SessionView | undefined;
+    /** The session switcher, or the word Spinner when nothing is selected. */
+    title: ReactNode;
     /** The session's actions (`SessionToolbar`), at the right. */
     toolbar?: ReactNode;
 }
 
 export function ContextBar(props: ContextBarProps) {
-    const { view, toolbar } = props;
-    if (view === undefined) {
-        return (
-            <div className="context-bar muted">
-                No session selected.
-                {toolbar}
-            </div>
-        );
-    }
     return (
         <div className="context-bar" aria-label="Session">
-            <span className="context-title" title={view.summary.session.title}>
-                {view.summary.session.title}
-            </span>
-            {toolbar}
+            {props.title}
+            {props.toolbar}
         </div>
     );
 }

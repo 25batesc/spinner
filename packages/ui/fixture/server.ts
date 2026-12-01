@@ -184,6 +184,8 @@ class FixtureDaemon {
     projects = new Map(initialProjects().map((item) => [item.project.name, item]));
     /** The port the server listens on, set once it does: the fake viewer URLs name it. */
     port = FIXTURE_PORT;
+    /** The next `new` job fails, set by `POST /fixture/fail-next`. */
+    failNextNew = false;
 
     constructor() {
         for (const item of [
@@ -791,31 +793,48 @@ class FixtureDaemon {
                 ? pr(500 + index, "web")
                 : pr(Number(parts[2]), parts[1] ?? "web", { url });
         });
-        const lead = text === undefined ? {} : {
-            lead: {
-                harness: "rpc" as const, model: "fixture/default", process: "running" as const,
-            },
-        };
         const base = session({
             id, slug: slug || "session", title, created: new Date().toISOString(),
             stage: urls.length > 0 ? "peer-review" : "planned",
-            agents: lead,
             ...(typeof project === "string" ? { project } : {}),
         });
         const stack = stackView(id, typeof project === "string" ? "down" : "none");
-        // The directory exists before the slow attach, as the daemon's `new_session` does.
-        this.update(view(dir, base, stack, prs, text === undefined ? [] : ["lead"]));
+        // The directory exists before the lead, as the daemon's `new_session` does.
+        this.update(view(dir, base, stack, prs, []));
+        const fail = this.failNextNew;
+        this.failNextNew = false;
         return this.start(action, dir, async (log) => {
-            log(`creating ${dir}`);
-            await sleep(STEP_DELAY_MS);
-            for (const item of prs) {
-                log(`adopted ${item.repo}#${item.number}`);
+            log("creating worktrees");
+            await sleep(700);
+            const install = "running PATH=/Users/skad/.local/share/fnm/node-versions"
+                + "/v18.20.8/installation/bin:$PATH npm install --legacy-peer-deps";
+            log(install);
+            await sleep(700);
+            if (fail) {
+                throw new Error("the worktree setup failed");
             }
-            if (text !== undefined) {
-                log("started lead");
-                log("sent the first message to lead");
+            log("starting lead");
+            const current = this.sessions.get(dir);
+            if (current !== undefined && text !== undefined) {
+                this.update({
+                    ...current,
+                    agents_running: ["lead"],
+                    summary: {
+                        ...current.summary,
+                        session: {
+                            ...current.summary.session,
+                            agents: {
+                                lead: {
+                                    harness: "rpc",
+                                    model: "fixture/default",
+                                    process: "running",
+                                },
+                            },
+                        },
+                    },
+                });
             }
-            log("session ready");
+            await sleep(400);
             return dir;
         });
     }
@@ -959,7 +978,10 @@ class FixtureDaemon {
         }
         const dir = /^\/sessions\/([^/]+)$/.exec(path)?.[1];
         const jobId = /^\/jobs\/([^/]+)$/.exec(path)?.[1];
-        if (method === "GET" && path === "/archive") {
+        if (method === "POST" && path === "/fixture/fail-next") {
+            this.failNextNew = true;
+            sendJson(response, { ok: true });
+        } else if (method === "GET" && path === "/archive") {
             sendJson(response, {
                 sessions: [...this.archived.values()].map((item) => ({ view: item })),
             });

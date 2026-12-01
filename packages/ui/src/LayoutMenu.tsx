@@ -5,14 +5,17 @@ import { useState } from "react";
 import type { LayoutJson, LayoutSetting, Settings } from "@spinner/protocol";
 
 import {
-    BUILD_TREE,
-    DEFAULT_TREE,
+    GLOBAL_PANELS,
+    PANEL_LABELS,
+    PRESET_NAMES,
     PRESETS,
-    REVIEW_TREE,
+    isOpen,
+    parseState,
     sameLayout,
-    serialize,
-    parse,
+    serializeState,
     type DockTree,
+    type PanelId,
+    type PresetName,
 } from "./dock.ts";
 import { putSettings } from "./events-client.ts";
 import { IconButton } from "./PaneHead.tsx";
@@ -21,11 +24,11 @@ import { useMenu } from "./useMenu.ts";
 export interface LayoutButtonProps {
     settings: Settings | null;
     tree: DockTree;
-    onApply: (tree: DockTree) => void;
+    sideHidden: boolean;
+    onApply: (next: { tree: DockTree; sideHidden: boolean }) => void;
     onReset: () => void;
+    onToggle: (panel: PanelId) => void;
 }
-
-const PRESET_TREES = { Default: DEFAULT_TREE, Build: BUILD_TREE, Review: REVIEW_TREE };
 
 export function LayoutButton(props: LayoutButtonProps) {
     const menu = useMenu<HTMLSpanElement>();
@@ -34,8 +37,13 @@ export function LayoutButton(props: LayoutButtonProps) {
     const saved = props.settings?.layouts ?? [];
     const applySaved = (entry: LayoutSetting) => {
         menu.close();
-        props.onApply(parse(entry.tree));
+        const stored = parseState(entry.tree);
+        props.onApply({ tree: stored.tree, sideHidden: stored.sideHidden });
     };
+    const presetOn = (name: PresetName) => (
+        sameLayout(props.tree, PRESETS[name].tree)
+        && props.sideHidden === PRESETS[name].sideHidden
+    );
     return (
         <span className="toolbar-group toolbar-menu" ref={menu.ref}>
             <IconButton
@@ -46,23 +54,49 @@ export function LayoutButton(props: LayoutButtonProps) {
             />
             {menu.open && (
                 <div className="menu" role="menu" aria-label="Layout">
-                    {(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map((name) => (
+                    <p className="ui-label">Panels</p>
+                    {GLOBAL_PANELS.map((panel) => (
+                        <button
+                            key={panel}
+                            type="button"
+                            role="menuitemcheckbox"
+                            aria-checked={isOpen(props.tree, panel)}
+                            onClick={() => props.onToggle(panel)}
+                        >
+                            {isOpen(props.tree, panel) ? "✓ " : ""}{PANEL_LABELS[panel]}
+                        </button>
+                    ))}
+                    {(["agents", "library", "services", "prs", "previews"] as const)
+                        .map((panel) => (
+                        <button
+                            key={panel}
+                            type="button"
+                            role="menuitemcheckbox"
+                            aria-checked={isOpen(props.tree, panel)}
+                            onClick={() => props.onToggle(panel)}
+                        >
+                            {isOpen(props.tree, panel) ? "✓ " : ""}{PANEL_LABELS[panel]}
+                        </button>
+                    ))}
+                    {PRESET_NAMES.map((name: PresetName) => (
                         <button
                             key={name}
                             type="button"
                             role="menuitem"
                             onClick={() => {
                                 menu.close();
-                                props.onApply(PRESET_TREES[name]);
+                                props.onApply(PRESETS[name]);
                             }}
                         >
-                            {sameLayout(props.tree, PRESET_TREES[name]) ? "✓ " : ""}{name}
+                            {presetOn(name) ? "✓ " : ""}{name}
                         </button>
                     ))}
                     {saved.map((entry) => (
                         <span key={entry.name} className="ui-row">
                             <button type="button" onClick={() => applySaved(entry)}>
-                                {sameLayout(props.tree, parse(entry.tree)) ? "✓ " : ""}{entry.name}
+                                {sameLayout(props.tree, parseState(entry.tree).tree)
+                                    ? "✓ "
+                                    : ""}{entry.name}
                             </button>
                             <button
                                 type="button"
@@ -85,6 +119,7 @@ export function LayoutButton(props: LayoutButtonProps) {
                 <SaveDialog
                     settings={props.settings}
                     tree={props.tree}
+                    sideHidden={props.sideHidden}
                     onClose={() => setSaving(false)}
                 />
             )}
@@ -99,7 +134,12 @@ export function LayoutButton(props: LayoutButtonProps) {
     );
 }
 
-function SaveDialog(props: { settings: Settings; tree: DockTree; onClose: () => void }) {
+function SaveDialog(props: {
+    settings: Settings;
+    tree: DockTree;
+    sideHidden: boolean;
+    onClose: () => void;
+}) {
     const [name, setName] = useState("");
     const [replace, setReplace] = useState(false);
     const existing = (props.settings.layouts ?? []).find(
@@ -117,7 +157,7 @@ function SaveDialog(props: { settings: Settings; tree: DockTree; onClose: () => 
         const next = (props.settings.layouts ?? []).filter(
             (entry) => entry.name.toLowerCase() !== trimmed.toLowerCase(),
         );
-        next.push({ name: trimmed, tree: asLayout(props.tree) });
+        next.push({ name: trimmed, tree: asLayout(props.tree, props.sideHidden) });
         void putSettings({ ...props.settings, layouts: next.slice(0, 20) }).then(props.onClose);
     };
     return (
@@ -168,7 +208,10 @@ function DeleteDialog(props: { settings: Settings; name: string; onClose: () => 
     );
 }
 
-function asLayout(tree: DockTree): LayoutJson {
-    // SAFETY: serialize returns JSON; LayoutJson is that JSON.
-    return JSON.parse(JSON.stringify(serialize(tree))) as LayoutJson;
+function asLayout(tree: DockTree, sideHidden: boolean): LayoutJson {
+    const state = serializeState({
+        version: 2, tree, maximized: null, sideHidden, lastPlaces: {},
+    });
+    // SAFETY: serializeState returns JSON; LayoutJson is that JSON.
+    return JSON.parse(JSON.stringify(state)) as LayoutJson;
 }

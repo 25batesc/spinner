@@ -162,7 +162,7 @@ export function validate_settings(input: unknown, home: SpinnerHome): Settings |
 
 const LAYOUTS_MAX = 20;
 const LAYOUT_NAME_MAX = 40;
-const LAYOUT_DEPTH_MAX = 8;
+const LAYOUT_DEPTH_MAX = 12;
 
 /** A list, or the reason it is not. A bad entry is dropped; the rest are kept. */
 function read_layouts(input: unknown): LayoutSetting[] | undefined | string {

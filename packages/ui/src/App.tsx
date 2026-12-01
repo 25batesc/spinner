@@ -25,14 +25,15 @@ import {
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
 import { DockArea } from "./DockArea.tsx";
 import { useDock } from "./useDock.ts";
-import { groupNode, groupOf, type DockTree, type PanelId } from "./dock.ts";
+import {
+    groupNode, groupOf, isOpen, railClick, type DockTree, type PanelId,
+} from "./dock.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
 import { ServiceTable } from "./ServiceTable.tsx";
 import { opensOnChanges } from "./changes.ts";
 import { JobNotice } from "./JobNotice.tsx";
 import { LayoutButton } from "./LayoutMenu.tsx";
 import { useLoaded } from "./remote.ts";
-import { ticketUnits } from "./changes.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
 import { ProjectsHub } from "./ProjectsHub.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
@@ -43,25 +44,19 @@ import { SessionsPane } from "./SessionsPane.tsx";
 import { daemonSentence, memoryPastWarn, type ListedSession } from "./session-cards.ts";
 import { machineLine } from "./usage.ts";
 import {
-    ComposeForm, EMPTY_DRAFT, loadLastProject, saveLastProject, SessionStarting,
+    ComposeForm, EMPTY_DRAFT, loadLastProject, saveLastProject, SessionStarting, setupStep,
     type ComposeDraft,
 } from "./SessionForms.tsx";
-import { SessionToolbar } from "./SessionToolbar.tsx";
+import { SessionSwitch, SessionToolbar } from "./SessionToolbar.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { linearSwitchOn, preselectedProject } from "./settings-page.ts";
-import { Sidebar } from "./Sidebar.tsx";
-import {
-    DEFAULT_SIDEBAR, loadSeen, loadSidebar, markSeen, needsCount, pickView, saveSeen,
-    saveSidebar, widthLevel, type Seen,
-    type SidebarState,
-} from "./sidebar.ts";
+import { loadSeen, markSeen, needsCount, saveSeen, type Seen } from "./sidebar.ts";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import {
     needsHuman, revisionsOf, runningJob, sortedSessions, type UiState,
 } from "./state.ts";
 import type { ArchiveEntry } from "@spinner/protocol";
 import type { ChatState } from "./transcript-sync.ts";
-import { useLayout } from "./useResizable.ts";
 import { useSpinner } from "./useSpinner.ts";
 
 /** The chats of one session, by agent name. */
@@ -127,8 +122,6 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         }
     }, [focus, inRoute]);
     const [middle, setMiddle] = useState<Middle>("agents");
-    // Projects and Settings are pages of the main area. The rail keeps the sessions list.
-    const [page, setPage] = useState<"session" | "projects" | "settings">("session");
     const [projectName, setProjectName] = useState<string | undefined>(undefined);
     // A pick in a list and a rail switch leave the composer; the draft stays for the way back.
     const leaveComposer = () => setMiddle("agents");
@@ -175,33 +168,36 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     const busy = selected !== undefined && runningJob(state, selected) !== undefined;
     const job = watched === undefined ? undefined : state.jobs[watched];
 
-    // The session directory appears before the lead's job finishes. Focus it then. The
-    // starting view stays until the job is ok, so his message does not vanish while the
-    // lead is still being prompted. A failed create with no session returns to the form.
+    // The session directory appears before the lead exists. Focus it then. The starting
+    // view stays until the lead is in the session, not merely until the row exists.
     useEffect(() => {
         const dir = pending?.dir;
-        if (dir === null || dir === undefined || state.sessions[dir] === undefined) {
+        const created = dir === null || dir === undefined ? undefined : state.sessions[dir];
+        if (dir === null || dir === undefined || created === undefined) {
             return;
         }
         setFocus({ session: dir });
-        if (job?.state !== "ok" || job.session !== dir) {
+        if (!created.agents_running.includes("lead")) {
             return;
         }
         setMiddle("agents");
         setDraft((old) => ({ ...EMPTY_DRAFT, project: old.project }));
         setPending(null);
         setAgentPicked("lead");
-    }, [pending?.dir, state.sessions, job?.state, job?.session]);
+    }, [pending?.dir, state.sessions]);
     useEffect(() => {
         if (pending === null || job?.state !== "failed") {
             return;
         }
+        // A job that failed after it made the session leaves the session: the Agents panel
+        // shows the error there. His text stays in the draft either way.
         const dir = pending.dir;
+        setPending(null);
         if (dir !== null && state.sessions[dir] !== undefined) {
+            setMiddle("agents");
             return;
         }
         setStartError(job.error ?? "The session was not created.");
-        setPending(null);
         setMiddle("new-session");
     }, [job?.state, job?.error, pending, state.sessions]);
     useEffect(() => {
@@ -255,7 +251,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         focus, pick, leaveComposer, setActionError, draft, setDraft, seen, middle, setMiddle,
         agentPicked, setAgentPicked, archive,
         pending, startError, beginStart,
-        page, setPage, projectName, setProjectName,
+        projectName, setProjectName,
     };
 }
 
@@ -288,25 +284,16 @@ export function App() {
         app.setMiddle("archive");
     };
     const { sessions, selected, view, busy, run, seen } = app;
-    const layout = useLayout();
     const dock = useDock();
     const [focusedGroup, setFocusedGroup] = useState<string | null>(null);
+    const [shownPanels, setShownPanels] = useState<ReadonlySet<PanelId>>(() => new Set());
     const [fileAsk, setFileAsk] = useState<{ path: string; seq: number } | undefined>();
     const [prFocus, setPrFocus] = useState<{ change: string; seq: number } | undefined>();
     const shownPreview = useRef<PopOutRequest["preview"]>(undefined);
-    // The side panel's view, or none, remembered per window (`sidebar.ts`).
     const inRoute = route !== undefined;
-    const [sidebar, setSidebar] = useState<SidebarState>(() =>
-        inRoute ? DEFAULT_SIDEBAR : loadSidebar(windowStorage()),
-    );
-    useEffect(() => {
-        if (!inRoute) {
-            saveSidebar(windowStorage(), sidebar);
-        }
-    }, [sidebar, inRoute]);
     const {
         middle, setMiddle, agentPicked, setAgentPicked,
-        page, setPage, projectName, setProjectName,
+        projectName, setProjectName,
     } = app;
     // Once, when settings arrive: an empty composer draft takes the default project.
     const filledDefault = useRef(false);
@@ -334,8 +321,12 @@ export function App() {
             applyPalette(palette, document.documentElement, themeName);
         }
     }, [themeName, themes]);
-    const notice = app.job !== undefined || app.actionError !== null
-        ? <JobNotice job={app.job} error={app.actionError} onDismiss={app.dismiss} />
+    const noticeJob = app.job?.action === "new" && app.job.state === "running"
+        && (middle === "starting" || (view !== undefined && !view.agents_running.includes("lead")))
+        ? undefined
+        : app.job;
+    const notice = noticeJob !== undefined || app.actionError !== null
+        ? <JobNotice job={noticeJob} error={app.actionError} onDismiss={app.dismiss} />
         : undefined;
     const popped = useRef<Partial<Record<PaneName, PoppedOut>>>({});
 
@@ -371,42 +362,40 @@ export function App() {
             return;
         }
         return window.spinnerDesktop?.sessions?.subscribeFocus((dir) => {
-            setPage("session");
             app.pick(dir);
             setMiddle("agents");
+            dock.show("agents");
         });
         // Once, on mount: `pick` and `setMiddle` only call state setters.
     }, []);
-    const columnShown = !layout.fitted.hidden;
-    // The view and the column's fold agree: a drag past the snap folds the column, so the
-    // view goes to none; a view of none folds the column (a record from another window).
-    const folded = layout.side.hidden;
+    const transient = middle === "archive" || middle === "starting" || middle === "new-session"
+        || (middle === "agents" && selected === undefined);
     useEffect(() => {
-        if (inRoute) {
+        if (!transient || inRoute) {
             return;
         }
-        if (folded && sidebar.view !== null) {
-            setSidebar({ view: null });
-        } else if (!folded && sidebar.view === null) {
-            layout.fold();
+        if (!isOpen(dock.tree, "agents")) {
+            dock.open("agents");
+        } else if (groupNode(dock.tree, groupOf(dock.tree, "agents") ?? "")?.active !== "agents") {
+            dock.activate("agents");
         }
-    }, [folded, sidebar.view, inRoute, layout]);
-    const openColumn = () => {
-        if (layout.side.hidden || layout.fitted.hidden) {
-            layout.restore();
-        }
-    };
-    // Sessions and tickets are rail views. Projects and Settings are pages; the rail
-    // keeps the sessions list so a click on a session comes back.
-    const cover = page !== "session"
-        ? page
-        : middle === "archive" ? "archive"
-        : middle === "starting" ? "starting"
-        : middle === "new-session" || (middle === "agents" && selected === undefined)
-            ? "new-session"
-            : null;
-    const closeCover = () => {
-        setPage("session");
+    }, [transient, inRoute, dock]);
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key !== "b" || (!event.metaKey && !event.ctrlKey) || route !== undefined) {
+                return;
+            }
+            const target = event.target;
+            if (target instanceof HTMLElement && target.isContentEditable) {
+                return;
+            }
+            event.preventDefault();
+            dock.toggleSide();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [dock, route]);
+    const closeTransient = () => {
         setMiddle("agents");
         setProjectName(undefined);
         setArchiveDir(undefined);
@@ -420,54 +409,37 @@ export function App() {
                 dock.toggleMax(dock.maximized);
                 return;
             }
-            if (cover === null) {
+            if (!transient) {
                 return;
             }
-            if (cover === "new-session" && app.draft.text !== "") {
+            if (middle === "new-session" && app.draft.text !== "") {
                 return;
             }
-            closeCover();
+            closeTransient();
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [cover, dock, route, app.draft.text]);
+    }, [transient, middle, dock, route, app.draft.text]);
     const pickRail = (id: PanelView["id"]) => {
-        if (id === "projects" || id === "settings") {
-            setPage((current) => (current === id ? "session" : id));
-            if (id === "projects") {
-                setProjectName(undefined);
-            }
-            app.leaveComposer();
-            if (sidebar.view !== "sessions") {
-                setSidebar({ view: "sessions" });
-            }
-            openColumn();
-            return;
-        }
-        // A page is a cover. Sessions closes it and leaves the list open.
-        if (page !== "session" && id === "sessions") {
-            setPage("session");
-            app.leaveComposer();
-            setSidebar({ view: "sessions" });
-            openColumn();
-            return;
-        }
-        setPage("session");
-        const next = pickView(sidebar, id, columnShown && page === "session");
-        setSidebar(next);
-        if (next.view !== null) {
-            app.leaveComposer();
-        }
-        if (next.view === null) {
-            layout.fold();
+        const action = railClick({
+            tree: dock.tree,
+            panel: id,
+            showing: shownPanels.has(id),
+        });
+        if (action === "open") {
+            dock.open(id);
+        } else if (action === "show") {
+            dock.show(id);
+        } else if (action === "hide-side") {
+            dock.toggleSide();
         } else {
-            openColumn();
+            dock.close(id);
         }
     };
     const openSession = (dir: string) => {
-        setPage("session");
         setMiddle("agents");
         app.pick(dir);
+        dock.show("agents");
     };
     useOpenChange((detail) => {
         if (detail.dir !== selected) {
@@ -502,8 +474,8 @@ export function App() {
                     : null
             }
             onNew={() => {
-                setPage("session");
                 setMiddle("new-session");
+                dock.show("agents");
                 const project = preselectedProject(app.draft.project, state.settings);
                 if (project !== app.draft.project) {
                     app.setDraft({ ...app.draft, project });
@@ -594,18 +566,8 @@ export function App() {
             }}
         />
     );
-    const panels: Record<PanelId, React.ReactNode> = {
-        agents: agentsPane,
-        library: libraryPane,
-        services: servicesPane,
-        prs: prsPane,
-        previews: previewsPane,
-    };
     const prsHidden = view !== undefined && opensOnChanges(view) && !panelActive(dock.tree, "prs");
     const needs = { sessions: needsCount(sessions, seen) };
-    // A collapsed panel keeps its column out of the grid; the last view stands in for none,
-    // so the cell is never empty while the fold catches up.
-    const sideView = sidebar.view ?? "sessions";
     const ticketsPane = (
         <TicketsPane
             sessions={sessions}
@@ -614,14 +576,13 @@ export function App() {
             linearOff={linearOff}
         />
     );
-    const openTickets = linearOff ? 0 : ticketUnits(sessions).open.length;
     const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
     const projectsKey = `${sessions.length}#${jobsDone}`;
     const projectsLoaded = useLoaded(projectsKey, fetchProjects);
     const projects = projectsLoaded.value ?? [];
     const askForProject = () => {
-        setPage("session");
         setMiddle("new-session");
+        dock.show("agents");
         const project = preselectedProject(app.draft.project, state.settings);
         app.setDraft({
             ...app.draft,
@@ -656,19 +617,6 @@ export function App() {
             }}
         />
     );
-    const sideViews = {
-        sessions: { facts: { count: sessions.length }, pane: sessionsPane },
-        tickets: { facts: { count: openTickets }, pane: ticketsPane },
-    };
-    const sidePanel = (
-        <Sidebar
-            view={sideView}
-            level={inRoute ? "full" : widthLevel(layout.fitted.width)}
-            facts={sideViews[sideView].facts}
-        >
-            {sideViews[sideView].pane}
-        </Sidebar>
-    );
     const archiveEntry = archived.find((entry) => entry.view.summary.dir === archiveDir);
     const archivePage = archiveEntry === undefined ? null : (
         <SessionArchivePage
@@ -690,27 +638,61 @@ export function App() {
             onDelete={() => setDeleting(archiveEntry.view.summary.dir)}
         />
     );
-    const coverPane = cover === "projects"
-        ? hub
-        : cover === "settings"
-            ? settingsPage
-        : cover === "starting" && app.pending !== null
-            ? (
-                <ComposerPane
-                    label="Starting session"
-                    form={<SessionStarting title={app.pending.title} text={app.pending.text} />}
+    const newJob = Object.values(state.jobs).find((job) => (
+        job.action === "new"
+        && job.session === (app.pending?.dir ?? selected)
+        && (job.state === "running" || job.state === "failed")
+    ));
+    const leadMissing = view !== undefined && !view.agents_running.includes("lead");
+    const showCreating = (middle === "starting" && app.pending !== null)
+        || (leadMissing && newJob?.state === "running");
+    const creatingStep = setupStep(newJob?.log);
+    const creatingPane = (
+        <ComposerPane
+            label="Creating the session"
+            form={
+                <SessionStarting
+                    text={app.pending?.text ?? ""}
+                    step={creatingStep}
                 />
-            )
-            : cover === "archive"
-                ? archivePage
-                : cover === "new-session"
+            }
+        />
+    );
+    const agentsHost = middle === "archive"
+        ? (archivePage ?? composerPane)
+        : middle === "starting" || showCreating
+            ? creatingPane
+            : leadMissing && newJob?.state === "failed"
+                ? (
+                    <section className="pane sc-pending" aria-label="Agents">
+                        <p className="sc-start-error">
+                            The session has no lead: {newJob.error ?? "its setup failed."}
+                        </p>
+                        <details>
+                            <summary className="muted">log</summary>
+                            <pre className="sc-pending-log">{newJob.log.join("\n")}</pre>
+                        </details>
+                    </section>
+                )
+                : middle === "new-session" || selected === undefined
                     ? composerPane
-                    : null;
+                    : agentsPane;
+    const panels: Record<PanelId, React.ReactNode> = {
+        sessions: sessionsPane,
+        tickets: ticketsPane,
+        projects: hub,
+        settings: settingsPage,
+        agents: agentsHost,
+        library: libraryPane,
+        services: servicesPane,
+        prs: prsPane,
+        previews: previewsPane,
+    };
     const routePane = route?.pane === "previews"
         ? previewsPane
         : route?.pane === "agents"
-            ? agentsPane
-            : sidePanel;
+            ? agentsHost
+            : sessionsPane;
     const machine = state.usage?.machine;
     const hot = machine !== undefined && memoryPastWarn(
         machine.mem_total_bytes - machine.mem_free_bytes,
@@ -745,11 +727,27 @@ export function App() {
     const deletingEntry = deleting === undefined
         ? undefined
         : archiveEntryOf(archived, deleting);
-    const sideOpen = columnShown && sidebar.view !== null;
+    const railShown = new Set<PanelView["id"]>();
+    for (const id of ["sessions", "tickets", "projects", "settings"] as const) {
+        if (shownPanels.has(id)) {
+            railShown.add(id);
+        }
+    }
     return (
         <div className="shell">
             <ContextBar
-                view={view}
+                title={
+                    <SessionSwitch
+                        title={view?.summary.session.title}
+                        sessions={sessions}
+                        current={selected}
+                        onPick={openSession}
+                        onNew={() => {
+                            setMiddle("new-session");
+                            dock.show("agents");
+                        }}
+                    />
+                }
                 toolbar={
                     <SessionToolbar
                         dir={selected}
@@ -762,8 +760,16 @@ export function App() {
                             <LayoutButton
                                 settings={state.settings}
                                 tree={dock.tree}
+                                sideHidden={dock.sideHidden}
                                 onApply={dock.apply}
                                 onReset={dock.reset}
+                                onToggle={(panel) => {
+                                    if (isOpen(dock.tree, panel)) {
+                                        dock.close(panel);
+                                    } else {
+                                        dock.open(panel);
+                                    }
+                                }}
                             />
                         }
                     />
@@ -771,28 +777,18 @@ export function App() {
             />
             <div className="shell-body">
                 <ActivityBar
-                    shown={
-                        page === "session"
-                            ? (sideOpen ? sidebar.view ?? undefined : undefined)
-                            : page
-                    }
-                    popped={false}
+                    shown={railShown}
+                    linearOff={linearOff}
                     onPick={pickRail}
                     needs={needs}
                 />
-                <div
-                    ref={layout.container}
-                    className={layout.dragging ? "layout layout-dragging" : "layout"}
-                    style={{ gridTemplateColumns: sideOpen ? layout.columns : "minmax(0, 1fr)" }}
-                >
-                    {sideOpen && sidePanel}
-                    {sideOpen && <div className="handle" {...layout.handle} />}
+                <div className="layout">
                     <div className="dock-cell">
                         <DockArea
                             tree={dock.tree}
                             maximized={dock.maximized}
                             focused={focusedGroup}
-                            covered={cover !== null}
+                            sideHidden={dock.sideHidden}
                             marks={prsHidden ? { prs: true } : undefined}
                             notice={notice === undefined ? undefined : (
                                 <div className="dock-notice">{notice}</div>
@@ -802,12 +798,17 @@ export function App() {
                             onMove={dock.move}
                             onResize={dock.resizeSplit}
                             onToggleMax={dock.toggleMax}
+                            onClose={dock.close}
                             onFocus={setFocusedGroup}
                             onPopOut={popOut}
+                            onReset={dock.reset}
+                            onPanels={() => {
+                                document.querySelector<HTMLButtonElement>(
+                                    "[aria-label=\"Layout\"]",
+                                )?.click();
+                            }}
+                            onShown={setShownPanels}
                         />
-                        {coverPane !== null && (
-                            <div className="dock-cover">{coverPane}</div>
-                        )}
                     </div>
                     {status}
                 </div>

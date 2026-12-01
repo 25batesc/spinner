@@ -51,6 +51,26 @@ export function SettingsPage(props: SettingsPageProps) {
     };
     return (
         <section className="set-page" aria-label="Settings">
+            <label className="set-narrow">
+                Section
+                <select
+                    className="ui-input"
+                    aria-label="Settings section"
+                    value={section}
+                    onChange={(event) => {
+                        const next = SETTINGS_SECTIONS.find(
+                            (item) => item.id === event.target.value,
+                        );
+                        if (next !== undefined) {
+                            setSection(next.id);
+                        }
+                    }}
+                >
+                    {SETTINGS_SECTIONS.map((item) => (
+                        <option key={item.id} value={item.id}>{item.label}</option>
+                    ))}
+                </select>
+            </label>
             <nav className="set-nav" aria-label="Settings sections">
                 <h2>Settings</h2>
                 {SETTINGS_SECTIONS.map((item) => (

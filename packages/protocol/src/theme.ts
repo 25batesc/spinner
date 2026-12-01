@@ -286,12 +286,12 @@ export interface Settings {
     /**
      * Named dock layouts. Absent is fine. The daemon keeps at most 20, drops a
      * malformed entry, and checks only that `tree` is bounded JSON. The UI
-     * normalizes the tree when it is applied.
+     * reads a version-2 dock state or upgrades a revision-1 tree.
      */
     layouts?: LayoutSetting[];
 }
 
-/** One saved dock layout. `tree` is the serialized dock tree. */
+/** One saved dock layout. `tree` is the dock state, or a revision-1 tree. */
 export interface LayoutSetting {
     name: string;
     tree: LayoutJson;

@@ -10,9 +10,8 @@ import type { ProjectView } from "@spinner/protocol";
 import {
     EXTRACT_PAUSE_MS, nextTicks, prKey, startBody, toggleTick, type ExtractedPr,
 } from "./compose.ts";
+import { cleanCommand } from "./command-text.ts";
 import { fetchProjects } from "./events-client.ts";
-import { ASSISTANT_NAME } from "@spinner/protocol";
-
 import { pendingTitle } from "./session-cards.ts";
 import { extractPrs } from "./remote.ts";
 import type { SidebarStorage } from "./sidebar.ts";
@@ -258,16 +257,24 @@ export function ComposeForm({ draft, onDraft, onStart, error }: ComposeFormProps
     );
 }
 
-/** Shown the moment Start is clicked, until the daemon's session replaces it. */
-export function SessionStarting(props: { title: string; text: string }) {
+/**
+ * Shown until the session's lead exists. The step is the job's last log line as
+ * `cleanCommand` reads it; the operator's message shows once, as the chat will show it.
+ */
+export function SessionStarting(props: { text: string; step: string | null }) {
     return (
-        <section className="sc-pending" aria-label="Starting session">
+        <section className="sc-pending" aria-label="Creating the session">
             <div className="sc-pending-agent">
-                <span className="dot session-working" title="Starting" />
-                {ASSISTANT_NAME} is starting
+                <span className="dot session-working" title="Creating" />
+                Creating the session…
             </div>
-            <h2>{props.title}</h2>
-            <div className="sc-pending-text">{props.text}</div>
+            {props.step !== null && <p className="muted">{props.step}</p>}
+            {props.text !== "" && <div className="sc-pending-text">{props.text}</div>}
         </section>
     );
+}
+
+export function setupStep(log: readonly string[] | undefined): string | null {
+    const last = cleanCommand(log?.at(-1) ?? "");
+    return last === "" ? null : last;
 }

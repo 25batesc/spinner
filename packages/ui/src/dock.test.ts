@@ -4,28 +4,37 @@ import {
     BUILD_TREE,
     DEFAULT_TREE,
     PANELS,
+    PRESETS,
     REVIEW_TREE,
-    adjacentGroup,
-    dropTarget,
-    fit,
+    UPGRADE_SIDE_PX,
+    UPGRADE_WINDOW_PX,
+    WORKING_TREE,
+    applyLayout,
+    closePanel,
     fromLegacy,
     groupOf,
-    hitToTarget,
+    isOpen,
     loadDock,
     movePanel,
     normalize,
+    openPanel,
     parse,
+    railClick,
+    parseState,
     resize,
     sameLayout,
-    serialize,
+    serializeState,
     setActive,
+    sideColumn,
     toggleMaximize,
     type DockGroup,
     type DockNode,
     type DockSplit,
     type DockTree,
     type HitRects,
+    type StoredDock,
 } from "./dock.ts";
+import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
 
 function group(id: string, panels: DockGroup["panels"], active?: DockGroup["active"]): DockGroup {
     return { kind: "group", id, panels, active: active ?? panels[0] ?? "agents" };
@@ -70,8 +79,8 @@ describe("normalize", () => {
                 child.kind === "group" ? child.panels : []
             ))
             : [];
-        expect(panels.sort()).toEqual([...PANELS].sort());
-        expect(walkDepth(once)).toBeLessThanOrEqual(3);
+        expect(panels.sort()).toEqual(["agents", "library", "previews"]);
+        expect(walkDepth(once)).toBeLessThanOrEqual(4);
     });
 
     it("merges a same-direction split and drops an empty group", () => {
@@ -93,7 +102,7 @@ describe("normalize", () => {
         }
     });
 
-    it("unwraps a split with one child and adds a missing panel to the first group", () => {
+    it("unwraps a split with one child and leaves a missing panel closed", () => {
         const tree = normalize({
             root: split("s", "column", [1], [
                 group("only", ["agents", "library"]),
@@ -101,12 +110,12 @@ describe("normalize", () => {
         });
         expect(tree.root.kind).toBe("group");
         if (tree.root.kind === "group") {
-            expect(tree.root.panels.slice(0, 2)).toEqual(["agents", "library"]);
-            expect(tree.root.panels).toEqual([...PANELS]);
+            expect(tree.root.panels).toEqual(["agents", "library"]);
         }
+        expect(isOpen(tree, "services")).toBe(false);
     });
 
-    it("folds a fourth split level and a seventh group instead of keeping them", () => {
+    it("folds a fifth split level and a tenth group instead of keeping them", () => {
         const deep = normalize({
             root: split("1", "row", [1], [
                 split("2", "column", [1], [
@@ -120,21 +129,30 @@ describe("normalize", () => {
                 ]),
             ]),
         });
-        expect(walkDepth(deep)).toBeLessThanOrEqual(3);
-        expect(panelsOf(deep).sort()).toEqual([...PANELS].sort());
+        expect(walkDepth(deep)).toBeLessThanOrEqual(4);
+        expect(panelsOf(deep).sort()).toEqual(["agents", "library", "previews", "prs", "services"]);
         const wide = normalize({
-            root: split("s", "row", [1, 1, 1, 1, 1, 1, 1], [
+            root: split("s", "row", [1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [
                 group("g1", ["agents"]),
                 group("g2", ["library"]),
                 group("g3", ["services"]),
                 group("g4", ["prs"]),
                 group("g5", ["previews"]),
-                group("g6", []),
-                group("g7", []),
+                group("g6", ["sessions"]),
+                group("g7", ["tickets"]),
+                group("g8", ["projects"]),
+                group("g9", ["settings"]),
+                group("g10", []),
             ]),
         });
-        expect(countGroups(wide)).toBeLessThanOrEqual(6);
+        expect(countGroups(wide)).toBeLessThanOrEqual(9);
         expect(panelsOf(wide).sort()).toEqual([...PANELS].sort());
+    });
+
+    it("accepts a tree with no group", () => {
+        const tree = normalize({ root: group("gone", []) });
+        expect(tree.root).toEqual({ kind: "empty" });
+        expect(fit(tree, 800, 600)).toEqual({ groups: [], dividers: [] });
     });
 });
 
@@ -154,7 +172,7 @@ describe("movePanel", () => {
     it("splits a group and the root, giving the panel half", () => {
         const down = movePanel(DEFAULT_TREE, "previews", { group: "g-work", edge: "up" });
         expect(down.reason).toBeUndefined();
-        const left = down.tree.root.kind === "split" ? down.tree.root.children[0] : undefined;
+        const left = down.tree.root.kind === "split" ? down.tree.root.children[1] : undefined;
         expect(left?.kind).toBe("split");
         if (left?.kind === "split") {
             expect(left.direction).toBe("column");
@@ -176,23 +194,26 @@ describe("movePanel", () => {
         }
     });
 
-    it("refuses a fourth split level, returning the same tree", () => {
+    it("refuses a fifth split level, returning the same tree", () => {
         const deep = normalize({
             root: split("1", "row", [0.5, 0.5], [
                 split("2", "column", [0.5, 0.5], [
                     split("3", "row", [0.5, 0.5], [
-                        group("a", ["agents", "library"]),
-                        group("b", ["services"]),
+                        split("4", "column", [0.5, 0.5], [
+                            group("a", ["agents", "library"]),
+                            group("b", ["services"]),
+                        ]),
+                        group("c", ["prs"]),
                     ]),
-                    group("c", ["prs"]),
+                    group("d", ["sessions"]),
                 ]),
-                group("d", ["previews"]),
+                group("e", ["previews"]),
             ]),
         });
-        expect(walkDepth(deep)).toBe(3);
-        const nested = movePanel(deep, "library", { group: "a", edge: "down" });
+        expect(walkDepth(deep)).toBe(4);
+        const nested = movePanel(deep, "library", { group: "a", edge: "right" });
         expect(nested.tree).toBe(deep);
-        expect(nested.reason).toBe("That would nest splits more than three deep.");
+        expect(nested.reason).toBe("That would nest splits more than four deep.");
     });
 
     it("leaves the tree alone when the panel does not move", () => {
@@ -211,17 +232,21 @@ describe("setActive, resize, maximize", () => {
     });
 
     it("resizes a split by path and refuses a path that is not a split", () => {
-        const next = resize(DEFAULT_TREE, [], [0.7, 0.3]);
+        const next = resize(DEFAULT_TREE, [], [0.2, 0.5, 0.3]);
         expect(next.root.kind).toBe("split");
         if (next.root.kind === "split") {
-            expect(next.root.sizes[0]).toBeCloseTo(0.7);
-            expect(next.root.sizes[1]).toBeCloseTo(0.3);
+            expect(next.root.sizes[0]).toBeCloseTo(0.2);
+            expect(next.root.sizes[1]).toBeCloseTo(0.5);
+            expect(next.root.sizes[2]).toBeCloseTo(0.3);
         }
+        expect(resize(DEFAULT_TREE, [], [0.7, 0.3])).toBe(DEFAULT_TREE);
         expect(resize(DEFAULT_TREE, [0], [0.5, 0.5])).toBe(DEFAULT_TREE);
     });
 
     it("toggles maximize as a flag beside the tree", () => {
-        const stored = { tree: DEFAULT_TREE, maximized: null };
+        const stored: StoredDock = {
+            version: 2, tree: DEFAULT_TREE, maximized: null, sideHidden: false, lastPlaces: {},
+        };
         const on = toggleMaximize(stored, "g-side");
         expect(on.tree).toBe(DEFAULT_TREE);
         expect(on.maximized).toBe("g-side");
@@ -231,14 +256,14 @@ describe("setActive, resize, maximize", () => {
 });
 
 describe("fit", () => {
-    it("gives the default tree two rectangles that fill a wide window", () => {
+    it("gives the default tree three rectangles that fill a wide window", () => {
         const frames = fit(DEFAULT_TREE, 1200, 800);
-        expect(frames.groups).toHaveLength(2);
+        expect(frames.groups).toHaveLength(3);
         expect(frames.groups.every((frame) => !frame.collapsed)).toBe(true);
         const width = frames.groups.reduce((total, frame) => total + frame.width, 0);
-        expect(width + 6).toBeCloseTo(1200);
+        expect(width + 12).toBeCloseTo(1200);
         expect(frames.groups.every((frame) => frame.height === 800)).toBe(true);
-        expect(frames.dividers).toHaveLength(1);
+        expect(frames.dividers).toHaveLength(2);
     });
 
     it("collapses the smallest group when the window cannot hold the minimums", () => {
@@ -310,14 +335,41 @@ describe("dropTarget", () => {
 });
 
 describe("serialize, parse, fromLegacy", () => {
-    it("round-trips a tree and turns garbage into the default", () => {
-        const back = parse(serialize(BUILD_TREE));
-        expect(sameLayout(back, BUILD_TREE)).toBe(true);
+    it("round-trips a version-2 state and turns garbage into the default", () => {
+        const stored: StoredDock = {
+            version: 2,
+            tree: BUILD_TREE,
+            maximized: null,
+            sideHidden: true,
+            lastPlaces: {},
+        };
+        const back = parseState(serializeState(stored));
+        expect(sameLayout(back.tree, BUILD_TREE)).toBe(true);
+        expect(back.sideHidden).toBe(true);
+        expect(isOpen(back.tree, "sessions")).toBe(false);
         expect(parse(null)).toEqual(normalize(DEFAULT_TREE));
         expect(parse("{")).toEqual(normalize(DEFAULT_TREE));
         expect(parse({ kind: "split", direction: "row", children: "nope" }))
             .toEqual(normalize(DEFAULT_TREE));
         expect(() => parse(undefined)).not.toThrow();
+    });
+
+    it("upgrades a revision-1 tree with a sessions column and the other globals closed", () => {
+        const five = {
+            root: split("s-main", "row", [640 / 1160, 520 / 1160], [
+                group("g-work", ["agents", "library", "services"], "agents"),
+                group("g-side", ["prs", "previews"], "previews"),
+            ]),
+        };
+        const tree = parse(five);
+        expect(isOpen(tree, "sessions")).toBe(true);
+        expect(isOpen(tree, "tickets")).toBe(false);
+        expect(isOpen(tree, "projects")).toBe(false);
+        expect(isOpen(tree, "settings")).toBe(false);
+        expect(sideColumn(tree)?.kind).toBe("group");
+        if (tree.root.kind === "split") {
+            expect(tree.root.sizes[0]).toBeCloseTo(UPGRADE_SIDE_PX / UPGRADE_WINDOW_PX);
+        }
     });
 
     it("turns the old three-pane record into the default tree with those proportions", () => {
@@ -330,12 +382,16 @@ describe("serialize, parse, fromLegacy", () => {
             expanded: true,
         };
         const tree = fromLegacy(record);
+        const rest = (UPGRADE_WINDOW_PX - UPGRADE_SIDE_PX) / UPGRADE_WINDOW_PX;
         expect(groupOf(tree, "agents")).toBe(groupOf(DEFAULT_TREE, "agents"));
         expect(groupOf(tree, "previews")).toBe(groupOf(DEFAULT_TREE, "previews"));
+        expect(isOpen(tree, "sessions")).toBe(true);
+        expect(isOpen(tree, "settings")).toBe(false);
         expect(tree.root.kind).toBe("split");
         if (tree.root.kind === "split") {
-            expect(tree.root.sizes[0]).toBeCloseTo(640 / 1340);
-            expect(tree.root.sizes[1]).toBeCloseTo(700 / 1340);
+            expect(tree.root.sizes[0]).toBeCloseTo(UPGRADE_SIDE_PX / UPGRADE_WINDOW_PX);
+            expect(tree.root.sizes[1]).toBeCloseTo(rest * (640 / 1340));
+            expect(tree.root.sizes[2]).toBeCloseTo(rest * (700 / 1340));
         }
         expect(fromLegacy("nope")).toEqual(normalize(DEFAULT_TREE));
     });
@@ -354,6 +410,110 @@ describe("serialize, parse, fromLegacy", () => {
         const loaded = loadDock(storage);
         expect(sameLayout(loaded.tree, DEFAULT_TREE)).toBe(true);
         expect(loaded.maximized).toBeNull();
+    });
+});
+
+describe("open, close, side column, presets", () => {
+    it("round-trips a panel whose group remains and one whose group vanished", () => {
+        const closed = closePanel(DEFAULT_TREE, "library");
+        expect(closed.lastPlace?.group).toBe("g-work");
+        expect(closed.lastPlace?.index).toBe(1);
+        expect(isOpen(closed.tree, "library")).toBe(false);
+        const back = openPanel(closed.tree, "library", closed.lastPlace);
+        expect(groupNode(back, "g-work")?.panels).toEqual(["agents", "library", "services"]);
+
+        const sessions = closePanel(DEFAULT_TREE, "sessions");
+        expect(groupNode(sessions.tree, "g-sessions")).toBeUndefined();
+        expect(sideColumn(sessions.tree)).toBeNull();
+        const restored = openPanel(sessions.tree, "sessions", sessions.lastPlace);
+        expect(sideColumn(restored)?.kind).toBe("group");
+        expect(groupOf(restored, "sessions")).toBe("g-sessions");
+        if (restored.root.kind === "split") {
+            expect(restored.root.children[0]?.kind).toBe("group");
+        }
+    });
+
+    it("opens a closed panel in the default place when it has no last place", () => {
+        const closed = closePanel(DEFAULT_TREE, "settings");
+        expect(closed.lastPlace).toBeNull();
+        const opened = openPanel(closed.tree, "projects", null);
+        const largest = groupNode(opened, "g-work");
+        expect(largest?.panels).toContain("projects");
+        const bare = normalize({ root: group("only", ["agents"]) });
+        const side = openPanel(bare, "tickets", null);
+        expect(side.root.kind).toBe("split");
+        if (side.root.kind === "split") {
+            const first = side.root.children[0];
+            expect(first?.kind).toBe("group");
+            if (first?.kind === "group") {
+                expect(first.panels).toEqual(["tickets"]);
+            }
+        }
+        const withSessions = openPanel(side, "sessions", null);
+        expect(sideColumn(withSessions)?.kind).toBe("group");
+        expect(groupNode(withSessions, groupOf(withSessions, "tickets") ?? "")?.panels)
+            .toEqual(["tickets", "sessions"]);
+    });
+
+    it("a rail click opens, shows, hides the side column, or closes", () => {
+        const withProjects = openPanel(DEFAULT_TREE, "projects", null);
+        const closedProjects = closePanel(withProjects, "projects").tree;
+        const closedSessions = closePanel(DEFAULT_TREE, "sessions").tree;
+        const rows: {
+            tree: DockTree;
+            panel: "sessions" | "projects";
+            showing: boolean;
+            action: string;
+        }[] = [
+            { tree: closedProjects, panel: "projects", showing: false, action: "open" },
+            { tree: withProjects, panel: "projects", showing: false, action: "show" },
+            { tree: withProjects, panel: "projects", showing: true, action: "close" },
+            { tree: DEFAULT_TREE, panel: "sessions", showing: true, action: "hide-side" },
+            { tree: DEFAULT_TREE, panel: "sessions", showing: false, action: "show" },
+            { tree: closedSessions, panel: "sessions", showing: false, action: "open" },
+        ];
+        for (const row of rows) {
+            expect(
+                railClick({ tree: row.tree, panel: row.panel, showing: row.showing }),
+                row.action,
+            )
+                .toBe(row.action);
+        }
+    });
+
+    it("applying a layout opens and closes panels and keeps a closed panel's place", () => {
+        const current = {
+            version: 2 as const,
+            tree: DEFAULT_TREE,
+            maximized: null,
+            sideHidden: false,
+            lastPlaces: {},
+        };
+        const applied = applyLayout(current, { tree: BUILD_TREE, sideHidden: true });
+        expect(isOpen(applied.tree, "sessions")).toBe(false);
+        expect(isOpen(applied.tree, "previews")).toBe(true);
+        expect(applied.sideHidden).toBe(true);
+        expect(applied.lastPlaces.sessions?.group).toBe("g-sessions");
+        const back = applyLayout(applied, { tree: DEFAULT_TREE, sideHidden: false });
+        expect(isOpen(back.tree, "sessions")).toBe(true);
+        expect(isOpen(back.tree, "library")).toBe(true);
+    });
+
+    it("each preset normalizes to itself and holds what it should", () => {
+        for (const name of ["Default", "Working", "Build", "Review"] as const) {
+            const preset = PRESETS[name];
+            expect(normalize(preset.tree)).toEqual(preset.tree);
+        }
+        expect(panelsOf(DEFAULT_TREE).sort()).toEqual(
+            ["agents", "library", "previews", "prs", "services", "sessions"],
+        );
+        expect(sideColumn(WORKING_TREE)?.kind).toBe("split");
+        expect(groupOf(WORKING_TREE, "library")).not.toBe(groupOf(WORKING_TREE, "sessions"));
+        expect(groupOf(WORKING_TREE, "agents")).toBe(groupOf(WORKING_TREE, "services"));
+        expect(isOpen(BUILD_TREE, "sessions")).toBe(false);
+        expect(PRESETS.Build.sideHidden).toBe(true);
+        expect(isOpen(REVIEW_TREE, "sessions")).toBe(false);
+        expect(groupOf(REVIEW_TREE, "prs")).not.toBe(groupOf(REVIEW_TREE, "agents"));
     });
 });
 
@@ -376,6 +536,9 @@ function groupNode(tree: DockTree, id: string): DockGroup | undefined {
 }
 
 function walkGroups(node: DockNode): DockGroup[] {
+    if (node.kind === "empty") {
+        return [];
+    }
     if (node.kind === "group") {
         return [node];
     }
@@ -392,7 +555,7 @@ function panelsOf(tree: DockTree): string[] {
 
 function walkDepth(tree: DockTree): number {
     const depthOf = (node: DockNode): number => (
-        node.kind === "group" ? 0 : 1 + Math.max(0, ...node.children.map(depthOf))
+        node.kind === "split" ? 1 + Math.max(0, ...node.children.map(depthOf)) : 0
     );
     return depthOf(tree.root);
 }

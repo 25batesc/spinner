@@ -175,6 +175,12 @@ html, body, #root { height: 100%; margin: 0; }
     font-size: var(--text-title); font-weight: 600; overflow: hidden; text-overflow: ellipsis;
     min-width: 0; flex: 0 1 auto; margin-right: var(--space-1);
 }
+button.context-title {
+    border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 4px; text-align: left; padding: 0;
+}
+.session-switch { position: relative; min-width: 0; }
+.session-switch .menu { left: 0; right: auto; min-width: 220px; max-height: 320px; overflow: auto; }
 .context-bar .usage-line, .context-bar .machine-line {
     font-size: var(--text-meta); font-variant-numeric: tabular-nums;
 }
@@ -194,41 +200,14 @@ html, body, #root { height: 100%; margin: 0; }
     color: var(--text); background: transparent; box-shadow: inset 2px 0 0 var(--accent);
 }
 .activity-bar .bar-popped { color: var(--text); }
-/* The side panel (s020, round 2): VS Code's shape. The rail stays at the far left; the panel
-   beside it shows one view under a title row: the view's name, its count and needs pill. */
-.sidebar {
-    display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
-    box-sizing: border-box;
-}
-.side-title {
-    gap: var(--space-2); flex: none; padding: 0 var(--space-3); box-sizing: border-box;
-}
-.side-title-label {
-    min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: var(--text-body); font-weight: 600;
-}
-.side-title-count {
-    font-size: var(--text-meta); font-weight: 500; font-variant-numeric: tabular-nums;
-}
-.side-body { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.side-body > .pane {
-    display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; overflow: hidden;
-}
 .side-compose { flex: none; padding: 0 var(--space-3) var(--space-2); }
 /* Taller than a row control: it is the one action of the list (the operator's word). */
 .side-add.ui-btn { width: 100%; height: 32px; justify-content: flex-start; }
 
-/* The settings view: the title row names it, so its own pane head hides; it scrolls whole. */
-.sidebar[data-view="settings"] .side-body > .pane {
-    padding: 0 var(--space-3) var(--space-2); overflow: auto;
-}
-.sidebar[data-view="settings"] .side-body > .pane > .pane-head { display: none; }
 /* The `+ New …` button reads as pressed while the composer it opens shows. */
 .side-add[aria-pressed="true"] {
     background: var(--bg-well); box-shadow: inset 2px 0 0 var(--accent);
 }
-/* A narrow column drops the card's quieter lines (`widthLevel` sets `data-level`). */
-.sidebar[data-level="title"] .side-title-count { display: none; }
 /* The rail's needs-you count, always shown: a warn pill on the corner of the sessions icon. */
 .bar-item { position: relative; display: flex; }
 .bar-badge {
@@ -777,10 +756,6 @@ html, body, #root { height: 100%; margin: 0; }
 .change-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .changes-finished-toggle { color: var(--text-2); }
 
-/* A list of the sidebar (Linear tickets, projects): one bordered row per entry. */
-.sidebar .side-body > .prs-pane {
-    gap: var(--space-1); padding: 0 var(--space-3) var(--space-1); overflow-y: auto;
-}
 .pr-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .pr-rows-heading { margin: var(--space-2) 0 0; font-size: var(--text-meta); font-weight: 600; }
 .ticket-unit { width: 100%; text-align: left; cursor: pointer; color: inherit; min-width: 0; }

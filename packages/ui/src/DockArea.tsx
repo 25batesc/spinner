@@ -15,16 +15,15 @@ import { createPortal } from "react-dom";
 
 import { DOCK_LAYOUT_EVENT, type DragSession } from "./dock-drag.ts";
 import { DockTabs } from "./DockTabs.tsx";
+import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
 import {
     HANDLE_PX,
     PANEL_LABELS,
-    adjacentGroup,
-    dropTarget,
-    fit,
     groupNode,
-    hitToTarget,
     nudgeSizes,
     sizesAt,
+    PANELS,
+    visibleTree,
     walk,
     type DockTree,
     type DropHit,
@@ -37,11 +36,7 @@ import {
 
 import "./dock.css";
 
-const PANEL_IDS: readonly PanelId[] = [
-    "agents", "library", "services", "prs", "previews",
-];
-
-const ShownContext = createContext<ReadonlySet<PanelId>>(new Set(PANEL_IDS));
+const ShownContext = createContext<ReadonlySet<PanelId>>(new Set(PANELS));
 
 export function usePanelShown(panel: PanelId): boolean {
     return useContext(ShownContext).has(panel);
@@ -53,6 +48,7 @@ export interface DockAreaProps {
     focused: string | null;
     /** A page covers the work area: hosts stay mounted and hidden. */
     covered?: boolean | undefined;
+    sideHidden?: boolean | undefined;
     marks?: Partial<Record<PanelId, boolean>> | undefined;
     notice?: ReactNode;
     panels: Record<PanelId, ReactNode>;
@@ -60,8 +56,12 @@ export interface DockAreaProps {
     onMove: (panel: PanelId, target: MoveTarget) => string | undefined;
     onResize: (path: number[], sizes: number[]) => void;
     onToggleMax: (groupId: string) => void;
+    onClose: (panel: PanelId) => void;
     onFocus: (groupId: string) => void;
     onPopOut?: (() => void) | undefined;
+    onReset?: (() => void) | undefined;
+    onPanels?: (() => void) | undefined;
+    onShown?: ((shown: ReadonlySet<PanelId>) => void) | undefined;
 }
 
 interface MenuState {
@@ -81,6 +81,10 @@ function makeHost(id: PanelId): HTMLDivElement {
 
 function useHosts(): Hosts {
     const [hosts] = useState<Hosts>(() => ({
+        sessions: makeHost("sessions"),
+        tickets: makeHost("tickets"),
+        projects: makeHost("projects"),
+        settings: makeHost("settings"),
         agents: makeHost("agents"),
         library: makeHost("library"),
         services: makeHost("services"),
@@ -115,7 +119,7 @@ function Park(props: { hosts: Hosts; placed: ReadonlySet<string> }) {
         if (parent === null) {
             return;
         }
-        for (const id of PANEL_IDS) {
+        for (const id of PANELS) {
             if (!props.placed.has(id)) {
                 const host = props.hosts[id];
                 if (host.parentElement !== parent) {
@@ -147,12 +151,13 @@ export function DockArea(props: DockAreaProps) {
     const [menu, setMenu] = useState<MenuState | null>(null);
     const [note, setNote] = useState<string | null>(null);
     const dragRef = useRef<DragSession | null>(null);
-    const frames = fit(tree, box.width, box.height);
+    const drawn = visibleTree(tree, props.sideHidden === true);
+    const frames = fit(drawn, box.width, box.height);
     // A move can shift a panel without resizing its box (two groups of a column swapped, a
     // panel moved between two groups of one size), and a ResizeObserver does not see that. The
     // desktop's native preview is placed from its box's rectangle, so every change of the
-    // tree or of the frames is announced and the preview measures again.
-    const framesKey = JSON.stringify([tree, frames]);
+    // tree, the frames or the hidden side column is announced and the preview measures again.
+    const framesKey = JSON.stringify([tree, props.sideHidden === true, frames]);
     useEffect(() => {
         window.dispatchEvent(new Event(DOCK_LAYOUT_EVENT));
     }, [framesKey, maximized]);
@@ -229,6 +234,10 @@ export function DockArea(props: DockAreaProps) {
     };
 
     const shown = covered ? new Set<PanelId>() : shownPanels(tree, maximized, frames);
+    const shownKey = [...shown].sort().join(",");
+    useEffect(() => {
+        props.onShown?.(shown);
+    }, [shownKey]);
     const placed = new Set<string>();
     const groups = maximized !== null && maxGroup !== undefined
         ? [maxGroup]
@@ -277,6 +286,7 @@ export function DockArea(props: DockAreaProps) {
                                         onFocus(group.id);
                                         onActivate(panel);
                                     }}
+                                    onClose={props.onClose}
                                     onDrag={onDrag}
                                     onMenu={(panel, x, y) => setMenu({ panel, x, y })}
                                     onToggleMax={() => onToggleMax(group.id)}
@@ -307,8 +317,15 @@ export function DockArea(props: DockAreaProps) {
                         onResize={(sizes) => onResize(divider.path, sizes)}
                     />
                 ))}
+                {groups.length === 0 && (
+                    <div className="dock-empty">
+                        <p>No panels are open.</p>
+                        <button type="button" onClick={props.onReset}>Default layout</button>
+                        <button type="button" onClick={props.onPanels}>Open panels…</button>
+                    </div>
+                )}
                 <Park hosts={hosts} placed={placed} />
-                {PANEL_IDS.map((id) => createPortal(panels[id], hosts[id]))}
+                {PANELS.map((id) => createPortal(panels[id], hosts[id]))}
                 {drag?.active && (
                     <DragLayer area={areaRef} frames={frames} drag={drag} />
                 )}
@@ -327,6 +344,10 @@ export function DockArea(props: DockAreaProps) {
                             if (id !== undefined) {
                                 onToggleMax(id);
                             }
+                            setMenu(null);
+                        }}
+                        onClosePanel={() => {
+                            props.onClose(menu.panel);
                             setMenu(null);
                         }}
                         onPopOut={menu.panel === "previews" ? props.onPopOut : undefined}
@@ -506,6 +527,7 @@ function TabMenu(props: {
     onClose: () => void;
     onMove: (target: MoveTarget) => void;
     onToggleMax: () => void;
+    onClosePanel: () => void;
     onPopOut?: (() => void) | undefined;
 }) {
     const ref = useRef<HTMLDivElement>(null);
@@ -556,6 +578,9 @@ function TabMenu(props: {
             ))}
             <button type="button" role="menuitem" onClick={props.onToggleMax}>
                 {props.maximized === groupId ? "Restore" : "Maximize"}
+            </button>
+            <button type="button" role="menuitem" onClick={props.onClosePanel}>
+                Close
             </button>
             {props.onPopOut !== undefined && (
                 <button type="button" role="menuitem" onClick={() => {
@@ -618,13 +643,7 @@ function tabsOf(root: HTMLElement, groupId: string, origin: DOMRect) {
 }
 
 function panelId(value: string | undefined): PanelId | undefined {
-    if (
-        value === "agents" || value === "library" || value === "services"
-        || value === "prs" || value === "previews"
-    ) {
-        return value;
-    }
-    return undefined;
+    return PANELS.find((panel) => panel === value);
 }
 
 function groupIdOf(target: EventTarget | null): string | null {

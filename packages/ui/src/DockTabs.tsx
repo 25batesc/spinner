@@ -14,6 +14,7 @@ export interface DockTabsProps {
     /** A quiet dot, for a panel that has something waiting while it is not the active tab. */
     marks?: Partial<Record<PanelId, boolean>> | undefined;
     onActivate: (panel: PanelId) => void;
+    onClose: (panel: PanelId) => void;
     onDrag: (session: DragSession | null) => void;
     onMenu: (panel: PanelId, x: number, y: number) => void;
     onToggleMax: () => void;
@@ -21,7 +22,7 @@ export interface DockTabsProps {
 }
 
 export function DockTabs(props: DockTabsProps) {
-    const { group, onActivate, onDrag, onMenu } = props;
+    const { group, onActivate, onClose, onDrag, onMenu } = props;
     const drag = useRef<DragSession | null>(null);
     const onKey = (event: KeyboardEvent<HTMLButtonElement>, panel: PanelId) => {
         if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -101,6 +102,12 @@ export function DockTabs(props: DockTabsProps) {
                             onPointerMove={onPointerMove}
                             onPointerUp={onPointerUp}
                             onDoubleClick={props.onToggleMax}
+                            onAuxClick={(event) => {
+                                if (event.button === 1) {
+                                    event.preventDefault();
+                                    onClose(panel);
+                                }
+                            }}
                             onContextMenu={(event) => {
                                 event.preventDefault();
                                 onMenu(panel, event.clientX, event.clientY);
@@ -113,6 +120,18 @@ export function DockTabs(props: DockTabsProps) {
                                     aria-label="Waiting"
                                 />
                             )}
+                            <span
+                                className="dock-tab-close"
+                                role="button"
+                                aria-label={`Close ${PANEL_LABELS[panel]}`}
+                                onPointerDown={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                    event.stopPropagation();
+                                    onClose(panel);
+                                }}
+                            >
+                                ×
+                            </span>
                         </button>
                     );
                 })}

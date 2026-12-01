@@ -250,14 +250,25 @@ Where agent tools run: on the host, in the worktree, in v1. v2 adds an optional 
 ### Web UI (packages/ui)
 
 React + Vite, served by the daemon at `http://localhost:7777`. The work area is a dock
-tree (`packages/ui/src/dock.ts`): splits of rows or columns, and tab groups. The five
-panels (`agents`, `library`, `services`, `prs`, `previews`) each exist once. A move
-re-attaches the panel's host element; the panel is not rendered again, so a draft and
-a scroll position survive. The current tree is in `localStorage` (`spinner.dock.v1`).
-An old three-pane record is read once and becomes the default tree with those
-proportions. Named layouts live in `settings.yaml` under `layouts`. The sessions list
-stays the side panel, not a dock panel. A page (Projects, Settings, a new session, an
-archive) covers the work area; the tree stays mounted underneath.
+tree (`packages/ui/src/dock.ts`): splits of rows or columns, and tab groups. Nine panels
+each exist at most once: `sessions`, `tickets`, `projects`, `settings`, `agents`,
+`library`, `services`, `prs`, `previews`. The tree holds the open ones only. A closed
+panel is opened from the launcher rail or the Layout menu's Panels list, in the group
+where it last was, or in a default place (sessions and tickets in the side column, the
+others as a tab of the largest group). A move re-attaches the panel's host; the panel
+is not rendered again, so a draft and a scroll position survive a move, a close and a
+layout change. The rail at the left (40 px) launches sessions, tickets (only while
+Linear is on), projects and settings. A click opens a closed panel, shows one that is
+hidden, or closes the one that is showing. The Sessions icon hides the whole side
+column (the first or last child of the root row when it holds sessions) without
+changing the tree; `Cmd+B` does the same. The new-session composer, the creating view
+and an archived session replace the agents panel's content. They are not panels and
+not covers. The current dock state (version 2: tree, maximized, sideHidden, lastPlaces)
+is in `localStorage` (`spinner.dock.v1`). A revision-1 five-panel tree gains a sessions
+column at the left, 300 px of a 1,710 px window, with tickets, projects and settings
+closed. An older three-pane record is read once and then upgraded the same way. Named
+layouts in `settings.yaml` store that dock state in `tree`; an old `{ root }` entry
+still loads.
 
 Three panes from the sketch:
 

@@ -105,6 +105,13 @@
     font: inherit; font-size: var(--text-dense); color: var(--text);
 }
 .set-more { margin: var(--space-3) 0 0; color: var(--text-2); }
+.set-page { container-type: inline-size; }
+.set-narrow { display: none; margin: 0 0 var(--space-2); }
+@container (max-width: 559px) {
+    .set-page { grid-template-columns: 1fr; }
+    .set-nav { display: none; }
+    .set-narrow { display: block; }
+}
 @media (max-width: 720px) {
     .set-page { grid-template-columns: 1fr; }
     .set-nav { border-right: 0; border-bottom: 1px solid var(--line); }
