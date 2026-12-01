@@ -97,7 +97,12 @@ function Slot(props: { host: HTMLDivElement; hidden: boolean }) {
         if (parent === null) {
             return;
         }
-        parent.appendChild(props.host);
+        // Attach only when the host is somewhere else. An `appendChild` of a node that is
+        // already here still takes it out and puts it back: a press that started inside it
+        // then never becomes a click, its scrollers jump to the top and an iframe reloads.
+        if (props.host.parentElement !== parent) {
+            parent.appendChild(props.host);
+        }
         props.host.hidden = props.hidden;
     });
     return <div ref={ref} className="dock-slot" hidden={props.hidden} />;
@@ -113,7 +118,9 @@ function Park(props: { hosts: Hosts; placed: ReadonlySet<string> }) {
         for (const id of PANEL_IDS) {
             if (!props.placed.has(id)) {
                 const host = props.hosts[id];
-                parent.appendChild(host);
+                if (host.parentElement !== parent) {
+                    parent.appendChild(host);
+                }
                 host.hidden = true;
             }
         }

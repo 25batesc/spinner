@@ -32,6 +32,7 @@ import {
     boxRows,
     chatBlocks,
     dragsFiles,
+    foldClickCloses,
     imagesLabel,
     noticeOf,
     SPINNER_SENDER,
@@ -126,6 +127,21 @@ function ToolMark({ state }: { state: ToolEntry["state"] }) {
     return <span className="ui-dot ui-dot-ok chat-tool-mark" aria-label={state} />;
 }
 
+/**
+ * The click handler of an open fold's body: it folds the block again, unless the click is a
+ * control's own or ends a text selection (`foldClickCloses`). The fold that is hit takes the
+ * click, so a tool call inside a turn's work folds alone.
+ */
+function foldOnClick(close: () => void): (event: MouseEvent<HTMLElement>) => void {
+    return (event) => {
+        const target = event.target instanceof Element ? event.target : null;
+        if (foldClickCloses(target, window.getSelection()?.toString() ?? "")) {
+            event.stopPropagation();
+            close();
+        }
+    };
+}
+
 /** One tool call: a state mark, the name, what it acts on; a click opens it (5.2). */
 function ToolRow({ entry }: { entry: ToolEntry }) {
     const [open, setOpen] = useState(false);
@@ -146,7 +162,7 @@ function ToolRow({ entry }: { entry: ToolEntry }) {
                 {entry.state === "interrupted" && <span className="muted">interrupted</span>}
             </button>
             {open && (
-                <div className="chat-tool-body">
+                <div className="chat-tool-body" onClick={foldOnClick(() => setOpen(false))}>
                     <pre className="chat-tool-args">{toolText(entry.args)}</pre>
                     {result !== "" && (
                         <pre className="chat-tool-result">
@@ -202,7 +218,7 @@ function WorkGroup({ block }: { block: WorkBlock }) {
                 <span className="chat-work-label">{workLabel(block)}</span>
             </button>
             {open && (
-                <ul className="chat-work-items">
+                <ul className="chat-work-items" onClick={foldOnClick(() => setOpen(false))}>
                     {block.items.map((item, index) => <WorkItemView key={index} item={item} />)}
                 </ul>
             )}
@@ -254,7 +270,11 @@ function SpinnerNotice({ text }: { text: string }) {
                 <NoticeMark from={from} />
                 <span className="chat-work-label">{line}</span>
             </button>
-            {open && <div className="chat-notice-text">{text.trim()}</div>}
+            {open && (
+                <div className="chat-notice-text" onClick={foldOnClick(() => setOpen(false))}>
+                    {text.trim()}
+                </div>
+            )}
         </li>
     );
 }
@@ -288,7 +308,7 @@ function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
                 </div>
             )}
             {open && (
-                <div className="chat-handled-body">
+                <div className="chat-handled-body" onClick={foldOnClick(() => setOpen(false))}>
                     <div className="chat-notice-text">{block.text}</div>
                     <ol className="chat-list">
                         {block.blocks.map((inner) => (

@@ -7,6 +7,7 @@ import type { PiEvent, PiMessage } from "@spinner/protocol";
 import {
     boxRows,
     dragsFiles,
+    foldClickCloses,
     BRIEF_CHARS_MAX,
     chatBlocks,
     durationText,
@@ -526,4 +527,15 @@ describe("restingLine", () => {
                 "Spinner stopped unexpectedly (exit a signal). Send a message to start it again.",
             );
     });
+});
+
+it("folds an open block on a click on its body, but not on a control or a selection", () => {
+    const on = (owner: boolean) => ({ closest: () => (owner ? {} : null) });
+    expect(foldClickCloses(on(false), "")).toBe(true);
+    expect(foldClickCloses(null, "")).toBe(true);
+    // A link, a tool row's head or `show all` takes the click for itself.
+    expect(foldClickCloses(on(true), "")).toBe(false);
+    // The click that ends a drag over text is a copy, not a fold.
+    expect(foldClickCloses(on(false), "the refund route")).toBe(false);
+    expect(foldClickCloses(on(false), "  \n")).toBe(true);
 });

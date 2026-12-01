@@ -739,3 +739,26 @@ export function lineOf(full: string, warn: boolean, needsYou: boolean): Activity
     return { text: cutLine(full), full, warn, needsYou };
 }
 
+/** What a click inside an open fold landed on; the part of a DOM element the rule reads. */
+export interface FoldClickTarget {
+    closest(selector: string): unknown;
+}
+
+/** Things inside a fold that take a click for themselves. */
+const FOLD_CLICK_OWNERS = "a, button, input, textarea, select, summary, label, [role='button']";
+
+/**
+ * True when a click inside an open fold (a turn's work, a notice, a tool call) folds it
+ * again. The operator's word of 2026-12-01: the whole expanded block should close on a click,
+ * not only its one-line head. A click on a link or a control is that control's click, and a
+ * click that ends a text selection is a copy in progress: neither folds.
+ */
+export function foldClickCloses(target: FoldClickTarget | null, selected: string): boolean {
+    if (selected.trim() !== "") {
+        return false;
+    }
+    if (target === null) {
+        return true;
+    }
+    return target.closest(FOLD_CLICK_OWNERS) === null;
+}
