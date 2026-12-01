@@ -347,3 +347,58 @@ describe("session files", () => {
         expect(session_file_listed("")).toBe(false);
     });
 });
+
+// A planning session from before 2026-11-23 keeps its documents in `<home>/plans/<session>`,
+// outside the session directory, and its lead still writes there. The Files view shows that
+// directory as the folder `plans`. Method: real files in a temp home, through the routes.
+describe("the plans library of an older session", () => {
+    function plan(name: string, text: string): string {
+        const dir = join(home.root, "plans", summary.dir);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, name), text);
+        return join(dir, name);
+    }
+
+    it("lists, reads and saves a document there, under `plans/`", async () => {
+        const absolute = plan("ticket-review.md", "# Review\n");
+        const body = (await (await fetch(url(""))).json()) as SessionFilesResponse;
+        const paths = body.entries.map((entry) => entry.path);
+        expect(paths).toEqual(expect.arrayContaining(["plans", "plans/ticket-review.md"]));
+        expect(paths).toEqual([...paths].sort());
+        const before = await read("plans/ticket-review.md");
+        expect(before.text).toBe("# Review\n");
+        const saved = await send("PUT", "/text", {
+            path: "plans/ticket-review.md", text: "# Review\n\nDone.\n", mtime: before.mtime,
+        });
+        expect(saved.status).toBe(200);
+        expect(readFileSync(absolute, "utf8")).toBe("# Review\n\nDone.\n");
+        // The file was never copied into the session directory.
+        expect(existsSync(join(summary.path, "plans"))).toBe(false);
+    });
+
+    it("serves nothing outside that directory and refuses a move or a trash of it", async () => {
+        plan("ticket-review.md", "# Review\n");
+        symlinkSync(join(outside, "secret.md"), join(home.root, "plans", summary.dir, "link.md"));
+        const linked = await fetch(url(`/text?path=${encodeURIComponent("plans/link.md")}`));
+        expect(linked.status).toBe(400);
+        const climbed = await fetch(url(`/text?path=${encodeURIComponent("plans/../env")}`));
+        expect(climbed.status).toBe(400);
+        const moved = await send("POST", "/move", { from: ["plans/ticket-review.md"], to: "" });
+        expect(moved.status).toBe(409);
+        const trashed = await send("POST", "/trash", { paths: ["plans/ticket-review.md"] });
+        expect(trashed.status).toBe(409);
+        expect(existsSync(join(home.root, "plans", summary.dir, "ticket-review.md"))).toBe(true);
+    });
+
+    it("shows no such folder without that directory; the session's own folder wins", async () => {
+        const none = (await (await fetch(url(""))).json()) as SessionFilesResponse;
+        expect(none.entries.some((entry) => entry.path === "plans")).toBe(false);
+        plan("library.md", "library\n");
+        put("plans/own.md", "own\n");
+        const body = (await (await fetch(url(""))).json()) as SessionFilesResponse;
+        const paths = body.entries.map((entry) => entry.path);
+        expect(paths).toContain("plans/own.md");
+        expect(paths).not.toContain("plans/library.md");
+    });
+});
+

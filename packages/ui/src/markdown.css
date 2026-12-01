@@ -44,6 +44,27 @@
 }
 .md a.file-link:hover { text-decoration-style: solid; }
 .md a.file-link code { color: var(--accent); }
+/* A session file named by its path: a card with the file's name, not the path. It sits in
+   the line of text, so it is one row high; the path is its tooltip. */
+.md a.file-card {
+    display: inline-flex; align-items: center; gap: var(--space-1); max-width: 100%;
+    padding: 1px var(--space-2) 1px var(--space-1); vertical-align: bottom;
+    border: 1px solid var(--line); border-radius: var(--radius-control);
+    background: var(--bg-raised); color: var(--text); text-decoration: none;
+    font-size: var(--text-dense); line-height: 1.5; cursor: pointer;
+}
+.md a.file-card:hover, .md a.file-card:focus-visible {
+    background: var(--bg-well); text-decoration: none;
+}
+.file-card-icon {
+    flex: none; width: 14px; height: 14px; fill: none; stroke: var(--text-2);
+    stroke-width: 1.2; stroke-linejoin: round;
+}
+.file-card-name {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-weight: 600;
+}
+.file-card-folder { flex: none; color: var(--text-2); white-space: nowrap; }
 .md code {
     padding: 0.1em 0.35em; border: 1px solid var(--line-soft);
     border-radius: var(--radius-control); background: var(--bg-well);

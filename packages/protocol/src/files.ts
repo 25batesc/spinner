@@ -61,6 +61,13 @@ export interface SessionFileDownloadResponse {
 
 /** The walk lists at most this many entries; past it `truncated` is true. */
 export const SESSION_FILES_MAX = 3000;
+/**
+ * The top-level folder under which the Files view shows a session's documents of the plans
+ * library (`<home>/plans/<session>/`, removed on 2026-11-23). The lead of an older planning
+ * session still writes its documents there, outside the session directory. The folder is
+ * shown only when that directory exists and the session has no folder of this name itself.
+ */
+export const SESSION_FILES_PLANS_ROOT = "plans";
 /** The walk goes at most this many directories deep. */
 export const SESSION_FILES_DEPTH_MAX = 8;
 /** A text file past this size is not read into the page; reveal or download it. */

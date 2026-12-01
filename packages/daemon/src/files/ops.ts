@@ -34,7 +34,7 @@ import {
 } from "@spinner/protocol";
 import { list_comments, rewrite_doc_paths, session_comments } from "../agents/comments.js";
 import { write_session_field } from "../store/session-store.js";
-import { FileRefusal, resolve_session_file } from "./session-files.js";
+import { FileRefusal, in_plans_library, resolve_session_file } from "./session-files.js";
 
 /** How many stamp suffixes a trash tries before it gives up. */
 const TRASH_STAMP_MAX = 20;
@@ -58,6 +58,21 @@ function refuse_name(name: string): void {
     }
 }
 
+/**
+ * The plans library is outside the session directory: its files open, save and download,
+ * but a move, a rename, a trash or a new file there would act on a path the session does
+ * not have.
+ */
+function refuse_plans_library(root: string, path: string): void {
+    if (in_plans_library(root, path)) {
+        throw new FileRefusal(
+            `${path} is in the plans library; it opens and saves here, and it is moved or ` +
+            "deleted in the file manager (reveal)",
+            409,
+        );
+    }
+}
+
 function kept(path: string, verb: string): FileRefusal {
     return new FileRefusal(`Spinner keeps ${path}; it cannot be ${verb}`, 409);
 }
@@ -67,6 +82,7 @@ function locate(root: string, path: string): { absolute: string; dir: boolean } 
     if (path === "") {
         throw new FileRefusal("the session directory cannot be moved", 400);
     }
+    refuse_plans_library(root, path);
     resolve_session_file(root, path);
     const absolute = join(root, path);
     let cursor = "";

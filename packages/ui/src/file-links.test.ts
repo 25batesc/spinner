@@ -79,13 +79,37 @@ describe("the chat's renderer", () => {
     const html = (text: string): string => renderChatMarkdownUnsafe(text, SESSION);
     const link = (file: string): string => `data-session-file="${file}"`;
 
-    it("links a path in plain text, in backticks, and as a markdown link", () => {
-        expect(html("Read artifacts/specs/x.md first.")).toContain(
-            `<a href="#" class="file-link" ${link("artifacts/specs/x.md")}` +
-                ' title="Open in Files">artifacts/specs/x.md</a> first.',
+    it("shows a path in plain text or in backticks as a file card, not as the path", () => {
+        const card = (file: string, name: string, folder: string): string => (
+            `<a href="#" class="file-card" ${link(file)} title="${file} · open in the Library">` +
+            '<svg class="file-card-icon" viewBox="0 0 16 16" aria-hidden="true">' +
+            '<path d="M4 2.5h5l3 3v8h-8zM9 2.5v3h3"></path></svg>' +
+            `<span class="file-card-name">${name}</span>` +
+            (folder === "" ? "" : `<span class="file-card-folder">${folder}</span>`) +
+            "</a>"
         );
-        const coded = html("Read `artifacts/specs/x.md`.");
-        expect(coded).toContain(`${link("artifacts/specs/x.md")} title="Open in Files"><code>`);
+        const spec = card("artifacts/specs/x.md", "x.md", "artifacts/specs");
+        expect(html("Read artifacts/specs/x.md first.")).toContain(`Read ${spec} first.`);
+        expect(html("Read `artifacts/specs/x.md`.")).toContain(`Read ${spec}.`);
+        expect(html("Read `artifacts/specs/x.md`.")).not.toContain("<code>");
+        expect(html("See MISSION.md.")).toContain(card("MISSION.md", "MISSION.md", ""));
+        // A name with markup in it is text on the card.
+        expect(html("Read `artifacts/a<b>.md`.")).not.toContain("<b>");
+    });
+
+    it("opens a document of the plans library, named by its absolute path", () => {
+        // What the lead of an older planning session wrote on 2026-12-01.
+        const path = "/Users/op/.spinner/plans/s039-evals/feasbot-migration-ticket-review.md";
+        const out = html(`The hand-off document is drafted: \`${path}\`.`);
+        expect(out).toContain(link("plans/feasbot-migration-ticket-review.md"));
+        expect(out).toContain('<span class="file-card-name">feasbot-migration-ticket-review.md');
+        expect(out).toContain('<span class="file-card-folder">plans</span>');
+        expect(out).not.toContain(">/Users/op/.spinner");
+        // Another session's plans are not this session's files.
+        expect(html("`/Users/op/.spinner/plans/s040-b/plan.md`")).not.toContain("file-card");
+    });
+
+    it("keeps the author's words on a markdown link to a session file", () => {
         const named = html("Read [the spec](artifacts/specs/x.md).");
         expect(named).toContain(`${link("artifacts/specs/x.md")}`);
         expect(named).toContain(">the spec</a>");

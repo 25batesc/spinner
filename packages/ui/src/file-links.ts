@@ -4,7 +4,7 @@
 // session directory by its absolute form, or when it is relative and starts where the lead's
 // brief tells an agent to write documents. A repo path (`packages/ui/src/App.tsx`) is not a
 // session file and stays text.
-import { session_file_listed } from "@spinner/protocol";
+import { SESSION_FILES_PLANS_ROOT, session_file_listed } from "@spinner/protocol";
 
 /**
  * The first segment of a relative path that names a session file. The lead's brief puts a
@@ -42,9 +42,12 @@ export function sessionFileOf(token: string, sessionPath: string): string | null
         return null;
     }
     const root = sessionPath.replace(/\/+$/, "");
+    const plans = plansLibraryOf(root);
     let relative: string;
     if (root !== "" && path.startsWith(`${root}/`)) {
         relative = path.slice(root.length + 1);
+    } else if (plans !== null && path.startsWith(`${plans}/`)) {
+        relative = `${SESSION_FILES_PLANS_ROOT}/${path.slice(plans.length + 1)}`;
     } else if (path.startsWith("/") || path.startsWith("~")) {
         return null;
     } else {
@@ -66,6 +69,24 @@ export function sessionFileOf(token: string, sessionPath: string): string | null
         return null;
     }
     return session_file_listed(relative) ? relative : null;
+}
+
+/**
+ * `<home>/plans/<session>` for the session directory `<home>/sessions/<session>`: where the
+ * lead of an older planning session writes its documents. The Files view shows that
+ * directory as the folder `plans` (`SESSION_FILES_PLANS_ROOT`). Null for another shape.
+ */
+function plansLibraryOf(sessionRoot: string): string | null {
+    const match = /^(.*)\/sessions\/([^/]+)$/.exec(sessionRoot);
+    return match === null ? null : `${match[1]}/plans/${match[2]}`;
+}
+
+/** What a file card says: the file's name, and the folder it is in (empty at the top). */
+export function fileCardParts(file: string): { name: string; folder: string } {
+    const slash = file.lastIndexOf("/");
+    return slash < 0
+        ? { name: file, folder: "" }
+        : { name: file.slice(slash + 1), folder: file.slice(0, slash) };
 }
 
 /** One piece of a text: plain, or a session file with the text that named it. */

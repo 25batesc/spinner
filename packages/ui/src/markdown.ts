@@ -19,7 +19,7 @@ import anchor from "markdown-it-anchor";
 import footnote from "markdown-it-footnote";
 import taskLists from "markdown-it-task-lists";
 
-import { filePieces, sessionFileOf } from "./file-links.ts";
+import { fileCardParts, filePieces, sessionFileOf } from "./file-links.ts";
 
 // A short list keeps the bundle small; an unknown language renders as plain escaped text.
 const LANGUAGES: Record<string, Parameters<typeof hljs.registerLanguage>[1]> = {
@@ -97,20 +97,37 @@ function decodedHref(href: string): string {
     }
 }
 
-/** The opening tag of a link to the session file `file`. */
-function fileLinkOpen(state: { Token: typeof Token }, file: string): Token {
+/** The document outline of the app's icon set (`PaneHead.tsx`, `file`), 16 by 16. */
+const FILE_ICON_PATH = "M4 2.5h5l3 3v8h-8zM9 2.5v3h3";
+
+/**
+ * A session file that a message names by its path, as a card: an icon, the file's name and
+ * its folder (the operator's ask of 2026-12-01: "display as a file card that I can click to
+ * open and view instead of a path"). The path itself is the card's tooltip. A click opens
+ * the file in the Library, as the link did.
+ */
+function fileCard(state: { Token: typeof Token }, file: string): Token[] {
     const open = new state.Token("link_open", "a", 1);
     open.attrSet("href", "#");
-    open.attrSet("class", "file-link");
+    open.attrSet("class", "file-card");
     open.attrSet(SESSION_FILE_ATTR, file);
-    open.attrSet("title", "Open in Files");
-    return open;
+    open.attrSet("title", `${file} · open in the Library`);
+    const { name, folder } = fileCardParts(file);
+    const escape = chat.utils.escapeHtml;
+    const body = new state.Token("html_inline", "", 0);
+    body.content =
+        '<svg class="file-card-icon" viewBox="0 0 16 16" aria-hidden="true">' +
+        `<path d="${FILE_ICON_PATH}"></path></svg>` +
+        `<span class="file-card-name">${escape(name)}</span>` +
+        (folder === "" ? "" : `<span class="file-card-folder">${escape(folder)}</span>`);
+    return [open, body, new state.Token("link_close", "a", -1)];
 }
 
 /**
- * The children of one inline token with every session file as a link (`file-links.ts`): a
- * path in plain text, a path in backticks, and a markdown link whose target is one. Text
- * inside a link that goes elsewhere stays as it is.
+ * The children of one inline token with every session file made openable (`file-links.ts`):
+ * a path in plain text or in backticks becomes a file card, and a markdown link whose target
+ * is a session file keeps the words its author gave it. Text inside a link that goes
+ * elsewhere stays as it is.
  */
 function linkSessionFiles(
     state: { Token: typeof Token },
@@ -141,7 +158,7 @@ function linkSessionFiles(
             if (file === null) {
                 out.push(child);
             } else {
-                out.push(fileLinkOpen(state, file), child, new state.Token("link_close", "a", -1));
+                out.push(...fileCard(state, file));
             }
         } else if (child.type === "text") {
             for (const piece of filePieces(child.content, sessionPath)) {
@@ -150,8 +167,7 @@ function linkSessionFiles(
                 if (piece.file === null) {
                     out.push(text);
                 } else {
-                    const close = new state.Token("link_close", "a", -1);
-                    out.push(fileLinkOpen(state, piece.file), text, close);
+                    out.push(...fileCard(state, piece.file));
                 }
             }
         } else {

@@ -17,12 +17,13 @@ import {
     writeFileSync,
     type Dirent,
 } from "node:fs";
-import { basename, extname, isAbsolute, join, sep } from "node:path";
+import { basename, dirname, extname, isAbsolute, join, sep } from "node:path";
 import {
     SESSION_FILE_PATH_CHARS_MAX,
     SESSION_FILE_TEXT_BYTES_MAX,
     SESSION_FILES_DEPTH_MAX,
     SESSION_FILES_MAX,
+    SESSION_FILES_PLANS_ROOT,
     SESSION_FILES_READ_ONLY,
     session_file_listed,
     type SessionFileEntry,
@@ -52,36 +53,79 @@ const BINARY_PROBE_BYTES = 8192;
  */
 export function list_session_files(root: string): SessionFilesResponse {
     const entries: SessionFileEntry[] = [];
+    let truncated = walk_listed(entries, root, "");
+    const plans = plans_library_dir(root);
+    if (plans !== null && !truncated && entries.length < SESSION_FILES_MAX) {
+        entries.push({
+            path: SESSION_FILES_PLANS_ROOT,
+            kind: "dir",
+            bytes: 0,
+            mtime: statSync(plans).mtime.toISOString(),
+        });
+        truncated = walk_listed(entries, plans, SESSION_FILES_PLANS_ROOT);
+    }
+    assert.ok(entries.length <= SESSION_FILES_MAX, "the walk passed its bound");
+    entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    return { root, entries, truncated };
+}
+
+/**
+ * Adds the listed entries under `base` to `entries`, each path under `prefix`. True when the
+ * walk stopped at `SESSION_FILES_MAX`.
+ */
+function walk_listed(entries: SessionFileEntry[], base: string, prefix: string): boolean {
     const queue: string[] = [""];
-    let truncated = false;
+    const above = prefix === "" ? 0 : prefix.split("/").length;
     for (let index = 0; index < queue.length; index += 1) {
         const dir = queue[index] as string;
-        const depth = dir === "" ? 0 : dir.split("/").length;
-        for (const child of children(root, dir)) {
-            const path = dir === "" ? child.name : `${dir}/${child.name}`;
+        const depth = above + (dir === "" ? 0 : dir.split("/").length);
+        for (const child of children(base, dir)) {
+            const inside = dir === "" ? child.name : `${dir}/${child.name}`;
+            const path = prefix === "" ? inside : `${prefix}/${inside}`;
             if (!session_file_listed(path)) {
                 continue;
             }
             if (entries.length >= SESSION_FILES_MAX) {
-                truncated = true;
-                break;
+                return true;
             }
-            const entry = entry_of(root, path, child);
+            const entry = entry_of(base, inside, path, child);
             if (entry === null) {
                 continue;
             }
             entries.push(entry);
             if (entry.kind === "dir" && depth + 1 < SESSION_FILES_DEPTH_MAX) {
-                queue.push(path);
+                queue.push(inside);
             }
         }
-        if (truncated) {
-            break;
-        }
     }
-    assert.ok(entries.length <= SESSION_FILES_MAX, "the walk passed its bound");
-    entries.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    return { root, entries, truncated };
+    return false;
+}
+
+/**
+ * The session's directory in the plans library, `<home>/plans/<session>`, when it is a real
+ * directory (not a link) and the session has no `plans` folder of its own, which would win.
+ * Null for a directory that is not `<home>/sessions/<session>` (an archived session).
+ */
+export function plans_library_dir(root: string): string | null {
+    const sessions = dirname(root);
+    if (basename(sessions) !== "sessions") {
+        return null;
+    }
+    const plans = join(dirname(sessions), "plans", basename(root));
+    try {
+        if (!lstatSync(plans).isDirectory()) {
+            return null;
+        }
+    } catch {
+        return null;
+    }
+    return existsSync(join(root, SESSION_FILES_PLANS_ROOT)) ? null : plans;
+}
+
+/** True when `path` names the plans-library folder of this session, or something in it. */
+export function in_plans_library(root: string, path: string): boolean {
+    const top = path.split("/")[0];
+    return top === SESSION_FILES_PLANS_ROOT && plans_library_dir(root) !== null;
 }
 
 /** The entries of one directory; none when it left between the listing and the read. */
@@ -94,13 +138,15 @@ function children(root: string, dir: string): Dirent[] {
 }
 
 /** A file's or a directory's entry; null for a link, a socket, or a file that just left. */
-function entry_of(root: string, path: string, child: Dirent): SessionFileEntry | null {
+function entry_of(
+    base: string, inside: string, path: string, child: Dirent,
+): SessionFileEntry | null {
     const is_dir = child.isDirectory();
     if (!is_dir && !child.isFile()) {
         return null;
     }
     try {
-        const stat = statSync(join(root, path));
+        const stat = statSync(join(base, inside));
         return {
             path,
             kind: is_dir ? "dir" : "file",
@@ -170,16 +216,22 @@ export function resolve_session_file(root: string, path: string): string {
     if (path.split("/").includes("..") || !session_file_listed(path)) {
         throw new FileRefusal(`${path} is not a file of the session`, 400);
     }
+    // A path under `plans/` is looked for in the session's directory of the plans library,
+    // with the same rule: nothing outside that directory is served.
+    const mounted = in_plans_library(root, path);
+    const base = mounted ? (plans_library_dir(root) ?? root) : root;
+    const inside = mounted ? path.split("/").slice(1).join("/") : path;
     let real: string;
     let real_root: string;
     try {
-        real_root = realpathSync(root);
-        real = realpathSync(join(root, path));
+        real_root = realpathSync(base);
+        real = realpathSync(join(base, inside));
     } catch {
         throw new FileRefusal(`no file ${path}`, 404);
     }
     // A link inside the session that points outside it must not be served.
-    if (!real.startsWith(`${real_root}${sep}`)) {
+    const is_base = mounted && inside === "" && real === real_root;
+    if (!is_base && !real.startsWith(`${real_root}${sep}`)) {
         throw new FileRefusal(`${path} is not a file of the session`, 400);
     }
     return real;
