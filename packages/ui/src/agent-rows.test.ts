@@ -122,7 +122,7 @@ describe("agentRows", () => {
     });
 
     it("gives each agent an avatar: its initials and a colour of its own", () => {
-        expect(avatarOf("lead", "lead")).toEqual({ initials: "R", hue: LEAD_HUE });
+        expect(avatarOf("lead", "lead")).toEqual({ initials: "S", hue: LEAD_HUE });
         expect(avatarOf("bot2", "worker").initials).toBe("b2");
         expect(avatarOf("bot", "worker").initials).toBe("b");
         expect(avatarOf("zoom_out", "goldfish").initials).toBe("ZO");
