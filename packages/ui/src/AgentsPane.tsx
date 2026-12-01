@@ -59,12 +59,12 @@ function agentBase(dir: string, agent: string): string {
     return `/sessions/${dir}/agents/${agent}`;
 }
 
-/** A row action on its existing route: `abort` ends the turn; a resume adds the agent again. */
+/** A row action on its existing route: a resume adds the agent again. */
 function postAction(dir: string, name: string, action: RowAction): Promise<void> {
     if (action === "resume") {
         return postAgent(`/sessions/${dir}/agents`, { name });
     }
-    return postAgent(`${agentBase(dir, name)}/${action === "interrupt" ? "abort" : action}`, {});
+    return postAgent(`${agentBase(dir, name)}/${action}`, {});
 }
 
 const AGENT_TABS = ["chat", "context"] as const;

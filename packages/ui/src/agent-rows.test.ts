@@ -164,9 +164,9 @@ describe("agentRows", () => {
         const actions = Object.fromEntries(all.map((row) => [row.name, row.actions]));
         expect(actions).toMatchObject({
             // lead under 40 %: no compact; engine at 52 % and ui at 81 %: compact.
-            lead: ["interrupt", "stop"],
-            engine: ["interrupt", "compact", "stop"],
-            ui: ["compact", "stop"],
+            lead: [],
+            engine: ["compact"],
+            ui: ["compact"],
             docs: ["resume"],
             api: ["resume"],
             ops: ["resume"],

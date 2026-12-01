@@ -68,53 +68,36 @@ export function Avatar(props: {
 }
 
 const ACTION_TITLES: Record<RowAction, string> = {
-    interrupt: "End the current turn; the agent stays up",
     compact: "Send pi's /compact: summarise the conversation to free the window",
-    stop: "Stop the agent's process; its transcript stays",
     resume: "Start the agent again on its transcript",
 };
 
-/**
- * The agent's buttons. Each one waits for the daemon's answer, so a double click sends once;
- * `stop` asks for a second click, and a click elsewhere takes the question back.
- */
+/** The agent's buttons. Each one waits for the daemon's answer, so a double click sends once. */
 function ProfileActions(props: {
     row: AgentRow;
     onAction: (name: string, action: RowAction) => Promise<void>;
 }) {
     const { row, onAction } = props;
     const [sending, setSending] = useState<RowAction | null>(null);
-    const [confirming, setConfirming] = useState(false);
     const send = (action: RowAction) => {
         setSending(action);
         void onAction(row.name, action).finally(() => setSending(null));
     };
     return (
         <span className="pf-actions">
-            {row.actions.map((action) => {
-                const asks = action === "stop" && confirming;
-                return (
-                    <button
-                        key={action}
-                        type="button"
-                        className={asks ? "ui-btn ui-btn-fill pf-action" : "ui-btn pf-action"}
-                        aria-label={asks ? `Confirm stop ${row.name}` : `${action} ${row.name}`}
-                        title={asks ? "Click again to stop the agent" : ACTION_TITLES[action]}
-                        disabled={sending !== null}
-                        onBlur={() => setConfirming(false)}
-                        onClick={() => {
-                            if (action === "stop" && !confirming) {
-                                setConfirming(true);
-                                return;
-                            }
-                            setConfirming(false);
-                            send(action);
-                        }}
-                    >
-                        {asks ? "stop?" : action}
-                    </button>
-                );
-            })}
+            {row.actions.map((action) => (
+                <button
+                    key={action}
+                    type="button"
+                    className="ui-btn pf-action"
+                    aria-label={`${action} ${row.name}`}
+                    title={ACTION_TITLES[action]}
+                    disabled={sending !== null}
+                    onClick={() => send(action)}
+                >
+                    {action}
+                </button>
+            ))}
         </span>
     );
 }

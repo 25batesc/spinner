@@ -20,8 +20,12 @@ import type { Entry, Transcript } from "./transcript.ts";
 
 export type RowState = "working" | "idle" | "stopped" | "done" | "failed" | "queued";
 export type RowRole = "lead" | "worker" | "goldfish";
-/** A row's buttons; each one posts to an existing agent route. */
-export type RowAction = "interrupt" | "compact" | "stop" | "resume";
+/**
+ * A row's buttons; each one posts to an existing agent route. There is no `interrupt` or
+ * `stop` here (the operator's word of 2026-12-01): the square in the chat's message box ends
+ * the turn, and that is the one place for it.
+ */
+export type RowAction = "compact" | "resume";
 export type RowGroupId = "session" | "goldfish";
 
 /** What a click on the row opens below the list: an agent's tabs or a subagent's chat. */
@@ -326,15 +330,9 @@ function hostedRow(
     const activity = doingOf(state, transcripts[name], rosterRow);
     const updated = rosterRow?.updated.trim() ?? "";
     const actions: RowAction[] = [];
-    if (hosted && state === "working") {
-        actions.push("interrupt");
-    }
     // `compact` shows from the figure's first band (40 %), as it did beside the chip.
     if (hosted && contextTone(context) !== null) {
         actions.push("compact");
-    }
-    if (hosted) {
-        actions.push("stop");
     }
     if (!hosted) {
         actions.push("resume");
