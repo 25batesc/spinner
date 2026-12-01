@@ -48,7 +48,7 @@ hairline). `.ui-tabs` / `.ui-tab` (2 px accent underline). A dock group uses tha
 underline; the active tab of another group has a `--text` label and a `--line`
 underline. A tab shows a small `×` on hover and while it is active; middle-click and
 the tab menu's Close do the same. The launcher rail is 40 px at the left: Sessions,
-Linear tickets, Projects, and Settings at the bottom. An icon is lit while its panel
+the panels of the plugins, Projects, and Settings at the bottom. An icon is lit while its panel
 is showing. The session name in the title bar is a button with a chevron; the menu
 lists sessions in the same order as the sessions panel, with a filter when there are
 more than eight, and `+ New session` at the bottom. Drop zones, while a tab is dragged, are translucent `--accent-select`

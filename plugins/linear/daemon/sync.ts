@@ -1,8 +1,9 @@
-// The Linear tickets of a session (`@spinner/protocol` `linear.ts`). `wanted_tickets` is the
-// pure half: from `session.yaml` alone, the ticket each pull request should have and the
-// parent of each unit with several. `sync_linear` is the other half: it compares the wanted
-// tickets with the ones `session.linear` records and sends Linear only the difference, so a
-// round in which nothing moved makes no call. The poller runs it after it read GitHub.
+// The Linear tickets of a session (`../protocol/linear.ts`). `wanted_tickets` is the pure
+// half: from the session alone, the ticket each pull request should have and the parent of
+// each unit with several. `sync_linear` is the other half: it compares the wanted tickets
+// with the ones the session's `linear` block records and sends Linear only the difference,
+// so a round in which nothing moved makes no call. The plugin runs it after the poller read
+// GitHub (`index.ts`). Sessions are read and written through a `TicketStore` (`store.ts`).
 //
 // A pull request's ticket is found before it is made: when Linear already links a ticket to
 // the pull request (its own GitHub link), the daemon adopts that ticket and never rewrites
@@ -10,6 +11,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { ChangePr, ChangeView, PullRequest, Session } from "@spinner/protocol";
 import {
     LINEAR_CLOSING_STAGES,
     LINEAR_LINKED_MAX,
@@ -20,8 +22,6 @@ import {
     linear_ids_in,
     linear_signature,
     parse_linear_ref,
-    type ChangePr,
-    type ChangeView,
     type LinearConfig,
     type LinearLinked,
     type LinearLinkedBy,
@@ -29,13 +29,9 @@ import {
     type LinearStage,
     type LinearTicket,
     type LinearWanted,
-    type PullRequest,
-    type Session,
     type SessionLinear,
-} from "@spinner/protocol";
-import type { SpinnerHome } from "../home.js";
-import { read_session, write_session } from "../store/session-store.js";
-import { changes_view } from "./changes.js";
+} from "../protocol/linear.js";
+import type { TicketSession, TicketStore } from "./store.js";
 
 /** A team as the sync needs it: the ids behind the names of `spinner.yaml`. */
 export interface LinearTeam {
@@ -132,7 +128,7 @@ interface UnitPr {
     pr: ChangePr & { url: string };
 }
 
-function is_open(pr: ChangePr): boolean {
+function is_open(pr: Pick<ChangePr, "state">): boolean {
     return pr.state === "open" || pr.state === "draft";
 }
 
@@ -172,11 +168,12 @@ function cut(title: string): string {
  * ticket; a unit with two or more of those wants a parent over them. A pull request that
  * ended before it had a ticket gets none after the fact.
  */
-export function wanted_tickets(session: Session): LinearWanted[] {
-    const stored: SessionLinear = session.linear ?? { prs: {}, parents: {} };
+export function wanted_tickets(read: TicketSession): LinearWanted[] {
+    const { session } = read;
+    const stored: SessionLinear = read.linear ?? { prs: {}, parents: {} };
     const groups = session.groups ?? [];
     const units = new Map<string, UnitPr[]>();
-    for (const change of changes_view(session)) {
+    for (const change of read.changes) {
         const group = groups.find((entry) => entry.id === change.group);
         const unit = group?.id ?? change.id;
         for (const pr of change.prs) {
@@ -252,9 +249,9 @@ function signature_of(
 }
 
 /** Pure: the wanted tickets that Linear does not have as wanted yet. */
-export function linear_work(session: Session, config: LinearConfig): LinearWanted[] {
-    const stored: SessionLinear = session.linear ?? { prs: {}, parents: {} };
-    return wanted_tickets(session).filter((wanted) => {
+export function linear_work(read: TicketSession, config: LinearConfig): LinearWanted[] {
+    const stored: SessionLinear = read.linear ?? { prs: {}, parents: {} };
+    return wanted_tickets(read).filter((wanted) => {
         const ticket = ticket_of(stored, wanted);
         if (ticket === undefined) {
             return wanted.create;
@@ -267,7 +264,7 @@ export function linear_work(session: Session, config: LinearConfig): LinearWante
 }
 
 export interface LinearSyncDeps {
-    home: SpinnerHome;
+    store: TicketStore;
     api: LinearApi;
     log: (line: string) => void;
 }
@@ -283,8 +280,8 @@ export async function sync_linear(
     dir: string,
     config: LinearConfig,
 ): Promise<number> {
-    const first = read_session(deps.home, dir);
-    if (!first.ok || linear_work(first.summary.session, config).length === 0) {
+    const first = deps.store.read(dir);
+    if (first === null || linear_work(first, config).length === 0) {
         return 0;
     }
     const team = await deps.api.team(config.team);
@@ -292,23 +289,22 @@ export async function sync_linear(
     for (let round = 0; round < LINEAR_WRITES_PER_ROUND_MAX; round += 1) {
         // Read again per ticket: the write before changed the file, and a child reads its
         // parent's id from it.
-        const read = read_session(deps.home, dir);
-        if (!read.ok) {
+        const read = deps.store.read(dir);
+        if (read === null) {
             break;
         }
-        const session = read.summary.session;
-        const next = linear_work(session, config)[0];
+        const next = linear_work(read, config)[0];
         if (next === undefined) {
             break;
         }
-        const stored: SessionLinear = session.linear ?? { prs: {}, parents: {} };
+        const stored: SessionLinear = read.linear ?? { prs: {}, parents: {} };
         const count = Object.keys(stored.prs).length + Object.keys(stored.parents).length;
         if (ticket_of(stored, next) === undefined && count >= LINEAR_TICKETS_MAX) {
             deps.log(`linear ${dir}: ${LINEAR_TICKETS_MAX} tickets; no more are made`);
             break;
         }
         const ticket = await write_ticket(deps, team, config, stored, next);
-        record_ticket(deps.home, dir, next, ticket);
+        record_ticket(deps.store, dir, next, ticket);
         deps.log(`linear ${dir}: ${ticket.identifier} ${ticket.state} (${next.title})`);
         written += 1;
     }
@@ -469,24 +465,22 @@ async function update_ticket(
     return { ...next, synced: signature_of(wanted, next, config, parent_name) };
 }
 
-/** Writes one ticket into `session.linear`, on the file as it is now. */
+/** Writes one ticket into the session's block, on the file as it is now. */
 function record_ticket(
-    home: SpinnerHome,
+    store: TicketStore,
     dir: string,
     wanted: LinearWanted,
     ticket: LinearTicket,
 ): void {
-    const read = read_session(home, dir);
-    assert.ok(read.ok, `${dir} must read back to record ${ticket.identifier}`);
-    const session = read.summary.session;
-    const linear: SessionLinear = session.linear ?? { prs: {}, parents: {} };
+    const read = store.read(dir);
+    assert.ok(read !== null, `${dir} must read back to record ${ticket.identifier}`);
+    const linear: SessionLinear = read.linear ?? { prs: {}, parents: {} };
     if (wanted.kind === "parent") {
         linear.parents[wanted.key] = ticket;
     } else {
         linear.prs[wanted.key] = ticket;
     }
-    session.linear = linear;
-    write_session(read.summary);
+    store.write(dir, linear);
 }
 
 /** The lead's brief. The paste itself is not stored; the title is often its first line. */
@@ -520,8 +514,8 @@ function already_ticket(linear: SessionLinear, identifier: string): boolean {
     return ticket_ids(linear).some((id) => same_id(id, identifier));
 }
 
-function block_of(session: Session): SessionLinear {
-    return session.linear ?? { prs: {}, parents: {} };
+function block_of(read: TicketSession): SessionLinear {
+    return read.linear ?? { prs: {}, parents: {} };
 }
 
 /** Drops empty lists so a session with no tickets stores what it stored before linking. */
@@ -545,18 +539,12 @@ function tidy(linear: SessionLinear): SessionLinear | undefined {
     return next;
 }
 
-function edit_linear(home: SpinnerHome, dir: string, edit: (linear: SessionLinear) => void): void {
-    const read = read_session(home, dir);
-    assert.ok(read.ok, `${dir} must read back to record a linked ticket`);
-    const linear = block_of(read.summary.session);
+function edit_linear(store: TicketStore, dir: string, edit: (linear: SessionLinear) => void): void {
+    const read = store.read(dir);
+    assert.ok(read !== null, `${dir} must read back to record a linked ticket`);
+    const linear = block_of(read);
     edit(linear);
-    const next = tidy(linear);
-    if (next === undefined) {
-        delete read.summary.session.linear;
-    } else {
-        read.summary.session.linear = next;
-    }
-    write_session(read.summary);
+    store.write(dir, tidy(linear));
 }
 
 function push_skip(
@@ -573,8 +561,9 @@ function push_skip(
  * True when a round should look for a ticket id. A session titled like the operator's
  * `fix(weighting) (GKA-2688)` has no pull request yet and no `linear` block.
  */
-export function may_link(session: Session): boolean {
-    if ((session.linear?.linked?.length ?? 0) > 0 || (session.linear?.skipped?.length ?? 0) > 0) {
+export function may_link(read: TicketSession): boolean {
+    const { session } = read;
+    if ((read.linear?.linked?.length ?? 0) > 0 || (read.linear?.skipped?.length ?? 0) > 0) {
         return true;
     }
     if (ID_HINT.test(session.title) || ID_HINT.test(session.branch)) {
@@ -650,7 +639,12 @@ function pr_titles(session: Session): { number: number; title: string }[] {
  * Identifiers of `team` in the title, the lead brief, the branch names and the pull request
  * titles. The first place an id is seen is the one recorded.
  */
-export function ticket_mentions(session: Session, team: string, opening: string): LinearMention[] {
+export function ticket_mentions(
+    read: TicketSession,
+    team: string,
+    opening: string,
+): LinearMention[] {
+    const { session } = read;
     const found: LinearMention[] = [];
     add_ids(found, session.title, team, "title");
     if (opening.trim().length > 0) {
@@ -687,8 +681,8 @@ function linked_from(
 }
 
 /** Stores a linked ticket and forgets a skip of the same id, so a hand link wins. */
-function store_linked(home: SpinnerHome, dir: string, ticket: LinearLinked): void {
-    edit_linear(home, dir, (linear) => {
+function store_linked(store: TicketStore, dir: string, ticket: LinearLinked): void {
+    edit_linear(store, dir, (linear) => {
         const linked = (linear.linked ?? []).filter(
             (entry) => !same_id(entry.identifier, ticket.identifier),
         );
@@ -701,8 +695,8 @@ function store_linked(home: SpinnerHome, dir: string, ticket: LinearLinked): voi
     });
 }
 
-function remember_missing(home: SpinnerHome, dir: string, identifier: string): void {
-    edit_linear(home, dir, (linear) => {
+function remember_missing(store: TicketStore, dir: string, identifier: string): void {
+    edit_linear(store, dir, (linear) => {
         linear.skipped = push_skip(linear.skipped, identifier, "missing");
     });
 }
@@ -724,11 +718,11 @@ export async function link_ticket(
     if (ref === null) {
         return { error: "Give a ticket id like GKA-2688, or a Linear URL." };
     }
-    const read = read_session(deps.home, dir);
-    if (!read.ok) {
+    const read = deps.store.read(dir);
+    if (read === null) {
         return { error: `no session ${dir}` };
     }
-    const linear = block_of(read.summary.session);
+    const linear = block_of(read);
     if (already_ticket(linear, ref)) {
         return { error: `${ref} is already a ticket of this session.` };
     }
@@ -744,11 +738,11 @@ export async function link_ticket(
         return { error: "Linear did not answer. Try the link again." };
     }
     if (issue === null) {
-        remember_missing(deps.home, dir, ref);
+        remember_missing(deps.store, dir, ref);
         return { error: `Linear has no ticket ${ref}.` };
     }
     const ticket = linked_from(issue, "operator", undefined, new Date().toISOString());
-    store_linked(deps.home, dir, ticket);
+    store_linked(deps.store, dir, ticket);
     return { ticket };
 }
 
@@ -756,12 +750,12 @@ export async function link_ticket(
  * Removes a linked ticket. A pull request's ticket stays: it follows the pull request.
  * Unlinking a found ticket is remembered, so the finder does not store it again.
  */
-export function unlink_ticket(home: SpinnerHome, dir: string, identifier: string): string | null {
-    const read = read_session(home, dir);
-    if (!read.ok) {
+export function unlink_ticket(store: TicketStore, dir: string, identifier: string): string | null {
+    const read = store.read(dir);
+    if (read === null) {
         return `no session ${dir}`;
     }
-    const linear = block_of(read.summary.session);
+    const linear = block_of(read);
     const hit = (linear.linked ?? []).find((entry) => same_id(entry.identifier, identifier));
     if (hit === undefined) {
         const pr = Object.values(linear.prs).find((entry) => same_id(entry.identifier, identifier));
@@ -776,7 +770,7 @@ export function unlink_ticket(home: SpinnerHome, dir: string, identifier: string
         }
         return `${identifier} is not a linked ticket of this session.`;
     }
-    edit_linear(home, dir, (current) => {
+    edit_linear(store, dir, (current) => {
         const linked = (current.linked ?? []).filter(
             (entry) => !same_id(entry.identifier, hit.identifier),
         );
@@ -802,13 +796,12 @@ async function find_linked(
     team: string,
     budget: number,
 ): Promise<number> {
-    const read = read_session(deps.home, dir);
-    if (!read.ok) {
+    const read = deps.store.read(dir);
+    if (read === null) {
         return 0;
     }
-    const session = read.summary.session;
-    const linear = block_of(session);
-    const mentions = ticket_mentions(session, team, opening_text(read.summary.path));
+    const linear = block_of(read);
+    const mentions = ticket_mentions(read, team, opening_text(read.path));
     const pending = mentions.filter((mention) => {
         if (already_ticket(linear, mention.identifier)) {
             return false;
@@ -833,11 +826,11 @@ async function find_linked(
             continue;
         }
         if (issue === null) {
-            remember_missing(deps.home, dir, mention.identifier);
+            remember_missing(deps.store, dir, mention.identifier);
             continue;
         }
         store_linked(
-            deps.home,
+            deps.store,
             dir,
             linked_from(issue, "found", mention.found_in, new Date().toISOString()),
         );
@@ -849,8 +842,13 @@ async function find_linked(
     return used;
 }
 
-function apply_read(home: SpinnerHome, dir: string, identifier: string, issue: LinearIssue): void {
-    edit_linear(home, dir, (linear) => {
+function apply_read(
+    store: TicketStore,
+    dir: string,
+    identifier: string,
+    issue: LinearIssue,
+): void {
+    edit_linear(store, dir, (linear) => {
         const linked = linear.linked ?? [];
         const index = linked.findIndex((entry) => same_id(entry.identifier, identifier));
         const current = linked[index];
@@ -877,15 +875,15 @@ function apply_read(home: SpinnerHome, dir: string, identifier: string, issue: L
  * an adopted ticket, which the daemon may still move.
  */
 async function refresh_linked(deps: LinearSyncDeps, dir: string, budget: number): Promise<void> {
-    const read = read_session(deps.home, dir);
-    if (!read.ok) {
+    const read = deps.store.read(dir);
+    if (read === null) {
         return;
     }
-    const linked = read.summary.session.linear?.linked ?? [];
+    const linked = read.linear?.linked ?? [];
     if (linked.length === 0 || budget <= 0) {
         return;
     }
-    const start = (read.summary.session.linear?.refresh_from ?? 0) % linked.length;
+    const start = (read.linear?.refresh_from ?? 0) % linked.length;
     const count = Math.min(budget, linked.length);
     for (let step = 0; step < count; step += 1) {
         const ticket = linked[(start + step) % linked.length];
@@ -898,19 +896,19 @@ async function refresh_linked(deps: LinearSyncDeps, dir: string, budget: number)
                 deps.log(`linear ${dir}: ${ticket.identifier} was not found`);
                 continue;
             }
-            apply_read(deps.home, dir, ticket.identifier, issue);
+            apply_read(deps.store, dir, ticket.identifier, issue);
         } catch (error) {
             deps.log(`linear ${dir}: ${message_of(error)}`);
         }
     }
     const next = (start + count) % linked.length;
-    edit_linear(deps.home, dir, (linear) => {
+    edit_linear(deps.store, dir, (linear) => {
         linear.refresh_from = next;
     });
 }
 
 /**
- * The linked half of a Linear round, after the pull-request tickets. `team` null means the
+ * The linked half of a session's round, after the pull-request tickets. `team` null means the
  * project names none: stored tickets are still refreshed, and nothing is searched for.
  */
 export async function sync_linked(
@@ -923,4 +921,47 @@ export async function sync_linked(
         budget -= await find_linked(deps, dir, team, budget);
     }
     await refresh_linked(deps, dir, budget);
+}
+
+/** True when a pull request of the session, in any of its changes, is open or a draft. */
+function has_open_pr(session: Session): boolean {
+    const changes = [session.repos ?? {}, ...(session.changes ?? []).map((change) => change.repos)];
+    return changes.some((repos) =>
+        Object.values(repos).some((entry) => entry.pr != null && is_open(entry.pr)),
+    );
+}
+
+/**
+ * The plugin's work in one poll round, after GitHub was read. A session is looked at when
+ * it already has tickets or one of its pull requests is open; its project must name a
+ * Linear team. `config_of` answers that project's block for a session directory. A failure
+ * is logged and the next session goes on: Linear never stops a round.
+ */
+export async function sync_round(
+    deps: LinearSyncDeps,
+    dirs: readonly string[],
+    config_of: (dir: string) => LinearConfig | undefined,
+): Promise<void> {
+    for (const dir of dirs) {
+        try {
+            const read = deps.store.read(dir);
+            if (read === null) {
+                continue;
+            }
+            // A title like `(GKA-2688)` has no pull request yet. It is still searched.
+            if (read.linear === undefined && !has_open_pr(read.session) && !may_link(read)) {
+                continue;
+            }
+            const linear = config_of(dir);
+            if (linear !== undefined) {
+                await sync_linear(deps, dir, linear);
+            }
+            // After the pull-request tickets. A linked ticket is read here and never written.
+            if (linear !== undefined || (read.linear?.linked?.length ?? 0) > 0) {
+                await sync_linked(deps, dir, linear?.team ?? null);
+            }
+        } catch (error) {
+            deps.log(`linear ${dir}: ${message_of(error)}`);
+        }
+    }
 }

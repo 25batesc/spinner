@@ -1,16 +1,16 @@
-// Goal: a control writes one key and leaves the rest, and an absent Linear switch stays on.
+// Goal: a control writes one key and leaves the rest, and the page lists Integrations only
+// in a build that has a plugin.
 import { describe, expect, it } from "vitest";
-import { SETTINGS_DEFAULT, type Settings } from "@spinner/protocol";
+import type { Settings } from "@spinner/protocol";
 
 import {
     AS_PI_DECIDES,
     SETTINGS_SECTIONS,
-    linearSwitchOn,
     preselectedProject,
     withDefaultModel,
     withDefaultProject,
     withDefaultThinking,
-    withLinearEnabled,
+    settingsSections,
 } from "./settings-page.ts";
 
 const BASE: Settings = { theme: "dark", agents: { github: "guarded" } };
@@ -36,13 +36,14 @@ describe("settings documents", () => {
         expect(withDefaultThinking(thinking, "").default_thinking).toBeUndefined();
     });
 
-    it("treats a missing Linear switch as on, and writes false without dropping GitHub", () => {
-        expect(linearSwitchOn(SETTINGS_DEFAULT)).toBe(true);
-        expect(linearSwitchOn({ theme: "system", integrations: {} })).toBe(true);
-        const off = withLinearEnabled(BASE, false);
-        expect(off.integrations?.linear?.enabled).toBe(false);
-        expect(off.agents?.github).toBe("guarded");
-        expect(linearSwitchOn(off)).toBe(false);
+    it("leaves Integrations out of a build without a plugin", () => {
+        expect(settingsSections(0).map((section) => section.id)).toEqual([
+            "general", "sessions", "usage", "about",
+        ]);
+        expect(settingsSections(1)).toEqual([...SETTINGS_SECTIONS]);
+    });
+
+    it("preselects the default project unless the draft names one", () => {
         expect(preselectedProject("", { theme: "system", default_project: "/p" })).toBe("/p");
         expect(preselectedProject("/other", { theme: "system", default_project: "/p" }))
             .toBe("/other");

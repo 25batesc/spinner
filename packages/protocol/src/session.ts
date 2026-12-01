@@ -3,7 +3,6 @@
 // docs/SESSION_PROTOCOL.md, section "session.yaml". The JSON schema in `schema/session.json`
 // is generated from this file; run `pnpm --filter @spinner/protocol schema` after an edit.
 
-import type { SessionLinear } from "./linear.js";
 import type { CommentWaiting } from "./comments.js";
 
 /** The schema version this package understands. The daemon migrates older files forward. */
@@ -399,11 +398,6 @@ export interface Session {
     diff?: unknown;
     /** The record of the review swarm, removed on 2026-11-30. Nothing reads it. */
     review?: unknown;
-    /**
-     * The Linear tickets of the session (`linear.ts`): one per pull request, a parent per
-     * unit, and tickets linked by hand or found by id. Absent before one.
-     */
-    linear?: SessionLinear;
     /**
      * Dependency installs that run beside the lead. Absent before 2026-12-01: setup is done.
      */

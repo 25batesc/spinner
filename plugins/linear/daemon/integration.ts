@@ -1,13 +1,10 @@
-// What the Settings page's Integrations section can say without probing the machine. Linear
-// is the first row. GitHub, Slack and Docker are not here: the daemon does not serve their
-// state on a route, and this task does not add doctor-style probes.
-import type {
-    IntegrationView, SessionLinear, SessionSummary, Settings,
-} from "@spinner/protocol";
-import type { SpinnerHome } from "./home.js";
-import { list_projects } from "./projects.js";
-import { linear_enabled } from "./settings.js";
+// The plugin's row of `GET /integrations`, which Settings shows: what it can say without
+// probing the machine or calling Linear.
+import type { IntegrationView, PluginContext } from "@spinner/protocol";
+import { LINEAR_ID, project_linear, type SessionLinear } from "../protocol/linear.js";
+import { ticket_session } from "./store.js";
 
+export const LINEAR_LABEL = "Linear";
 export const LINEAR_KEY_HINT = "no API key: put LINEAR_API_KEY in ~/.spinner/env";
 export const LINEAR_OFF = "off";
 export const LINEAR_NO_PROJECT = "no project has a linear block";
@@ -51,11 +48,11 @@ export function linear_row(facts: LinearFacts): IntegrationView {
 }
 
 /** Team keys the listed projects name, in list order, each once. */
-export function linear_teams(home: SpinnerHome, log: (line: string) => void): string[] {
+export function linear_teams(ctx: Pick<PluginContext, "project_summaries">): string[] {
     const teams: string[] = [];
-    for (const project of list_projects(home, log)) {
-        const team = project.linear_team;
-        if (team !== undefined && team !== null && !teams.includes(team)) {
+    for (const summary of ctx.project_summaries()) {
+        const team = project_linear({ [LINEAR_ID]: summary })?.team;
+        if (team !== undefined && !teams.includes(team)) {
             teams.push(team);
         }
     }
@@ -74,33 +71,11 @@ export function synced_tickets(blocks: readonly (SessionLinear | undefined)[]): 
     return count;
 }
 
-function ticket_blocks(sessions: readonly SessionSummary[]): (SessionLinear | undefined)[] {
-    return sessions.map((summary) => summary.session.linear);
-}
-
-export function linear_facts(
-    settings: Settings,
-    home: SpinnerHome,
-    sessions: readonly SessionSummary[],
-    env: Readonly<Record<string, string | undefined>>,
-    log: (line: string) => void,
-): LinearFacts {
-    const key = env["LINEAR_API_KEY"];
+export function linear_facts(ctx: PluginContext): LinearFacts {
     return {
-        enabled: linear_enabled(settings),
-        api_key: key !== undefined && key !== "",
-        teams: linear_teams(home, log),
-        tickets: synced_tickets(ticket_blocks(sessions)),
+        enabled: ctx.enabled(),
+        api_key: ctx.env["LINEAR_API_KEY"] !== undefined,
+        teams: linear_teams(ctx),
+        tickets: synced_tickets(ctx.sessions().map((session) => ticket_session(session).linear)),
     };
-}
-
-/** The list `GET /integrations` answers. Later integrations append a row. */
-export function integration_rows(
-    settings: Settings,
-    home: SpinnerHome,
-    sessions: readonly SessionSummary[],
-    env: Readonly<Record<string, string | undefined>>,
-    log: (line: string) => void,
-): IntegrationView[] {
-    return [linear_row(linear_facts(settings, home, sessions, env, log))];
 }

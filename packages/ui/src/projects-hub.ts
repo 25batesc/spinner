@@ -3,6 +3,7 @@
 import type { ProjectView, SessionView } from "@spinner/protocol";
 
 import { avatarOf } from "./agent-rows.ts";
+import { pluginProjectChips } from "./plugins.ts";
 import { agoText } from "./state.ts";
 
 export interface ProjectUse {
@@ -20,7 +21,7 @@ export interface ProjectCard {
     /** Null when an older daemon did not say which services preview. */
     previews: number | null;
     sessions: number;
-    /** `Linear GKA` when the spec names a team. */
+    /** What the plugins of the build say of the spec, one chip each (`plugins.ts`). */
     plugins: string[];
     lastUsed: string | null;
     lastUsedLabel: string;
@@ -57,7 +58,7 @@ function cardOf(project: ProjectView, uses: readonly ProjectUse[], now: Date): P
     const last = own.map((use) => use.at).sort().at(-1) ?? null;
     const repos = (project.repo_bases ?? project.repos.map((key) => ({ key, base: "" })))
         .map((repo) => ({ key: repo.key, base: repo.base }));
-    const plugins = project.linear_team ? [`Linear ${project.linear_team}`] : [];
+    const plugins = pluginProjectChips(project);
     const previews = project.preview_services === undefined
         ? null
         : project.preview_services.length;

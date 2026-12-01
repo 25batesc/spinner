@@ -5,8 +5,10 @@ import { useEffect, useState } from "react";
 
 import type { SessionView } from "@spinner/protocol";
 
-import { postFailure } from "./events-client.ts";
-import { fetchIntegrations } from "./remote.ts";
+import { postFailure } from "@spinner/ui/src/events-client.ts";
+import { fetchIntegrations } from "@spinner/ui/src/remote.ts";
+
+import { LINEAR_ID } from "../protocol/linear.ts";
 import "./session-tickets.css";
 import { sessionTicketRows, stateTone, type SessionTicketRow } from "./session-tickets.ts";
 
@@ -46,10 +48,10 @@ async function send(method: "POST" | "DELETE", path: string, body?: unknown): Pr
 }
 
 /** Linear is on, but the daemon has no API key. A failed read is not an error. */
-function useNoKey(linearOff: boolean): boolean {
+function useNoKey(off: boolean): boolean {
     const [noKey, setNoKey] = useState(false);
     useEffect(() => {
-        if (linearOff) {
+        if (off) {
             return;
         }
         const controller = new AbortController();
@@ -57,7 +59,7 @@ function useNoKey(linearOff: boolean): boolean {
         fetchIntegrations(controller.signal).then(
             (listed) => {
                 if (live) {
-                    setNoKey(listed.find((row) => row.id === "linear")?.state === "no-key");
+                    setNoKey(listed.find((row) => row.id === LINEAR_ID)?.state === "no-key");
                 }
             },
             () => {
@@ -70,7 +72,7 @@ function useNoKey(linearOff: boolean): boolean {
             live = false;
             controller.abort();
         };
-    }, [linearOff]);
+    }, [off]);
     return noKey;
 }
 
@@ -175,16 +177,16 @@ function LinkControl({ dir, empty, onError }: {
 export interface SessionTicketsProps {
     view: SessionView;
     /** Settings turned Linear off. The section is one line, not an error. */
-    linearOff?: boolean | undefined;
+    off: boolean;
 }
 
-export function SessionTickets({ view, linearOff }: SessionTicketsProps) {
+export function SessionTickets({ view, off }: SessionTicketsProps) {
     const dir = view.summary.dir;
     const rows = sessionTicketRows(view);
-    const noKey = useNoKey(linearOff === true);
+    const noKey = useNoKey(off);
     const [folded, setFolded] = useState(readFolded);
     const [error, setError] = useState<string | null>(null);
-    if (linearOff === true) {
+    if (off) {
         return <p className="session-tickets-note">{OFF}</p>;
     }
     if (noKey) {

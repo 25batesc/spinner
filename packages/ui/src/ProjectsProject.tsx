@@ -2,6 +2,7 @@
 // route does not carry (the git remote, Show in Finder) is left out.
 import type { ProjectDetailResponse, ProjectServiceSummary } from "@spinner/protocol";
 
+import { ProjectFacts } from "./PluginSlots.tsx";
 import { useLoaded } from "./remote.ts";
 import { fetchProjectDetail } from "./remote.ts";
 import "./hub-pages.css";
@@ -76,14 +77,7 @@ function ProjectBody({ detail, onSession }: {
             <section className="hub-section">
                 <h3 className="ui-label">Integrations</h3>
                 <dl className="hub-facts">
-                    <div>
-                        <dt>Linear</dt>
-                        <dd>
-                            {summary.linear === undefined || summary.linear === null
-                                ? "No linear block"
-                                : `team ${summary.linear.team}${labelText(summary.linear.labels)}`}
-                        </dd>
-                    </div>
+                    <ProjectFacts summary={summary} />
                     <div>
                         <dt>Slack</dt>
                         <dd>{summary.pipeline.slack_channel ?? "No channel"}</dd>
@@ -115,14 +109,6 @@ function ProjectBody({ detail, onSession }: {
             </section>
         </>
     );
-}
-
-function labelText(labels: Record<string, string>): string {
-    const pairs = Object.entries(labels);
-    if (pairs.length === 0) {
-        return "";
-    }
-    return `, labels ${pairs.map(([key, name]) => `${key}: ${name}`).join(", ")}`;
 }
 
 function ServiceTable({ services }: { services: readonly ProjectServiceSummary[] }) {

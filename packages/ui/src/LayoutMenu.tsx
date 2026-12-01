@@ -5,8 +5,8 @@ import { useState } from "react";
 import type { LayoutJson, LayoutSetting, Settings } from "@spinner/protocol";
 
 import {
-    GLOBAL_PANELS,
-    PANEL_LABELS,
+    globalPanels,
+    panelLabel,
     PRESET_NAMES,
     PRESETS,
     isOpen,
@@ -59,7 +59,7 @@ export function LayoutButton(props: LayoutButtonProps) {
             {menu.open && (
                 <div className="menu" role="menu" aria-label="Layout">
                     <p className="ui-label">Panels</p>
-                    {GLOBAL_PANELS.map((panel) => (
+                    {globalPanels().map((panel) => (
                         <button
                             key={panel}
                             type="button"
@@ -67,7 +67,7 @@ export function LayoutButton(props: LayoutButtonProps) {
                             aria-checked={isOpen(props.tree, panel)}
                             onClick={() => props.onToggle(panel)}
                         >
-                            {isOpen(props.tree, panel) ? "✓ " : ""}{PANEL_LABELS[panel]}
+                            {isOpen(props.tree, panel) ? "✓ " : ""}{panelLabel(panel)}
                         </button>
                     ))}
                     {(["agents", "library", "services", "prs", "previews", "terminal"] as const)
@@ -79,7 +79,7 @@ export function LayoutButton(props: LayoutButtonProps) {
                             aria-checked={isOpen(props.tree, panel)}
                             onClick={() => props.onToggle(panel)}
                         >
-                            {isOpen(props.tree, panel) ? "✓ " : ""}{PANEL_LABELS[panel]}
+                            {isOpen(props.tree, panel) ? "✓ " : ""}{panelLabel(panel)}
                         </button>
                     ))}
                     {PRESET_NAMES.map((name: PresetName) => (

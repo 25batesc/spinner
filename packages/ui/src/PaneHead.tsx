@@ -6,6 +6,8 @@ import type { ReactNode } from "react";
 
 import type { PaneName } from "@spinner/protocol";
 
+import { pluginPanels } from "./plugins.ts";
+
 export type IconName =
     | "sessions"
     | "panel-left"
@@ -27,7 +29,6 @@ export type IconName =
     | "projects"
     | "comment"
     | "ping"
-    | "ticket"
     | "folder"
     | "file"
     | "download"
@@ -85,8 +86,6 @@ const GLYPHS: Record<IconName, string> = {
     comment: "M2.5 3.5h11v7.5h-6l-3 2.5V11h-2z",
     // A bolt: a message Spinner itself sent an agent (a mission change, the autopilot).
     ping: "M9 1.5L3.5 9H8l-1 5.5L12.5 7H8z",
-    // A circle cut by slanted lines, after Linear's mark: the tickets of the pull requests.
-    ticket: "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12M3.2 9.6l3.2 3.2M2.4 6.6l7 7M4.6 3.4l8 8",
     // The Files view: a folder (show in the file manager), a page, an arrow into a tray
     // (copy to Downloads), a pencil, and two sheets (copy the text).
     folder: "M2 4.5h4l1.5 1.5h6.5v6.5h-12z",
@@ -117,7 +116,12 @@ const GLYPHS: Record<IconName, string> = {
     terminal: "M2.5 3.5h11v9h-11zM4.5 6.5l1.6 1.5-1.6 1.5M7.5 9.5h3",
 };
 
-export function Icon({ name }: { name: IconName }) {
+/** A plugin's own glyph: the `d` of one path on the same 16-unit grid (`plugins.ts`). */
+export interface IconPath {
+    path: string;
+}
+
+export function Icon({ name }: { name: IconName | IconPath }) {
     return (
         <svg
             className="icon"
@@ -131,13 +135,13 @@ export function Icon({ name }: { name: IconName }) {
             strokeLinejoin="round"
             aria-hidden="true"
         >
-            <path d={GLYPHS[name]} />
+            <path d={typeof name === "string" ? GLYPHS[name] : name.path} />
         </svg>
     );
 }
 
 export interface IconButtonProps {
-    icon: IconName;
+    icon: IconName | IconPath;
     /** The tooltip and the accessible name. */
     label: string;
     onClick: () => void;
@@ -196,12 +200,12 @@ export function PaneHead({ name, controls, leading }: PaneHeadProps) {
 }
 
 /**
- * A view of the left panel, one icon each in the activity bar: the sessions, the tickets,
- * the projects, and settings at the bottom.
+ * A view of the left panel, one icon each in the activity bar: the sessions, the panels of
+ * the plugins, the projects, and settings at the bottom.
  */
 export interface PanelView {
-    id: "sessions" | "tickets" | "projects" | "settings";
-    icon: IconName;
+    id: string;
+    icon: IconName | IconPath;
     label: string;
     /** Drawn at the bottom of the bar, apart from the views above. */
     bottom?: boolean;
@@ -209,7 +213,6 @@ export interface PanelView {
 
 export const PANEL_VIEWS: readonly PanelView[] = [
     { id: "sessions", icon: "sessions", label: "Sessions" },
-    { id: "tickets", icon: "ticket", label: "Linear tickets" },
     { id: "projects", icon: "projects", label: "Projects" },
     { id: "settings", icon: "gear", label: "Settings", bottom: true },
 ];
@@ -217,8 +220,8 @@ export const PANEL_VIEWS: readonly PanelView[] = [
 export interface ActivityBarProps {
     /** Icons whose panels are showing. More than one can be lit. */
     shown: ReadonlySet<PanelView["id"]>;
-    /** Linear is off: the tickets icon is not drawn. */
-    linearOff: boolean;
+    /** Panels of plugins that are switched off: their icons are not drawn. */
+    hidden: readonly string[];
     onPick: (view: PanelView["id"]) => void;
     /** The needs-you count of the sessions view: a badge on its icon when not zero. */
     needs: Record<"sessions", number>;
@@ -230,7 +233,11 @@ export interface ActivityBarProps {
  */
 export function ActivityBar(props: ActivityBarProps) {
     const { shown, onPick, needs } = props;
-    const views = PANEL_VIEWS.filter((view) => view.id !== "tickets" || !props.linearOff);
+    const [first, ...rest] = PANEL_VIEWS;
+    const added: PanelView[] = pluginPanels()
+        .filter((panel) => !props.hidden.includes(panel.id))
+        .map((panel) => ({ id: panel.id, icon: { path: panel.icon }, label: panel.railLabel }));
+    const views = first === undefined ? rest : [first, ...added, ...rest];
     return (
         <nav className="activity-bar" aria-label="Views">
             {views.map((view) => {

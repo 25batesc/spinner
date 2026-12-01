@@ -1,28 +1,47 @@
-// The work area as a tree of splits and tab groups. Ten panels each exist at most
-// once; the tree holds only the open ones. Pure: no React, no DOM. `normalize` is
-// the only place the bounds are applied, and it is idempotent. A move that would
-// pass a bound returns the same tree and a reason. Recursion is bounded: a trusted
+// The work area as a tree of splits and tab groups. Each panel exists at most once: the
+// base's nine, and the panels of the plugins in this build (`plugins.ts`, registered
+// before the first tree is read). The tree holds only the open ones. No React, no DOM.
+// `normalize` is the only place the bounds are applied, and it is idempotent. A move that
+// would pass a bound returns the same tree and a reason. Recursion is bounded: a trusted
 // tree is at most 4 splits deep, and a walk of untrusted JSON stops at `WALK_LIMIT`.
+import { pluginPanels } from "./plugins.ts";
 
+/** The base's panels. `allPanels` adds the plugins'. */
 export const PANELS = [
-    "sessions", "tickets", "projects", "settings",
+    "sessions", "projects", "settings",
     "agents", "library", "services", "prs", "previews", "terminal",
 ] as const;
 
-export type PanelId = (typeof PANELS)[number];
+export type BasePanelId = (typeof PANELS)[number];
 
-/** Views of the app, not of the selected session. */
-export const GLOBAL_PANELS = ["sessions", "tickets", "projects", "settings"] as const;
+/** A base panel, or the id of a panel a plugin of this build adds. */
+export type PanelId = string;
 
-export type GlobalPanelId = (typeof GLOBAL_PANELS)[number];
+/** The base's views of the app, not of the selected session. */
+export const GLOBAL_PANELS = ["sessions", "projects", "settings"] as const;
+
+/** Every panel of this build: Sessions, the plugins' panels, then the rest of the base's. */
+export function allPanels(): PanelId[] {
+    const [first, ...rest] = PANELS;
+    return [first, ...pluginPanels().map((panel) => panel.id), ...rest];
+}
+
+/** The views of the app, in the order the Layout menu and the rail list them. */
+export function globalPanels(): PanelId[] {
+    const [first, ...rest] = GLOBAL_PANELS;
+    return [first, ...pluginPanels().map((panel) => panel.id), ...rest];
+}
+
+function isPluginPanel(panel: PanelId): boolean {
+    return pluginPanels().some((entry) => entry.id === panel);
+}
 
 export type SplitDir = "row" | "column";
 
 export type Edge = "left" | "right" | "up" | "down";
 
-export const PANEL_LABELS: Record<PanelId, string> = {
+export const PANEL_LABELS: Record<BasePanelId, string> = {
     sessions: "Sessions",
-    tickets: "Tickets",
     projects: "Projects",
     settings: "Settings",
     agents: "Agents",
@@ -32,6 +51,15 @@ export const PANEL_LABELS: Record<PanelId, string> = {
     previews: "previews",
     terminal: "Terminal",
 };
+
+/** The tab's label: the base's, or the one the panel's plugin gave. */
+export function panelLabel(panel: PanelId): string {
+    const base = PANELS.find((entry) => entry === panel);
+    if (base !== undefined) {
+        return PANEL_LABELS[base];
+    }
+    return pluginPanels().find((entry) => entry.id === panel)?.label ?? panel;
+}
 
 export interface DockGroup {
     kind: "group";
@@ -284,8 +312,8 @@ export const PRESETS: Record<PresetName, LayoutPreset> = {
     Review: { tree: REVIEW_TREE, sideHidden: false },
 };
 
-function isPanel(value: string): value is PanelId {
-    return (PANELS as readonly string[]).includes(value);
+function isPanel(value: string): boolean {
+    return allPanels().includes(value);
 }
 
 function isEdge(value: string): value is Edge {
@@ -1005,7 +1033,7 @@ function sideGroup(tree: DockTree): string | undefined {
         return undefined;
     }
     const first = root.children[0];
-    if (first?.kind === "group" && first.panels.some((panel) => panel === "tickets")) {
+    if (first?.kind === "group" && first.panels.some(isPluginPanel)) {
         return first.id;
     }
     return undefined;
@@ -1029,7 +1057,7 @@ function openInSide(tree: DockTree, panel: PanelId): DockTree {
 }
 
 function openDefault(tree: DockTree, panel: PanelId): DockTree {
-    if (panel === "sessions" || panel === "tickets") {
+    if (panel === "sessions" || isPluginPanel(panel)) {
         return openInSide(tree, panel);
     }
     const host = largestGroup(tree);
@@ -1073,7 +1101,7 @@ export type RailAction = "open" | "show" | "hide-side" | "close";
 
 export interface RailInput {
     tree: DockTree;
-    panel: GlobalPanelId;
+    panel: PanelId;
     /** Active tab of a group that is on screen, not collapsed and not in the hidden side. */
     showing: boolean;
 }
@@ -1111,7 +1139,7 @@ export function openIn(tree: DockTree, panel: PanelId, groupId: string): DockTre
     if (groupNode(tree, groupId) === undefined) {
         return openPanel(tree, panel, null);
     }
-    return normalize(insert(tree, panel, groupId, MAX_GROUPS + PANELS.length));
+    return normalize(insert(tree, panel, groupId, MAX_GROUPS + allPanels().length));
 }
 
 function clampFractions(sizes: number[]): number[] {
@@ -1158,6 +1186,9 @@ export function resize(tree: DockTree, path: readonly number[], sizes: number[])
     return { root: replaceAt(tree.root, [...path], next, 0) };
 }
 
+/** Entries of one stored group's panel list that are read; a real group has far fewer. */
+const STORED_PANELS_MAX = 64;
+
 interface JsonObject {
     [key: string]: JsonValue;
 }
@@ -1168,16 +1199,23 @@ function isObject(value: unknown): value is JsonObject {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The panels of a stored group that this build has. A panel it does not have (a plugin
+ * that is not in the build, a panel of a newer build) is dropped and the rest of the tree
+ * is kept; `normalize` then removes a group left without a panel.
+ */
 function readPanels(value: unknown): PanelId[] | undefined {
     if (!Array.isArray(value)) {
         return undefined;
     }
     const panels: PanelId[] = [];
-    for (const entry of value) {
-        if (typeof entry !== "string" || !isPanel(entry)) {
+    for (const entry of value.slice(0, STORED_PANELS_MAX)) {
+        if (typeof entry !== "string") {
             return undefined;
         }
-        panels.push(entry);
+        if (isPanel(entry)) {
+            panels.push(entry);
+        }
     }
     return panels;
 }
@@ -1251,7 +1289,7 @@ function readTree(value: unknown): DockTree {
 }
 
 function hasGlobal(tree: DockTree): boolean {
-    return GLOBAL_PANELS.some((panel) => isOpen(tree, panel));
+    return globalPanels().some((panel) => isOpen(tree, panel));
 }
 
 /**
@@ -1409,7 +1447,7 @@ function readPlaces(value: unknown): Partial<Record<PanelId, LastPlace>> {
         return {};
     }
     const places: Partial<Record<PanelId, LastPlace>> = {};
-    for (const panel of PANELS) {
+    for (const panel of allPanels()) {
         const place = readPlace(value[panel]);
         if (place !== undefined) {
             places[panel] = place;
@@ -1458,7 +1496,7 @@ function placeJson(place: LastPlace): JsonObject {
 
 function placesJson(places: StoredDock["lastPlaces"]): JsonObject {
     const out: JsonObject = {};
-    for (const panel of PANELS) {
+    for (const panel of allPanels()) {
         const place = places[panel];
         if (place !== undefined) {
             out[panel] = placeJson(place);
@@ -1569,7 +1607,7 @@ export function settle(stored: StoredDock): StoredDock {
  */
 export function applyLayout(current: StoredDock, next: DockLayout): StoredDock {
     const lastPlaces = { ...current.lastPlaces };
-    for (const panel of PANELS) {
+    for (const panel of allPanels()) {
         if (!isOpen(current.tree, panel) || isOpen(next.tree, panel)) {
             continue;
         }

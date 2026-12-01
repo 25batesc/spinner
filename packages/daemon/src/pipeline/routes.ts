@@ -36,13 +36,6 @@ import type { JobRunner, JobWork } from "../jobs/jobs.js";
 import { find_session, focus_summary, write_session } from "../store/session-store.js";
 import { current_change, has_change } from "./changes.js";
 import { assign_group, edit_group, GroupRefusal, hold_group } from "./groups.js";
-import {
-    LINEAR_NO_KEY,
-    link_ticket,
-    unlink_ticket,
-    type LinearApi,
-} from "./linear.js";
-import { linear_enabled, read_settings } from "../settings.js";
 
 /** What the routes need from the daemon; `server.ts` passes its `AppDeps` plus the bus. */
 export interface PipelineRouteDeps {
@@ -56,8 +49,6 @@ export interface PipelineRouteDeps {
     view: (summary: SessionSummary) => SessionView;
     /** One GitHub poll round over every session; `POST /poll` answers 503 without it. */
     poll?: () => Promise<void>;
-    /** Linear, when the daemon has `LINEAR_API_KEY`. Absent: linking is refused. */
-    linear?: LinearApi;
     log: (line: string) => void;
 }
 
@@ -289,49 +280,6 @@ export function mount_pipeline_routes(app: Hono, deps: PipelineRouteDeps): void 
     app.delete("/sessions/:dir/groups/:group/hold", (c) =>
         group_edit(c, (session) => hold_group(session, c.req.param("group") ?? "", null)),
     );
-
-    // Linking reads Linear and writes session.yaml. It never writes the ticket.
-    app.post("/sessions/:dir/linear/link", async (c) => {
-        const body = as_record(await json_body(c));
-        if (typeof body === "string") {
-            return c.json(error_body(body), 400);
-        }
-        const ticket = body["ticket"];
-        if (typeof ticket !== "string" || ticket.trim() === "") {
-            return c.json(error_body("Give a ticket id like GKA-2688, or a Linear URL."), 400);
-        }
-        const dir = c.req.param("dir") ?? "";
-        if (find_session(deps.home, dir) === null) {
-            return c.json(error_body(`no session ${dir}`), 404);
-        }
-        const api = deps.linear;
-        if (api === undefined) {
-            return c.json(error_body(LINEAR_NO_KEY), 409);
-        }
-        const linked = await link_ticket(
-            { home: deps.home, api, log: deps.log },
-            dir,
-            ticket,
-            linear_on(deps.home),
-        );
-        if ("error" in linked) {
-            return c.json(error_body(linked.error), link_status(linked.error));
-        }
-        return session_body(c, deps, dir);
-    });
-
-    app.delete("/sessions/:dir/linear/link/:identifier", async (c) => {
-        const dir = c.req.param("dir") ?? "";
-        if (find_session(deps.home, dir) === null) {
-            return c.json(error_body(`no session ${dir}`), 404);
-        }
-        const reason = unlink_ticket(deps.home, dir, c.req.param("identifier") ?? "");
-        if (reason !== null) {
-            const status = reason.startsWith("no session") ? 404 : 409;
-            return c.json(error_body(reason), status);
-        }
-        return session_body(c, deps, dir);
-    });
 
     app.post("/sessions/:dir/threads/:id/flag", async (c) => {
         const request = parse_thread_flag(await json_body(c));
@@ -664,36 +612,4 @@ function error_body(error: string): ErrorResponse {
 
 function describe_error(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
-}
-
-/** A settings file that does not load is treated as on, the same as the poller. */
-function linear_on(home: SpinnerHome): boolean {
-    try {
-        return linear_enabled(read_settings(home).settings);
-    } catch {
-        return true;
-    }
-}
-
-function link_status(error: string): 400 | 404 | 409 | 502 {
-    if (error.startsWith("Give a ticket")) {
-        return 400;
-    }
-    if (error.startsWith("Linear has no ticket") || error.startsWith("no session")) {
-        return 404;
-    }
-    if (error.startsWith("Linear did not answer")) {
-        return 502;
-    }
-    return 409;
-}
-
-async function session_body(c: Context, deps: PipelineRouteDeps, dir: string): Promise<Response> {
-    await deps.refresh(dir);
-    const fresh = find_session(deps.home, dir);
-    if (fresh === null) {
-        return c.json(error_body(`no session ${dir}`), 404);
-    }
-    const body: SessionResponse = { session: deps.view(fresh) };
-    return c.json(body);
 }

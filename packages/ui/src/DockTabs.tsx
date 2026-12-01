@@ -3,7 +3,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
 import { startDrag, updateDrag, type DragSession } from "./dock-drag.ts";
-import { PANEL_LABELS, type DockGroup, type PanelId } from "./dock.ts";
+import { panelLabel, type DockGroup, type PanelId } from "./dock.ts";
 import { IconButton } from "./PaneHead.tsx";
 
 export interface DockTabsProps {
@@ -131,7 +131,7 @@ export function DockTabs(props: DockTabsProps) {
                                 onMenu(panel, event.clientX, event.clientY);
                             }}
                         >
-                            {PANEL_LABELS[panel]}
+                            {panelLabel(panel)}
                             {props.marks?.[panel] === true && (
                                 <span
                                     className="ui-dot ui-dot-warn dock-mark"
@@ -141,7 +141,7 @@ export function DockTabs(props: DockTabsProps) {
                             <span
                                 className="dock-tab-close"
                                 role="button"
-                                aria-label={`Close ${PANEL_LABELS[panel]}`}
+                                aria-label={`Close ${panelLabel(panel)}`}
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onClick={(event) => {
                                     event.stopPropagation();

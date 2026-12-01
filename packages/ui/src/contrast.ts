@@ -36,12 +36,12 @@ export function parseColor(input: string): Rgb {
 }
 
 function relativeLuminance(color: Rgb): number {
-    const red = linear(color.red / 255);
-    const green = linear(color.green / 255);
-    const blue = linear(color.blue / 255);
+    const red = gammaDecoded(color.red / 255);
+    const green = gammaDecoded(color.green / 255);
+    const blue = gammaDecoded(color.blue / 255);
     return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
 }
 
-function linear(channel: number): number {
+function gammaDecoded(channel: number): number {
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }

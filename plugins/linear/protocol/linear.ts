@@ -5,10 +5,15 @@
 // repository needs one ticket; a change in two repositories gets a parent, so the frontend
 // and the backend tickets read as one piece of work.
 //
-// The tickets are written by the poller after it read GitHub, only for a session whose
-// project names a Linear team (`pipeline.linear` in `spinner.yaml`). This file holds the
-// types and the pure rules that the daemon and the UI must agree on; it uses no `node:`
-// module.
+// The tickets are written after the poller read GitHub, only for a session whose project
+// names a Linear team (`pipeline.linear` in `spinner.yaml`). This file is the protocol half
+// of the plugin: the types of its three blocks and the pure rules that its daemon half, its
+// UI half and its fixture must agree on. It is one file and uses no `node:` module, so
+// each half can import it as it is.
+import type { PluginBlock, PluginJson, SessionView } from "@spinner/protocol";
+
+/** The plugin's id: its key in `session.yaml`, in `settings.yaml` and in a project's spec. */
+export const LINEAR_ID = "linear";
 
 /** `pipeline.linear` of `spinner.yaml`. Absent: the daemon writes nothing to Linear. */
 export interface LinearConfig {
@@ -55,8 +60,11 @@ export type LinearStage = keyof LinearStates;
 /** The stages that take a ticket out of the work. */
 export const LINEAR_CLOSING_STAGES: readonly LinearStage[] = ["closed", "hold"];
 
-/** One Linear ticket as `session.yaml` keeps it. */
-export interface LinearTicket {
+/**
+ * One Linear ticket as `session.yaml` keeps it. The types of the session's block are type
+ * aliases, not interfaces: the compiler then accepts them as the JSON the base carries.
+ */
+export type LinearTicket = {
     /** Linear's own id of the issue, for the API. */
     id: string;
     /** `GKA-123`. */
@@ -82,7 +90,7 @@ export interface LinearTicket {
      * attach call failed. The next round attaches it; the ticket is never made twice.
      */
     unlinked?: boolean;
-}
+};
 
 /** Who attached a ticket that is not one of the pull requests'. */
 export type LinearLinkedBy = "operator" | "found";
@@ -91,7 +99,7 @@ export type LinearLinkedBy = "operator" | "found";
  * A ticket linked to the session, not made for one of its pull requests. The daemon reads it
  * and never writes it: no state, comment, attachment, label or rename.
  */
-export interface LinearLinked {
+export type LinearLinked = {
     /** Linear's own id of the issue, for the API. */
     id: string;
     /** `GKA-123`. */
@@ -112,17 +120,17 @@ export interface LinearLinked {
     found_in?: string;
     /** ISO 8601, when the ticket was linked or found. */
     at: string;
-}
+};
 
 /** An identifier the daemon will not ask Linear for again during this session. */
-export interface LinearSkipped {
+export type LinearSkipped = {
     identifier: string;
     /** `missing`: Linear had no such issue. `unlinked`: the operator removed a found ticket. */
     why: "missing" | "unlinked";
-}
+};
 
 /** `session.yaml` `linear`: the tickets of the session. Absent before the first one. */
-export interface SessionLinear {
+export type SessionLinear = {
     /** The ticket of each pull request, by the pull request's URL. */
     prs: Record<string, LinearTicket>;
     /** The parent ticket of each unit that has one, by the unit: a group id or a change id. */
@@ -141,7 +149,7 @@ export interface SessionLinear {
      * The next `linked` index to refresh, so a round reads a slice. Absent means the start.
      */
     refresh_from?: number;
-}
+};
 
 /** A ticket the daemon wants to exist, before any id: a pull request's or a unit's parent. */
 export interface LinearWanted {
@@ -252,4 +260,63 @@ export function linear_ids_in(text: string, team: string): string[] {
 export function text_names_ticket(text: string, identifier: string): boolean {
     const team = identifier.split("-")[0] ?? "";
     return linear_ids_in(text, team).includes(identifier.toUpperCase());
+}
+
+/** `integrations.linear` of `settings.yaml`. */
+export type LinearSettings = {
+    /** Absent means on. */
+    enabled?: boolean;
+};
+
+/** Absent, or anything but false, means on: a settings file without the key keeps syncing. */
+export function linear_enabled(block: PluginBlock | undefined): boolean {
+    return block?.["enabled"] !== false;
+}
+
+/** What a project's card and page show of its `pipeline.linear`. */
+export type ProjectLinear = {
+    team: string;
+    labels: Record<string, string>;
+};
+
+function is_block(value: PluginJson | undefined): value is PluginBlock {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The block of `session.yaml`, or of a session view, as `SessionLinear`; undefined when
+ * absent. Throws for a block that cannot be one, so nothing is ever written over it.
+ */
+export function session_linear(block: PluginJson | undefined): SessionLinear | undefined {
+    if (block === undefined) {
+        return undefined;
+    }
+    if (!is_block(block) || !is_block(block["prs"]) || !is_block(block["parents"])) {
+        throw new Error("the `linear` block of session.yaml needs `prs` and `parents`");
+    }
+    // SAFETY: the daemon half of this plugin is the only writer of the block, and the check
+    // above refused what cannot be one.
+    return block as SessionLinear;
+}
+
+/** The session's tickets as the view carries them; undefined when off or before the first. */
+export function linear_of(view: SessionView): SessionLinear | undefined {
+    return session_linear(view.plugins?.[LINEAR_ID]);
+}
+
+/** A project's summary as its row and page carry it; undefined without a team. */
+export function project_linear(
+    plugins: Record<string, PluginJson> | undefined,
+): ProjectLinear | undefined {
+    const block = plugins?.[LINEAR_ID];
+    if (!is_block(block) || typeof block["team"] !== "string" || !is_block(block["labels"])) {
+        return undefined;
+    }
+    const labels: Record<string, string> = {};
+    for (const [repo, label] of Object.entries(block["labels"])) {
+        if (typeof label === "string") {
+            labels[repo] = label;
+        }
+    }
+    return { team: block["team"], labels };
 }

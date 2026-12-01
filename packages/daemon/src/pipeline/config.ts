@@ -5,11 +5,11 @@
 import assert from "node:assert/strict";
 import type {
     ApprovalRole,
-    LinearConfig,
     PipelineConfig,
+    PluginJson,
     StackSpec,
 } from "@spinner/protocol";
-import { LINEAR_STATES_DEFAULT, PIPELINE_CONFIG_DEFAULTS } from "@spinner/protocol";
+import { PIPELINE_CONFIG_DEFAULTS } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { find_spec, load_spec } from "../stack/spec.js";
 
@@ -80,44 +80,40 @@ export function pipeline_config_from_spec(spec: Pick<StackSpec, "pipeline">): Pi
     if (channel !== undefined) {
         config.slack.channel = channel;
     }
-    const linear = linear_config(record(block["linear"]));
-    if (linear !== undefined) {
-        config.linear = linear;
-    }
     assert.ok(config.github.poll_seconds > 0);
     assert.ok(config.threads.stale_after_hours > 0);
     return config;
 }
 
 /**
- * The `linear:` block: on once it names a `team`. `labels` maps a repo key to a label name;
- * `states` renames the workflow state of each stage: `draft`, `open`, `merged`, `closed`
- * (a pull request closed without a merge) and `hold` (its group is on hold).
+ * `pipeline.<key>` of a spec as parsed: the block of a plugin, which the base carries and
+ * does not read (docs/PLUGINS.md, "The data rule"). Undefined when the spec has none.
  */
-function linear_config(block: Record<string, unknown>): LinearConfig | undefined {
-    const team = string_value(block["team"]);
-    if (team === undefined) {
+export function pipeline_block(
+    spec: Pick<StackSpec, "pipeline">,
+    key: string,
+): PluginJson | undefined {
+    // SAFETY: the spec came out of the YAML parser, so the value is JSON.
+    return spec.pipeline?.[key] as PluginJson | undefined;
+}
+
+/**
+ * `pipeline.<key>` of the spec of `project`, found as `load_pipeline_config` finds it.
+ * Undefined without a spec file; a spec that does not parse throws, as it does there.
+ */
+export function load_pipeline_block(
+    project: string | undefined,
+    home: SpinnerHome,
+    cwd: string,
+    key: string,
+): PluginJson | undefined {
+    let path: string;
+    try {
+        path = find_spec(project, home, cwd);
+    } catch {
         return undefined;
     }
-    const labels: Record<string, string> = {};
-    for (const [repo, name] of Object.entries(record(block["labels"]))) {
-        const label = string_value(name);
-        if (label !== undefined) {
-            labels[repo] = label;
-        }
-    }
-    const states = record(block["states"]);
-    return {
-        team,
-        labels,
-        states: {
-            draft: string_value(states["draft"]) ?? LINEAR_STATES_DEFAULT.draft,
-            open: string_value(states["open"]) ?? LINEAR_STATES_DEFAULT.open,
-            merged: string_value(states["merged"]) ?? LINEAR_STATES_DEFAULT.merged,
-            closed: string_value(states["closed"]) ?? LINEAR_STATES_DEFAULT.closed,
-            hold: string_value(states["hold"]) ?? LINEAR_STATES_DEFAULT.hold,
-        },
-    };
+    return pipeline_block(load_spec(path).spec, key);
 }
 
 function record(value: unknown): Record<string, unknown> {

@@ -196,6 +196,10 @@ A lead whose pi has pi-subagents starts child agents inside its own pi. The daem
 
 Spinner ran Google's Elephant-Goldfish Model (EGM) as a lifecycle until 2026-11-23 and handed its skills to every lead until 2026-11-30. Both are removed: the operator keeps the skills as plain pi skills, outside Spinner. `<home>/egm/` stays on disk; the run directory keeps its name because sessions on disk have it.
 
+### Plugins (plugins/)
+
+An integration is a plugin: a package under `plugins/` that the daemon, the UI build and the fixture find by themselves. The base names none. The seam, the data rule and a release without a plugin are in [PLUGINS.md](PLUGINS.md).
+
 ### Storage
 
 Files, no database. Every session is a directory of YAML, Markdown and JSONL under `~/.spinner/sessions/` ([layout](SESSION_PROTOCOL.md#where-everything-lives)); the daemon's only state is process handles and an in-memory index it rebuilds from the tree at start. Reasons: an agent reads and writes the same files with its ordinary tools; a person can `cat`, `grep` and `git`-archive a session; the pi transcripts are already JSONL files; there is no migration tooling beyond the `version` field; and a crashed daemon loses nothing.
@@ -258,8 +262,8 @@ panel is opened from the launcher rail or the Layout menu's Panels list, in the 
 where it last was, or in a default place (sessions and tickets in the side column, the
 others as a tab of the largest group). A move re-attaches the panel's host; the panel
 is not rendered again, so a draft and a scroll position survive a move, a close and a
-layout change. The rail at the left (40 px) launches sessions, tickets (only while
-Linear is on), projects and settings. A click opens a closed panel, shows one that is
+layout change. The rail at the left (40 px) launches sessions, the panels of the plugins
+(each only while its plugin is on), projects and settings. A click opens a closed panel, shows one that is
 hidden, or closes the one that is showing. The Sessions icon hides the whole side
 column (the first or last child of the root row when it holds sessions) without
 changing the tree; `Cmd+B` does the same. The new-session composer, the creating view
@@ -302,6 +306,7 @@ spinner/
 │   ├── pi-extension/   loaded into every pi agent
 │   ├── ui/             React app
 │   └── desktop/        Electron wrapper (M4)
+├── plugins/            integrations, each a package the base finds by itself (PLUGINS.md)
 ├── docs/
 ├── sessions/           dogfood sessions used to build Spinner (committed as worked examples)
 ├── examples/

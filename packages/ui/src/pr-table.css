@@ -78,9 +78,9 @@ button.pr-chevron {
 .pr-line2 [data-kind="ci"][data-tone="warn"] { color: var(--warn); }
 .pr-line2 [data-kind="ci"][data-tone="fail"] { color: var(--fail); }
 .pr-line2 [data-kind="size"] { font-variant-numeric: tabular-nums; white-space: nowrap; }
-a.pr-ticket { color: var(--text-2); text-decoration: none; }
-a.pr-ticket:hover { text-decoration: underline; }
-.pr-ticket .icon { width: 11px; height: 11px; }
+a.pr-chip { color: var(--text-2); text-decoration: none; }
+a.pr-chip:hover { text-decoration: underline; }
+.pr-chip .icon { width: 11px; height: 11px; }
 .pr-needs {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
     gap: var(--space-1) var(--space-2); color: var(--warn);

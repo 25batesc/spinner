@@ -112,7 +112,7 @@ WebSockets below.
 | `GET /costs` | | `CostsResponse` | Spend by period, session, model and agent over a span of days. Query: `from`, `to`, `group`. |
 | `GET /settings` | | `SettingsResponse` | Defaults when the file is absent. |
 | `PUT /settings` | `Settings` | `SettingsResponse` | The whole document; 400 names the first problem. |
-| `GET /integrations` | | `IntegrationsResponse` | One row per integration the daemon can describe. Linear is the first. |
+| `GET /integrations` | | `IntegrationsResponse` | One row per plugin the daemon found. None without a plugin. |
 | `GET /themes` | | `ThemesResponse` | Built-ins and user palettes. |
 | `GET /models` | | `ModelsResponse` | The models pi can run. |
 | `GET /jobs` | | `JobsResponse` | Running jobs and the last finished ones. |
@@ -373,9 +373,9 @@ Slack) stays in `config.yaml`. The document is `Settings`:
 | `default_thinking` | Optional. A thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) for an agent that names none. Absent: pi decides. |
 | `default_project` | Optional. A project path or name for `POST /sessions` when the body names none. A named project wins. |
 | `agents.github` | Optional. `guarded` (the default) or `full`. With `full` a session's lead acts on GitHub as the operator. Its shell may run `git push`, `gh pr create`, `comment`, `review`, `merge` and a writing `gh api`. Its tools `pr` `open`, `thread_reply` and `thread_resolve` work. The autopilot runs (below). The extension reads the setting at each spawn as `SPINNER_GITHUB`. Slack posts, `approve`, `land`, `reset` and `close` stay the operator's. The operator agent stays guarded. |
-| `integrations.linear.enabled` | Optional boolean. Absent means on. `false` stops the poller's ticket sync: no read from and no write to Linear, and the session view carries no tickets. Stored tickets in `session.yaml` stay. |
+| `integrations.<id>` | Optional. One block per plugin, by plugin id. The plugin checks its block and says what it means. The block of a plugin that is not loaded is not answered and not accepted; it stays in the file ([PLUGINS.md](PLUGINS.md), "The data rule"). |
 | `layouts` | Optional. Up to 20 named dock layouts, `{ name, tree }`. `name` is at most 40 characters and unique case-insensitively. `tree` is the dock state (`version: 2`, the tree, `sideHidden`, `lastPlaces`) or, from revision 1, a serialized tree `{ root }`. The daemon checks only that it is a JSON object of bounded depth and size. A malformed entry is dropped and the rest are kept. Absent is fine. The UI's `parseState` upgrades an old tree and is the real check when a layout is applied. |
-| `agents.harness`, `operator`, `review` | Accepted and ignored: the terminal harness, the operator agent and the review swarm are gone, and an old file must load. A key this build does not know is dropped on load, so an old file still loads. `PUT` still refuses an unknown key. |
+| `agents.harness`, `operator`, `review` | Accepted and ignored: the terminal harness, the operator agent and the review swarm are gone, and an old file must load. A key this build does not know is left out of the answer, so an old file still loads, and a write carries it. `PUT` still refuses an unknown key. |
 
 `GET /settings` answers `SettingsResponse { settings, path }`; without a file, `settings` is
 `{ theme: "system" }`. `PUT /settings` takes the whole document as the body, validates it, and
@@ -383,13 +383,15 @@ writes the file. A problem is a 400 with the first reason. The reasons are an un
 type, or a theme that is not built-in and not a valid user file. On success the daemon answers
 `SettingsResponse` and publishes the bus event `settings { type, ts, session: null, settings }`.
 A hand edit of the file shows on the next `GET`; the daemon does not watch it. A file that names
-a key this build does not know still loads: the unknown key is dropped and is not written back.
+a key this build does not know still loads: the key is not answered, and a `PUT` writes it back
+as the file held it.
 
 `GET /integrations` answers `IntegrationsResponse { integrations }`. Each row is
-`{ id, name, enabled, state, detail }`. Linear is the only row today. `detail` is one of
-`on: team GKA, 3 tickets synced`, `off`, `no API key: put LINEAR_API_KEY in ~/.spinner/env`,
-or `no project has a linear block`. `enabled` is the switch. Off means the poller makes no
-Linear call and the session view omits `session.linear`. The file is not rewritten.
+`{ id, name, enabled, state, detail }`: one per plugin the daemon found, and none without a
+plugin. `enabled` is the plugin's switch, `state` a short code of its own and `detail` the
+line Settings shows. A plugin that did not load has `state: failed` and the reason. A
+plugin that is off is not called by the poller and adds nothing to the session view. Its
+data stays in the files.
 
 ## Chat first: a session from a paste
 
@@ -727,79 +729,12 @@ purpose and one status: `on hold`, else the status of its most pressing change (
 `CI failing`, `answering review`, `pending CI`, `draft`, `needs peer review`, `in merge
 queue`, `ready to merge`).
 
-## Linear tickets
+## Plugins
 
-The daemon keeps Linear tickets for a session's pull requests
-(`packages/protocol/src/linear.ts`, `packages/daemon/src/pipeline/linear.ts`). It is off
-until two things exist: `LINEAR_API_KEY` in the daemon's environment (`<home>/env`), and a
-`linear:` block with a `team` in the project's `pipeline:`.
-
-```yaml
-pipeline:
-  linear:
-    team: GKA                                  # the team's key; without it nothing is written
-    labels: { backend: Backend, admin: Frontend }   # a label per repo key; made when missing
-    # The state of each stage; these are the defaults.
-    states: { draft: In Progress, open: In Review, merged: In Dev Env, closed: Canceled, hold: Canceled }
-```
-
-A unit of work is a group of changes, or a change in no group. Each pull request of a unit
-gets one ticket, with its repo's label, assigned to the key's user. A unit with two or more
-pull requests also gets a parent ticket, named after the group (or the change), and its
-tickets go under it. A change in one repository therefore has one ticket; a change in two
-repositories has a parent and two tickets.
-
-| When | What the daemon sends |
-|---|---|
-| A pull request is first seen open or as a draft | It asks Linear for a ticket already linked to the pull request's URL. With one, it adopts it: the state and the parent follow, the title and the description stay as written. Without one, it makes the ticket and attaches the pull request (`attachmentLinkGitHubPR`, Linear's own GitHub link). |
-| A unit gets its second pull request | The parent ticket, then `parentId` on each ticket of the unit. |
-| A draft is marked ready, a pull request merges | The state: `draft`, `open` or `merged` of `states`. A parent is as far as its least advanced pull request. |
-| A pull request is closed without a merge | The `closed` state, for a ticket the daemon made. A parent whose pull requests were all dropped closes too. Opened again, the ticket returns to its stage. |
-| A group is put on hold | The `hold` state for the ticket of each open pull request of the group and for its parent, for tickets the daemon made. A merged ticket stays merged. When the hold ends, each returns to the stage of its pull request. |
-| The title of the pull request or the purpose of the group changes | The title and the description of the tickets the daemon made. |
-
-Never sent: a comment; a ticket for a pull request that was already merged or closed when
-first seen; a state for a ticket that a person moved to a completed, cancelled or duplicate
-state (the daemon reopens only a ticket it closed itself); the `closed` or `hold` state for
-an adopted ticket, because another pull request or another person may still carry it.
-`merged` is the furthest state the daemon sets: the ticket goes no further by itself.
-
-The sync runs at the end of each poll round, after GitHub was read. `session.linear` records
-each ticket (`prs` by pull request URL, `parents` by unit) with a signature of what was last
-sent; a round in which nothing moved makes no call to Linear. One round sends at most 20
-writes per session. A failure is logged as `linear <session>: …` and tried again at the next
-round; it never fails the poll. A ticket whose attach call failed is recorded as `unlinked`
-and attached at the next round, so it is never made twice.
-
-A session can also hold tickets that are not one of its pull requests'. `session.linear.linked`
-is that list, at most 50. Each entry is the issue's id, identifier, url, title, state name and
-type, assignee name when Linear sent one, `linked_by` (`operator` or `found`), `found_in` for a
-found ticket (where the id was seen: `title`, `first message`, `branch feat/gka-2688-…`,
-`PR #412 title`) and `at`. An old `session.yaml` without `linked` loads as before.
-
-`POST /sessions/:dir/linear/link` with `{ "ticket": "GKA-2688" }` or a `https://linear.app/…/issue/GKA-2688/…`
-URL reads the issue and stores it. It writes nothing to Linear. It refuses, in one sentence,
-when Linear is off, the daemon has no `LINEAR_API_KEY`, the text is not an id or a Linear URL,
-the issue is not found, or the session already has that ticket (linked, or a pull request's).
-`DELETE /sessions/:dir/linear/link/:identifier` removes a linked ticket only. A pull request's
-ticket is refused: it follows the pull request. Unlinking a found ticket is remembered
-(`linear.skipped`, `why: unlinked`), so the finder does not store it again. An identifier Linear
-does not know is remembered the same way (`why: missing`) for the life of the session record.
-
-The poller's Linear step, after the pull-request tickets, searches the session's title, the
-lead's brief (not the transcript; the paste itself is not stored), the branch names and the
-pull-request titles for identifiers of the project's team key only. Each new one is fetched
-once and stored as `linked_by: found`. The same step refreshes linked tickets' title, state
-and url, at most 20 reads a round, round-robin, so 50 linked tickets take three rounds. A
-linked ticket is read and never written: no state change, no comment, no attachment, no label,
-no rename. That is stricter than an adopted ticket, which the daemon may still move.
-
-In the UI, the PR view has a Tickets section above the pull requests: linked tickets, then
-each pull request's own. Each row of the PR view still carries its ticket id, a link to Linear,
-and a group's headline carries the parent's. A row whose title or branch names a linked ticket
-shows that ticket's badge too. The sidebar's `Linear tickets` view lists every ticket across
-sessions, including linked ones, each with its session. The session card's search matches a
-ticket's identifier and title.
+An integration is a plugin: a package under `plugins/`, found at start, behind the seam in
+[PLUGINS.md](PLUGINS.md). A plugin adds its routes under `/sessions/:dir/<id>/`, its row to
+`GET /integrations`, and its slice to `SessionView.plugins`. Each plugin's README says what
+it serves. A daemon without plugins has none of these.
 
 ## The chat
 

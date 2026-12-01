@@ -2,25 +2,36 @@
 // parent over them, the tickets follow the pull requests' states, and a round in which
 // nothing moved sends Linear nothing. Method: sessions written with `create_session` on a
 // temporary home; `sync_linear` against an in-memory Linear that counts every call; the
-// checks read the fake's issues and `session.yaml`. The client is checked against a
-// transport that records the request, never against Linear itself.
+// checks read the fake's issues and `session.yaml`, through the context the daemon hands
+// the plugin. The client is checked against a transport that records the request, never
+// against Linear itself.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { PrState, PullRequest, Session } from "@spinner/protocol";
 import {
+    PluginHost,
+    assign_group,
+    create_session,
+    hold_group,
+    read_session,
+    resolve_home,
+    start_change,
+    write_session,
+    write_session_block,
+    type SpinnerHome,
+} from "@spinner/daemon";
+import {
+    LINEAR_ID,
     LINEAR_STATES_DEFAULT,
     type LinearConfig,
-    type PrState,
-    type PullRequest,
-    type Session,
-} from "@spinner/protocol";
-import { resolve_home, type SpinnerHome } from "../home.js";
-import { create_session, read_session, write_session } from "../store/session-store.js";
-import { start_change } from "./changes.js";
-import { pipeline_config_from_spec } from "./config.js";
-import { assign_group, hold_group } from "./groups.js";
-import { linear_client, LINEAR_URL } from "./linear-client.js";
+    type SessionLinear,
+} from "../protocol/linear.js";
+import { linear_client, LINEAR_URL } from "./client.js";
+import { linear_config } from "./config.js";
+import { linear_plugin } from "./index.js";
+import { ticket_store, type TicketSession, type TicketStore } from "./store.js";
 import {
     LINEAR_READS_PER_ROUND_MAX,
     linear_work,
@@ -34,7 +45,7 @@ import {
     type LinearIssue,
     type LinearIssueInput,
     type LinearTeam,
-} from "./linear.js";
+} from "./sync.js";
 
 const CONFIG: LinearConfig = {
     team: "GKA",
@@ -185,12 +196,16 @@ class FakeLinear implements LinearApi {
 
 let root: string;
 let home: SpinnerHome;
+/** The session files, through the context the daemon hands the plugin. */
+let store: TicketStore;
 let linear: FakeLinear;
 let dir: string;
 
 beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "spinner-linear-"));
     home = resolve_home({ SPINNER_HOME: join(root, "home") });
+    const host = new PluginHost({ home, cwd: root, log: () => undefined, env: {} }, []);
+    store = ticket_store(host.context(linear_plugin()));
     linear = new FakeLinear();
     dir = create_session(home, { title: "Client-ready rule" }).dir;
 });
@@ -212,22 +227,32 @@ function pull(repo: string, number: number, state: PrState, title: string): Pull
     };
 }
 
-function session(): Session {
-    const read = read_session(home, dir);
-    if (!read.ok) {
-        throw new Error(read.error);
+function session(): TicketSession {
+    const read = store.read(dir);
+    if (read === null) {
+        throw new Error(`no session ${dir}`);
     }
-    return read.summary.session;
+    return read;
 }
 
-/** Applies `change` to the session file. */
-function edit(change: (session: Session) => Session | void): void {
+/** The base's session with the plugin's block on it, as a test edits the two at once. */
+type Edited = Session & { linear?: SessionLinear };
+
+/**
+ * Applies `change` to the session file. The base's fields go through the base's own write;
+ * a `linear` the change set goes in as the plugin's block.
+ */
+function edit(change: (session: Edited) => Session | void): void {
     const read = read_session(home, dir);
     if (!read.ok) {
         throw new Error(read.error);
     }
-    const next = change(read.summary.session) ?? read.summary.session;
+    const current: Edited = read.summary.session;
+    const { linear: block, ...next }: Edited = change(current) ?? current;
     write_session({ ...read.summary, session: next });
+    if (block !== undefined) {
+        write_session_block(home, dir, LINEAR_ID, block);
+    }
 }
 
 /** Sets the pull request of `repo` in the current change. */
@@ -238,13 +263,13 @@ function set_pr(repo: string, pr: PullRequest): void {
 }
 
 function sync(): Promise<number> {
-    return sync_linear({ home, api: linear, log: () => undefined }, dir, CONFIG);
+    return sync_linear({ store, api: linear, log: () => undefined }, dir, CONFIG);
 }
 
 /** The poller's Linear step: pull-request tickets, then linked tickets. */
 function round(): Promise<void> {
     return sync().then(() =>
-        sync_linked({ home, api: linear, log: () => undefined }, dir, CONFIG.team),
+        sync_linked({ store, api: linear, log: () => undefined }, dir, CONFIG.team),
     );
 }
 
@@ -257,7 +282,7 @@ describe("the tickets a session wants", () => {
             title: "feat: a price for every card", stage: "draft", child: false, create: true,
             description: [
                 `Pull request: ${url_of("backend", 7)}`, "",
-                `Spinner session ${session().id}: Client-ready rule`,
+                `Spinner session ${session().session.id}: Client-ready rule`,
             ].join("\n"),
         }]);
     });
@@ -482,12 +507,11 @@ describe("the sync with Linear", () => {
 
 describe("the configuration and the client", () => {
     it("is off without a team, and fills the default state names", () => {
-        expect(pipeline_config_from_spec({ pipeline: {} }).linear).toBeUndefined();
-        expect(pipeline_config_from_spec({ pipeline: { linear: { labels: {} } } }).linear)
-            .toBeUndefined();
+        expect(linear_config(undefined)).toBeUndefined();
+        expect(linear_config({ labels: {} })).toBeUndefined();
         const labels = { backend: "Backend", web: 3 };
         const block = { team: "GKA", labels, states: { merged: "Done" } };
-        expect(pipeline_config_from_spec({ pipeline: { linear: block } }).linear).toEqual({
+        expect(linear_config(block)).toEqual({
             team: "GKA",
             labels: { backend: "Backend" },
             states: {
@@ -576,14 +600,14 @@ describe("tickets linked to the session", () => {
             current.title = "fix(weighting): admin UX (GKA-2688)";
             current.branch = "feat/missing-gka-404";
         });
-        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
+        await sync_linked({ store, api: linear, log: () => undefined }, dir, "GKA");
         expect(linked_ids()).toEqual(["GKA-2688"]);
         expect(session().linear?.linked?.[0]).toMatchObject({
             linked_by: "found", found_in: "title", assignee: "Sam", state: "In Progress",
         });
         expect(session().linear?.skipped).toEqual([{ identifier: "GKA-404", why: "missing" }]);
         linear.calls = [];
-        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
+        await sync_linked({ store, api: linear, log: () => undefined }, dir, "GKA");
         // The missing id is not asked again. The stored ticket is only read.
         expect(linear.calls.filter((call) => call === "issue").length).toBe(1);
         expect(linear.calls.filter((call) => WRITE.includes(call))).toEqual([]);
@@ -592,7 +616,7 @@ describe("tickets linked to the session", () => {
     it("links by id, refuses a ticket the session already has, and unlinks only a linked one",
         async () => {
             linear.seed("GKA-2688", "Weighting schemes");
-            const deps = { home, api: linear, log: () => undefined };
+            const deps = { store, api: linear, log: () => undefined };
             const linked = await link_ticket(deps, dir, "gka-2688", true);
             expect("ticket" in linked && linked.ticket.identifier).toBe("GKA-2688");
             expect(linear.calls.filter((call) => WRITE.includes(call))).toEqual([]);
@@ -610,10 +634,10 @@ describe("tickets linked to the session", () => {
             expect(await link_ticket(deps, dir, pr, true)).toEqual({
                 error: `${pr} is already a ticket of this session.`,
             });
-            expect(unlink_ticket(home, dir, pr)).toBe(
+            expect(unlink_ticket(store, dir, pr)).toBe(
                 `${pr} follows a pull request. It is not removed here.`,
             );
-            expect(unlink_ticket(home, dir, "GKA-2688")).toBeNull();
+            expect(unlink_ticket(store, dir, "GKA-2688")).toBeNull();
             expect(linked_ids()).toEqual([]);
             // An operator link is not remembered as unlinked: the finder may store it later.
             expect(session().linear?.skipped ?? []).toEqual([]);
@@ -625,10 +649,10 @@ describe("tickets linked to the session", () => {
         edit((current) => {
             current.title = "fix(weighting) (GKA-2688)";
         });
-        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
-        expect(unlink_ticket(home, dir, "GKA-2688")).toBeNull();
+        await sync_linked({ store, api: linear, log: () => undefined }, dir, "GKA");
+        expect(unlink_ticket(store, dir, "GKA-2688")).toBeNull();
         linear.calls = [];
-        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
+        await sync_linked({ store, api: linear, log: () => undefined }, dir, "GKA");
         expect(linear.calls).toEqual([]);
         expect(linked_ids()).toEqual([]);
         expect(session().linear?.skipped).toEqual([{ identifier: "GKA-2688", why: "unlinked" }]);
@@ -691,13 +715,13 @@ describe("tickets linked to the session", () => {
         edit((current) => {
             current.linear = { prs: {}, parents: {}, linked };
         });
-        await sync_linked({ home, api: linear, log: () => undefined }, dir, null);
+        await sync_linked({ store, api: linear, log: () => undefined }, dir, null);
         expect(linear.reads).toHaveLength(LINEAR_READS_PER_ROUND_MAX);
         expect(session().linear?.refresh_from).toBe(LINEAR_READS_PER_ROUND_MAX);
         const first = [...linear.reads];
         linear.reads = [];
         linear.calls = [];
-        await sync_linked({ home, api: linear, log: () => undefined }, dir, null);
+        await sync_linked({ store, api: linear, log: () => undefined }, dir, null);
         // The five not read in the first round are read now, and the round still stops at 20.
         const fresh = linear.reads.filter((id) => !first.includes(id));
         expect(fresh).toHaveLength(5);

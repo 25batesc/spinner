@@ -27,7 +27,8 @@ import { TerminalPanel } from "./TerminalPanel.tsx";
 import { DockArea } from "./DockArea.tsx";
 import { useDock } from "./useDock.ts";
 import {
-    groupNode, groupOf, isOpen, PANELS, railClick, type DockTree, type PanelId,
+    allPanels, globalPanels, groupNode, groupOf, isOpen, railClick,
+    type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
 import { ServiceTable } from "./ServiceTable.tsx";
@@ -39,7 +40,6 @@ import { useOpenChange } from "./ChangesRail.tsx";
 import { ProjectsHub } from "./ProjectsHub.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
-import { TicketsPane } from "./TicketsPane.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
 import { daemonSentence, memoryPastWarn, type ListedSession } from "./session-cards.ts";
@@ -50,7 +50,9 @@ import {
 } from "./SessionForms.tsx";
 import { SessionSwitch, SessionToolbar } from "./SessionToolbar.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
-import { linearSwitchOn, preselectedProject } from "./settings-page.ts";
+import { preselectedProject } from "./settings-page.ts";
+import { panelsOff, pluginOff, uiPlugins } from "./plugins.ts";
+import { PluginSettings } from "./PluginSlots.tsx";
 import { loadSeen, markSeen, needsCount, saveSeen, type Seen } from "./sidebar.ts";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import {
@@ -545,16 +547,18 @@ export function App() {
             <ServiceTable view={view} usage={state.usage} />
         </section>
     );
-    const linearOff = state.settings !== null && !linearSwitchOn(state.settings);
+    // The panels of a plugin that is switched off: the rail and the `+` leave them out.
+    const panelsHidden = panelsOff(state.settings);
     const prsPane = (
-        <PrsPanel
-            view={view}
-            busy={busy}
-            run={run}
-            pipelineRevision={revisions.pipeline}
-            focus={prFocus}
-            linearOff={linearOff}
-        />
+        <PluginSettings.Provider value={state.settings}>
+            <PrsPanel
+                view={view}
+                busy={busy}
+                run={run}
+                pipelineRevision={revisions.pipeline}
+                focus={prFocus}
+            />
+        </PluginSettings.Provider>
     );
     const previewsPane = (
         <PreviewsPanel
@@ -569,14 +573,19 @@ export function App() {
     );
     const prsHidden = view !== undefined && opensOnChanges(view) && !panelActive(dock.tree, "prs");
     const needs = { sessions: needsCount(sessions, seen) };
-    const ticketsPane = (
-        <TicketsPane
-            sessions={sessions}
-            selected={selected}
-            onSelect={openSession}
-            linearOff={linearOff}
-        />
-    );
+    const pluginPanes: Record<string, React.ReactNode> = {};
+    for (const plugin of uiPlugins()) {
+        for (const panel of plugin.panels) {
+            pluginPanes[panel.id] = (
+                <panel.Panel
+                    sessions={sessions}
+                    selected={selected}
+                    onSelect={openSession}
+                    off={pluginOff(plugin, state.settings)}
+                />
+            );
+        }
+    }
     const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
     const projectsKey = `${sessions.length}#${jobsDone}`;
     const projectsLoaded = useLoaded(projectsKey, fetchProjects);
@@ -678,9 +687,8 @@ export function App() {
                 : middle === "new-session" || selected === undefined
                     ? composerPane
                     : agentsPane;
-    const panels: Record<PanelId, React.ReactNode> = {
+    const panels: Record<BasePanelId, React.ReactNode> = {
         sessions: sessionsPane,
-        tickets: ticketsPane,
         projects: hub,
         settings: settingsPage,
         agents: agentsHost,
@@ -730,7 +738,7 @@ export function App() {
         ? undefined
         : archiveEntryOf(archived, deleting);
     const railShown = new Set<PanelView["id"]>();
-    for (const id of ["sessions", "tickets", "projects", "settings"] as const) {
+    for (const id of globalPanels()) {
         if (shownPanels.has(id)) {
             railShown.add(id);
         }
@@ -781,7 +789,7 @@ export function App() {
             <div className="shell-body">
                 <ActivityBar
                     shown={railShown}
-                    linearOff={linearOff}
+                    hidden={panelsHidden}
                     onPick={pickRail}
                     needs={needs}
                 />
@@ -794,15 +802,15 @@ export function App() {
                             sideHidden={dock.sideHidden}
                             minimized={dock.minimized}
                             onToggleMin={dock.toggleMin}
-                            addable={PANELS.filter((panel) => (
-                                !isOpen(dock.tree, panel) && !(panel === "tickets" && linearOff)
+                            addable={allPanels().filter((panel) => (
+                                !isOpen(dock.tree, panel) && !panelsHidden.includes(panel)
                             ))}
                             onOpenIn={dock.openIn}
                             marks={prsHidden ? { prs: true } : undefined}
                             notice={notice === undefined ? undefined : (
                                 <div className="dock-notice">{notice}</div>
                             )}
-                            panels={panels}
+                            panels={{ ...pluginPanes, ...panels }}
                             onActivate={dock.activate}
                             onMove={dock.move}
                             onResize={dock.resizeSplit}

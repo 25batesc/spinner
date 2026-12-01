@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
     BUILD_TREE,
@@ -26,6 +26,9 @@ import {
     sameLayout,
     serializeState,
     setActive,
+    allPanels,
+    globalPanels,
+    panelLabel,
     sideColumn,
     toggleMaximize,
     toggleMinimize,
@@ -41,6 +44,25 @@ import {
     type StoredDock,
 } from "./dock.ts";
 import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
+import { EMPTY_PLUGIN } from "./plugin-stub.ts";
+import { setUiPlugins } from "./plugins.ts";
+
+/** A build with one plugin, which adds the panel `tickets`. */
+const WITH_TICKETS = [{
+    ...EMPTY_PLUGIN,
+    panels: [{
+        id: "tickets", label: "Tickets", railLabel: "Tickets", icon: "M2 8h12",
+        Panel: () => null,
+    }],
+}];
+
+beforeAll(() => {
+    setUiPlugins(WITH_TICKETS);
+});
+
+afterAll(() => {
+    setUiPlugins([]);
+});
 
 function group(id: string, panels: DockGroup["panels"], active?: DockGroup["active"]): DockGroup {
     return { kind: "group", id, panels, active: active ?? panels[0] ?? "agents" };
@@ -152,7 +174,7 @@ describe("normalize", () => {
             ]),
         });
         expect(countGroups(wide)).toBeLessThanOrEqual(9);
-        expect(panelsOf(wide).sort()).toEqual([...PANELS].sort());
+        expect(panelsOf(wide).sort()).toEqual(allPanels().sort());
     });
 
     it("accepts a tree with no group", () => {
@@ -360,6 +382,52 @@ describe("serialize, parse, fromLegacy", () => {
         expect(parse({ kind: "split", direction: "row", children: "nope" }))
             .toEqual(normalize(DEFAULT_TREE));
         expect(() => parse(undefined)).not.toThrow();
+    });
+
+    it("drops a panel the build does not have, and keeps the rest of the saved tree", () => {
+        const saved = {
+            version: 2,
+            tree: {
+                root: split("s", "row", [0.2, 0.5, 0.3], [
+                    group("g-side", ["sessions", "tickets"], "tickets"),
+                    group("g-work", ["agents", "notes", "prs"], "prs"),
+                    group("g-gone", ["notes"]),
+                ]),
+            },
+            maximized: "g-work",
+            sideHidden: false,
+            minimized: ["g-side"],
+            lastPlaces: {},
+        };
+        const shape = (tree: DockTree) =>
+            walk(tree).groups.map((entry) => [entry.id, entry.panels, entry.active]);
+        // With the plugin: its panel stays; the panel nobody has goes, and its group with it.
+        const kept = parseState(saved);
+        expect(shape(kept.tree)).toEqual([
+            ["g-side", ["sessions", "tickets"], "tickets"],
+            ["g-work", ["agents", "prs"], "prs"],
+        ]);
+        expect(kept.maximized).toBe("g-work");
+        expect(kept.minimized).toEqual(["g-side"]);
+        // Without the plugin: the same file loads, less the plugin's panel.
+        setUiPlugins([]);
+        try {
+            const base = parseState(saved);
+            expect(shape(base.tree)).toEqual([
+                ["g-side", ["sessions"], "sessions"],
+                ["g-work", ["agents", "prs"], "prs"],
+            ]);
+            expect(isOpen(base.tree, "tickets")).toBe(false);
+            expect(base.maximized).toBe("g-work");
+            expect(allPanels()).not.toContain("tickets");
+            expect(globalPanels()).toEqual(["sessions", "projects", "settings"]);
+        } finally {
+            setUiPlugins(WITH_TICKETS);
+        }
+        expect(globalPanels()).toEqual(["sessions", "tickets", "projects", "settings"]);
+        expect(allPanels().slice(0, 3)).toEqual(["sessions", "tickets", "projects"]);
+        expect(panelLabel("tickets")).toBe("Tickets");
+        expect(panelLabel("prs")).toBe("PRs");
     });
 
     it("upgrades a revision-1 tree with a sessions column and the other globals closed", () => {

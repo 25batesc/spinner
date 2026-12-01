@@ -12,12 +12,15 @@ export const SETTINGS_SECTIONS = [
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]["id"];
 
-export const AS_PI_DECIDES = "as pi decides";
-
-/** Absent, or anything but false, means the poller keeps syncing. */
-export function linearSwitchOn(settings: Settings): boolean {
-    return settings.integrations?.linear?.enabled !== false;
+/**
+ * The sections the page lists. Integrations is one only in a build that has a plugin: the
+ * base has no integration of its own, and an empty section would say nothing.
+ */
+export function settingsSections(plugins: number): (typeof SETTINGS_SECTIONS)[number][] {
+    return SETTINGS_SECTIONS.filter((item) => item.id !== "integrations" || plugins > 0);
 }
+
+export const AS_PI_DECIDES = "as pi decides";
 
 export function withTheme(settings: Settings, theme: string): Settings {
     return { ...settings, theme };
@@ -69,13 +72,6 @@ export function withSpendLimit(settings: Settings, usd: number | null): Settings
     }
     next.sessions = { ...next.sessions, spend_limit_usd: usd };
     return next;
-}
-
-export function withLinearEnabled(settings: Settings, enabled: boolean): Settings {
-    return {
-        ...settings,
-        integrations: { ...settings.integrations, linear: { enabled } },
-    };
 }
 
 /**

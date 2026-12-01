@@ -7,13 +7,9 @@ import type {
     ChangeHold,
     ChangePr,
     ChangeView,
-    LinearLinked,
-    LinearTicket,
-    SessionLinear,
     SessionView,
 } from "@spinner/protocol";
 
-import { foundTie, namedLinked, type TicketFace } from "./session-tickets.ts";
 import { agoText } from "./state.ts";
 
 /** A change whose work is over: every pull request merged or closed. */
@@ -449,7 +445,6 @@ export type PrLineKind =
     | "approval"
     | "comments"
     | "size"
-    | "ticket"
     | "current"
     | "posted";
 
@@ -485,10 +480,6 @@ export interface PrTableRow {
     /** `merged` or `closed` once the change is finished; the quiet line's mark. */
     ended: "merged" | "closed" | null;
     detail: DetailFact[];
-    /** The pull request's Linear ticket, or null before one. */
-    ticket: LinearTicket | null;
-    /** A linked ticket named by this row's title or branch, besides its own. */
-    named: LinearLinked | null;
 }
 
 function withHref(href: string | undefined): { href: string } | Record<string, never> {
@@ -552,7 +543,7 @@ function commentsLine(pr: ChangePr): PrLineItem | null {
     return { kind: "comments", text, tone: "plain", ...withHref(link(pr, "files")) };
 }
 
-function lineOf(pr: ChangePr, ticket: LinearTicket | null, change: ChangeView): PrLineItem[] {
+function lineOf(pr: ChangePr, change: ChangeView): PrLineItem[] {
     const items: (PrLineItem | null)[] = [
         ciLine(pr),
         {
@@ -568,12 +559,6 @@ function lineOf(pr: ChangePr, ticket: LinearTicket | null, change: ChangeView): 
             : { kind: "size", text: diffText(pr), tone: "plain" },
     ];
     const line = items.filter((item) => item !== null);
-    if (ticket !== null) {
-        line.push({
-            kind: "ticket", text: ticket.identifier, tone: "plain", href: ticket.url,
-            title: ticket.state,
-        });
-    }
     if (change.current) {
         line.push({ kind: "current", text: "current", tone: "plain" });
     }
@@ -698,12 +683,7 @@ function endedOf(change: ChangeView, pr: ChangePr | null): "merged" | "closed" |
     return "merged";
 }
 
-function prRow(
-    change: ChangeView,
-    pr: ChangePr | null,
-    now: Date,
-    linear: SessionLinear | undefined,
-): PrTableRow {
+function prRow(change: ChangeView, pr: ChangePr | null, now: Date): PrTableRow {
     const status = changeStatus(change);
     const detail: DetailFact[] = [];
     if (pr !== null) {
@@ -723,10 +703,6 @@ function prRow(
     if (change.on !== null) {
         detail.push({ label: "on", text: change.on, tone: "plain" });
     }
-    const ticket = linear?.prs[pr?.url ?? ""] ?? null;
-    const named = namedLinked(
-        linear, pr?.title ?? change.title, change.branch, ticket?.identifier ?? null,
-    );
     const stamp = pr?.last_activity ?? change.ended ?? change.started ?? undefined;
     const line = pr === null
         ? [
@@ -741,7 +717,7 @@ function prRow(
                 }]
                 : []),
         ]
-        : lineOf(pr, ticket, change);
+        : lineOf(pr, change);
     return {
         key: pr === null ? change.id : `${change.id}:${pr.repo}#${pr.number}`,
         change,
@@ -754,8 +730,6 @@ function prRow(
         needsYou: needsYouText(change),
         ended: endedOf(change, pr),
         detail,
-        ticket,
-        named,
     };
 }
 
@@ -765,8 +739,6 @@ export interface PrTableGroup {
     group: ChangeGroup | null;
     status: ChangeStatus | null;
     rows: PrTableRow[];
-    /** The group's parent ticket in Linear: it has one once it has two pull requests. */
-    ticket: LinearTicket | null;
 }
 
 /**
@@ -778,7 +750,6 @@ export interface PrTableGroup {
 export function prTableGroups(view: SessionView, now: Date): PrTableGroup[] {
     const open = changeCards(view).open;
     const groups = view.groups ?? [];
-    const linear = view.summary.session.linear;
     // A change that names a group the session no longer has is in no group.
     const group_of = (change: ChangeView): ChangeGroup | null =>
         groups.find((entry) => entry.id === change.group) ?? null;
@@ -789,13 +760,12 @@ export function prTableGroups(view: SessionView, now: Date): PrTableGroup[] {
         let bucket = buckets.get(key);
         if (bucket === undefined) {
             const members = open.filter((other) => (group_of(other)?.id ?? "") === key);
-            const ticket = linear?.parents[key] ?? null;
-            bucket = { key, group, status: groupStatus(group, members), rows: [], ticket };
+            bucket = { key, group, status: groupStatus(group, members), rows: [] };
             buckets.set(key, bucket);
         }
         const rows = change.prs.length === 0
-            ? [prRow(change, null, now, linear)]
-            : change.prs.map((pr) => prRow(change, pr, now, linear));
+            ? [prRow(change, null, now)]
+            : change.prs.map((pr) => prRow(change, pr, now));
         bucket.rows.push(...rows);
     }
     for (const bucket of buckets.values()) {
@@ -817,102 +787,14 @@ export function prTableRows(
     view: SessionView,
     now: Date,
 ): { open: PrTableRow[]; finished: PrTableRow[] } {
-    const linear = view.summary.session.linear;
     const rows = (changes: ChangeView[]) => changes.flatMap((change) =>
         change.prs.length === 0
-            ? [prRow(change, null, now, linear)]
-            : change.prs.map((pr) => prRow(change, pr, now, linear)),
+            ? [prRow(change, null, now)]
+            : change.prs.map((pr) => prRow(change, pr, now)),
     );
     const cards = changeCards(view);
     return {
         open: rows(cards.open).sort(compareOpen),
         finished: rows(cards.finished).sort(compareActivity),
-    };
-}
-
-/** One Linear ticket with the pull request it follows, for the Tickets view. */
-export interface TicketRow {
-    ticket: TicketFace;
-    /** `backend #7`, and the pull request's place in plain words; null for a parent or a link. */
-    pr: { name: string; url: string; status: ChangeStatus } | null;
-    /** `linked` or `found in the title`, for a ticket that is not a pull request's. */
-    tie?: string;
-}
-
-/** The tickets of one unit of work: a parent when it has one, and its pull requests'. */
-export interface TicketUnit {
-    key: string;
-    dir: string;
-    /** The session's title. */
-    session: string;
-    parent: LinearTicket | null;
-    rows: TicketRow[];
-    /** True when no pull request of the unit is open any more. */
-    done: boolean;
-}
-
-/**
- * Every Linear ticket of the ordinary sessions, by unit of work: a group of changes, or a
- * change in no group. The units with an open pull request come first, newest session first;
- * the finished ones follow.
- */
-export function ticketUnits(sessions: readonly [string, SessionView][]): {
-    open: TicketUnit[];
-    done: TicketUnit[];
-} {
-    const units: TicketUnit[] = [];
-    for (const [dir, view] of sessions) {
-        const linear = view.summary.session.linear;
-        if (linear === undefined) {
-            continue;
-        }
-        const groups = view.groups ?? [];
-        const found = new Map<string, TicketUnit>();
-        for (const change of view.changes ?? []) {
-            const unit = groups.find((group) => group.id === change.group)?.id ?? change.id;
-            for (const pr of change.prs) {
-                const ticket = linear.prs[pr.url ?? ""];
-                if (ticket === undefined || pr.url === null) {
-                    continue;
-                }
-                const entry = found.get(unit) ?? {
-                    key: `${dir}#${unit}`, dir, session: view.summary.session.title,
-                    parent: linear.parents[unit] ?? null, rows: [], done: true,
-                };
-                const open = pr.state === "open" || pr.state === "draft";
-                const status: ChangeStatus = open
-                    ? changeStatus(change)
-                    : { text: pr.state, tone: "done", rank: 10 };
-                entry.rows.push({
-                    ticket,
-                    pr: { name: `${pr.repo} #${pr.number}`, url: pr.url, status },
-                });
-                entry.done = entry.done && !open;
-                found.set(unit, entry);
-            }
-        }
-        const linked = linear.linked ?? [];
-        if (linked.length > 0) {
-            const done = linked.every((ticket) =>
-                ticket.state_type === "completed" || ticket.state_type === "canceled",
-            );
-            found.set(`${dir}#linked`, {
-                key: `${dir}#linked`,
-                dir,
-                session: view.summary.session.title,
-                parent: null,
-                done,
-                rows: linked.map((ticket) => ({
-                    ticket,
-                    pr: null,
-                    tie: foundTie(ticket),
-                })),
-            });
-        }
-        units.push(...[...found.values()].reverse());
-    }
-    return {
-        open: units.filter((unit) => !unit.done),
-        done: units.filter((unit) => unit.done),
     };
 }

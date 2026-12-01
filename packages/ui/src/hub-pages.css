@@ -1,5 +1,5 @@
 /* Projects hub and Settings page. Flat panes: the app's radii, hairline borders, no
-   decoration. Colour marks the selected section, an error, or the Linear switch. */
+   decoration. Colour marks the selected section, an error, or a switch. */
 
 .hub-shell { min-width: 0; min-height: 0; }
 .hub-main {

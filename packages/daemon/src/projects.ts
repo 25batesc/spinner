@@ -19,6 +19,7 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import type {
+    PluginJson,
     ProjectDetailResponse,
     ProjectHelpResponse,
     ProjectSummary,
@@ -38,7 +39,17 @@ function checkout_root(): string {
     return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 }
 
-export function list_projects(home: SpinnerHome, log: (line: string) => void): ProjectView[] {
+/**
+ * What the plugins say of a spec, by plugin id (`plugins/host.ts` `project_slices`);
+ * undefined for none. The rows and the page carry it as `plugins`.
+ */
+export type ProjectSlices = (spec: StackSpec) => Record<string, PluginJson> | undefined;
+
+export function list_projects(
+    home: SpinnerHome,
+    log: (line: string) => void,
+    slices?: ProjectSlices,
+): ProjectView[] {
     const root = checkout_root();
     const sources: { source: ProjectView["source"]; dir: string }[] = [
         { source: "home", dir: join(home.root, "projects") },
@@ -58,7 +69,7 @@ export function list_projects(home: SpinnerHome, log: (line: string) => void): P
                 }
                 seen.add(real);
                 const { spec } = load_spec(path);
-                projects.push(project_view(spec, path, source));
+                projects.push(project_view(spec, path, source, slices?.(spec)));
             } catch (error) {
                 log(`projects: skipped ${path}: ${describe(error)}`);
             }
@@ -68,9 +79,13 @@ export function list_projects(home: SpinnerHome, log: (line: string) => void): P
 }
 
 /** The list row: what the hub's card can say without a second request. */
-function project_view(spec: StackSpec, path: string, source: ProjectView["source"]): ProjectView {
-    const linear = pipeline_config_from_spec(spec).linear;
-    return {
+function project_view(
+    spec: StackSpec,
+    path: string,
+    source: ProjectView["source"],
+    plugins: Record<string, PluginJson> | undefined,
+): ProjectView {
+    const view: ProjectView = {
         name: spec.name,
         path,
         source,
@@ -83,8 +98,11 @@ function project_view(spec: StackSpec, path: string, source: ProjectView["source
         preview_services: Object.entries(spec.services)
             .filter(([, service]) => (service.host ?? "") !== "")
             .map(([name]) => name),
-        linear_team: linear?.team ?? null,
     };
+    if (plugins !== undefined) {
+        view.plugins = plugins;
+    }
+    return view;
 }
 
 function spec_files_in(dir: string): string[] {
@@ -232,8 +250,13 @@ export function project_help(): ProjectHelpResponse {
 }
 
 /** The project `GET /projects` lists under `name`: the first one, in the list's order. */
-function find_project(home: SpinnerHome, name: string, log: (line: string) => void): ProjectView {
-    const project = list_projects(home, log).find((entry) => entry.name === name);
+function find_project(
+    home: SpinnerHome,
+    name: string,
+    log: (line: string) => void,
+    slices?: ProjectSlices,
+): ProjectView {
+    const project = list_projects(home, log, slices).find((entry) => entry.name === name);
     if (project === undefined) {
         throw new ProjectRefusal(`no project "${name}"`, 404);
     }
@@ -246,8 +269,9 @@ export function project_detail(
     name: string,
     sessions: readonly SessionSummary[],
     log: (line: string) => void,
+    slices?: ProjectSlices,
 ): ProjectDetailResponse {
-    const project = find_project(home, name, log);
+    const project = find_project(home, name, log, slices);
     const { spec } = load_spec(project.path);
     const text = readFileSync(project.path, "utf8");
     // `load_spec` checked the shape; the parse keeps the repo paths as the file writes them.
@@ -260,7 +284,7 @@ export function project_detail(
         spec: text,
         writable: project.source !== "examples",
         linked,
-        summary: summarize(spec, written),
+        summary: summarize(spec, written, slices?.(spec)),
         sessions: sessions
             .filter((summary) => summary.session.project === project.name)
             .map((summary) => ({
@@ -273,10 +297,14 @@ export function project_detail(
 }
 
 /** `spec` is the loaded spec (absolute paths); `written` is the file as parsed. */
-function summarize(spec: StackSpec, written: Pick<StackSpec, "repos">): ProjectSummary {
+function summarize(
+    spec: StackSpec,
+    written: Pick<StackSpec, "repos">,
+    plugins: Record<string, PluginJson> | undefined,
+): ProjectSummary {
     const pipeline = pipeline_config_from_spec(spec);
     const database = spec.database;
-    return {
+    const summary: ProjectSummary = {
         base: spec.base,
         repos: Object.entries(spec.repos).map(([key, repo]) => ({
             key,
@@ -313,10 +341,11 @@ function summarize(spec: StackSpec, written: Pick<StackSpec, "repos">): ProjectS
             slack_channel: pipeline.slack.channel ?? null,
             slack_post: pipeline.slack.post,
         },
-        linear: pipeline.linear === undefined
-            ? null
-            : { team: pipeline.linear.team, labels: pipeline.linear.labels },
     };
+    if (plugins !== undefined) {
+        summary.plugins = plugins;
+    }
+    return summary;
 }
 
 /**
@@ -329,6 +358,7 @@ export function save_project_spec(
     text: string,
     sessions: readonly SessionSummary[],
     log: (line: string) => void,
+    slices?: ProjectSlices,
 ): ProjectDetailResponse {
     const project = find_project(home, name, log);
     if (project.source === "examples") {
@@ -340,7 +370,7 @@ export function save_project_spec(
     }
     write_spec_text(project.path, text);
     log(`projects: saved ${name} at ${project.path}`);
-    return project_detail(home, name, sessions, log);
+    return project_detail(home, name, sessions, log, slices);
 }
 
 /**
@@ -387,6 +417,7 @@ export function link_project(
     path: string,
     sessions: readonly SessionSummary[],
     log: (line: string) => void,
+    slices?: ProjectSlices,
 ): ProjectDetailResponse {
     const given = expand_home(path);
     if (!isAbsolute(given)) {
@@ -416,5 +447,5 @@ export function link_project(
         throw new ProjectRefusal(`${link} exists: ${describe(error)}`, 409);
     }
     log(`projects: linked ${name} to ${dirname(file)}`);
-    return project_detail(home, name, sessions, log);
+    return project_detail(home, name, sessions, log, slices);
 }

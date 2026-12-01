@@ -1,10 +1,10 @@
 // Goal: the Linear row's four state lines, and a count of stored tickets that does not
 // depend on a live Linear call. Method: the pure function, with the facts passed in.
 import { describe, expect, it } from "vitest";
-import type { SessionLinear } from "@spinner/protocol";
+import type { SessionLinear } from "../protocol/linear.js";
 import {
     LINEAR_KEY_HINT, LINEAR_NO_PROJECT, LINEAR_OFF, linear_row, synced_tickets,
-} from "./integrations.js";
+} from "./integration.js";
 
 const ON = { enabled: true, api_key: true, teams: ["GKA"], tickets: 3 };
 

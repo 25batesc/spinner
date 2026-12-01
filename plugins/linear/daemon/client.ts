@@ -1,4 +1,4 @@
-// Linear's GraphQL API as `LinearApi` (`linear.ts`). One POST per call to
+// Linear's GraphQL API as `LinearApi` (`sync.ts`). One POST per call to
 // `https://api.linear.app/graphql`, with the personal API key as the `Authorization` header.
 // The key comes from `LINEAR_API_KEY` in the daemon's environment (`<home>/env`); it is
 // never logged and never written to a session. A failed call throws with Linear's message.
@@ -9,7 +9,7 @@ import type {
     LinearIssueChange,
     LinearIssueInput,
     LinearTeam,
-} from "./linear.js";
+} from "./sync.js";
 
 export const LINEAR_URL = "https://api.linear.app/graphql";
 /** A call that takes longer is given up; the next poll round tries again. */

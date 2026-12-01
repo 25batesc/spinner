@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
-import type { Session, SessionSummary } from "@spinner/protocol";
+import type { PluginBlock, Session, SessionSummary } from "@spinner/protocol";
 import { SESSION_VERSION } from "@spinner/protocol";
 import { is_inside_git_repo, type SpinnerHome } from "../home.js";
 import { focus_change, store_change } from "../pipeline/changes.js";
@@ -61,11 +61,36 @@ export function list_sessions(home: SpinnerHome): ListResult {
 }
 
 /**
+ * Every top-level key of `Session`. A key of `session.yaml` that is not here is not the
+ * base's: a plugin's block, or the field of a build that knew it (docs/PLUGINS.md, "The
+ * data rule"). The compiler refuses this record when `Session` gains a key it lacks.
+ */
+const SESSION_KEYS: Record<keyof Session, true> = {
+    version: true, kind: true, id: true, slug: true, title: true, title_pinned: true,
+    project: true, created: true, last_interaction: true, change: true, changes: true,
+    groups: true, stage: true, needs_human: true, branch: true, base: true, round: true,
+    rounds: true, repos: true, pipeline: true, stack: true, agents: true, diff: true,
+    review: true, setup: true, spend_limit_usd: true, paused: true,
+    spend_warned_limit_usd: true, design: true, outcomes: true, comments: true,
+};
+
+/** True for a top-level key of `session.yaml` that the base owns. */
+export function is_session_key(key: string): boolean {
+    return Object.hasOwn(SESSION_KEYS, key);
+}
+
+function is_mapping(value: unknown): value is PluginBlock {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
  * `retired` marks a directory that is not a session any more (a review session, removed on
  * 2026-11-30). Its files stay on disk; the list leaves it out without calling it an error.
+ * `carried` is the top-level keys of the file that the base does not own, as parsed. The
+ * session never holds them, and no write takes them from here: each write reads the file.
  */
 export type ReadResult =
-    | { ok: true; summary: SessionSummary }
+    | { ok: true; summary: SessionSummary; carried: PluginBlock }
     | { ok: false; error: string; retired?: true };
 
 /** Reads one session by directory name. Never throws: a bad file is a reported error. */
@@ -99,20 +124,52 @@ export function read_session_at(dir: string, path: string): ReadResult {
         return { ok: false, error, retired: true };
     }
     delete record["kind"];
-    return { ok: true, summary: { dir, path, session: parsed as Session } };
+    const carried = is_mapping(parsed) ? carried_of(parsed) : {};
+    for (const key of Object.keys(carried)) {
+        delete record[key];
+    }
+    return { ok: true, summary: { dir, path, session: parsed as Session }, carried };
+}
+
+/** The keys of a parsed `session.yaml` that the base does not own. */
+function carried_of(doc: PluginBlock): PluginBlock {
+    const carried: PluginBlock = {};
+    for (const [key, value] of Object.entries(doc)) {
+        if (!is_session_key(key)) {
+            carried[key] = value;
+        }
+    }
+    return carried;
+}
+
+/**
+ * The keys of the file as it is now that the base does not own. A file that is absent or
+ * does not parse has none: the write that follows replaces it, as it always did.
+ */
+function carried_on_disk(file: string): PluginBlock {
+    if (!existsSync(file)) {
+        return {};
+    }
+    try {
+        const disk: unknown = parse(readFileSync(file, "utf8"));
+        return is_mapping(disk) ? carried_of(disk) : {};
+    } catch {
+        return {};
+    }
 }
 
 /**
  * Writes `session.yaml` back. The caller holds the whole session, so this is one atomic
  * write. A focused summary (`focus_summary`) stores only the change fields of its change
- * into the file as it is now (docs/designs/talk-change-ship.md, 2.2).
+ * into the file as it is now (docs/designs/talk-change-ship.md, 2.2). Either way the keys
+ * the base does not own are the file's own at this moment, written back as they are.
  */
 export function write_session(summary: SessionSummary): void {
     assert.ok(summary.session.id.length > 0, "session id must not be empty");
     assert.ok(existsSync(summary.path), `${summary.path} does not exist`);
     const file = join(summary.path, "session.yaml");
     if (summary.focus === undefined) {
-        writeFileSync(file, stringify(summary.session));
+        writeFileSync(file, stringify({ ...summary.session, ...carried_on_disk(file) }));
         return;
     }
     const disk = parse(readFileSync(file, "utf8")) as Session;
@@ -134,6 +191,29 @@ export function write_session_field<K extends keyof Session>(
     const disk = parse(readFileSync(file, "utf8")) as Session;
     assert.ok(disk.id === summary.session.id, `${file} is not session ${summary.session.id}`);
     disk[key] = summary.session[key];
+    writeFileSync(file, stringify(disk));
+}
+
+/**
+ * Stores a block under a key the base does not own, into the file as it is now; `undefined`
+ * removes the key. This is how a plugin writes its block (`plugins/host.ts`): the base
+ * stays the only writer of `session.yaml`.
+ */
+export function write_session_block(
+    home: SpinnerHome,
+    dir: string,
+    key: string,
+    block: PluginBlock | undefined,
+): void {
+    assert.ok(!is_session_key(key), `\`${key}\` is a key of the base's session`);
+    const file = join(home.sessions, dir, "session.yaml");
+    const disk: unknown = parse(readFileSync(file, "utf8"));
+    assert.ok(is_mapping(disk), `${file} is not a YAML mapping`);
+    if (block === undefined) {
+        delete disk[key];
+    } else {
+        disk[key] = block;
+    }
     writeFileSync(file, stringify(disk));
 }
 

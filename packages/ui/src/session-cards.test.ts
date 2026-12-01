@@ -18,6 +18,8 @@ import {
     visibleSessions,
     type ListedSession,
 } from "./session-cards.ts";
+import { EMPTY_PLUGIN } from "./plugin-stub.ts";
+import { setUiPlugins } from "./plugins.ts";
 import type { SidebarStorage } from "./sidebar.ts";
 
 const NOW = new Date("2026-11-30T12:00:00Z");
@@ -197,27 +199,18 @@ describe("visibleSessions", () => {
         expect(matchesQuery(live, "6198")).toBe(false);
     });
 
-    it("finds a session by a linked ticket's id and title", () => {
+    it("finds a session by the words a plugin of the build adds", () => {
         const base = listed("s17-refund", "Refund flow");
-        const session = {
-            ...base.view.summary.session,
-            linear: {
-                prs: {},
-                parents: {},
-                linked: [{
-                    id: "i1", identifier: "GKA-2688", title: "Weighting schemes",
-                    url: "https://linear.app/x", state: "In Progress", state_type: "started",
-                    assignee: null, linked_by: "operator" as const, at: "2026-12-01T00:00:00Z",
-                }],
-            },
-        };
-        const item = {
-            ...base,
-            view: { ...base.view, summary: { ...base.view.summary, session } },
-        };
-        expect(matchesQuery(item, "GKA-2688")).toBe(true);
-        expect(matchesQuery(item, "weighting schemes")).toBe(true);
+        const adds = { ...EMPTY_PLUGIN, searchTerms: () => ["GKA-2688", "Weighting schemes"] };
         expect(matchesQuery(base, "GKA-2688")).toBe(false);
+        setUiPlugins([adds]);
+        try {
+            expect(matchesQuery(base, "GKA-2688")).toBe(true);
+            expect(matchesQuery(base, "weighting schemes")).toBe(true);
+            expect(matchesQuery(base, "GKA-9")).toBe(false);
+        } finally {
+            setUiPlugins([]);
+        }
     });
 
     it("sorts by last worked, name, cost and needs you first", () => {

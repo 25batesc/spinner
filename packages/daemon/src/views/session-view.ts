@@ -9,6 +9,7 @@ import type {
     BoardView,
     AgentActivity,
     GoldfishView,
+    PluginJson,
     ServiceStatus,
     WaitingOnOperator,
     ServiceView,
@@ -53,8 +54,8 @@ export interface ViewContext {
     subagents?: (summary: SessionSummary) => GoldfishView[];
     now: () => Date;
     log: (line: string) => void;
-    /** False when Settings turned Linear off. Absent means on. */
-    linear_on?: () => boolean;
+    /** `SessionView.plugins` (`plugins/host.ts` `session_slices`); none when not given. */
+    plugins?: (summary: SessionSummary) => Record<string, PluginJson> | undefined;
     /** In-turn activity, plus a pending wake on an idle agent. */
     activity?: (dir: string) => Record<string, AgentActivity>;
     waiting_on_operator?: (dir: string) => WaitingOnOperator | null;
@@ -62,45 +63,33 @@ export interface ViewContext {
 
 const PROXY_PORT_DEFAULT = 80;
 
-/**
- * The summary the view may carry. Linear off hides tickets so PR rows and the tickets
- * list show none; the file is not written, so turning Linear on continues from them.
- */
-export function summary_for_view(summary: SessionSummary, linear_on: boolean): SessionSummary {
-    if (linear_on || summary.session.linear === undefined) {
-        return summary;
-    }
-    const session = { ...summary.session };
-    delete session.linear;
-    return { ...summary, session };
-}
-
 export function build_session_view(ctx: ViewContext, summary: SessionSummary): SessionView {
     assert.ok(summary.dir.length > 0);
-    const shown = summary_for_view(summary, ctx.linear_on?.() !== false);
-    const spec = session_spec_or_null(shown);
-    const cost = ctx.cost?.(shown.dir);
+    const spec = session_spec_or_null(summary);
+    const cost = ctx.cost?.(summary.dir);
+    const plugins = ctx.plugins?.(summary);
     return {
-        summary: shown,
-        board: build_board(ctx, shown),
+        summary,
+        board: build_board(ctx, summary),
         stack: build_stack(
-            shown,
+            summary,
             spec,
-            ctx.observation(shown.dir),
-            ctx.usage?.(shown.dir) ?? null,
+            ctx.observation(summary.dir),
+            ctx.usage?.(summary.dir) ?? null,
         ),
-        agents_running: ctx.agents_running(shown.dir),
+        agents_running: ctx.agents_running(summary.dir),
         ...(cost === undefined ? {} : { cost }),
-        ...(ctx.spend_limit === undefined ? {} : { spend_limit_usd: ctx.spend_limit(shown) }),
-        subagents: ctx.subagents?.(shown) ?? [],
-        ...(ctx.activity === undefined ? {} : { activity: ctx.activity(shown.dir) }),
+        ...(ctx.spend_limit === undefined ? {} : { spend_limit_usd: ctx.spend_limit(summary) }),
+        subagents: ctx.subagents?.(summary) ?? [],
+        ...(ctx.activity === undefined ? {} : { activity: ctx.activity(summary.dir) }),
         ...(ctx.waiting_on_operator === undefined
             ? {}
-            : { waiting_on_operator: ctx.waiting_on_operator(shown.dir) }),
+            : { waiting_on_operator: ctx.waiting_on_operator(summary.dir) }),
         // A hand-written file may lack `repos`; it then has no change to show.
-        changes: shown.session.repos === undefined ? [] : changes_view(shown.session),
-        ...(shown.session.groups === undefined ? {} : { groups: shown.session.groups }),
-        setup: setup_or_done(shown.session.setup, shown.session.created),
+        changes: summary.session.repos === undefined ? [] : changes_view(summary.session),
+        ...(summary.session.groups === undefined ? {} : { groups: summary.session.groups }),
+        setup: setup_or_done(summary.session.setup, summary.session.created),
+        ...(plugins === undefined ? {} : { plugins }),
     };
 }
 

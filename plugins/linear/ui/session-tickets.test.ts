@@ -2,14 +2,16 @@
 // and the words that say how each one belongs to the session.
 import { describe, expect, it } from "vitest";
 import type { SessionView } from "@spinner/protocol";
+import { session, stackView, view } from "@spinner/ui/fixture/data.ts";
 
-import { session, stackView, view } from "../fixture/data.ts";
+import type { SessionLinear } from "../protocol/linear.ts";
 import { foundTie, sessionTicketRows, stateTone } from "./session-tickets.ts";
 
-function withLinear(linear: NonNullable<SessionView["summary"]["session"]["linear"]>): SessionView {
+/** The session's view as the daemon half sends it: the tickets are the plugin's slice. */
+function withLinear(linear: SessionLinear): SessionView {
     const base = session({ id: "s17", slug: "refund", title: "Refund flow" });
-    const built = view("s17-refund", { ...base, linear }, stackView("s17", "down"));
-    return built;
+    const built = view("s17-refund", base, stackView("s17", "down"));
+    return { ...built, plugins: { linear } };
 }
 
 describe("sessionTicketRows", () => {

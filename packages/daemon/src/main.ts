@@ -23,8 +23,8 @@ import {
 import { check_home_build, refusal_exit_code, stamp_of } from "./home-build.js";
 import { resolve_home } from "./home.js";
 import { github_fixture } from "./pipeline/github-fixture.js";
-import { linear_client } from "./pipeline/linear-client.js";
 import { silent_notifier } from "./pipeline/notify.js";
+import { default_plugins_dir, discover_plugins } from "./plugins/discover.js";
 import { start_daemon, type DaemonOptions } from "./server.js";
 
 const home = resolve_home(process.env);
@@ -90,12 +90,9 @@ if (ui_dir !== undefined && ui_dir !== "") {
 if (process.env["SPINNER_NOTIFY"] === "off") {
     options.notify = silent_notifier;
 }
-// The Linear key lives in `<home>/env`. Without it no ticket is ever written, whatever a
-// project's `linear:` block says.
-const linear_key = process.env["LINEAR_API_KEY"];
-if (linear_key !== undefined && linear_key !== "") {
-    options.linear = linear_client(linear_key);
-}
+// The plugins of this checkout (docs/PLUGINS.md). One that fails to load is listed as
+// failed and the daemon runs on; a checkout without `plugins/` has none.
+options.plugins = await discover_plugins(default_plugins_dir());
 const github_fixture_dir = process.env["SPINNER_GITHUB_FIXTURE"]; // engine: fake gh for UI/ext runs
 if (github_fixture_dir !== undefined && github_fixture_dir !== "") {
     const fixture = github_fixture(resolve(github_fixture_dir));

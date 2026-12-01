@@ -133,13 +133,12 @@ describe("settings", () => {
         expect(((await response.json()) as SettingsResponse).settings).toEqual({ theme: "dark" });
     });
 
-    it("round-trips the new session defaults and the Linear switch", async () => {
+    it("round-trips the new session defaults", async () => {
         const written = await call("PUT", "/settings", {
             theme: "system",
             default_model: "openai/gpt-y",
             default_thinking: "high",
             default_project: "/tmp/acme/spinner.yaml",
-            integrations: { linear: { enabled: false } },
         });
         expect(written.status).toBe(200);
         const body = (await written.json()) as SettingsResponse;
@@ -148,7 +147,6 @@ describe("settings", () => {
             default_model: "openai/gpt-y",
             default_thinking: "high",
             default_project: "/tmp/acme/spinner.yaml",
-            integrations: { linear: { enabled: false } },
         });
         const absent = await call("PUT", "/settings", { theme: "system" });
         expect(((await absent.json()) as SettingsResponse).settings).toEqual({ theme: "system" });

@@ -114,7 +114,6 @@ import {
     type Notifier,
 } from "./pipeline/notify.js";
 import { new_found_state } from "./pipeline/found-prs.js";
-import type { LinearApi } from "./pipeline/linear.js";
 import {
     poll_once,
     rederive_design_sessions,
@@ -131,8 +130,10 @@ import { start_usage_sampler, type UsageSampler } from "./stack/usage.js";
 import { start_cost_ledger, session_cost_of, type LedgerLoop } from "./costs/ledger.js";
 import { parse_span, report } from "./costs/periods.js";
 import { parse_spend_limit, SpendGate } from "./costs/spend.js";
-import { integration_rows } from "./integrations.js";
-import { linear_enabled, list_themes, read_settings, write_settings } from "./settings.js";
+import type { Discovered } from "./plugins/discover.js";
+import { PluginHost } from "./plugins/host.js";
+import { mount_plugin_routes } from "./plugins/routes.js";
+import { list_themes, read_settings, write_settings } from "./settings.js";
 import { snapshot_ui } from "./ui-snapshot.js";
 import {
     create_project,
@@ -248,8 +249,8 @@ export interface DaemonOptions {
     archive_walk_max?: number;
     /** The file manager and the Downloads folder of the Files view; tests pass their own. */
     files?: FileHooks;
-    /** Linear, for the tickets of the pull requests; `main.ts` builds it from the key. */
-    linear?: LinearApi;
+    /** The plugins `main.ts` found in the checkout (`plugins/discover.ts`). None when absent. */
+    plugins?: Discovered;
     /** Loads node-pty. Tests pass a loader that throws, or the real one. */
     pty_loader?: PtyLoader;
     /** The shell a terminal starts. Tests pass `/bin/sh` so zsh config is not involved. */
@@ -306,7 +307,7 @@ export interface AppDeps {
     deliverer?: Deliverer;
     /** One GitHub poll round now, for `POST /poll`; absent in a route test. */
     poll?: () => Promise<void>;
-    /** After a settings write, so views drop or restore tickets without waiting for a poll. */
+    /** After a settings write, so the views follow a switch without waiting for a poll. */
     on_settings?: () => void;
     /** The spending-limit rule. Absent in a route test that does not start the ledger. */
     spend?: SpendGate;
@@ -316,8 +317,8 @@ export interface AppDeps {
     archive_walk_max?: number;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
-    /** Linear, when `LINEAR_API_KEY` is set. Linking is refused without it. */
-    linear?: LinearApi;
+    /** The started plugins. Absent in a route test: no plugin route, row or slice. */
+    plugins?: PluginHost;
     /** The operator's shells. Absent in a route test that does not start them. */
     terminals?: TerminalHost;
     /** The port the server is bound to. 0 until it listens. */
@@ -334,6 +335,8 @@ export function default_ui_dir(): string {
 /** Builds the Hono app alone, without sockets, so route tests can call `app.request()`. */
 export function create_app(deps: AppDeps): Hono {
     const app = new Hono();
+    const { plugins } = deps;
+    const slices = plugins === undefined ? undefined : plugins.project_slices.bind(plugins);
     // The Vite dev server proxies REST calls, but a built UI served from another origin or a
     // curl from a browser extension still benefits from permissive CORS on a loopback daemon.
     const open_cors = cors();
@@ -392,7 +395,7 @@ export function create_app(deps: AppDeps): Hono {
     });
 
     app.get("/projects", (c) => {
-        const body: ProjectsResponse = { projects: list_projects(deps.home, deps.log) };
+        const body: ProjectsResponse = { projects: list_projects(deps.home, deps.log, slices) };
         return c.json(body);
     });
 
@@ -435,7 +438,8 @@ export function create_app(deps: AppDeps): Hono {
             return c.json(error_body("`path` is required: a spinner.yaml or its directory"), 400);
         }
         return project_route(c, (sessions) => {
-            const body: ProjectDetailResponse = link_project(deps.home, path, sessions, deps.log);
+            const body: ProjectDetailResponse =
+                link_project(deps.home, path, sessions, deps.log, slices);
             return c.json(body, 201);
         });
     });
@@ -443,7 +447,8 @@ export function create_app(deps: AppDeps): Hono {
     app.get("/projects/:name", (c) =>
         project_route(c, (sessions) => {
             const name = c.req.param("name");
-            const body: ProjectDetailResponse = project_detail(deps.home, name, sessions, deps.log);
+            const body: ProjectDetailResponse =
+                project_detail(deps.home, name, sessions, deps.log, slices);
             return c.json(body);
         }),
     );
@@ -457,7 +462,7 @@ export function create_app(deps: AppDeps): Hono {
         return project_route(c, (sessions) => {
             const name = c.req.param("name");
             const body: ProjectDetailResponse =
-                save_project_spec(deps.home, name, spec, sessions, deps.log);
+                save_project_spec(deps.home, name, spec, sessions, deps.log, slices);
             return c.json(body);
         });
     });
@@ -909,7 +914,7 @@ export function create_app(deps: AppDeps): Hono {
 
     app.get("/settings", (c) => {
         try {
-            const body: SettingsResponse = read_settings(deps.home);
+            const body: SettingsResponse = read_settings(deps.home, plugins?.settings_plugins);
             return c.json(body);
         } catch (error) {
             return c.json(error_body(describe_error(error)), 500);
@@ -921,7 +926,7 @@ export function create_app(deps: AppDeps): Hono {
         if (input === undefined || input === null) {
             return c.json(error_body("request body must be the settings document"), 400);
         }
-        const written = write_settings(deps.home, input);
+        const written = write_settings(deps.home, input, plugins?.settings_plugins);
         if (typeof written === "string") {
             return c.json(error_body(written), 400);
         }
@@ -936,18 +941,8 @@ export function create_app(deps: AppDeps): Hono {
     });
 
     app.get("/integrations", (c) => {
-        try {
-            const settings = read_settings(deps.home).settings;
-            const sessions = list_sessions(deps.home).sessions;
-            const body: IntegrationsResponse = {
-                integrations: integration_rows(
-                    settings, deps.home, sessions, process.env, deps.log,
-                ),
-            };
-            return c.json(body);
-        } catch (error) {
-            return c.json(error_body(describe_error(error)), 500);
-        }
+        const body: IntegrationsResponse = { integrations: plugins?.integration_rows() ?? [] };
+        return c.json(body);
     });
 
     app.get("/themes", (c) => {
@@ -1010,6 +1005,9 @@ export function create_app(deps: AppDeps): Hono {
 
     // engine: pr, threads, post, land
     mount_pipeline_routes(app, deps);
+    if (plugins !== undefined) {
+        mount_plugin_routes(app, { ...deps, plugins });
+    }
     mount_subagent_routes(app, deps.home);
     if (deps.writer !== undefined && deps.deliverer !== undefined) {
         // ext: mission section, inbox, context
@@ -1232,6 +1230,11 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const started = new Date().toISOString();
     const bus = new EventBus();
     const jobs = new JobRunner(bus);
+    const plugins = new PluginHost(
+        { home, cwd, log, env: process.env },
+        options.plugins?.plugins ?? [],
+        options.plugins?.failures,
+    );
     // The open `/events` sockets of the desktop app; the notifier asks it on every call.
     const desktop: DesktopClients = { count: 0 };
     const raw_notify = event_notifier({
@@ -1331,15 +1334,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         log,
         activity: (dir) => session_activity(agents, wakes, dir),
         waiting_on_operator: (dir) => waits?.get(dir) ?? null,
-        linear_on: () => {
-            try {
-                return linear_enabled(read_settings(home).settings);
-            } catch (error) {
-                const message = error instanceof Error ? error.message : String(error);
-                log(`settings: ${message}; Linear stays on in the view`);
-                return true;
-            }
-        },
+        plugins: (summary) => plugins.session_slices(summary),
     };
     const view: ViewBuilder = (summary) => build_session_view(view_ctx, summary);
     const publish_view = (dir: string): void => {
@@ -1434,7 +1429,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     let syncer: Syncer | null = null;
     const poll_options: PollOptions = {
         ...poll_options_for(ctx, notify, log),
-        ...(options.linear === undefined ? {} : { linear: options.linear }),
+        plugins,
         autopilot: {
             enabled: () => github_access_of(home) === "full",
             tell: (dir, text) => {
@@ -1552,7 +1547,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ...(options.archive_walk_max === undefined
             ? {}
             : { archive_walk_max: options.archive_walk_max }),
-        ...(options.linear === undefined ? {} : { linear: options.linear }),
+        plugins,
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             costs?.refold();

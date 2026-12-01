@@ -1,0 +1,69 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$ref": "#/definitions/LinearConfig",
+    "definitions": {
+        "LinearConfig": {
+            "type": "object",
+            "properties": {
+                "team": {
+                    "type": "string",
+                    "description": "The team's key, the prefix of its ticket ids (`GKA`)."
+                },
+                "labels": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "The label of each repo's tickets, by repo key (`backend: Backend`). A repo without an entry gets no label. The daemon creates a label the team does not have."
+                },
+                "states": {
+                    "$ref": "#/definitions/LinearStates",
+                    "description": "The name of the workflow state for each stage of a pull request."
+                }
+            },
+            "required": [
+                "team",
+                "labels",
+                "states"
+            ],
+            "additionalProperties": false,
+            "description": "`pipeline.linear` of `spinner.yaml`. Absent: the daemon writes nothing to Linear."
+        },
+        "LinearStates": {
+            "type": "object",
+            "properties": {
+                "draft": {
+                    "type": "string",
+                    "description": "A draft pull request: the work is in progress."
+                },
+                "open": {
+                    "type": "string",
+                    "description": "An open pull request: it waits for review."
+                },
+                "merged": {
+                    "type": "string",
+                    "description": "A merged pull request. The ticket goes no further than this by itself."
+                },
+                "closed": {
+                    "type": "string",
+                    "description": "A pull request closed without a merge: the work was dropped."
+                },
+                "hold": {
+                    "type": "string",
+                    "description": "An open pull request whose group is on hold: nobody works on it for now."
+                }
+            },
+            "required": [
+                "draft",
+                "open",
+                "merged",
+                "closed",
+                "hold"
+            ],
+            "additionalProperties": false,
+            "description": "The team's workflow state names a ticket moves through, by the stage of its pull request."
+        }
+    },
+    "$id": "https://spinner.dev/schema/plugins/linear/project.json",
+    "title": "Spinner Linear plugin: spinner.yaml `pipeline.linear`"
+}

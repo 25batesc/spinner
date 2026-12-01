@@ -32,7 +32,9 @@ export {
     type PollReport,
     type Poller,
 } from "./poller.js";
-export { adopt_prs, type AdoptInput } from "./adopt.js";
+export { adopt_prs, attach_adopted, type AdoptInput } from "./adopt.js";
+export { start_change } from "./changes.js";
+export { assign_group, hold_group } from "./groups.js";
 export {
     github_write,
     is_write_allowed,

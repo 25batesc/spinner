@@ -51,8 +51,6 @@ import {
 } from "./tracker.js";
 import { autopilot_step, autopilot_text, baseline_autopilot } from "./autopilot.js";
 import { hold_of_current } from "./groups.js";
-import { linear_enabled, read_settings } from "../settings.js";
-import { may_link, sync_linear, sync_linked, type LinearApi } from "./linear.js";
 import { current_change, has_change, open_change_ids } from "./changes.js";
 import {
     new_found_state,
@@ -86,10 +84,10 @@ export interface PollOptions {
      */
     found?: FoundState;
     /**
-     * Linear (`linear.ts`). After the round read GitHub, each session whose project names a
-     * Linear team gets its tickets made and moved. No ticket is written when absent.
+     * The plugins (`plugins/host.ts`). After the round read GitHub, each enabled plugin does
+     * its work on the sessions the round listed. No plugin is called when absent.
      */
-    linear?: LinearApi;
+    plugins?: { after_pr_sync(dirs: readonly string[]): Promise<void> };
 }
 
 export interface PollReport {
@@ -163,65 +161,9 @@ export async function poll_once(home: SpinnerHome, options: PollOptions): Promis
             log(`poll ${entry.dir}: ${message}`);
         }
     }
-    // Off means no read and no write. Stored tickets stay in session.yaml.
-    if (options.linear !== undefined && linear_polling(home, log)) {
-        await sync_tickets(home, listed.sessions, options, options.linear, log);
-    }
+    // The host catches what a plugin throws and bounds its time: a plugin never stops a poll.
+    await options.plugins?.after_pr_sync(listed.sessions.map((entry) => entry.dir));
     return report;
-}
-
-/**
- * True unless Settings turned Linear off. A file that does not load is treated as on: a
- * broken settings file must not silently stop ticket sync.
- */
-function linear_polling(home: SpinnerHome, log: (line: string) => void): boolean {
-    try {
-        return linear_enabled(read_settings(home).settings);
-    } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        log(`linear: settings did not load (${message}); sync stays on`);
-        return true;
-    }
-}
-
-/**
- * The Linear half of a round, after GitHub was read. A session is looked at when it already
- * has tickets or one of its pull requests is open; its project must name a Linear team. A
- * failure is logged and the next session goes on: Linear never stops a poll.
- */
-async function sync_tickets(
-    home: SpinnerHome,
-    sessions: readonly SessionSummary[],
-    options: PollOptions,
-    api: LinearApi,
-    log: (line: string) => void,
-): Promise<void> {
-    for (const entry of sessions) {
-        try {
-            const read = read_session(home, entry.dir);
-            if (!read.ok) {
-                continue;
-            }
-            const session = read.summary.session;
-            const open = open_change_ids(session).length > 0;
-            // A title like `(GKA-2688)` has no pull request yet. It is still searched.
-            if (session.linear === undefined && !open && !may_link(session)) {
-                continue;
-            }
-            const linear = config_for_session(read.summary, home, options.cwd, log).linear;
-            const deps = { home, api, log };
-            if (linear !== undefined) {
-                await sync_linear(deps, entry.dir, linear);
-            }
-            // After the pull-request tickets. A linked ticket is read here and never written.
-            if (linear !== undefined || (session.linear?.linked?.length ?? 0) > 0) {
-                await sync_linked(deps, entry.dir, linear?.team ?? null);
-            }
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error);
-            log(`linear ${entry.dir}: ${message}`);
-        }
-    }
 }
 
 /**

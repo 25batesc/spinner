@@ -1,12 +1,14 @@
 // The tickets of one session, as the PR panel lists them: linked by hand or found by id
 // first, then each pull request's own. Pure. The panel draws `SessionTickets`.
+import type { SessionView } from "@spinner/protocol";
+
 import {
+    linear_of,
     text_names_ticket,
     type LinearLinked,
     type LinearTicket,
     type SessionLinear,
-    type SessionView,
-} from "@spinner/protocol";
+} from "../protocol/linear.ts";
 
 /** What a row may show of a ticket. A pull request's ticket and a linked one both have it. */
 export interface TicketFace {
@@ -99,7 +101,7 @@ function prRow(ticket: LinearTicket, name: string, number: number): SessionTicke
  * A parent stays on the group headline; it is not a second row here.
  */
 export function sessionTicketRows(view: SessionView): SessionTicketRow[] {
-    const linear = view.summary.session.linear;
+    const linear = linear_of(view);
     if (linear === undefined) {
         return [];
     }

@@ -443,7 +443,7 @@ export async function fetchHealth(signal: AbortSignal): Promise<HealthResponse> 
     return getJson("/health", signal);
 }
 
-/** `GET /integrations`: the rows Settings shows. Linear is the first. */
+/** `GET /integrations`: the rows Settings shows, one per plugin the daemon found. */
 export async function fetchIntegrations(
     signal: AbortSignal,
 ): Promise<IntegrationsResponse["integrations"]> {

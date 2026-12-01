@@ -17,7 +17,8 @@ import { DOCK_LAYOUT_EVENT, type DragSession } from "./dock-drag.ts";
 import { DockTabs } from "./DockTabs.tsx";
 import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
 import {
-    PANEL_LABELS,
+    allPanels,
+    panelLabel,
     groupNode,
     nudgeSizes,
     sizesAt,
@@ -75,28 +76,23 @@ interface MenuState {
     y: number;
 }
 
-type Hosts = Record<PanelId, HTMLDivElement>;
+/** One host element per panel of this build, made when the panel is first drawn. */
+type Hosts = Map<PanelId, HTMLDivElement>;
 
-function makeHost(id: PanelId): HTMLDivElement {
+function hostOf(hosts: Hosts, id: PanelId): HTMLDivElement {
+    const known = hosts.get(id);
+    if (known !== undefined) {
+        return known;
+    }
     const element = document.createElement("div");
     element.className = "dock-host";
     element.dataset.panel = id;
+    hosts.set(id, element);
     return element;
 }
 
 function useHosts(): Hosts {
-    const [hosts] = useState<Hosts>(() => ({
-        sessions: makeHost("sessions"),
-        tickets: makeHost("tickets"),
-        projects: makeHost("projects"),
-        settings: makeHost("settings"),
-        agents: makeHost("agents"),
-        library: makeHost("library"),
-        services: makeHost("services"),
-        prs: makeHost("prs"),
-        previews: makeHost("previews"),
-        terminal: makeHost("terminal"),
-    }));
+    const [hosts] = useState<Hosts>(() => new Map());
     return hosts;
 }
 
@@ -125,9 +121,9 @@ function Park(props: { hosts: Hosts; placed: ReadonlySet<string> }) {
         if (parent === null) {
             return;
         }
-        for (const id of PANELS) {
+        for (const id of allPanels()) {
             if (!props.placed.has(id)) {
-                const host = props.hosts[id];
+                const host = hostOf(props.hosts, id);
                 if (host.parentElement !== parent) {
                     parent.appendChild(host);
                 }
@@ -319,7 +315,7 @@ export function DockArea(props: DockAreaProps) {
                             {group.panels.map((panel) => (
                                 <Slot
                                     key={panel}
-                                    host={hosts[panel]}
+                                    host={hostOf(hosts, panel)}
                                     hidden={
                                         covered || group.active !== panel || frame.collapsed
                                     }
@@ -358,7 +354,7 @@ export function DockArea(props: DockAreaProps) {
                     </div>
                 )}
                 <Park hosts={hosts} placed={placed} />
-                {PANELS.map((id) => createPortal(panels[id], hosts[id]))}
+                {allPanels().map((id) => createPortal(panels[id], hostOf(hosts, id)))}
                 {drag?.active && (
                     <DragLayer area={areaRef} frames={frames} drag={drag} />
                 )}
@@ -531,7 +527,7 @@ function DragLayer(props: {
                 <Zones frame={group} hit={hit} />
             )}
             <div className="dock-ghost" style={{ left: props.drag.x + 12, top: props.drag.y + 12 }}>
-                {PANEL_LABELS[props.drag.panel]}
+                {panelLabel(props.drag.panel)}
             </div>
         </>
     );
@@ -614,7 +610,7 @@ function AddMenu(props: {
                     role="menuitem"
                     onClick={() => props.onPick(panel)}
                 >
-                    {PANEL_LABELS[panel]}
+                    {panelLabel(panel)}
                 </button>
             ))}
         </div>
@@ -752,7 +748,7 @@ function tabsOf(root: HTMLElement, groupId: string, origin: DOMRect) {
 }
 
 function panelId(value: string | undefined): PanelId | undefined {
-    return PANELS.find((panel) => panel === value);
+    return allPanels().find((panel) => panel === value);
 }
 
 function groupIdOf(target: EventTarget | null): string | null {

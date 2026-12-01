@@ -5,7 +5,7 @@
 // changes fold under a count.
 import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 
-import type { ChangeView, LinearTicket, SessionView } from "@spinner/protocol";
+import type { ChangeView, SessionView } from "@spinner/protocol";
 
 import "./pr-view.css";
 import "./pr-table.css";
@@ -26,10 +26,10 @@ import {
     type StatusCount,
 } from "./changes.ts";
 import { postAgent, sendJson } from "./events-client.ts";
-import { Icon } from "./PaneHead.tsx";
 import { agoText } from "./state.ts";
 import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
-import { SessionTickets } from "./SessionTickets.tsx";
+import { Chips, PrsSections } from "./PluginSlots.tsx";
+import { uiPlugins, type UiChip } from "./plugins.ts";
 import type { RunAction } from "./SessionsPane.tsx";
 
 /** The window event the PR chip sends to open the PR view on a change. */
@@ -97,8 +97,6 @@ export interface ChangesRailProps {
     revision: number;
     /** The change the PR chip asked for; its row opens and scrolls into view. `seq` moves. */
     focus?: { change: string; seq: number } | undefined;
-    /** Settings turned Linear off. The tickets section is one line. */
-    linearOff?: boolean | undefined;
 }
 
 const ACTION_LABELS: Record<PrActionName, string> = {
@@ -206,28 +204,7 @@ function ignoresToggle(event: MouseEvent): boolean {
     return event.target instanceof Element && event.target.closest("a, button") !== null;
 }
 
-/** The Linear ticket of a pull request or of a group: its id, a link to Linear. */
-function TicketBadge({ ticket }: {
-    ticket: Pick<LinearTicket, "identifier" | "url" | "title" | "state">;
-}) {
-    return (
-        <a
-            className="ui-badge pr-ticket"
-            href={ticket.url}
-            target="_blank"
-            rel="noreferrer"
-            title={`${ticket.identifier} in Linear: ${ticket.state}`}
-            onClick={(event) => event.stopPropagation()}
-        >
-            <Icon name="ticket" /> {ticket.identifier}
-        </a>
-    );
-}
-
-function LineItem({ item, ticket }: { item: PrLineItem; ticket: LinearTicket | null }) {
-    if (item.kind === "ticket" && ticket !== null) {
-        return <TicketBadge ticket={ticket} />;
-    }
+function LineItem({ item }: { item: PrLineItem }) {
     if (item.kind === "current") {
         return (
             <span className="ui-badge" title="Checked out in the session's worktrees">
@@ -290,13 +267,35 @@ function Detail({ row, actions }: { row: PrTableRow; actions: ActionsProps }) {
     );
 }
 
+/** What the plugins of the build add to a row: among its quiet facts, and after them. */
+interface RowChips {
+    line: UiChip[];
+    after: UiChip[];
+}
+
+function rowChips(view: SessionView, row: PrTableRow): RowChips {
+    const chips: RowChips = { line: [], after: [] };
+    for (const plugin of uiPlugins()) {
+        const added = plugin.prChips(view, row.change, row.pr);
+        chips.line.push(...added.line);
+        chips.after.push(...added.after);
+    }
+    return chips;
+}
+
+/** The marks that close a row's second line; a plugin's badges come before them. */
+function isMark(item: PrLineItem): boolean {
+    return item.kind === "current" || item.kind === "posted";
+}
+
 interface RowProps extends Omit<ActionsProps, "change" | "armed" | "setArmed"> {
     row: PrTableRow;
+    chips: RowChips;
     open: boolean;
     onToggle: () => void;
 }
 
-function OpenRow({ row, open, onToggle, ...actions }: RowProps) {
+function OpenRow({ row, chips, open, onToggle, ...actions }: RowProps) {
     const [armed, setArmed] = useState(false);
     const answer = answeringAction(row.change, actions.stack, actions.busy);
     const shared = { ...actions, change: row.change, armed, setArmed };
@@ -338,10 +337,14 @@ function OpenRow({ row, open, onToggle, ...actions }: RowProps) {
                     </span>
                 </div>
                 <div className="pr-line2">
-                    {row.line.map((item) => (
-                        <LineItem key={item.kind} item={item} ticket={row.ticket} />
+                    {row.line.filter((item) => !isMark(item)).map((item) => (
+                        <LineItem key={item.kind} item={item} />
                     ))}
-                    {row.named !== null && <TicketBadge ticket={row.named} />}
+                    <Chips chips={chips.line} />
+                    {row.line.filter(isMark).map((item) => (
+                        <LineItem key={item.kind} item={item} />
+                    ))}
+                    <Chips chips={chips.after} />
                 </div>
                 {row.needsYou !== null && (
                     <div className="pr-needs">
@@ -357,7 +360,7 @@ function OpenRow({ row, open, onToggle, ...actions }: RowProps) {
     );
 }
 
-function FinishedRow({ row, open, onToggle, ...actions }: RowProps) {
+function FinishedRow({ row, chips, open, onToggle, ...actions }: RowProps) {
     const [armed, setArmed] = useState(false);
     const shared = { ...actions, change: row.change, armed, setArmed };
     const repo = row.line.find((item) => item.kind === "repo");
@@ -385,7 +388,7 @@ function FinishedRow({ row, open, onToggle, ...actions }: RowProps) {
                     </a>
                 )}
                 <span className="pr-finished-title" title={row.title}>{row.title}</span>
-                {row.named !== null && <TicketBadge ticket={row.named} />}
+                <Chips chips={chips.after} />
                 {row.age !== null && <span className="pr-age">{row.age}</span>}
             </div>
             {open && <Detail row={row} actions={shared} />}
@@ -401,7 +404,11 @@ type GroupEdit = { field: "name" | "purpose" | "hold"; text: string } | null;
  * click on the name or the purpose edits it (Enter saves, Escape leaves it); `hold` asks for
  * the reason. The lead names the groups; the operator may rename them and hold them.
  */
-function GroupHead({ dir, bucket }: { dir: string; bucket: PrTableGroup }) {
+function GroupHead({ dir, bucket, chips }: {
+    dir: string;
+    bucket: PrTableGroup;
+    chips: UiChip[];
+}) {
     const [edit, setEdit] = useState<GroupEdit>(null);
     const [error, setError] = useState<string | null>(null);
     const { group, status } = bucket;
@@ -474,7 +481,7 @@ function GroupHead({ dir, bucket }: { dir: string; bucket: PrTableGroup }) {
                 group.purpose === "" ? "what is this for?" : group.purpose,
                 "What the group's pull requests are for",
             )}
-            {bucket.ticket !== null && <TicketBadge ticket={bucket.ticket} />}
+            <Chips chips={chips} />
             {status !== null && (
                 <span
                     className={`${statusBadge(status.tone)} pr-group-status`}
@@ -590,7 +597,7 @@ function RefreshLine({ summary }: { summary: StatusCount[] }) {
 }
 
 export function ChangesRail({
-    view, busy, run, revision, focus, linearOff,
+    view, busy, run, revision, focus,
 }: ChangesRailProps) {
     const [dialog, setDialog] = useState<Dialog | null>(null);
     const [showFinished, setShowFinished] = useState(false);
@@ -639,6 +646,7 @@ export function ChangesRail({
         <OpenRow
             key={row.key}
             row={row}
+            chips={rowChips(view, row)}
             open={openRow === row.key}
             onToggle={() => setOpenRow(openRow === row.key ? null : row.key)}
             {...shared}
@@ -648,14 +656,22 @@ export function ChangesRail({
     const close = () => setDialog(null);
     return (
         <div className="changes-rail" aria-label="Pull requests" ref={list}>
-            <SessionTickets view={view} linearOff={linearOff} />
+            <PrsSections view={view} />
             {rows.open.length === 0 && rows.finished.length === 0 && (
                 <p className="ui-empty">No change yet. Tell the agent what to build.</p>
             )}
             {rows.open.length + rows.finished.length > 0 && <RefreshLine summary={summary} />}
             {groups.map((bucket) => (
                 <Fragment key={bucket.key}>
-                    {headed && <GroupHead dir={dir} bucket={bucket} />}
+                    {headed && (
+                        <GroupHead
+                            dir={dir}
+                            bucket={bucket}
+                            chips={uiPlugins().flatMap((plugin) =>
+                                plugin.groupChips(view, bucket.key),
+                            )}
+                        />
+                    )}
                     {bucket.rows.map(openRowView)}
                 </Fragment>
             ))}
@@ -673,6 +689,7 @@ export function ChangesRail({
                 <FinishedRow
                     key={row.key}
                     row={row}
+                    chips={rowChips(view, row)}
                     open={openRow === row.key}
                     onToggle={() => setOpenRow(openRow === row.key ? null : row.key)}
                     {...shared}

@@ -13,6 +13,7 @@ export {
     read_session,
     slugify,
     write_session,
+    write_session_block,
     type CreateSessionInput,
     type ListResult,
     type ReadResult,
@@ -34,6 +35,9 @@ export * from "./pipeline/index.js";
 export * as actions from "./actions.js";
 export type { ActionContext } from "./actions.js";
 export { list_projects } from "./projects.js";
+export { start_daemon, type Daemon, type DaemonOptions } from "./server.js";
+export { PluginHost, type PluginFailure, type PluginHostDeps } from "./plugins/host.js";
+export { discover_plugins, type Discovered } from "./plugins/discover.js";
 export { build_session_view, build_stack, service_url } from "./views/session-view.js";
 export { PiRpcHarness, type AgentHandle, type AgentHarness } from "./agents/harness.js";
 export { AgentManager } from "./agents/manager.js";

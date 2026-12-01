@@ -1,23 +1,15 @@
-// The Linear tickets view of the sidebar (the operator's ask of 2026-11-24): every ticket of
+// The Linear tickets panel of the dock (the operator's ask of 2026-11-24): every ticket of
 // the pull requests Spinner follows, across sessions, by unit of work. A unit with several
 // pull requests shows its parent ticket over them. Each ticket carries its Linear state and
 // where its pull request stands, so the list reads as the work being finished. A row opens
 // its session; the ticket id links to Linear and the pull request to GitHub.
 import type { MouseEvent } from "react";
 
-import type { SessionView } from "@spinner/protocol";
+import type { UiPanelProps } from "@spinner/ui/src/plugins.ts";
 
 import type { TicketFace } from "./session-tickets.ts";
-
-import { ticketUnits, type TicketRow, type TicketUnit } from "./changes.ts";
-
-export interface TicketsPaneProps {
-    sessions: readonly [string, SessionView][];
-    selected: string | undefined;
-    onSelect: (dir: string) => void;
-    /** Settings turned Linear off. Stored tickets stay; the list does not show them. */
-    linearOff?: boolean;
-}
+import "./tickets.css";
+import { ticketUnits, type TicketRow, type TicketUnit } from "./tickets.ts";
 
 /** A click on a link inside a row follows the link and does not open the session. */
 function stay(event: MouseEvent): void {
@@ -103,8 +95,9 @@ function Unit({ unit, selected, onSelect }: {
     );
 }
 
-export function TicketsPane({ sessions, selected, onSelect, linearOff }: TicketsPaneProps) {
-    const units = linearOff === true
+/** `off`: Settings turned Linear off. Stored tickets stay; the list does not show them. */
+export function TicketsPane({ sessions, selected, onSelect, off }: UiPanelProps) {
+    const units = off
         ? { open: [], done: [] }
         : ticketUnits(sessions);
     const list = (items: TicketUnit[]) =>
@@ -113,10 +106,10 @@ export function TicketsPane({ sessions, selected, onSelect, linearOff }: Tickets
         ));
     return (
         <section className="pane prs-pane" aria-label="Linear tickets">
-            {linearOff === true && (
+            {off && (
                 <p className="muted">Linear is off. Turn it on in Settings › Integrations.</p>
             )}
-            {linearOff !== true && units.open.length === 0 && units.done.length === 0 && (
+            {!off && units.open.length === 0 && units.done.length === 0 && (
                 <p className="muted">
                     No ticket yet. Spinner makes one when a pull request opens, for a project
                     whose <code>spinner.yaml</code> names a Linear team.

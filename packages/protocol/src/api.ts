@@ -28,6 +28,7 @@ import type {
 import type { GoldfishView } from "./subagents.js";
 import type { SessionCost } from "./costs.js";
 import type { DatabaseMode, DatabaseServer, PreviewMode } from "./stack-spec.js";
+import type { PluginJson } from "./plugin.js";
 import type { ThreadView, ThreadsView } from "./threads.js";
 
 export const DAEMON_HOST = "127.0.0.1";
@@ -292,8 +293,8 @@ export const ROUTES = {
     /** The operator's settings from `~/.spinner/settings.yaml`, defaults when absent. */
     "GET /settings": "SettingsResponse",
     /**
-     * Integrations the Settings page shows. One row per integration the daemon can describe.
-     * Linear is the first. `enabled` is the switch; `detail` is the state line.
+     * Integrations the Settings page shows: one row per plugin the daemon found
+     * (`plugin.ts`). `enabled` is the switch; `detail` is the state line.
      */
     "GET /integrations": "IntegrationsResponse",
     /** Replace the settings. Body: the whole `Settings` document; 400 names the first problem. */
@@ -401,8 +402,8 @@ export interface ProjectView {
     repo_bases?: ProjectRepoChip[];
     /** Service names that publish a preview (`host` set). Absent from an older daemon. */
     preview_services?: string[];
-    /** Linear team key when the spec names one, else null. Absent from an older daemon. */
-    linear_team?: string | null;
+    /** What each plugin says of the spec's `pipeline.<id>`, by plugin id. Absent for none. */
+    plugins?: Record<string, PluginJson>;
 }
 
 export interface ProjectsResponse {
@@ -477,20 +478,14 @@ export interface ProjectPipelineSummary {
     slack_post: PipelineConfig["slack"]["post"];
 }
 
-/** The `linear:` block of a project's spec, for the project page. */
-export interface ProjectLinearSummary {
-    team: string;
-    labels: Record<string, string>;
-}
-
 export interface ProjectSummary {
     base: string;
     repos: ProjectRepoSummary[];
     services: ProjectServiceSummary[];
     database: ProjectDatabaseSummary | null;
     pipeline: ProjectPipelineSummary;
-    /** Absent from a daemon older than the projects hub; null when the spec has no team. */
-    linear?: ProjectLinearSummary | null;
+    /** What each plugin says of the spec's `pipeline.<id>`, by plugin id. Absent for none. */
+    plugins?: Record<string, PluginJson>;
 }
 
 /** One integration on `GET /integrations`. */
@@ -499,7 +494,7 @@ export interface IntegrationView {
     name: string;
     /** The switch. A read-only row still says whether the daemon is using it. */
     enabled: boolean;
-    /** Short code: `on`, `off`, `no-key`, `no-project`. */
+    /** A short code of the plugin's own, or `failed` for a plugin that did not load. */
     state: string;
     /** The line the settings row shows. */
     detail: string;
@@ -717,6 +712,11 @@ export interface SessionView {
      * the setup is done.
      */
     setup?: SessionSetup;
+    /**
+     * What each enabled plugin says of the session, by plugin id (`plugin.ts`). The base
+     * carries a slice and reads nothing inside. Absent when no plugin has one.
+     */
+    plugins?: Record<string, PluginJson>;
 }
 
 /** What an in-turn agent is waiting on, or that the watchdog gave up. */

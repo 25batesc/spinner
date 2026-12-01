@@ -7,6 +7,7 @@
 // `validate_palette` is the one check both the daemon (`GET /themes`) and a UI preview
 // run; a file with missing keys is reported with the keys and not listed. `Settings` is
 // `~/.spinner/settings.yaml`, the operator's preferences, distinct from `config.yaml`.
+import type { PluginBlock } from "./plugin.js";
 import type { ThinkingLevel } from "./session.js";
 import dark from "./themes/dark.json" with { type: "json" };
 import ink from "./themes/ink.json" with { type: "json" };
@@ -207,13 +208,13 @@ function is_dark_background(bg: string): boolean {
         : digits;
     const channels = [0, 2, 4].map((at) => parseInt(wide.slice(at, at + 2), 16) / 255);
     const [red, green, blue] = channels;
-    const luma = 0.2126 * linear(red ?? 0)
-        + 0.7152 * linear(green ?? 0)
-        + 0.0722 * linear(blue ?? 0);
+    const luma = 0.2126 * gamma_decoded(red ?? 0)
+        + 0.7152 * gamma_decoded(green ?? 0)
+        + 0.0722 * gamma_decoded(blue ?? 0);
     return luma < 0.5;
 }
 
-function linear(channel: number): number {
+function gamma_decoded(channel: number): number {
     return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
@@ -247,10 +248,6 @@ export interface ThemesResponse {
 export type GithubAccess = "guarded" | "full";
 
 /** One integration the Settings page can switch. Absent `enabled` means on. */
-export interface IntegrationSetting {
-    enabled?: boolean;
-}
-
 export interface Settings {
     /** `system`, `light`, `dark`, or the name of a `~/.spinner/themes/<name>.json`. */
     theme: string;
@@ -272,10 +269,11 @@ export interface Settings {
          */
         github?: GithubAccess;
     };
-    /** Switches for integrations. A missing block leaves each one on. */
-    integrations?: {
-        linear?: IntegrationSetting;
-    };
+    /**
+     * One block per plugin, by plugin id (`plugin.ts`). The plugin owns its block and says
+     * what it means; the base stores it and reads nothing inside.
+     */
+    integrations?: Record<string, PluginBlock>;
     /**
      * Defaults for sessions. `spend_limit_usd` is the spending limit a session uses when
      * it names none of its own. Absent or 0 means no limit.

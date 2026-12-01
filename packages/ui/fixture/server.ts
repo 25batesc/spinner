@@ -15,13 +15,14 @@ import {
     SESSION_TITLE_MAX,
     SETTINGS_DEFAULT,
     THEME_SYSTEM,
-    parse_linear_ref,
     validate_palette,
+    type IntegrationView,
     type Job,
-    type LinearLinked,
     type JobAction,
     type PiAssistantMessage,
     type PiEvent,
+    type PluginBlock,
+    type PluginJson,
     type ProjectDetailResponse,
     type SessionView,
     type ServiceUsage,
@@ -40,6 +41,7 @@ import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
+import { loadFixturePlugins, type FixturePlugin } from "./plugins.ts";
 import {
     chromeSessions, FIXTURE_PORT, initialWorkSessions, setupDemoSessions,
     initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
@@ -139,33 +141,9 @@ async function parseBody(request: IncomingMessage): Promise<Record<string, unkno
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Issues the link box can attach. The session's own tickets are refused as already linked. */
-const FIXTURE_LINKABLE: Record<string, Omit<LinearLinked, "identifier" | "linked_by" | "at">> = {
-    "GKA-100": {
-        id: "lin-100", title: "A ticket linked from the box",
-        url: "https://linear.app/knit/issue/GKA-100",
-        state: "In Review", state_type: "started", assignee: "Sam",
-    },
-    "GKA-77": {
-        id: "lin-77", title: "Linked from a Linear URL",
-        url: "https://linear.app/knit/issue/GKA-77",
-        state: "Canceled", state_type: "canceled", assignee: null,
-    },
-};
-
-function withLinked(view: SessionView, linked: LinearLinked[] | undefined): SessionView {
-    const session = { ...view.summary.session };
-    const linear = session.linear ?? { prs: {}, parents: {} };
-    if (linked === undefined) {
-        delete linear.linked;
-    } else {
-        linear.linked = linked;
-    }
-    session.linear = linear;
-    return { ...view, summary: { ...view.summary, session } };
-}
-
 class FixtureDaemon {
+    /** The plugins of the build (`plugins.ts`); `seed` puts their slices on the fixture's data. */
+    plugins: readonly FixturePlugin[] = [];
     sessions = new Map<string, SessionView>();
     jobs = new Map<string, Job>();
     sockets = new Set<WebSocket>();
@@ -378,38 +356,53 @@ class FixtureDaemon {
         sendJson(response, this.settingsResponse());
     }
 
-    /** Linear off hides tickets in the view. The stored session keeps them. */
+    /** The view as the UI gets it: a plugin that is off hides its slice. The store keeps it. */
     presented(view: SessionView): SessionView {
-        const enabled = this.settings.integrations?.linear?.enabled !== false;
-        if (enabled || view.summary.session.linear === undefined) {
+        if (view.plugins === undefined) {
             return view;
         }
-        const session = { ...view.summary.session };
-        delete session.linear;
-        return { ...view, summary: { ...view.summary, session } };
+        const slices: Record<string, PluginJson> = {};
+        for (const plugin of this.plugins) {
+            const slice = view.plugins[plugin.id];
+            if (slice !== undefined && plugin.enabled(this.settings)) {
+                slices[plugin.id] = slice;
+            }
+        }
+        const shown = { ...view };
+        delete shown.plugins;
+        return Object.keys(slices).length === 0 ? shown : { ...shown, plugins: slices };
     }
 
-    integrations(): {
-        id: string; name: string; enabled: boolean; state: string; detail: string;
-    }[] {
-        const enabled = this.settings.integrations?.linear?.enabled !== false;
-        const teams = [...this.projects.values()]
-            .map((item) => item.project.linear_team)
-            .filter((team): team is string => team !== undefined && team !== null);
-        const unique = [...new Set(teams)];
-        let detail = "off";
-        let state = "off";
-        if (!enabled) {
-            detail = "off";
-        } else if (unique.length === 0) {
-            detail = "no project has a linear block";
-            state = "no-project";
-        } else {
-            const label = unique.length === 1 ? "team" : "teams";
-            detail = `on: ${label} ${unique.join(", ")}, 1 ticket synced`;
-            state = "on";
+    integrations(): IntegrationView[] {
+        const projects = [...this.projects.values()].map((item) => item.project);
+        return this.plugins.map((plugin) => plugin.integration(this.settings, projects));
+    }
+
+    /** Puts each plugin's slice on the sessions and the projects it seeds. */
+    seed(plugins: readonly FixturePlugin[]): void {
+        this.plugins = plugins;
+        for (const plugin of plugins) {
+            for (const [dir, view] of this.sessions) {
+                const slice = plugin.sessions[view.summary.session.id];
+                if (slice !== undefined) {
+                    this.sessions.set(dir, {
+                        ...view, plugins: { ...view.plugins, [plugin.id]: slice },
+                    });
+                }
+            }
+            for (const [name, item] of this.projects) {
+                const slice = plugin.projects[name];
+                if (slice !== undefined) {
+                    const slices = { ...item.project.plugins, [plugin.id]: slice };
+                    this.projects.set(name, {
+                        ...item,
+                        spec: `${item.spec}${plugin.specs[name] ?? ""}`,
+                        project: { ...item.project, plugins: slices },
+                        summary: { ...item.summary, plugins: slices },
+                    });
+                }
+            }
         }
-        return [{ id: "linear", name: "Linear", enabled, state, detail }];
     }
 
     mission(dir: string): string {
@@ -878,80 +871,39 @@ class FixtureDaemon {
         return this.pipeline.handle(method, path, body, response);
     }
 
-    /**
-     * `POST` and `DELETE …/linear/link`. In memory: no Linear call. A known extra id can be
-     * linked; one the session already has is refused in a sentence.
-     */
-    async linearRoute(
+    /** A request under `/sessions/:dir/<id>/` of a plugin of the build, on the stored view. */
+    async pluginRoute(
         request: IncomingMessage, response: ServerResponse, method: string, path: string,
     ): Promise<boolean> {
-        const link = /^\/sessions\/([^/]+)\/linear\/link$/.exec(path);
-        const unlink = /^\/sessions\/([^/]+)\/linear\/link\/([^/]+)$/.exec(path);
-        const dir = link?.[1] ?? unlink?.[1];
-        if (dir === undefined || (method !== "POST" && method !== "DELETE")) {
+        const match = /^\/sessions\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
+        const plugin = this.plugins.find((entry) => entry.id === match?.[2]);
+        if (match === null || plugin === undefined) {
             return false;
         }
+        const dir = match[1] ?? "";
         const view = this.sessions.get(dir);
         if (view === undefined) {
             sendJson(response, { error: `no session ${dir}` }, 404);
             return true;
         }
-        if (this.settings.integrations?.linear?.enabled === false) {
-            sendJson(response, {
-                error: "Linear is off. Turn it on in Settings \u203a Integrations.",
-            }, 409);
-            return true;
-        }
-        const session = view.summary.session;
-        const linear = session.linear ?? { prs: {}, parents: {} };
-        if (method === "DELETE" && unlink !== null) {
-            const identifier = decodeURIComponent(unlink[2] ?? "");
-            const linked = linear.linked ?? [];
-            const hit = linked.find((ticket) => ticket.identifier === identifier);
-            if (hit === undefined) {
-                const owned = Object.values(linear.prs).some((ticket) =>
-                    ticket.identifier === identifier,
-                );
-                const error = owned
-                    ? `${identifier} follows a pull request. It is not removed here.`
-                    : `${identifier} is not a linked ticket of this session.`;
-                sendJson(response, { error }, 409);
-                return true;
+        const body = method === "POST" || method === "PUT" ? await readBody(request) : {};
+        const answer = plugin.route({
+            method,
+            rest: match[3] ?? "",
+            // SAFETY: `readBody` answers the parsed JSON object of the request.
+            body: body as PluginBlock,
+            slice: view.plugins?.[plugin.id],
+            settings: this.settings,
+        });
+        if (answer.stored !== undefined) {
+            const plugins = { ...view.plugins };
+            delete plugins[plugin.id];
+            if (answer.stored.slice !== undefined) {
+                plugins[plugin.id] = answer.stored.slice;
             }
-            const next = linked.filter((ticket) => ticket.identifier !== identifier);
-            this.update(withLinked(view, next.length === 0 ? undefined : next));
-            sendJson(response, { ok: true });
-            return true;
+            this.update({ ...view, plugins });
         }
-        if (link === null) {
-            return false;
-        }
-        const body = await readBody(request);
-        const raw = body["ticket"];
-        const ref = typeof raw === "string" ? parse_linear_ref(raw) : null;
-        if (ref === null) {
-            sendJson(response, { error: "Give a ticket id like GKA-2688, or a Linear URL." }, 400);
-            return true;
-        }
-        const have = [
-            ...Object.values(linear.prs),
-            ...Object.values(linear.parents),
-            ...(linear.linked ?? []),
-        ];
-        if (have.some((ticket) => ticket.identifier === ref)) {
-            sendJson(response, { error: `${ref} is already a ticket of this session.` }, 409);
-            return true;
-        }
-        const known = FIXTURE_LINKABLE[ref];
-        if (known === undefined) {
-            sendJson(response, { error: `Linear has no ticket ${ref}.` }, 404);
-            return true;
-        }
-        const ticket: LinearLinked = {
-            ...known, identifier: ref, linked_by: "operator", at: new Date().toISOString(),
-        };
-        this.update(withLinked(view, [...(linear.linked ?? []), ticket]));
-        sendJson(response, { ok: true });
+        sendJson(response, answer.body, answer.status);
         return true;
     }
 
@@ -964,7 +916,7 @@ class FixtureDaemon {
                 return;
             }
         }
-        if (await this.linearRoute(request, response, method, path)) {
+        if (await this.pluginRoute(request, response, method, path)) {
             return;
         }
         if (FILES_ROUTE.test(path)) {
@@ -1083,8 +1035,12 @@ class FixtureDaemon {
     }
 }
 
-export function startFixture(port: number = FIXTURE_PORT) {
+export function startFixture(
+    port: number = FIXTURE_PORT,
+    plugins: readonly FixturePlugin[] = [],
+) {
     const daemon = new FixtureDaemon();
+    daemon.seed(plugins);
     const sampler = setInterval(() => daemon.tick(), USAGE_TICK_MS);
     sampler.unref();
     const server = createServer((request, response) => {
@@ -1123,6 +1079,6 @@ export function startFixture(port: number = FIXTURE_PORT) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-    startFixture();
+    startFixture(FIXTURE_PORT, await loadFixturePlugins());
     console.log(`Fixture daemon on http://localhost:${FIXTURE_PORT} (events at ${EVENTS_PATH})`);
 }

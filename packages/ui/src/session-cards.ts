@@ -7,6 +7,7 @@ import { changeStatus } from "./changes.ts";
 import { agentSentence, lineOf, wakeSentence, type ActivityLine } from "./chat.ts";
 import { commandBrief } from "./command-text.ts";
 import { formatUsd } from "./costs.ts";
+import { pluginSearchTerms } from "./plugins.ts";
 import type { SidebarStorage } from "./sidebar.ts";
 import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
 import { agentWorking, agoText, needsHuman, needsOperator } from "./state.ts";
@@ -288,17 +289,7 @@ function haystack(item: ListedSession): string {
             parts.push(pr.repo, String(pr.number), `${pr.repo}#${pr.number}`);
         }
     }
-    const linear = session.linear;
-    if (linear !== undefined) {
-        const tickets = [
-            ...Object.values(linear.prs),
-            ...Object.values(linear.parents),
-            ...(linear.linked ?? []),
-        ];
-        for (const ticket of tickets) {
-            parts.push(ticket.identifier, ticket.title);
-        }
-    }
+    parts.push(...pluginSearchTerms(view));
     return parts.join("\n").toLowerCase();
 }
 

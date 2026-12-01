@@ -2,17 +2,21 @@
 // behind `GET|PUT /settings` and `GET /themes` (MISSION.md s011, Contracts "settings and
 // themes"). Settings are the operator's preferences, which the UI edits; `config.yaml`
 // (`config.ts`) stays the daemon's own configuration. A `PUT` replaces the whole document
-// after validation, so the file never holds a key the UI did not write. Themes are read on
-// every `GET`, so a file the operator drops in shows on the next request; one with missing
-// keys is reported with the keys and not listed.
+// after validation: every key this build owns is as the UI wrote it. What else the file
+// holds is carried (docs/PLUGINS.md, "The data rule"): a top-level key this build does not
+// know and the block of a plugin that is not loaded are written back as they are. Themes
+// are read on every `GET`, so a file the operator drops in shows on the next request; one
+// with missing keys is reported with the keys and not listed.
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import type {
+    DaemonPlugin,
     InvalidTheme,
     LayoutJson,
     LayoutSetting,
+    PluginBlock,
     Settings,
     SettingsResponse,
     ThemeEntry,
@@ -35,19 +39,22 @@ const THEMES_MAX = 200;
 /** Upper bound on one theme file; a palette is a few hundred bytes. */
 const THEME_FILE_BYTES_MAX = 256 * 1024;
 
+/** The top-level keys this build writes. A `PUT` replaces each one. */
+const OWNED_KEYS = [
+    "theme", "default_model", "default_thinking", "default_project",
+    "agents", "integrations", "sessions", "layouts",
+];
 /**
  * `agents.harness`, `operator` and `review` are accepted and ignored: the terminal harness,
- * the operator agent and the review swarm are gone, and a settings file that still names
- * them must load. They are not kept, so the next write of the file drops them.
+ * the operator agent and the review swarm are gone, and a request that still names them
+ * must pass. A request does not store them.
  */
-const SETTINGS_KEYS = [
-    "theme", "default_model", "default_thinking", "default_project",
-    "agents", "operator", "review", "integrations", "sessions", "layouts",
-];
+const SETTINGS_KEYS = [...OWNED_KEYS, "operator", "review"];
 const AGENTS_KEYS = ["harness", "github"];
-const INTEGRATION_KEYS = ["linear"];
-const LINEAR_KEYS = ["enabled"];
 const SESSIONS_KEYS = ["spend_limit_usd"];
+
+/** What the settings need of a plugin: the id of its block and its check. */
+export type SettingsPlugin = Pick<DaemonPlugin, "id" | "check_settings">;
 
 export function settings_path(home: SpinnerHome): string {
     return join(home.root, "settings.yaml");
@@ -60,40 +67,119 @@ export function themes_dir(home: SpinnerHome): string {
 /**
  * The settings on disk, or the defaults when the file is absent. A file that does not parse
  * or does not validate is reported as an error, so the UI shows the problem rather than
- * silently falling back.
+ * silently falling back. `integrations.<id>` is read for the plugins given and no other.
  */
-export function read_settings(home: SpinnerHome): SettingsResponse {
+export function read_settings(
+    home: SpinnerHome,
+    plugins: readonly SettingsPlugin[] = [],
+): SettingsResponse {
     const path = settings_path(home);
     if (!existsSync(path)) {
         return { settings: { ...SETTINGS_DEFAULT }, path };
     }
     const raw: unknown = parse(readFileSync(path, "utf8"));
-    // A file from another build may name keys this one does not. Dropping them lets the
-    // file load; the next write of the document does not put them back.
-    const checked = validate_settings(known_keys(raw ?? {}), home);
+    // A file from another build may name keys this one does not. Leaving them out lets the
+    // file load; a write carries them (`carried_settings`).
+    const checked = check_document(known_keys(raw ?? {}, plugins), home, plugins, "file");
     if (typeof checked === "string") {
         throw new Error(`${path}: ${checked}`);
     }
     return { settings: checked, path };
 }
 
-/** Validates and writes the whole document. Returns the reason as a string when invalid. */
-export function write_settings(home: SpinnerHome, input: unknown): SettingsResponse | string {
-    const checked = validate_settings(input, home);
+/**
+ * Validates and writes the document. Returns the reason as a string when invalid. The keys
+ * of the file that this build does not own are written back with it.
+ */
+export function write_settings(
+    home: SpinnerHome,
+    input: unknown,
+    plugins: readonly SettingsPlugin[] = [],
+): SettingsResponse | string {
+    const checked = validate_settings(input, home, plugins);
     if (typeof checked === "string") {
         return checked;
     }
     const path = settings_path(home);
     mkdirSync(home.root, { recursive: true });
-    writeFileSync(path, stringify(checked));
+    writeFileSync(path, settings_text(checked, carried_settings(path, plugins)));
     return { settings: checked, path };
 }
 
+/** What a settings file holds that this build does not own. */
+interface CarriedSettings {
+    /** Top-level keys this build does not write. */
+    top: PluginBlock;
+    /** `integrations.<id>` of each id no loaded plugin owns. */
+    integrations: PluginBlock;
+}
+
 /**
- * Pure apart from the theme lookup: the document to `Settings`, or the first problem as a
- * string. Unknown keys are refused, so a typo does not sit in the file doing nothing.
+ * The carried keys of the file as it is now. A file that is absent or does not parse has
+ * none: the write that follows replaces it, as it always did.
  */
-export function validate_settings(input: unknown, home: SpinnerHome): Settings | string {
+function carried_settings(path: string, plugins: readonly SettingsPlugin[]): CarriedSettings {
+    const carried: CarriedSettings = { top: {}, integrations: {} };
+    if (!existsSync(path)) {
+        return carried;
+    }
+    let disk: unknown;
+    try {
+        disk = parse(readFileSync(path, "utf8"));
+    } catch {
+        return carried;
+    }
+    if (!is_block(disk)) {
+        return carried;
+    }
+    for (const [key, value] of Object.entries(disk)) {
+        if (!OWNED_KEYS.includes(key)) {
+            carried.top[key] = value;
+        }
+    }
+    const integrations = disk["integrations"];
+    if (is_block(integrations)) {
+        for (const [id, block] of Object.entries(integrations)) {
+            if (!plugins.some((plugin) => plugin.id === id)) {
+                carried.integrations[id] = block;
+            }
+        }
+    }
+    return carried;
+}
+
+/** The text the file gets: the checked settings, then what the file carried. */
+function settings_text(settings: Settings, carried: CarriedSettings): string {
+    if (Object.keys(carried.integrations).length === 0) {
+        return stringify({ ...settings, ...carried.top });
+    }
+    const integrations = { ...settings.integrations, ...carried.integrations };
+    return stringify({ ...settings, integrations, ...carried.top });
+}
+
+function is_block(value: unknown): value is PluginBlock {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Pure apart from the theme lookup: a request's document to `Settings`, or the first
+ * problem as a string. Unknown keys are refused, so a typo does not sit in the file doing
+ * nothing.
+ */
+export function validate_settings(
+    input: unknown,
+    home: SpinnerHome,
+    plugins: readonly SettingsPlugin[] = [],
+): Settings | string {
+    return check_document(input, home, plugins, "request");
+}
+
+function check_document(
+    input: unknown,
+    home: SpinnerHome,
+    plugins: readonly SettingsPlugin[],
+    source: "file" | "request",
+): Settings | string {
     if (typeof input !== "object" || input === null || Array.isArray(input)) {
         return "settings must be a mapping";
     }
@@ -116,7 +202,7 @@ export function validate_settings(input: unknown, home: SpinnerHome): Settings |
         return defaults;
     }
     Object.assign(settings, defaults);
-    const integrations = read_integrations(record["integrations"]);
+    const integrations = read_integrations(record["integrations"], plugins, source);
     if (typeof integrations === "string") {
         return integrations;
     }
@@ -220,7 +306,7 @@ function json_bounded(value: unknown, depth: number): boolean {
 }
 
 /** Copies only keys this build knows, so a file with a stranger's key still loads. */
-function known_keys(input: unknown): unknown {
+function known_keys(input: unknown, plugins: readonly SettingsPlugin[]): unknown {
     if (typeof input !== "object" || input === null || Array.isArray(input)) {
         return input;
     }
@@ -243,10 +329,8 @@ function known_keys(input: unknown): unknown {
         }
     }
     if ("integrations" in kept) {
-        const integrations = known_block(kept["integrations"], INTEGRATION_KEYS);
-        if (is_record(integrations) && "linear" in integrations) {
-            integrations["linear"] = known_block(integrations["linear"], LINEAR_KEYS);
-        }
+        const ids = plugins.map((plugin) => plugin.id);
+        const integrations = known_block(kept["integrations"], ids);
         if (is_record(integrations) && Object.keys(integrations).length === 0) {
             delete kept["integrations"];
         } else {
@@ -301,40 +385,36 @@ function read_defaults(record: Record<string, unknown>): Partial<Settings> | str
     return settings;
 }
 
-/** `integrations`, or undefined when the block is absent, or the first problem. */
+/**
+ * `integrations`, or undefined when the block is absent, or the first problem. Each block
+ * is its plugin's to check; a block no loaded plugin owns is refused here, and one in the
+ * file never reaches this (`known_keys`).
+ */
 function read_integrations(
     input: unknown,
+    plugins: readonly SettingsPlugin[],
+    source: "file" | "request",
 ): Settings["integrations"] | undefined | string {
     if (input === undefined) {
         return undefined;
     }
-    if (typeof input !== "object" || input === null || Array.isArray(input)) {
+    if (!is_block(input)) {
         return "`integrations` must be a mapping";
     }
-    const record = input as Record<string, unknown>;
-    for (const key of Object.keys(record)) {
-        if (!INTEGRATION_KEYS.includes(key)) {
-            return `unknown key "integrations.${key}" (known: ${INTEGRATION_KEYS.join(", ")})`;
+    const checked: Record<string, PluginBlock> = {};
+    for (const [id, block] of Object.entries(input)) {
+        const plugin = plugins.find((entry) => entry.id === id);
+        if (plugin === undefined) {
+            const known = plugins.map((entry) => entry.id).join(", ");
+            return `unknown key "integrations.${id}" (known: ${known})`;
         }
-    }
-    const linear = record["linear"];
-    if (linear === undefined) {
-        return {};
-    }
-    if (typeof linear !== "object" || linear === null || Array.isArray(linear)) {
-        return "`integrations.linear` must be a mapping";
-    }
-    const block = linear as Record<string, unknown>;
-    for (const key of Object.keys(block)) {
-        if (!LINEAR_KEYS.includes(key)) {
-            return `unknown key "integrations.linear.${key}" (known: ${LINEAR_KEYS.join(", ")})`;
+        const stored = plugin.check_settings(block, source);
+        if (typeof stored === "string") {
+            return stored;
         }
+        checked[id] = stored;
     }
-    const enabled = block["enabled"];
-    if (enabled !== undefined && typeof enabled !== "boolean") {
-        return "`integrations.linear.enabled` must be a boolean when given";
-    }
-    return { linear: enabled === undefined ? {} : { enabled } };
+    return checked;
 }
 
 /**
@@ -365,11 +445,6 @@ function read_sessions(input: unknown): Settings["sessions"] | undefined | strin
         return "`sessions.spend_limit_usd` must not be negative";
     }
     return { spend_limit_usd: limit };
-}
-
-/** Absent means on, so a settings file without the key keeps syncing Linear. */
-export function linear_enabled(settings: Settings): boolean {
-    return settings.integrations?.linear?.enabled !== false;
 }
 
 /** `system`, a built-in, or a user file that validates. */

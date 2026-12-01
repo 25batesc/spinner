@@ -32,7 +32,6 @@ const SAMPLE: ProjectView = {
     services: ["web", "api"],
     repo_bases: [{ key: "web", base: "main" }, { key: "api", base: "main" }],
     preview_services: ["web", "api"],
-    linear_team: null,
 };
 
 const WEBSHOP: ProjectView = {
@@ -43,7 +42,6 @@ const WEBSHOP: ProjectView = {
     services: ["web", "api"],
     repo_bases: [{ key: "web", base: "main" }, { key: "api", base: "develop" }],
     preview_services: ["web", "api"],
-    linear_team: "GKA",
 };
 
 const BLOCKCRAFT: ProjectView = {
@@ -54,7 +52,6 @@ const BLOCKCRAFT: ProjectView = {
     services: ["web"],
     repo_bases: [{ key: "game", base: "main" }],
     preview_services: ["web"],
-    linear_team: null,
 };
 
 const ATLAS: ProjectView = {
@@ -69,7 +66,6 @@ const ATLAS: ProjectView = {
         { key: "worker", base: "main" },
     ],
     preview_services: ["web"],
-    linear_team: "GKA",
 };
 
 const NOTES: ProjectView = {
@@ -80,7 +76,6 @@ const NOTES: ProjectView = {
     services: [],
     repo_bases: [{ key: "notes", base: "main" }],
     preview_services: [],
-    linear_team: null,
 };
 
 const RELAY: ProjectView = {
@@ -91,7 +86,6 @@ const RELAY: ProjectView = {
     services: ["relay"],
     repo_bases: [{ key: "relay", base: "main" }],
     preview_services: [],
-    linear_team: "WEB",
 };
 
 export const PROJECTS: ProjectView[] = [SAMPLE, WEBSHOP, BLOCKCRAFT, ATLAS, NOTES, RELAY];
@@ -170,7 +164,6 @@ export function initialProjects(): FixtureProject[] {
                 ],
                 database: { mode: "template", server: "spinner-postgres", template: "sample_seed" },
                 pipeline: NO_PIPELINE,
-                linear: null,
             },
         },
         {
@@ -203,7 +196,6 @@ export function initialProjects(): FixtureProject[] {
                     ...NO_PIPELINE, write_repos: ["acme/web", "acme/api"],
                     merge_queue: "github", slack_channel: "#webshop",
                 },
-                linear: { team: "GKA", labels: { web: "Web", api: "API" } },
             },
         },
         {
@@ -215,12 +207,11 @@ export function initialProjects(): FixtureProject[] {
                 services: [hostService("web", "game", "python3 -m http.server ${PORT}")],
                 database: null,
                 pipeline: NO_PIPELINE,
-                linear: null,
             },
         },
         {
             project: ATLAS,
-            spec: "name: atlas\nbase: main\npipeline:\n  linear:\n    team: GKA\n",
+            spec: "name: atlas\nbase: main\n",
             writable: true,
             linked: false,
             summary: {
@@ -248,7 +239,6 @@ export function initialProjects(): FixtureProject[] {
                 ],
                 database: null,
                 pipeline: { ...NO_PIPELINE, slack_channel: "#atlas" },
-                linear: { team: "GKA", labels: { api: "API" } },
             },
         },
         {
@@ -268,12 +258,11 @@ export function initialProjects(): FixtureProject[] {
                 services: [],
                 database: null,
                 pipeline: NO_PIPELINE,
-                linear: null,
             },
         },
         {
             project: RELAY,
-            spec: "name: relay\nbase: main\npipeline:\n  linear:\n    team: WEB\n",
+            spec: "name: relay\nbase: main\n",
             writable: true,
             linked: true,
             summary: {
@@ -287,7 +276,6 @@ export function initialProjects(): FixtureProject[] {
                 }],
                 database: null,
                 pipeline: NO_PIPELINE,
-                linear: { team: "WEB", labels: {} },
             },
         },
     ];
@@ -709,36 +697,6 @@ export function initialSessions(): SessionView[] {
         needs_human: "Approve the refund copy in PR #412",
         branch: "feat/gka-2688-refund",
         pipeline: { slack_post: "https://slack.example/archives/C0FIXTURE/p1" },
-        linear: {
-            prs: {
-                "https://github.com/example/web/pull/412": {
-                    id: "lin-412", identifier: "GKA-9", title: "Refund button",
-                    url: "https://linear.app/knit/issue/GKA-9", state: "In Review",
-                    parent: null, synced: "",
-                },
-                "https://github.com/example/api/pull/87": {
-                    id: "lin-87", identifier: "GKA-10", title: "POST /refunds",
-                    url: "https://linear.app/knit/issue/GKA-10", state: "In Progress",
-                    parent: null, synced: "",
-                },
-            },
-            parents: {},
-            linked: [
-                {
-                    id: "lin-2688", identifier: "GKA-2688",
-                    title: "Admin UX fixes for weighting schemes",
-                    url: "https://linear.app/knit/issue/GKA-2688",
-                    state: "In Progress", state_type: "started", assignee: "Sam",
-                    linked_by: "operator", at: "2026-12-01T10:00:00Z",
-                },
-                {
-                    id: "lin-12", identifier: "GKA-12", title: "Refund copy on the ticket",
-                    url: "https://linear.app/knit/issue/GKA-12",
-                    state: "Done", state_type: "completed", assignee: null,
-                    linked_by: "found", found_in: "title", at: "2026-12-01T10:05:00Z",
-                },
-            ],
-        },
         repos: {
             web: { path: "~/code/web", worktree: "repos/web", changed: true },
             api: { path: "~/code/api", worktree: "repos/api", changed: false },

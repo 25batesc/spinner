@@ -1,0 +1,19 @@
+{
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "$ref": "#/definitions/LinearSettings",
+    "definitions": {
+        "LinearSettings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean",
+                    "description": "Absent means on."
+                }
+            },
+            "additionalProperties": false,
+            "description": "`integrations.linear` of `settings.yaml`."
+        }
+    },
+    "$id": "https://spinner.dev/schema/plugins/linear/settings.json",
+    "title": "Spinner Linear plugin: settings.yaml `integrations.linear`"
+}

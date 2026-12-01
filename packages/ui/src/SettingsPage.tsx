@@ -15,16 +15,15 @@ import {
 
 import { THINKING_LEVELS } from "./chat.ts";
 import { fetchModels, fetchProjects } from "./events-client.ts";
+import { uiPlugins } from "./plugins.ts";
 import { fetchHealth, fetchIntegrations, useLoaded } from "./remote.ts";
 import {
     AS_PI_DECIDES,
-    SETTINGS_SECTIONS,
-    linearSwitchOn,
+    settingsSections,
     withDefaultModel,
     withDefaultProject,
     withDefaultThinking,
     withGithub,
-    withLinearEnabled,
     withSpendLimit,
     withTheme,
     type SettingsSectionId,
@@ -42,6 +41,7 @@ export interface SettingsPageProps {
 
 export function SettingsPage(props: SettingsPageProps) {
     const [section, setSection] = useState<SettingsSectionId>("general");
+    const sections = settingsSections(uiPlugins().length);
     const [note, setNote] = useState<string | null>(null);
     const save = (next: Settings) => {
         props.onChange(next).then(
@@ -58,7 +58,7 @@ export function SettingsPage(props: SettingsPageProps) {
                     aria-label="Settings section"
                     value={section}
                     onChange={(event) => {
-                        const next = SETTINGS_SECTIONS.find(
+                        const next = sections.find(
                             (item) => item.id === event.target.value,
                         );
                         if (next !== undefined) {
@@ -66,14 +66,14 @@ export function SettingsPage(props: SettingsPageProps) {
                         }
                     }}
                 >
-                    {SETTINGS_SECTIONS.map((item) => (
+                    {sections.map((item) => (
                         <option key={item.id} value={item.id}>{item.label}</option>
                     ))}
                 </select>
             </label>
             <nav className="set-nav" aria-label="Settings sections">
                 <h2>Settings</h2>
-                {SETTINGS_SECTIONS.map((item) => (
+                {sections.map((item) => (
                     <button
                         key={item.id}
                         type="button"
@@ -342,46 +342,33 @@ function Integrations({ settings, save }: {
     settings: Settings;
     save: (next: Settings) => void;
 }) {
-    // The state line is the daemon's. Read it again when the switch changes, so
-    // "off" replaces "on: team …" without waiting for another visit.
-    const loaded = useLoaded(`integrations#${linearSwitchOn(settings)}`, fetchIntegrations);
+    // The state line is the daemon's. Read it again when a plugin's block changes, so
+    // "off" replaces the line of a plugin that was on without waiting for another visit.
+    const key = `integrations#${JSON.stringify(settings.integrations ?? {})}`;
+    const loaded = useLoaded(key, fetchIntegrations);
     const rows = loaded.value ?? [];
     return (
         <section className="set-section" aria-label="Integrations">
             <h3 className="ui-label">Integrations</h3>
             {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
             {rows.map((row) => (
-                <IntegrationRow
-                    key={row.id}
-                    row={row}
-                    on={linearSwitchOn(settings)}
-                    onToggle={(enabled) => save(withLinearEnabled(settings, enabled))}
-                />
+                <IntegrationRow key={row.id} row={row} settings={settings} save={save} />
             ))}
             <p className="muted set-more">More integrations (Godot, others) will appear here.</p>
         </section>
     );
 }
 
-function IntegrationRow({ row, on, onToggle }: {
+/** The daemon's row of one plugin, and the control the plugin's UI half draws in it. */
+function IntegrationRow({ row, settings, save }: {
     row: IntegrationView;
-    on: boolean;
-    onToggle: (enabled: boolean) => void;
+    settings: Settings;
+    save: (next: Settings) => void;
 }) {
+    const plugin = uiPlugins().find((entry) => entry.id === row.id);
     return (
         <SettingRow title={row.name} hint={row.detail} switchRow>
-            {row.id === "linear" && (
-                <span className="set-switch">
-                    <button
-                        type="button"
-                        className="ui-toggle"
-                        aria-pressed={on}
-                        aria-label="Linear"
-                        onClick={() => onToggle(!on)}
-                    />
-                    <span>{on ? "On" : "Off"}</span>
-                </span>
-            )}
+            {plugin !== undefined && <plugin.SettingsControl settings={settings} save={save} />}
         </SettingRow>
     );
 }

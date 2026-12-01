@@ -1,6 +1,6 @@
 // The shell gets the daemon's environment without the secrets the launcher put in
 // `<home>/env`, and without Spinner's own variables. The shell is the operator's, so
-// it must not see API keys the daemon loaded for Linear, GitHub and models.
+// it must not see API keys the daemon loaded for its plugins, GitHub and models.
 import { readFileSync } from "node:fs";
 import { ENV_FILE_BYTES_MAX } from "./bounds.js";
 
