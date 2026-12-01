@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { preview_key, type ServiceView, type SessionView } from "@spinner/protocol";
 
@@ -7,7 +7,7 @@ import { opensOnChanges } from "./changes.ts";
 import { ChangesRail, useOpenChange } from "./ChangesRail.tsx";
 import { JobNotice, type JobNoticeProps } from "./JobNotice.tsx";
 import { lacksProject, NoProject } from "./NoProject.tsx";
-import type { IconButtonProps } from "./PaneHead.tsx";
+import type { IconButtonProps, IconName, RailView } from "./PaneHead.tsx";
 import { Preview, type PopOutRequest } from "./Preview.tsx";
 import {
     loadPreviewChoice,
@@ -30,10 +30,15 @@ export interface PreviewPaneProps {
     notice?: JobNoticeProps | undefined;
     /** Moves on pipeline events: the Changes rail's post preview reloads. */
     pipelineRevision?: number | undefined;
+    /**
+     * A view the rail of the collapsed pane asked for. `seq` grows with each ask, so the same
+     * view asked twice still switches after the operator went elsewhere in between.
+     */
+    ask?: { tab: string; seq: number } | undefined;
     /** Header icons; absent when the pane is rendered alone by the `?pane=` route. */
     controls?:
         | {
-              /** Collapses the pane to the edge strip; absent while expanded. */
+              /** Collapses the pane to its rail at the edge; absent while expanded. */
               onToggle?: (() => void) | undefined;
               expanded: boolean;
               onExpand: (expanded: boolean) => void;
@@ -60,13 +65,19 @@ const VIEW_LABELS: Record<(typeof VIEWS)[number], string> = {
     previews: "previews",
 };
 
-/** The view tabs a session has. */
-function viewTabs(view: SessionView | undefined): { id: string; label: string }[] {
+const VIEW_ICONS: Record<(typeof VIEWS)[number], IconName> = {
+    changes: "pull-request",
+    previews: "globe",
+};
+
+/** The views a session has: the pane's tabs, and the icons of its rail when collapsed. */
+export function viewTabs(view: SessionView | undefined): RailView[] {
     const has = {
         changes: view?.changes !== undefined,
         previews: true,
     };
-    return VIEWS.filter((id) => has[id]).map((id) => ({ id, label: VIEW_LABELS[id] }));
+    return VIEWS.filter((id) => has[id])
+        .map((id) => ({ id, label: VIEW_LABELS[id], icon: VIEW_ICONS[id] }));
 }
 
 /** The preview the pane shows in the browser bar's place: what a pop-out takes along. */
@@ -107,6 +118,13 @@ export function PreviewPane(props: PreviewPaneProps) {
     const tabs = viewTabs(view);
     const chosen = tabState ?? saved.tab ?? opening;
     const tab = tabs.some((entry) => entry.id === chosen) ? chosen : "previews";
+    const askSeq = props.ask?.seq;
+    const askTab = props.ask?.tab;
+    useEffect(() => {
+        if (askTab !== undefined) {
+            setTabState(askTab);
+        }
+    }, [askSeq, askTab]);
     const setTab = (name: string) => {
         setTabState(name);
         remember({ tab: name });

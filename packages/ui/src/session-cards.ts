@@ -24,6 +24,11 @@ export interface CardsChoice {
 
 export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "worked" };
 
+/** True when the list is sorted or filtered another way than a fresh one. */
+export function cardsChanged(choice: CardsChoice): boolean {
+    return choice.filter !== DEFAULT_CARDS.filter || choice.sort !== DEFAULT_CARDS.sort;
+}
+
 /** A counted status on line 2. Only `needs you` and `CI failing` keep a tone. */
 export interface CardPrBit {
     text: string;

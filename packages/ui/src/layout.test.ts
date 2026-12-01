@@ -70,7 +70,7 @@ describe("reduceLayout", () => {
         const popped = reduceLayout(DEFAULT_LAYOUT, {
             kind: "popped", pane: "agents", popped: true,
         });
-        expect(columns(popped)).toBe("260px 6px 24px 6px 1fr");
+        expect(columns(popped)).toBe("260px 6px 40px 6px 1fr");
         const back = reduceLayout(popped, { kind: "restore", pane: "agents" });
         expect(back.panes.agents.popped).toBe(false);
     });
@@ -86,7 +86,7 @@ describe("columns and visiblePanes", () => {
         expect(visiblePanes(hidden)).toEqual(["agents", "previews"]);
         expect(columns(hidden)).toBe("1fr 6px 520px");
         const both = fold(hidden, "previews");
-        expect(columns(both)).toBe("1fr 6px 24px");
+        expect(columns(both)).toBe("1fr 6px 40px");
     });
 
     it("expand shows the previews alone and keeps the panes underneath", () => {
@@ -149,13 +149,13 @@ describe("fitLayout", () => {
     it("collapses the previews to a strip before it folds the side panel", () => {
         // Under 632 px (140 + 6 + 280 + 6 + 200) the minimums do not fit: the previews strip.
         const strip = fitLayout(DEFAULT_LAYOUT, 560);
-        expect(columns(strip)).toBe("140px 6px 1fr 6px 24px");
+        expect(columns(strip)).toBe("140px 6px 1fr 6px 40px");
         expect(strip.panes.previews).toMatchObject({ collapsed: true, hidden: false });
         expect(strip.panes.sessions.hidden).toBe(false);
-        // Under 456 px (140 + 6 + 280 + 6 + 24) the side panel folds too.
+        // Under 456 px (140 + 6 + 280 + 6 + 40) the side panel folds too.
         const folded = fitLayout(DEFAULT_LAYOUT, 400);
         expect(visiblePanes(folded)).toEqual(["agents", "previews"]);
-        expect(columns(folded)).toBe("1fr 6px 24px");
+        expect(columns(folded)).toBe("1fr 6px 40px");
     });
 
     it("never changes the stored layout, the expanded view or a folded agents pane", () => {
@@ -175,8 +175,8 @@ describe("fitLayout", () => {
         expect(fitLayout(hidden, 806)).toBe(hidden);
         expect(columns(fitLayout(hidden, 700))).toBe("1fr 6px 414px");
         const strip = fold(DEFAULT_LAYOUT, "previews");
-        // 260 + 6 + 280 + 6 + 24 = 576; at 500 the side panel shrinks to 184.
-        expect(columns(fitLayout(strip, 500))).toBe("184px 6px 1fr 6px 24px");
+        // 260 + 6 + 280 + 6 + 40 = 592; at 500 the side panel shrinks to 168.
+        expect(columns(fitLayout(strip, 500))).toBe("168px 6px 1fr 6px 40px");
     });
 });
 

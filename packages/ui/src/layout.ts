@@ -6,9 +6,9 @@
 // The left panel (its view today: sessions) is shown or hidden: the activity bar toggles it,
 // and a drag of its divider well past its minimum hides it; no strip stays. The agents pane is the
 // work area: never hidden, never a strip; its minimum stops a drag. The previews pane collapses
-// to a 24 px strip at the right edge, by a drag well past its minimum or by its toggle icon; a
-// click on the strip restores it. A popped-out pane (the desktop's tray can still open one) is
-// a strip too, so one click docks it back.
+// to a 40 px rail of icons at the right edge, by a drag well past its minimum or by its toggle
+// icon; a click on an icon of the rail restores it on that view. A popped-out pane (the
+// desktop's tray can still open one) is a rail too, so one click docks it back.
 // `expanded` gives the previews the whole window; the panes keep their state for the return,
 // and no fold, drag or restore gets through until then, so the exit restores exactly the layout
 // from before.
@@ -21,8 +21,8 @@ export type PaneName = "sessions" | "agents" | "previews";
 
 export const PANES: readonly PaneName[] = ["sessions", "agents", "previews"];
 
-/** Width of a collapsed or popped-out pane: a strip with the name turned sideways. */
-export const STRIP_PX = 24;
+/** Width of a collapsed or popped-out pane: a rail of icons, as wide as the one at the left. */
+export const STRIP_PX = 40;
 export const HANDLE_PX = 6;
 
 export interface PaneState {

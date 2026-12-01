@@ -7,6 +7,8 @@ import type { ChangePr, ChangeView, SessionView } from "@spinner/protocol";
 import { session, stackView, view } from "../fixture/data.ts";
 import {
     cardFace,
+    cardsChanged,
+    DEFAULT_CARDS,
     daemonSentence,
     loadCards,
     matchesQuery,
@@ -237,5 +239,11 @@ describe("pendingTitle and daemonSentence", () => {
         const error = new Error('POST /sessions failed (409): {"error":"title is taken"}');
         expect(daemonSentence(error)).toBe("title is taken");
         expect(daemonSentence(new Error("offline"))).toBe("offline");
+    });
+
+    it("says when the list is sorted or filtered another way than a fresh one", () => {
+        expect(cardsChanged(DEFAULT_CARDS)).toBe(false);
+        expect(cardsChanged({ ...DEFAULT_CARDS, sort: "cost" })).toBe(true);
+        expect(cardsChanged({ ...DEFAULT_CARDS, filter: "archived" })).toBe(true);
     });
 });

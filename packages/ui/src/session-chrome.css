@@ -1,14 +1,30 @@
 /* Session cards, the filter row, the quiet title bar's stack control, and the plain
    new-session box. Hairline and the box radius only: colour is for state. */
 
-/* The filter box has a row of its own: beside two selects in a rail of 250 px it was 18 px
-   wide. The sort and the filter share the row under it. */
+/* The row above the cards: the search box, and one icon for the sort and the filter. */
 .sc-tools {
-    display: flex; flex-wrap: wrap; gap: var(--space-1); flex: none;
+    position: relative; display: flex; align-items: center; gap: var(--space-1); flex: none;
     padding: 0 var(--space-3) var(--space-2); min-width: 0;
 }
-.sc-tools input { flex: 1 1 100%; }
-.sc-tools select { flex: 1 1 0; width: auto; min-width: 0; }
+.sc-search {
+    flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: var(--space-1);
+    height: 26px; padding: 0 var(--space-2); box-sizing: border-box; color: var(--text-3);
+    background: var(--bg-raised); border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+}
+.sc-search:focus-within { border-color: var(--focus); }
+.sc-search .icon { flex: none; width: 14px; height: 14px; }
+.sc-search input {
+    flex: 1 1 0; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0;
+    background: none; color: var(--text); font: inherit; font-size: var(--text-dense);
+}
+.sc-search input::-webkit-search-cancel-button { display: none; }
+.sc-sort-menu {
+    position: absolute; z-index: 20; top: 100%; right: var(--space-3); min-width: 180px;
+}
+.sc-sort-menu .ui-label { margin: var(--space-1) var(--space-2); }
+.sc-check { flex: none; width: 16px; margin-right: var(--space-1); display: inline-flex; }
+.sc-check .icon { width: 14px; height: 14px; color: var(--accent); }
 
 .sc-list {
     list-style: none; margin: 0; padding: 0 var(--space-3) var(--space-1);

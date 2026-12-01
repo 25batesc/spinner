@@ -215,7 +215,8 @@ html, body, #root { height: 100%; margin: 0; }
     display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 0; overflow: hidden;
 }
 .side-compose { flex: none; padding: 0 var(--space-3) var(--space-2); }
-.side-add { width: 100%; justify-content: flex-start; }
+/* Taller than a row control: it is the one action of the list (the operator's word). */
+.side-add.ui-btn { width: 100%; height: 32px; justify-content: flex-start; }
 
 /* The settings view: the title row names it, so its own pane head hides; it scrolls whole. */
 .sidebar[data-view="settings"] .side-body > .pane {
@@ -234,14 +235,8 @@ html, body, #root { height: 100%; margin: 0; }
     position: absolute; top: 4px; right: 6px; pointer-events: none;
 }
 .layout { flex: 1; min-width: 0; }
-/* A collapsed or popped-out pane: a 24 px strip, the name turned sideways. */
-.strip {
-    width: 24px; padding: 8px 0; border: 1px solid var(--line-soft); background: var(--bg-raised); color: inherit;
-    cursor: pointer; writing-mode: vertical-rl; font: inherit; font-size: var(--text-dense);
-    font-weight: 500; text-align: left; overflow: hidden;
-}
-.strip:hover { background: var(--bg-raised); }
-.strip-popped { color: var(--accent); }
+/* A collapsed or popped-out pane: the rail again, at the right, its hairline at the left. */
+.activity-bar-right { box-shadow: inset 1px 0 0 var(--line); }
 /* The `?pane=` route: one pane fills the window. */
 .layout-single { grid-template-columns: 1fr; }
 .drawer-row { grid-column: 1 / -1; padding: var(--space-2) var(--space-3); }

@@ -50,7 +50,9 @@ export type IconName =
     | "data"
     | "log"
     | "clock"
-    | "chevron";
+    | "chevron"
+    | "search"
+    | "filter";
 
 /** 16 px glyphs on a 16-unit grid, stroked in `currentColor`. */
 const GLYPHS: Record<IconName, string> = {
@@ -98,6 +100,9 @@ const GLYPHS: Record<IconName, string> = {
     list: "M5 4h8.5M5 8h8.5M5 12h8.5M2.5 4h.01M2.5 8h.01M2.5 12h.01",
     check: "M3.5 8.5l3 3 6-6.5",
     wrap: "M3 4h10M3 8h6.5M3 12h4M10.2 10.2l2.3 1.8-2.3 1.8",
+    // A magnifier (search the sessions) and a funnel (their sort and filter).
+    search: "M7 2.5a4.5 4.5 0 1 0 0 9a4.5 4.5 0 1 0 0-9M10.3 10.3l3.2 3.2",
+    filter: "M2.5 3.5h11L9.5 8.5v4l-3 1.5v-5.5z",
     grid: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
     trash: "M3.5 4.5h9M6.2 4.5V3h3.6v1.5M5 4.5l.6 8.5h4.8L11 4.5",
     "folder-plus": "M2 4.5h4l1.5 1.5H14v6.5H2zM8 8v3.5M6.2 9.7h3.6",
@@ -188,26 +193,43 @@ export function PaneHead({ name, controls, leading }: PaneHeadProps) {
     );
 }
 
-export interface PaneStripProps {
-    name: PaneName;
-    popped: boolean;
-    /** Restores a collapsed pane, or docks a popped-out one back. */
-    onRestore: () => void;
+/** One view of a collapsed pane: its icon in the rail opens the pane on that view. */
+export interface RailView {
+    id: string;
+    label: string;
+    icon: IconName;
 }
 
-/** The 24 px strip that stands in for a collapsed or popped-out pane. */
-export function PaneStrip({ name, popped, onRestore }: PaneStripProps) {
-    const verb = popped ? "Dock" : "Restore";
+export interface PaneRailProps {
+    name: PaneName;
+    /** The views the pane has; one icon each. */
+    views: RailView[];
+    popped: boolean;
+    /** Restores a collapsed pane on a view, or docks a popped-out one back. */
+    onRestore: (view: string) => void;
+}
+
+/**
+ * The rail that stands in for a collapsed or popped-out pane: one icon per view, like the
+ * rail at the far left. It replaces a 24 px strip with the pane's name turned sideways (the
+ * operator's word of 2026-12-01: "I don't like how the previews bar on the right goes
+ * sideways text"; he named Unity's Inspector, whose tabs read straight).
+ */
+export function PaneRail({ name, views, popped, onRestore }: PaneRailProps) {
     return (
-        <button
-            className={popped ? "strip strip-popped" : "strip"}
-            onClick={onRestore}
-            aria-label={`${verb} ${name}`}
-            title={popped ? `${name} is in its own window; click to dock it back` : `Show ${name}`}
-            data-pane={name}
-        >
-            {popped ? `${name} · popped out` : name}
-        </button>
+        <nav className="activity-bar activity-bar-right" aria-label={`${name}, collapsed`}>
+            {views.map((view) => (
+                <IconButton
+                    key={view.id}
+                    icon={view.icon}
+                    label={popped
+                        ? `${view.label} is in its own window; dock it back`
+                        : `Show ${view.label}`}
+                    className={popped ? "bar-popped" : undefined}
+                    onClick={() => onRestore(view.id)}
+                />
+            ))}
+        </nav>
     );
 }
 

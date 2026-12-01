@@ -11,7 +11,7 @@ import { isOpen, isStrip, PANES, type PaneName } from "./layout.ts";
 import {
     ActivityBar,
     ContextBar,
-    PaneStrip,
+    PaneRail,
     type PanelView,
 } from "./PaneHead.tsx";
 import {
@@ -23,7 +23,7 @@ import {
 import {
     focusedDir, loadFocus, nextAfter, saveFocus, type Focus,
 } from "./focus.ts";
-import { PreviewPane } from "./PreviewPane.tsx";
+import { PreviewPane, viewTabs } from "./PreviewPane.tsx";
 import { useLoaded } from "./remote.ts";
 import { ticketUnits } from "./changes.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
@@ -294,6 +294,8 @@ export function App() {
     };
     const { sessions, selected, view, busy, run, seen } = app;
     const layout = useLayout();
+    // The view an icon of the collapsed right pane's rail asked for.
+    const [rightAsk, setRightAsk] = useState<{ tab: string; seq: number } | undefined>();
     // The side panel's view, or none, remembered per window (`sidebar.ts`).
     const inRoute = route !== undefined;
     const [sidebar, setSidebar] = useState<SidebarState>(() =>
@@ -564,6 +566,7 @@ export function App() {
             commentsRevision={revisionsOf(state, selected).comments}
             pipelineRevision={revisionsOf(state, selected).pipeline}
             notice={notice}
+            ask={rightAsk}
             controls={
                 inRoute
                     ? undefined
@@ -714,10 +717,14 @@ export function App() {
     // The fitted layout draws: a narrow window shows strips the stored layout does not have.
     const slot = (pane: PaneName) =>
         isStrip(layout.fitted.panes[pane]) ? (
-            <PaneStrip
+            <PaneRail
                 name={pane}
+                views={viewTabs(view)}
                 popped={layout.fitted.panes[pane].popped}
-                onRestore={() => restore(pane)}
+                onRestore={(tab) => {
+                    setRightAsk((old) => ({ tab, seq: (old?.seq ?? 0) + 1 }));
+                    restore(pane);
+                }}
             />
         ) : (
             panes[pane]

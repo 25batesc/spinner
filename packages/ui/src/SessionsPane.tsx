@@ -6,15 +6,21 @@ import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import { fetchForeignHome } from "./events-client.ts";
 import { useLoaded } from "./remote.ts";
 import {
+    CARD_FILTERS,
+    CARD_SORTS,
     cardFace,
+    cardsChanged,
     loadCards,
     saveCards,
     visibleSessions,
     type CardFilter,
+    type CardsChoice,
     type CardSort,
     type ListedSession,
 } from "./session-cards.ts";
+import { Icon, IconButton } from "./PaneHead.tsx";
 import { NewButton } from "./Sidebar.tsx";
+import { useMenu } from "./useMenu.ts";
 
 export type { RunAction } from "./SessionForms.tsx";
 
@@ -180,6 +186,76 @@ function SessionCard(props: {
     );
 }
 
+const SORT_LABELS: Record<CardSort, string> = {
+    worked: "Last worked", name: "Name", cost: "Cost", needs: "Needs you first",
+};
+const FILTER_LABELS: Record<CardFilter, string> = {
+    active: "Active", up: "Stack up", needs: "Needs you", archived: "Archived",
+};
+
+/**
+ * The row above the cards: a search box, and the sort and the filter behind one small icon
+ * (the operator's word of 2026-12-01: two selects took a row of their own for choices he
+ * rarely changes). The icon is lit while a choice is not the default, so a filtered list
+ * never looks like the whole list.
+ */
+function SessionTools(props: {
+    query: string;
+    onQuery: (query: string) => void;
+    choice: CardsChoice;
+    onSort: (sort: CardSort) => void;
+    onFilter: (filter: CardFilter) => void;
+}) {
+    const { choice } = props;
+    const menu = useMenu<HTMLDivElement>();
+    const changed = cardsChanged(choice);
+    const chosen = `${SORT_LABELS[choice.sort]}, ${FILTER_LABELS[choice.filter]}`;
+    const item = (label: string, on: boolean, pick: () => void) => (
+        <button
+            key={label}
+            type="button"
+            className="ui-menu-item"
+            role="menuitemradio"
+            aria-checked={on}
+            onClick={pick}
+        >
+            <span className="sc-check">{on && <Icon name="check" />}</span>
+            {label}
+        </button>
+    );
+    return (
+        <div className="sc-tools" ref={menu.ref}>
+            <label className="sc-search">
+                <Icon name="search" />
+                <input
+                    type="search"
+                    value={props.query}
+                    onChange={(event) => props.onQuery(event.target.value)}
+                    placeholder="Search"
+                    aria-label="Search sessions"
+                />
+            </label>
+            <IconButton
+                icon="filter"
+                label={changed ? `Sort and filter: ${chosen}` : "Sort and filter"}
+                active={menu.open || changed}
+                onClick={menu.toggle}
+            />
+            {menu.open && (
+                <div className="ui-menu sc-sort-menu" role="menu">
+                    <p className="ui-label">Sort</p>
+                    {CARD_SORTS.map((sort) =>
+                        item(SORT_LABELS[sort], choice.sort === sort, () => props.onSort(sort)))}
+                    <p className="ui-label">Show</p>
+                    {CARD_FILTERS.map((filter) =>
+                        item(FILTER_LABELS[filter], choice.filter === filter,
+                            () => props.onFilter(filter)))}
+                </div>
+            )}
+        </div>
+    );
+}
+
 export function SessionsPane(props: SessionsPaneProps) {
     const now = useMinuteClock();
     const foreignHome = useLoaded("foreign-home", fetchForeignHome).value ?? null;
@@ -221,37 +297,13 @@ export function SessionsPane(props: SessionsPaneProps) {
             <div className="side-compose">
                 <NewButton label="New session" active={props.composing} onClick={props.onNew} />
             </div>
-            <div className="sc-tools">
-                <input
-                    className="ui-input"
-                    value={query}
-                    onChange={(event) => setQuery(event.target.value)}
-                    placeholder="Filter"
-                    aria-label="Filter sessions"
-                />
-                <select
-                    className="ui-select"
-                    aria-label="Sort"
-                    value={choice.sort}
-                    onChange={(event) => setSort(event.target.value as CardSort)}
-                >
-                    <option value="worked">Last worked</option>
-                    <option value="name">Name</option>
-                    <option value="cost">Cost</option>
-                    <option value="needs">Needs you first</option>
-                </select>
-                <select
-                    className="ui-select"
-                    aria-label="Show"
-                    value={choice.filter}
-                    onChange={(event) => setFilter(event.target.value as CardFilter)}
-                >
-                    <option value="active">Active</option>
-                    <option value="up">Stack up</option>
-                    <option value="needs">Needs you</option>
-                    <option value="archived">Archived</option>
-                </select>
-            </div>
+            <SessionTools
+                query={query}
+                onQuery={setQuery}
+                choice={choice}
+                onSort={setSort}
+                onFilter={setFilter}
+            />
             {foreignHome !== null && (
                 <p className="needs-human home-note" title={foreignHome}>
                     This daemon reads {foreignHome}, not ~/.spinner. Your sessions are in the
