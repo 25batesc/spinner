@@ -1,7 +1,7 @@
 // The chat's pure half (docs/designs/talk-change-ship.md, 5.2 to 5.5): what a tool row says,
 // which entries are drawn, what Enter does in the message box, and the text of a message
 // with its attached images. `AgentChat.tsx` draws them.
-import { PENDING_PROMPT_SEPARATOR } from "@spinner/protocol";
+import { PENDING_PROMPT_SEPARATOR, type AgentActivity } from "@spinner/protocol";
 
 import type { Entry } from "./transcript.ts";
 
@@ -563,6 +563,18 @@ export const SENT_SHOWN_MS_MAX = 10 * 60_000;
 /** After this long without an event from its pi, the chat says a working agent is quiet. */
 export const QUIET_HINT_MS = 3 * 60_000;
 
+/** A model wait this long is `waiting on the model` and takes the warn tone. */
+export const CARD_ACTIVITY_MS = QUIET_HINT_MS;
+
+/** Past this, a tool line takes the warn tone. */
+export const CARD_WARN_MS = 15 * 60_000;
+
+/** Elapsed time is shown only after a minute in the same step. */
+export const ACTIVITY_AGE_SHOW_MS = 60_000;
+
+/** The card's activity line is one line. The tooltip keeps the rest. */
+export const ACTIVITY_LINE_MAX = 72;
+
 /**
  * How long a turn has shown no sign of life: the time since the agent's last event, which
  * the daemon stamps (a long answer streams events the whole time). 0 without that time, or
@@ -590,5 +602,102 @@ export function runningTool(entries: readonly Entry[]): string {
     }
     const subject = toolSummary(running);
     return subject === "" ? running.name : `${running.name} ${subject}`;
+}
+
+/** How long `since` has stood, or 0 when the clocks disagree. */
+export function activityAge(now: number, since: string): number {
+    const time = Date.parse(since);
+    return Number.isNaN(time) ? 0 : Math.max(0, now - time);
+}
+
+export interface ActivityLine {
+    text: string;
+    /** The sentence before the one-line cut. The card uses it as the tooltip. */
+    full: string;
+    warn: boolean;
+    /** A waiting-on-you form: the Needs you filter counts it. */
+    needsYou: boolean;
+}
+
+/**
+ * What one agent is doing, for the card, the agent head and the dropdown. Elapsed time
+ * is added only after a minute in the same step. Never the word idle.
+ */
+export function agentSentence(
+    activity: AgentActivity | undefined,
+    rosterDoing: string,
+    now: number,
+): string {
+    if (activity?.kind === "stalled") {
+        return "stalled: the model stopped answering";
+    }
+    const wake = activity?.wake_note !== undefined && activity.wake_at !== undefined;
+    const in_turn = activity?.kind === "tool" || activity?.kind === "model";
+    if (wake && activity?.wake_note !== undefined && activity.wake_at !== undefined && !in_turn) {
+        return wakeSentence(activity.wake_note, activity.wake_at, now);
+    }
+    let step = activity === undefined ? "" : stepSentence(activity, rosterDoing);
+    if (step === "") {
+        return rosterDoing.trim();
+    }
+    const quiet = activity !== undefined && activityAge(now, activity.since) >= CARD_ACTIVITY_MS;
+    if (quiet && step === "thinking") {
+        step = "waiting on the model";
+    }
+    if (activity === undefined) {
+        return step;
+    }
+    const age = activityAge(now, activity.since);
+    if (age < ACTIVITY_AGE_SHOW_MS) {
+        return step;
+    }
+    return `${step} · ${ageText(age)}`;
+}
+
+function stepSentence(activity: AgentActivity, rosterDoing: string): string {
+    if (activity.kind === "tool") {
+        const what = activity.summary ?? activity.tool ?? "a tool";
+        const tool = activity.tool ?? "";
+        if (tool === "read") {
+            return `reading ${what}`;
+        }
+        if (tool === "edit" || tool === "write") {
+            return `editing ${what}`;
+        }
+        if (tool === "bash" || tool === "") {
+            return `running: ${what}`;
+        }
+        return `running: ${tool} ${what}`.trim();
+    }
+    const stated = rosterDoing.trim();
+    if (stated.length > 0 && stated !== "—") {
+        return stated;
+    }
+    if (activity.kind === "model") {
+        return "thinking";
+    }
+    return "";
+}
+
+function ageText(ms: number): string {
+    if (ms < 60_000) {
+        return `${Math.max(1, Math.round(ms / 1000))} s`;
+    }
+    return quietText(ms);
+}
+
+export function wakeSentence(note: string, at: string, now: number): string {
+    const parsed = Date.parse(at);
+    const minutes = Number.isNaN(parsed) ? 0 : Math.max(0, Math.ceil((parsed - now) / 60_000));
+    return `wakes when: ${note} · in ${minutes} min at most`;
+}
+
+function cutLine(text: string): string {
+    const line = text.replace(/\s+/g, " ").trim();
+    return line.length > ACTIVITY_LINE_MAX ? `${line.slice(0, ACTIVITY_LINE_MAX - 1)}…` : line;
+}
+
+export function lineOf(full: string, warn: boolean, needsYou: boolean): ActivityLine {
+    return { text: cutLine(full), full, warn, needsYou };
 }
 

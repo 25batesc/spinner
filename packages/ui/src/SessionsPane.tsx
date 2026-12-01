@@ -158,24 +158,27 @@ function SessionCard(props: {
                         </span>
                     )}
                 </span>
-                {(face.prs.length > 0 || face.branch !== null) && (
-                    <span className="sc-line sc-quiet sc-line2">
-                        {face.prs.length > 0 && (
-                            <span className="sc-prs">
-                                {face.prs.map((bit, index) => (
-                                    <span key={bit.text} className={`sc-tone-${bit.tone}`}>
-                                        {index > 0 ? " · " : ""}
-                                        {bit.count} {bit.text}
-                                    </span>
-                                ))}
-                            </span>
-                        )}
-                        {face.branch !== null && (
-                            <span className="sc-branch" title={face.branch}>{face.branch}</span>
-                        )}
+                {face.activity !== null && (
+                    <span
+                        className={face.activity.warn
+                            ? "sc-line sc-activity sc-tone-warn"
+                            : "sc-line sc-activity"}
+                        title={face.activity.full}
+                    >
+                        {face.activity.text}
                     </span>
                 )}
-                <span className="sc-line sc-quiet sc-line3">
+                {face.prs.length > 0 && (
+                    <span className="sc-line sc-prs-wrap">
+                        {face.prs.map((bit, index) => (
+                            <span key={bit.text} className={`sc-tone-${bit.tone}`}>
+                                {index > 0 ? " · " : ""}
+                                {bit.count} {bit.text}
+                            </span>
+                        ))}
+                    </span>
+                )}
+                <span className="sc-line sc-quiet sc-line4">
                     <span className={face.costWarn ? "needs-human" : undefined}>
                         {face.cost ?? ""}
                     </span>

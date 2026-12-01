@@ -233,6 +233,14 @@ export async function run_tool(
             );
             return `Sent inbox/${response.file} to ${body.to}.`;
         }
+        case "wake": {
+            const response = await client.send<{ text: string }>(
+                "POST",
+                `${session}/agents/${encodeURIComponent(env.agent)}/wake`,
+                args,
+            );
+            return response.text;
+        }
         case "stack": {
             const command = text("command");
             if (command === "logs") {

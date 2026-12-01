@@ -55,18 +55,21 @@
     font-size: var(--text-meta); line-height: 16px;
 }
 .sc-quiet { color: var(--text-2); }
-.sc-prs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-tone-warn { color: var(--warn); }
 .sc-tone-fail { color: var(--fail); }
-.sc-branch {
-    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-family: var(--mono); font-size: 11px;
-}
-.sc-line3 { justify-content: space-between; }
+.sc-line4 { justify-content: space-between; }
 .sc-ago { flex: none; }
-.sidebar[data-level="title"] .sc-line2,
-.sidebar[data-level="title"] .sc-line3,
-.sidebar[data-level="pills"] .sc-line3 { display: none; }
+/* One line of text that ends in an ellipsis: a block, since a flex row does not cut its text. */
+.sc-activity {
+    display: block; color: var(--text-2); overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.sc-activity.sc-tone-warn { color: var(--warn); }
+.sc-prs-wrap { flex-wrap: wrap; white-space: normal; }
+.sidebar[data-level="title"] .sc-activity,
+.sidebar[data-level="title"] .sc-prs-wrap,
+.sidebar[data-level="title"] .sc-line4,
+.sidebar[data-level="pills"] .sc-line4 { display: none; }
 
 .sc-menu {
     position: fixed; z-index: 5; min-width: 140px;

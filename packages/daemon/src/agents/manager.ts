@@ -16,6 +16,7 @@ import { dirname, join } from "node:path";
 import type {
     AddAgentRequest,
     AgentTranscriptResponse,
+    AgentActivity,
     AgentSpec,
     SessionSummary,
     Settings,
@@ -36,6 +37,21 @@ import { render_agents_file } from "../store/mission-template.js";
 import { read_settings } from "../settings.js";
 import { list_sessions, read_session, write_session } from "../store/session-store.js";
 import { agent_brief_path, type AgentHandle, type AgentHarness } from "./harness.js";
+import { read_pending, write_pending } from "./pending-disk.js";
+import {
+    activity_of,
+    empty_silence,
+    note_silence,
+    restart_line,
+    silence_due,
+    stall_message,
+    CLOCK_JUMP_MS,
+    MODEL_SILENCE_MS,
+    MODEL_RESTARTS_PER_TURN_MAX,
+    RESTART_PROMPT,
+    WATCH_TICK_MS,
+    type SilenceState,
+} from "./silence.js";
 
 /**
  * The thinking level to record. A level this agent already ran with wins. Otherwise the
@@ -70,6 +86,10 @@ export interface AgentManagerOptions {
     log?: (line: string) => void;
     /** The cap on hosted agents; `AGENTS_RUNNING_MAX` when absent. Tests lower it. */
     running_max?: number;
+    /** Silence before a model call is restarted. Tests pass a short bound. */
+    silence_ms?: number;
+    /** 0 starts no interval; tests call `tick_watch`. */
+    watch_ms?: number;
 }
 
 /** What `add` takes beyond the request: daemon-side facts the API does not expose. */
@@ -125,6 +145,15 @@ export class AgentManager {
     private readonly now: () => Date;
     private readonly log: (line: string) => void;
     private readonly running_max: number;
+    private readonly silence_ms: number;
+    private readonly silence = new Map<string, SilenceState>();
+    private last_tick = 0;
+    private watch_timer: ReturnType<typeof setInterval> | null = null;
+    private blocks_wake: (dir: string) => boolean = () => false;
+    private on_activity: ((dir: string) => void) | null = null;
+    private on_settled: ((dir: string, name: string, aborted: boolean) => void) | null = null;
+    private on_consumed: ((dir: string, texts: readonly string[]) => void) | null = null;
+    private notifier: ((title: string, message: string, session: string) => void) | null = null;
 
     constructor(
         private readonly home: SpinnerHome,
@@ -135,7 +164,89 @@ export class AgentManager {
         this.now = options.now ?? (() => new Date());
         this.log = options.log ?? (() => undefined);
         this.running_max = options.running_max ?? AGENTS_RUNNING_MAX;
+        this.silence_ms = options.silence_ms ?? MODEL_SILENCE_MS;
         assert.ok(this.running_max >= 1, "the agent cap must be at least 1");
+        assert.ok(this.silence_ms > 0, "the silence bound must be positive");
+        const watch_ms = options.watch_ms ?? WATCH_TICK_MS;
+        if (watch_ms > 0) {
+            this.watch_timer = setInterval(() => void this.tick_watch(), watch_ms);
+        }
+    }
+
+    /** Stops the silence timer. The daemon calls this on close, before `stop_all`. */
+    close_watch(): void {
+        if (this.watch_timer !== null) {
+            clearInterval(this.watch_timer);
+            this.watch_timer = null;
+        }
+    }
+
+    set_blocks_wake(gate: (dir: string) => boolean): void {
+        this.blocks_wake = gate;
+    }
+
+    set_notifier(notify: (title: string, message: string, session: string) => void): void {
+        this.notifier = notify;
+    }
+
+    set_on_activity(listener: (dir: string) => void): void {
+        this.on_activity = listener;
+    }
+
+    set_on_settled(listener: (dir: string, name: string, aborted: boolean) => void): void {
+        this.on_settled = listener;
+    }
+
+    set_on_consumed(listener: (dir: string, texts: readonly string[]) => void): void {
+        this.on_consumed = listener;
+    }
+
+    /** The operator aborted or stopped the agent. A hang must not restart that turn. */
+    operator_hold(dir: string, name: string): void {
+        const state = this.silence_of(dir, name);
+        state.hold = true;
+        state.restarting = false;
+    }
+
+    /** Looks for a hung model call. A clock jump restarts a model wait at once. */
+    async tick_watch(): Promise<void> {
+        const now = this.now().getTime();
+        const jump = this.last_tick !== 0 && now - this.last_tick > CLOCK_JUMP_MS;
+        this.last_tick = now;
+        const due: { dir: string; name: string; stall: boolean }[] = [];
+        for (const [key, state] of this.silence) {
+            const slash = key.indexOf("/");
+            const dir = key.slice(0, slash);
+            const name = key.slice(slash + 1);
+            const action = silence_due(state, now, this.silence_ms, jump, this.blocks_wake(dir));
+            if (action !== null) {
+                due.push({ dir, name, stall: action === "stall" });
+            }
+        }
+        for (const item of due) {
+            await this.apply_silence(item.dir, item.name, item.stall);
+        }
+    }
+
+    /** Live activity for the session view. Idle agents are absent. */
+    activity(dir: string): Record<string, AgentActivity> {
+        const out: Record<string, AgentActivity> = {};
+        for (const [key, state] of this.silence) {
+            if (!key.startsWith(`${dir}/`)) {
+                continue;
+            }
+            const row = activity_of(state, this.now());
+            if (row !== null) {
+                out[key.slice(dir.length + 1)] = row;
+            }
+        }
+        return out;
+    }
+
+    /** The last assistant text and whether the turn asked, for the waiting-on-you check. */
+    ask_facts(dir: string, name: string): { asked: boolean; text: string } {
+        const state = this.silence.get(key_of(dir, name));
+        return { asked: state?.asked ?? false, text: state?.last_text ?? "" };
     }
 
     /** How many agents this daemon hosts now, across sessions. */
@@ -234,6 +345,19 @@ export class AgentManager {
         assert.ok(queue.length < PENDING_MAX, `${PENDING_MAX} texts wait for ${name}`);
         queue.push(text);
         this.pending.set(key, queue);
+        this.persist_pending(dir, name);
+    }
+
+    /** Drops one queued text, for a note a retry delivered as its own turn. */
+    remove_pending(dir: string, name: string, text: string): void {
+        const key = key_of(dir, name);
+        const queue = (this.pending.get(key) ?? []).filter((item) => item !== text);
+        if (queue.length === 0) {
+            this.pending.delete(key);
+        } else {
+            this.pending.set(key, queue);
+        }
+        this.persist_pending(dir, name);
     }
 
     /**
@@ -422,6 +546,15 @@ export class AgentManager {
             if (entry !== undefined) {
                 entry.last_event = this.now();
             }
+            const changed = note_silence(
+                this.silence_of(dir, agent),
+                event,
+                this.now().getTime(),
+                process.env,
+            );
+            if (changed) {
+                this.on_activity?.(dir);
+            }
             if (event.type === "agent_start") {
                 if (entry !== undefined) {
                     entry.busy = true;
@@ -434,6 +567,7 @@ export class AgentManager {
                 }
                 this.record(dir, agent, { process: "idle" });
                 this.bus.publish({ type: "agent.settled", ts, session: dir, agent });
+                this.on_settled?.(dir, agent, event.aborted);
             }
         });
         this.hosted.set(key, {
@@ -446,6 +580,7 @@ export class AgentManager {
             log,
             unsubscribe,
         });
+        this.load_pending(summary.path, summary.dir, request.name);
         this.bus.publish({
             type: "agent.spawned",
             ts: this.now().toISOString(),
@@ -493,6 +628,7 @@ export class AgentManager {
             throw new Error(`agent ${name} is not running in ${dir}`);
         }
         entry.stopped_by = by;
+        this.operator_hold(dir, name);
         await entry.handle.stop();
     }
 
@@ -604,8 +740,13 @@ export class AgentManager {
                 if (blocked(text)) {
                     return Promise.resolve("queued");
                 }
+                this.silence_of(dir, name).hold = false;
                 const queued = this.pending.get(key) ?? [];
                 this.pending.delete(key);
+                this.persist_pending(dir, name);
+                if (queued.length > 0) {
+                    this.on_consumed?.(dir, queued);
+                }
                 if (queued.length === 0) {
                     return handle.prompt(text, images);
                 }
@@ -698,6 +839,98 @@ export class AgentManager {
                 ...(hosts === undefined ? {} : { hosts }),
             }),
         );
+    }
+
+    private silence_of(dir: string, name: string): SilenceState {
+        const key = key_of(dir, name);
+        const found = this.silence.get(key);
+        if (found !== undefined) {
+            return found;
+        }
+        const state = empty_silence();
+        this.silence.set(key, state);
+        return state;
+    }
+
+    private async apply_silence(dir: string, name: string, stall: boolean): Promise<void> {
+        const state = this.silence_of(dir, name);
+        if (state.hold || this.blocks_wake(dir) || !state.busy) {
+            return;
+        }
+        const handle = this.get(dir, name);
+        if (handle === null) {
+            return;
+        }
+        if (stall) {
+            state.stalled = true;
+            state.busy = false;
+            if (!state.notified) {
+                state.notified = true;
+                this.notifier?.(this.title_of(dir), stall_message(name), dir);
+            }
+            this.on_activity?.(dir);
+            try {
+                await handle.abort();
+            } catch (error) {
+                this.log(`stall abort ${dir}/${name}: ${String(error)}`);
+            }
+            return;
+        }
+        state.restarts += 1;
+        state.restarting = true;
+        assert.ok(state.restarts <= MODEL_RESTARTS_PER_TURN_MAX, "restart bound");
+        this.record_note(dir, name, restart_line(this.silence_ms));
+        try {
+            await handle.abort();
+            if (state.hold || this.blocks_wake(dir)) {
+                state.restarting = false;
+                return;
+            }
+            await handle.prompt(RESTART_PROMPT);
+        } catch (error) {
+            state.restarting = false;
+            this.log(`model restart ${dir}/${name}: ${String(error)}`);
+        }
+    }
+
+    private record_note(dir: string, name: string, text: string): void {
+        const entry = this.hosted.get(key_of(dir, name));
+        if (entry === undefined) {
+            return;
+        }
+        const event = { type: "ui_notify" as const, message: text, level: "info" as const };
+        const chat = entry.log.append(event);
+        this.bus.publish({
+            type: "agent.event",
+            ts: this.now().toISOString(),
+            session: dir,
+            agent: name,
+            ...(chat === null ? { event } : chat),
+        });
+    }
+
+    private title_of(dir: string): string {
+        const read = read_session(this.home, dir);
+        return read.ok ? read.summary.session.title : dir;
+    }
+
+    private load_pending(session_path: string, dir: string, name: string): void {
+        const key = key_of(dir, name);
+        if (this.pending.has(key)) {
+            return;
+        }
+        const texts = read_pending(session_path, name);
+        if (texts.length > 0) {
+            this.pending.set(key, texts.slice(0, PENDING_MAX));
+        }
+    }
+
+    private persist_pending(dir: string, name: string): void {
+        const read = read_session(this.home, dir);
+        if (!read.ok) {
+            return;
+        }
+        write_pending(read.summary.path, name, this.pending.get(key_of(dir, name)) ?? []);
     }
 }
 

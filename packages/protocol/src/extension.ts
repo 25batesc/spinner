@@ -71,6 +71,7 @@ export const EXTENSION_TOOLS = [
     "comments_list",
     "comment_reply",
     "comment_suggest_resolve",
+    "wake",
 ] as const;
 
 /** What `mission_plan` does; `mission_done_when` takes the first four. */
@@ -196,6 +197,20 @@ export interface ExtensionToolArgs {
     comment_reply: { id: string; text: string };
     /** Tell the operator the change is made and ask to resolve; the operator resolves. */
     comment_suggest_resolve: { id: string; text: string };
+    /** End the turn. Spinner starts the next when `when` happens, or at the timeout. */
+    wake: {
+        command: "when" | "list" | "cancel";
+        when?: "file" | "command" | "at";
+        path?: string;
+        contains?: string;
+        run?: string;
+        interval_s?: number;
+        at?: string;
+        in_minutes?: number;
+        note?: string;
+        timeout_minutes?: number;
+        id?: string;
+    };
 }
 
 /** A tool's JSON-schema parameters, in the subset pi's `Type.Object` can express. */
@@ -595,6 +610,42 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
             required: ["id", "text"],
             roles: SESSION_ROLES,
             route: "POST /sessions/:dir/comments/:id/suggest-resolve",
+        },
+        {
+            name: "wake",
+            description:
+                "End the turn. Spinner starts you when `when` happens, or at the timeout. " +
+                "`list` and `cancel` by id. At most 5.",
+            parameters: {
+                command: {
+                    type: "string",
+                    description: "when, list, or cancel",
+                    enum: ["when", "list", "cancel"],
+                },
+                when: {
+                    type: "string",
+                    description: "file, command, or at",
+                    enum: ["file", "command", "at"],
+                },
+                path: { type: "string", description: "Path in the session or a worktree" },
+                contains: { type: "string", description: "Wake if the file contains this" },
+                run: { type: "string", description: "Shell command; wake on exit 0" },
+                interval_s: {
+                    type: "number",
+                    description: "Seconds between checks; min 30, default 60",
+                },
+                at: { type: "string", description: "ISO time" },
+                in_minutes: { type: "number", description: "Minutes from now" },
+                note: { type: "string", description: "What you will do when woken" },
+                timeout_minutes: {
+                    type: "number",
+                    description: "Wake anyway; default 120, max 720",
+                },
+                id: { type: "string", description: "Wake id, for cancel" },
+            },
+            required: ["command"],
+            roles: SESSION_ROLES,
+            route: "POST /sessions/:dir/agents/:name/wake",
         },
     ],
 };

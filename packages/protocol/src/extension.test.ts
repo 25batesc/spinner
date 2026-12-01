@@ -99,6 +99,7 @@ describe("extension manifest", () => {
             "comments_list",
             "comment_reply",
             "comment_suggest_resolve",
+            "wake",
         ]);
         // `session` is optional for the two shared tools: the lead acts on its own session.
         for (const name of ["agent_add", "agent_steer"]) {

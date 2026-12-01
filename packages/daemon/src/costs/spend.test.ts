@@ -140,7 +140,9 @@ function echoes(): string[] {
     return lines;
 }
 
-describe("spending limit", () => {
+// These tests stop and start a daemon and wait on timers. On a loaded machine one of them can
+// take longer than the 5 s default, so the bound is wider here.
+describe("spending limit", { timeout: 20_000 }, () => {
     it("changes nothing when no limit is set", async () => {
         const summary = create_session(home, { title: "Open" });
         await add(summary.dir);

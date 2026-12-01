@@ -37,6 +37,7 @@ import type {
     JobResponse,
     JobsResponse,
     ModelsResponse,
+    AgentActivity,
     ModelView,
     NewSessionRequest,
     OkResponse,
@@ -69,6 +70,8 @@ import {
 import * as actions from "./actions.js";
 import type { ActionContext } from "./actions.js";
 import { Deliverer } from "./agents/delivery.js";
+import { WakeChecker } from "./agents/wakes.js";
+import { OperatorWait } from "./agents/waiting.js";
 import { PiRpcHarness, type AgentHandle } from "./agents/harness.js";
 import { mount_comment_routes } from "./agents/routes-comments.js";
 import { agent_history, agent_history_tail } from "./agents/history.js";
@@ -211,6 +214,20 @@ export interface DaemonOptions {
     build?: BuildInfo;
     /** The cap on hosted agents; tests lower it. */
     agents_running_max?: number;
+    /** Clock for agents, delivery and wakes. Tests inject one. */
+    now?: () => Date;
+    /** Model-call silence bound. Tests pass a short one. */
+    model_silence_ms?: number;
+    /** 0 disables the silence interval; tests call `tick_watch`. */
+    watch_ms?: number;
+    /** Wake checker interval. 0 disables it; tests call `tick`. */
+    wake_tick_ms?: number;
+    /** Kill bound for a wake command. Tests shorten it. */
+    wake_kill_ms?: number;
+    /** How long an ask stands before the notice. Tests shorten it. */
+    waiting_notify_ms?: number;
+    /** Inbox wake window. Tests shorten it. */
+    inbox_window_ms?: number;
     /** The file manager and the Downloads folder of the Files view; tests pass their own. */
     files?: FileHooks;
     /** Linear, for the tickets of the pull requests; `main.ts` builds it from the key. */
@@ -224,6 +241,8 @@ export interface Daemon {
     bus: EventBus;
     jobs: JobRunner;
     agents: AgentManager;
+    wakes: WakeChecker;
+    waits: OperatorWait;
     watcher: SessionWatcher;
     /**
      * The unbounded notifier: the `notify` event, and the fallback banner while no desktop
@@ -266,6 +285,8 @@ export interface AppDeps {
     on_settings?: () => void;
     /** The spending-limit rule. Absent in a route test that does not start the ledger. */
     spend?: SpendGate;
+    wakes?: WakeChecker;
+    waits?: OperatorWait;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
 }
@@ -658,6 +679,7 @@ export function create_app(deps: AppDeps): Hono {
             }
             if (request.source === "operator") {
                 touch_interaction(deps.home, summary.dir, new Date());
+                deps.waits?.clear(summary.dir);
             }
             try {
                 // An agent resumed a moment ago has no turn to steer: the message starts one.
@@ -681,6 +703,7 @@ export function create_app(deps: AppDeps): Hono {
         if (handle === null) {
             return c.json(error_body(`agent ${c.req.param("name")} is not running`), 404);
         }
+        deps.agents.operator_hold(c.req.param("dir"), c.req.param("name"));
         await handle.abort();
         const body: AgentCommandResponse = { ok: true };
         return c.json(body);
@@ -914,7 +937,12 @@ export function create_app(deps: AppDeps): Hono {
     mount_subagent_routes(app, deps.home);
     if (deps.writer !== undefined && deps.deliverer !== undefined) {
         // ext: mission section, inbox, context
-        mount_agent_routes(app, { ...deps, writer: deps.writer, deliverer: deps.deliverer });
+        mount_agent_routes(app, {
+            ...deps,
+            writer: deps.writer,
+            deliverer: deps.deliverer,
+            ...(deps.wakes === undefined ? {} : { wakes: deps.wakes }),
+        });
     }
     // s054: attachments and preview comments, delivered to the agents
     mount_comment_routes(app, {
@@ -1137,19 +1165,31 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ...(options.extension === undefined ? {} : { extension: options.extension }),
         ...(options.default_model === undefined ? {} : { default_model: options.default_model }),
     };
+    const clock = options.now ?? (() => new Date());
     const agents = new AgentManager(
         home,
         new PiRpcHarness(harness_options),
         bus,
         {
             log,
+            now: clock,
             ...(options.agents_running_max === undefined
                 ? {}
                 : { running_max: options.agents_running_max }),
+            ...(options.model_silence_ms === undefined
+                ? {}
+                : { silence_ms: options.model_silence_ms }),
+            ...(options.watch_ms === undefined ? {} : { watch_ms: options.watch_ms }),
         },
     );
     const writer = new MissionWriter(home, bus);
-    const deliverer = new Deliverer(home, agents, writer, bus, { log });
+    const deliverer = new Deliverer(home, agents, writer, bus, {
+        log,
+        now: clock,
+        ...(options.inbox_window_ms === undefined
+            ? {}
+            : { wake_window_ms: options.inbox_window_ms }),
+    });
 
     let observer: StackObserver | null = null;
     let usage: UsageSampler | null = null;
@@ -1157,6 +1197,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     let spend: SpendGate | null = null;
     let spend_timer: ReturnType<typeof setInterval> | null = null;
     let unspend: (() => void) | null = null;
+    let wakes: WakeChecker | null = null;
+    let waits: OperatorWait | null = null;
     // The model list gives each agent's context window (#45); once it loads, every session
     // republishes so the chips show the figure without waiting for the next event.
     const catalog = new ModelCatalog(() => fetch_models(pi(), home.root), {
@@ -1188,8 +1230,10 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
                 costs?.ledger.session_cost(summary.dir, (model) => catalog.window_of(model))
                     .children ?? {},
             ),
-        now: () => new Date(),
+        now: options.now ?? (() => new Date()),
         log,
+        activity: (dir) => session_activity(agents, wakes, dir),
+        waiting_on_operator: (dir) => waits?.get(dir) ?? null,
         linear_on: () => {
             try {
                 return linear_enabled(read_settings(home).settings);
@@ -1312,6 +1356,51 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         }
         await poll_once(home, poll_options);
     };
+    agents.set_blocks_wake((dir) => spend?.blocks_wake(dir) ?? false);
+    agents.set_notifier((title, message, session) => {
+        void notify(title, message, session).catch((error: unknown) => {
+            log(`stall notice: ${error instanceof Error ? error.message : String(error)}`);
+        });
+    });
+    agents.set_on_activity((dir) => publish_view(dir));
+    agents.set_on_consumed((dir, texts) => deliverer.note_consumed(dir, texts));
+    wakes = new WakeChecker({
+        home,
+        agents,
+        now: clock,
+        log,
+        blocked: (dir) => spend?.blocks_wake(dir) ?? false,
+        deliver: (dir, name, text) => deliver_wake(agents, spend, dir, name, text),
+        on_change: (dir) => publish_view(dir),
+        ...(options.wake_tick_ms === undefined ? {} : { tick_ms: options.wake_tick_ms }),
+        ...(options.wake_kill_ms === undefined ? {} : { kill_ms: options.wake_kill_ms }),
+    });
+    waits = new OperatorWait({
+        home,
+        now: clock,
+        log,
+        notify: (title, message, session) => {
+            void notify(title, message, session).catch((error: unknown) => {
+                log(`waiting notice: ${error instanceof Error ? error.message : String(error)}`);
+            });
+        },
+        title: (dir) => {
+            const read = read_session(home, dir);
+            return read.ok ? read.summary.session.title : dir;
+        },
+        busy: (dir) => agents.busy_in(dir).length > 0 || (wakes?.pending(dir) ?? false),
+        on_change: (dir) => publish_view(dir),
+        ...(options.waiting_notify_ms === undefined
+            ? {}
+            : { notify_ms: options.waiting_notify_ms }),
+    });
+    agents.set_on_settled((dir, name, aborted) => {
+        if (name === LEAD_NAME) {
+            waits?.consider(dir, name, agents.ask_facts(dir, name), aborted);
+        }
+        void deliverer.catch_up(dir);
+        void wakes?.on_settled(dir, name);
+    });
     const ui_source = options.ui_dir === undefined ? default_ui_dir() : options.ui_dir;
     const ui = ui_source === null ? null : snapshot_ui(home, ui_source, build.commit, log);
     const app = create_app({
@@ -1338,6 +1427,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         poll,
         files: options.files,
         spend: spend ?? undefined,
+        wakes: wakes ?? undefined,
+        waits: waits ?? undefined,
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             costs?.refold();
@@ -1372,6 +1463,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     for (const resumed of await agents.adopt_all()) {
         log(`adopt: resumed agent ${resumed} on its transcript`);
     }
+    const dirs = list_sessions(home).sessions.map((summary) => summary.dir);
+    await deliverer.adopt(dirs);
+    await wakes?.adopt();
     rederive_design_sessions(home, cwd, log);
 
     return {
@@ -1380,10 +1474,15 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         bus,
         jobs,
         agents,
+        wakes: must_wakes(wakes),
+        waits: must_waits(waits),
         watcher,
         notify: raw_notify,
         close: async () => {
             stop_notices();
+            agents.close_watch();
+            wakes?.close();
+            waits?.close();
             unwatch_stack_jobs();
             goldfish.close();
             await agents.stop_all();
@@ -1690,6 +1789,53 @@ async function spend_limit(c: Context, deps: AppDeps): Promise<Response> {
     }
     const body: SessionResponse = { session: deps.view(result) };
     return c.json(body);
+}
+
+function must_wakes(wakes: WakeChecker | null): WakeChecker {
+    assert.ok(wakes !== null, "wakes are started with the daemon");
+    return wakes;
+}
+
+function must_waits(waits: OperatorWait | null): OperatorWait {
+    assert.ok(waits !== null, "the operator-wait watch is started with the daemon");
+    return waits;
+}
+
+function session_activity(
+    agents: AgentManager,
+    wakes: WakeChecker | null,
+    dir: string,
+): Record<string, AgentActivity> {
+    const live = agents.activity(dir);
+    const next = wakes?.next_of(dir) ?? {};
+    for (const [name, wake] of Object.entries(next)) {
+        if (live[name] === undefined) {
+            live[name] = {
+                kind: "waiting",
+                since: wake.at,
+                wake_note: wake.note,
+                wake_at: wake.at,
+            };
+        }
+    }
+    return live;
+}
+
+async function deliver_wake(
+    agents: AgentManager,
+    spend: SpendGate | null,
+    dir: string,
+    name: string,
+    text: string,
+): Promise<"turn" | "queued" | "held"> {
+    if (spend?.blocks_wake(dir)) {
+        return "held";
+    }
+    if (agents.is_busy(dir, name)) {
+        return "queued";
+    }
+    const how = await agents.deliver_notice(dir, name, text);
+    return how === "queued" ? "held" : "turn";
 }
 
 function error_body(error: string): ErrorResponse {

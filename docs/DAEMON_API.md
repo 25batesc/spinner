@@ -691,6 +691,16 @@ An image pasted or dropped on the message box is saved with `POST /sessions/:dir
 
 The PR view is a table. Each pull request is one line at every width of the pane. The columns are `PR` (a link to GitHub), `Title`, `State`, `CI` (a link to the checks), `Review`, `Threads` (a link to the files), `Size` and `Updated`. As the pane narrows the columns drop from the right; `PR` and `Title` stay. A click on a line opens its detail: what the change needs, the facts of the dropped columns, the branch, the head, the author, the approval, and the actions. One detail is open at a time. A change without a pull request is one line with `no PR`.
 
+## What is running, notes, and `wake`
+
+`SessionView.activity` is one `AgentActivity` per agent the card or the row can show without a transcript fetch. `kind` is `model`, `tool`, `waiting` or `stalled`. `since` is ISO 8601. `tool` and `summary` name a running tool. `summary` is at most 80 characters and secret values are redacted. An idle agent with a pending wake sets `wake_note` and `wake_at`.
+
+`SessionView.waiting_on_operator` is `{ since, agent, excerpt }` when the lead's last message asks the operator and nothing else will start a turn. It is null otherwise. An operator prompt or steer clears it.
+
+`POST /sessions/:dir/agents/:name/wake` is the `wake` tool. Body: `WakeRequest`. Answer: `WakeResponse` (`text`). `command` is `when`, `list` or `cancel`.
+
+Inbox delivery is durable. `inbox/.delivery.json` holds a cursor and the delivered file names. A daemon restart delivers unmarked notes newer than the cursor. A session with no file gets a cursor at now. Older notes are not replayed. A note past the 6-per-10-minutes bound is retried by a timer. Notices waiting for the next prompt are `agents/<name>/pending.json`.
+
 `AgentSpec.ended` records how an agent's process ended: `code` (null for a signal), `by` (`operator` for the stop route, `daemon` for a reviewer the swarm stops; absent when the process ended on its own) and `at`. A resume clears it. The Agents view reads it: stopped by someone is `stopped`, code 0 is `done`, any other end is `failed`.
 
 ## A project from inside a session

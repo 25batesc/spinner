@@ -10,7 +10,15 @@
 // `/spinner-reload`, which makes a context edit a reload instead of a restart. A lead also
 // gets a run directory for its subagents (`subagents.ts`).
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    symlinkSync,
+    writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
@@ -268,6 +276,8 @@ export function pi_spawn_plan(input: PiSpawnInput, options: PiHarnessOptions): P
         extra_args.push("--exclude-tools", "subagents_enable");
         env[SUBAGENTS_TEMP_ROOT_ENV] = input.subagent_runs;
     }
+    // The overlay keeps the operator's pi settings and sets the idle timeout explicitly.
+    env["PI_CODING_AGENT_DIR"] = pi_idle_overlay(input.pi_dir);
     return {
         env_unset: inherited_agent_env(env),
         pi: options.pi(),
@@ -278,6 +288,48 @@ export function pi_spawn_plan(input: PiSpawnInput, options: PiHarnessOptions): P
         extra_args,
         env,
     };
+}
+
+/**
+ * A per-agent copy of the operator's pi config dir with `httpIdleTimeoutMs` set. Other
+ * entries are symlinks, so auth and extensions still resolve. The child gets this as
+ * `PI_CODING_AGENT_DIR`; the daemon's own env is unchanged.
+ */
+export function pi_idle_overlay(pi_dir: string): string {
+    const overlay = join(pi_dir, "idle-config");
+    mkdirSync(overlay, { recursive: true });
+    const user = process.env["PI_CODING_AGENT_DIR"];
+    const user_dir = user !== undefined && user !== "" ? user : join(homedir(), ".pi", "agent");
+    if (existsSync(user_dir)) {
+        for (const name of readdirSync(user_dir)) {
+            if (name === "settings.json") {
+                continue;
+            }
+            const dest = join(overlay, name);
+            if (!existsSync(dest)) {
+                symlinkSync(join(user_dir, name), dest);
+            }
+        }
+    }
+    const settings = read_settings_object(join(user_dir, "settings.json"));
+    settings["httpIdleTimeoutMs"] = PI_HTTP_IDLE_TIMEOUT_MS;
+    writeFileSync(join(overlay, "settings.json"), `${JSON.stringify(settings)}\n`);
+    return overlay;
+}
+
+function read_settings_object(path: string): Record<string, unknown> {
+    if (!existsSync(path)) {
+        return {};
+    }
+    try {
+        const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+        if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+            return parsed as Record<string, unknown>;
+        }
+    } catch {
+        return {};
+    }
+    return {};
 }
 
 /** The extension's own variables: they describe one agent, never the daemon. */
@@ -326,6 +378,15 @@ export const PROMPTS_WAITING_MAX = 16;
  * message sent then is kept and delivered when the compaction ends.
  */
 export const MESSAGES_HELD_MAX = 20;
+
+/**
+ * pi's HTTP idle timeout, passed as `httpIdleTimeoutMs` in the agent's settings overlay.
+ * pi's default is 300000 (5 min) and `retry.provider.timeoutMs` follows it; retries then
+ * wait at most `retry.maxAgentDelayMs` (60 s), three times. 4 min lets that error a live
+ * silent stream before the daemon's 5 min watchdog. A slept laptop does not run pi's timer;
+ * the watchdog covers that.
+ */
+export const PI_HTTP_IDLE_TIMEOUT_MS = 240_000;
 
 /** Time pi gets to refuse a `compact` (nothing to compact) before the route answers. */
 const COMPACT_REFUSAL_WAIT_MS = 1500;

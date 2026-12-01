@@ -224,6 +224,46 @@ describe("loadCards", () => {
     });
 });
 
+describe("card activity", () => {
+    it("names the lead's step, a wake, an ask, and nothing when quiet", () => {
+        const running = cardFace({
+            ...listed("s230", "Tool").view,
+            activity: {
+                lead: {
+                    kind: "tool", since: "2026-11-30T11:48:00Z", tool: "bash",
+                    summary: "pytest -q",
+                },
+            },
+            summary: {
+                ...listed("s230", "Tool").view.summary,
+                session: {
+                    ...listed("s230", "Tool").view.summary.session,
+                    agents: { lead: { harness: "rpc", model: "m", process: "running" } },
+                },
+            },
+        }, NOW);
+        expect(running.activity?.text).toBe("running: pytest -q · 12 min");
+        expect(running.activity?.warn).toBe(false);
+        const quiet = cardFace(listed("s009-bare", "Bare").view, NOW);
+        expect(quiet.activity).toBeNull();
+        const ask = cardFace({
+            ...listed("s233", "You").view,
+            waiting_on_operator: {
+                since: "2026-11-30T11:00:00Z", agent: "lead",
+                excerpt: "send me status",
+            },
+        }, NOW);
+        expect(ask.activity?.text).toBe("waiting on you: send me status");
+        expect(ask.activity?.needsYou).toBe(true);
+        const item = listed("s233", "You", {
+            waiting_on_operator: {
+                since: "2026-11-30T11:00:00Z", agent: "lead", excerpt: "send me status",
+            },
+        });
+        expect(visibleSessions([item], "needs", "", "needs")).toHaveLength(1);
+    });
+});
+
 describe("memoryPastWarn", () => {
     it("warns only past 85 percent used", () => {
         expect(memoryPastWarn(86, 100)).toBe(true);

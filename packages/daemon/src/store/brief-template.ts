@@ -54,6 +54,8 @@ export function render_brief(input: BriefTemplateInput): string {
         "2. Tick each of your Plan items with `mission_plan` `tick` the moment it is done.",
         "3. Set your Roster row: Doing = `done`, Blocked? = `no`.",
         "",
+        ...wake_lines(),
+        "",
     ].join("\n");
 }
 
@@ -222,7 +224,19 @@ function render_lead_brief(input: BriefTemplateInput): string {
         "2. Your Roster row: Doing = `done`, Blocked? = `no`.",
         "3. A last Log line: `ready to merge`, with what the operator must do next, if anything.",
         "",
+        ...wake_lines(),
+        "",
     ].join("\n");
+}
+
+/** Two lines, on both briefs. Waiting inside a turn is what the stall measurements were. */
+function wake_lines(): string[] {
+    return [
+        "Do not wait inside a turn with `sleep` or poll loops, and do not end a turn hoping " +
+            "to be poked: use `wake` (when a file exists, a command succeeds, or a time " +
+            "comes) and end the turn.",
+        "When you need the operator, end with the question as the last line.",
+    ];
 }
 
 /** One line per repo of the session; the agent's own repo first when it has one. */

@@ -285,6 +285,10 @@ export function stageOf(view: SessionView): string {
  * another open change with its title (docs/designs/talk-change-ship.md, 2.9).
  */
 export function needsHuman(view: SessionView): string | null {
+    const waiting = view.waiting_on_operator;
+    if (waiting !== undefined && waiting !== null && waiting.excerpt.length > 0) {
+        return `waiting on you: ${waiting.excerpt}`;
+    }
     const own = view.board === null ? view.summary.session.needs_human : view.board.needs_human;
     return own ?? otherChangeNeeds(view);
 }

@@ -838,10 +838,17 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     }
     // "On it" is what pi reports, and pi can be wrong or stuck in one tool call. After a
     // few minutes without an event from the agent's pi the line says so, with the facts.
-    const quiet = working ? quietMs(now, chat.active) : 0;
-    if (quiet >= QUIET_HINT_MS && prompt === null) {
-        const tool = runningTool(transcript.entries);
-        const what = tool === "" ? "no tool call runs" : `still running: ${tool}`;
+    const live = view.activity?.[agent];
+    const quiet = working ? quietMs(now, live?.since ?? chat.active) : 0;
+    if (live?.kind === "stalled") {
+        status = `${who} stalled: the model stopped answering`;
+    } else if (quiet >= QUIET_HINT_MS && prompt === null) {
+        const tool = live?.kind === "tool"
+            ? (live.summary ?? live.tool ?? "")
+            : runningTool(transcript.entries);
+        const what = live?.kind === "model"
+            ? "waiting on the model"
+            : tool === "" ? "no tool call runs" : `still running: ${tool}`;
         const since = quietText(quiet);
         status = `${who} has written nothing for ${since} (${what}). Stop to end the turn.`;
     }

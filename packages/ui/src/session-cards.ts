@@ -7,6 +7,7 @@ import { changeStatus } from "./changes.ts";
 import { formatUsd } from "./costs.ts";
 import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
 import type { SidebarStorage } from "./sidebar.ts";
+import { agentSentence, lineOf, wakeSentence, type ActivityLine } from "./chat.ts";
 import { agentWorking, agoText, needsHuman } from "./state.ts";
 
 export type CardSort = "worked" | "name" | "cost" | "needs";
@@ -44,6 +45,8 @@ export interface CardFace {
     prs: CardPrBit[];
     /** The checked-out branch, or null when the session has none. */
     branch: string | null;
+    /** Under the title when the lead is working, waiting, or a wake is set. */
+    activity: ActivityLine | null;
     cost: string | null;
     /** True when line 3 is the pause sentence, drawn in the warn tone. */
     costWarn: boolean;
@@ -98,6 +101,60 @@ export function cardPrBits(changes: readonly ChangeView[]): CardPrBit[] {
         .map(({ text, count, tone }) => ({ text, count, tone }));
 }
 
+/** The activity line. Waiting-on-you forms win when the lead is not in a turn. */
+export function cardActivityLine(view: SessionView, now: Date): ActivityLine | null {
+    const at = now.getTime();
+    const stalled = Object.values(view.activity ?? {}).find((row) => row.kind === "stalled");
+    if (stalled !== undefined) {
+        return lineOf(agentSentence(stalled, "", at), true, false);
+    }
+    if (view.summary.session.paused?.reason === "spend") {
+        return lineOf("paused at the spending limit", true, false);
+    }
+    const lead = view.activity?.lead;
+    const leadTurn = view.summary.session.agents?.lead?.process === "running"
+        && lead?.kind !== "waiting";
+    if (leadTurn && lead !== undefined && (lead.kind === "tool" || lead.kind === "model")) {
+        const full = agentSentence(lead, "", at);
+        const warn = full.startsWith("waiting on the model")
+            || (lead.kind === "tool" && at - Date.parse(lead.since) >= 15 * 60_000);
+        return lineOf(full, warn, false);
+    }
+    const waiting = view.waiting_on_operator;
+    if (waiting !== undefined && waiting !== null && waiting.excerpt.length > 0) {
+        return lineOf(`waiting on you: ${waiting.excerpt}`, true, true);
+    }
+    const human = needsHuman(view);
+    if (human !== null && !human.startsWith("waiting on you:")) {
+        return lineOf(`needs you: ${human}`, true, true);
+    }
+    const wake = Object.values(view.activity ?? {}).find((row) => row.wake_note !== undefined);
+    if (wake?.wake_note !== undefined && wake.wake_at !== undefined) {
+        return lineOf(wakeSentence(wake.wake_note, wake.wake_at, at), false, false);
+    }
+    const workers = workerLine(view);
+    return workers === null ? null : lineOf(workers, false, false);
+}
+
+function workerLine(view: SessionView): string | null {
+    const names = Object.entries(view.summary.session.agents ?? {})
+        .filter(([name, spec]) => name !== "lead" && spec.process === "running")
+        .map(([name]) => name);
+    if (names.length === 0) {
+        return null;
+    }
+    const shown = names.slice(0, 2).map((name) => {
+        const on = view.activity?.[name]?.summary ?? "the work";
+        return `${name} on ${on}`;
+    });
+    // One worker reads as a sentence about it; a count of one would read `1 agents`.
+    if (names.length === 1) {
+        return shown[0] ?? null;
+    }
+    const extra = names.length > 2 ? "…" : "";
+    return `${names.length} agents working: ${shown.join(", ")}${extra}`;
+}
+
 function branchOf(view: SessionView): string | null {
     const current = (view.changes ?? []).find((change) => change.current);
     const branch = current?.branch ?? view.summary.session.branch;
@@ -144,6 +201,7 @@ export function cardFace(view: SessionView, now: Date): CardFace {
         stack: stack === "up" || stack === "failed" ? stack : null,
         prs: cardPrBits(view.changes ?? []),
         branch: branchOf(view),
+        activity: cardActivityLine(view, now),
         ...costLine(view),
         ago: agoText(view.summary.session.last_interaction, now),
         tooltip: tooltipOf(view),

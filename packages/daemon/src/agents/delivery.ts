@@ -19,6 +19,12 @@ import { mission_view } from "../pipeline/mission-sections.js";
 import { read_session } from "../store/session-store.js";
 import type { MissionWriter } from "../store/mission-writer.js";
 import { diff_mission, is_urgent, render_notice } from "../watch/mission-diff.js";
+import {
+    ensure_cursor,
+    is_delivered,
+    mark_delivered,
+    undelivered_files,
+} from "./delivery-disk.js";
 import { parse_inbox_file } from "./inbox.js";
 import type { AgentManager } from "./manager.js";
 
@@ -45,12 +51,14 @@ const NOTICES_MAX = 200;
  */
 const QUIET_SECTIONS: readonly MissionSection[] = ["roster", "log"];
 
-/** Upper bound on delivered file names kept; a daemon restart forgets them, which is fine. */
-const DELIVERED_MAX = 100_000;
+/** Upper bound on retry timers, one per agent that is past the wake bound. */
+const DELIVERY_TIMERS_MAX = 200;
 
 export interface DelivererOptions {
     now?: () => Date;
     log?: (line: string) => void;
+    /** Tests shorten the 10-minute wake window. */
+    wake_window_ms?: number;
 }
 
 interface Debounce {
@@ -64,12 +72,17 @@ interface Debounce {
 export class Deliverer {
     private readonly snapshots = new Map<string, string>();
     private readonly debounces = new Map<string, Debounce>();
-    /** `<dir>/<file>` already delivered: the route delivers at once, the watcher sees it later. */
+    /** `<dir>/<file>` already delivered this process: the route and the watcher both see it. */
     private readonly delivered = new Set<string>();
+    /** A delivery in progress, so the watcher does not send the same file twice. */
+    private readonly inflight = new Set<string>();
     /** Per `<dir>/<agent>`: when inbox messages started a turn, within the window. */
     private readonly wakes = new Map<string, number[]>();
+    /** When the wake bound will next allow a held message, per `<dir>/<agent>`. */
+    private readonly retries = new Map<string, ReturnType<typeof setTimeout>>();
     private readonly now: () => Date;
     private readonly log: (line: string) => void;
+    private readonly wake_window_ms: number;
 
     constructor(
         private readonly home: SpinnerHome,
@@ -80,6 +93,8 @@ export class Deliverer {
     ) {
         this.now = options.now ?? (() => new Date());
         this.log = options.log ?? (() => undefined);
+        this.wake_window_ms = options.wake_window_ms ?? INBOX_WAKE_WINDOW_MS;
+        assert.ok(this.wake_window_ms > 0, "the wake window must be positive");
     }
 
     /** Remembers the current MISSION.md of every session, so the first change has a baseline. */
@@ -92,16 +107,70 @@ export class Deliverer {
         }
     }
 
-    /** Delivers `inbox/<file>` of session `dir` once. Files that are not messages are skipped. */
-    async deliver_inbox(dir: string, file: string): Promise<void> {
-        const key = `${dir}/${file}`;
-        if (this.delivered.has(key)) {
-            return;
+    /**
+     * On adopt: write a cursor for sessions that have none (old notes stay delivered), then
+     * deliver every newer unmarked inbox file. Call after agents are hosted.
+     */
+    async adopt(dirs: readonly string[]): Promise<void> {
+        for (const dir of dirs) {
+            const summary = this.summary(dir);
+            if (summary === null) {
+                continue;
+            }
+            if (ensure_cursor(summary.path, this.now())) {
+                this.log(
+                    `inbox ${dir}: no delivery record; notes older than ` +
+                        `${this.now().toISOString()} are treated as delivered`,
+                );
+            }
+            await this.catch_up(dir);
         }
-        assert.ok(this.delivered.size < DELIVERED_MAX, "too many delivered files remembered");
-        this.delivered.add(key);
+    }
+
+    /** Delivers unmarked inbox files of `dir`, oldest first. A missing cursor is written first. */
+    async catch_up(dir: string): Promise<void> {
         const summary = this.summary(dir);
         if (summary === null) {
+            return;
+        }
+        if (ensure_cursor(summary.path, this.now())) {
+            this.log(
+                `inbox ${dir}: no delivery record; notes older than ` +
+                    `${this.now().toISOString()} are treated as delivered`,
+            );
+        }
+        for (const file of undelivered_files(summary.path)) {
+            // The watcher already saw a held file. Forget that so the retry can send it.
+            this.delivered.delete(`${dir}/${file}`);
+            await this.deliver_inbox(dir, file);
+        }
+    }
+
+    /** Delivers `inbox/<file>` of session `dir` once. Files that are not messages are skipped. */
+    async deliver_inbox(dir: string, file: string): Promise<void> {
+        if (file.startsWith(".")) {
+            return;
+        }
+        const key = `${dir}/${file}`;
+        if (this.delivered.has(key) || this.inflight.has(key)) {
+            return;
+        }
+        this.delivered.add(key);
+        this.inflight.add(key);
+        try {
+            await this.deliver_new(dir, file, key);
+        } finally {
+            this.inflight.delete(key);
+        }
+    }
+
+    private async deliver_new(dir: string, file: string, key: string): Promise<void> {
+        const summary = this.summary(dir);
+        if (summary === null) {
+            return;
+        }
+        if (is_delivered(summary.path, file)) {
+            this.delivered.add(key);
             return;
         }
         const message = parse_inbox_file(summary.path, file, this.agent_names(summary));
@@ -109,11 +178,7 @@ export class Deliverer {
             this.log(`inbox ${dir}/${file}: not a message file, ignored`);
             return;
         }
-        const text = [
-            `Message from ${message.from} (inbox/${message.file}): ${message.subject}`,
-            "",
-            message.body,
-        ].join("\n");
+        const text = rendered_inbox(message);
         if (message.to === "operator") {
             await this.writer.write(dir, {
                 section: "log",
@@ -125,15 +190,50 @@ export class Deliverer {
             const fields = message_fields(message);
             this.bus.publish({ type: "inbox.message", ts, session: dir, ...fields });
             this.published(dir, file, "operator", "log");
+            this.remember(summary.path, dir, file);
             return;
         }
         const recipients =
             message.to === "all"
                 ? this.agent_names(summary).filter((name) => name !== message.from)
                 : [message.to];
+        let held = false;
         for (const agent of recipients) {
             const how = await this.send_message(dir, agent, text);
             this.published(dir, file, agent, how);
+            if (how === "turn" || how === "steer") {
+                this.agents.remove_pending(dir, agent, text);
+            } else {
+                // Not hosted, or past the wake bound. The file stays unmarked.
+                held = true;
+                if (how === "prompt" && this.agents.get(dir, agent) !== null) {
+                    this.schedule_retry(dir, agent);
+                }
+            }
+        }
+        if (!held) {
+            this.remember(summary.path, dir, file);
+        }
+    }
+
+    /**
+     * A prompt took these queued texts, so the inbox files they came from are delivered.
+     * A later retry must not start a second turn with the same note.
+     */
+    note_consumed(dir: string, texts: readonly string[]): void {
+        const summary = this.summary(dir);
+        if (summary === null || texts.length === 0) {
+            return;
+        }
+        for (const file of undelivered_files(summary.path)) {
+            const message = parse_inbox_file(summary.path, file, this.agent_names(summary));
+            if (message === null) {
+                continue;
+            }
+            const text = rendered_inbox(message);
+            if (texts.includes(text)) {
+                this.remember(summary.path, dir, file);
+            }
         }
     }
 
@@ -145,12 +245,14 @@ export class Deliverer {
     private async send_message(dir: string, agent: string, text: string): Promise<DeliveryKind> {
         const handle = this.agents.get(dir, agent);
         if (handle === null) {
-            this.agents.queue_for_next_prompt(dir, agent, text);
+            if (!this.agents.pending_for(dir, agent).includes(text)) {
+                this.agents.queue_for_next_prompt(dir, agent, text);
+            }
             return "prompt";
         }
         const busy = this.agents.is_busy(dir, agent);
         if (!busy && !this.may_wake(dir, agent)) {
-            const minutes = INBOX_WAKE_WINDOW_MS / 60_000;
+            const minutes = this.wake_window_ms / 60_000;
             this.log(
                 `inbox ${dir}: ${agent} was woken ${INBOX_WAKES_MAX} times in ${minutes} min; ` +
                     "this message waits for its next prompt",
@@ -168,12 +270,51 @@ export class Deliverer {
         }
     }
 
+    private remember(session_path: string, dir: string, file: string): void {
+        this.delivered.add(`${dir}/${file}`);
+        if (ensure_cursor(session_path, this.now())) {
+            this.log(
+                `inbox ${dir}: no delivery record; notes older than ` +
+                    `${this.now().toISOString()} are treated as delivered`,
+            );
+        }
+        mark_delivered(session_path, file);
+    }
+
+    /** Retries held messages when the wake window allows, not only at the next prompt. */
+    private schedule_retry(dir: string, agent: string): void {
+        const key = `${dir}/${agent}`;
+        if (this.retries.has(key)) {
+            return;
+        }
+        assert.ok(this.retries.size < DELIVERY_TIMERS_MAX, "too many delivery retries");
+        const wait = Math.max(1, this.next_allowed_ms(dir, agent));
+        const timer = setTimeout(() => {
+            this.retries.delete(key);
+            void this.catch_up(dir);
+        }, wait);
+        this.retries.set(key, timer);
+    }
+
+    /** Milliseconds until the oldest counted wake leaves the window. 0 when a wake is allowed. */
+    private next_allowed_ms(dir: string, agent: string): number {
+        const now = this.now().getTime();
+        const recent = (this.wakes.get(`${dir}/${agent}`) ?? []).filter(
+            (time) => now - time < this.wake_window_ms,
+        );
+        if (recent.length < INBOX_WAKES_MAX) {
+            return 0;
+        }
+        const oldest = recent[0] ?? now;
+        return oldest + this.wake_window_ms - now + 1;
+    }
+
     /** True, and counted, when an inbox message may start a turn in the idle `agent` now. */
     private may_wake(dir: string, agent: string): boolean {
         const key = `${dir}/${agent}`;
         const now = this.now().getTime();
         const recent = (this.wakes.get(key) ?? []).filter(
-            (time) => now - time < INBOX_WAKE_WINDOW_MS,
+            (time) => now - time < this.wake_window_ms,
         );
         assert.ok(recent.length <= INBOX_WAKES_MAX, "the wake bound was passed");
         if (recent.length === INBOX_WAKES_MAX) {
@@ -258,6 +399,10 @@ export class Deliverer {
 
     /** Sends what waits in every debounce and stops the timers, for daemon shutdown. */
     close(): void {
+        for (const timer of this.retries.values()) {
+            clearTimeout(timer);
+        }
+        this.retries.clear();
         for (const [key, state] of this.debounces) {
             if (state.timer !== null) {
                 clearTimeout(state.timer);
@@ -361,4 +506,17 @@ export class Deliverer {
 
 function message_fields(message: { file: string; from: string; to: string; subject: string }) {
     return { file: message.file, from: message.from, to: message.to, subject: message.subject };
+}
+
+function rendered_inbox(message: {
+    file: string;
+    from: string;
+    subject: string;
+    body: string;
+}): string {
+    return [
+        `Message from ${message.from} (inbox/${message.file}): ${message.subject}`,
+        "",
+        message.body,
+    ].join("\n");
 }

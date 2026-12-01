@@ -520,7 +520,13 @@ describe("the environment of a spawned agent", () => {
             for (const key of Object.keys(inherited)) {
                 expect(Object.keys(spawned.env)).not.toContain(key);
             }
-            expect(spawned.env["PI_CODING_AGENT_DIR"]).toBe(process.env["PI_CODING_AGENT_DIR"]);
+            // The child gets an overlay of the daemon's pi dir with the idle timeout set.
+            const overlay = spawned.env["PI_CODING_AGENT_DIR"] ?? "";
+            expect(overlay).toContain("idle-config");
+            const settings = JSON.parse(readFileSync(join(overlay, "settings.json"), "utf8")) as {
+                httpIdleTimeoutMs?: number;
+            };
+            expect(settings.httpIdleTimeoutMs).toBe(240_000);
             expect(spawned.env["SPINNER_ROLE"]).toBe("worker");
             expect(spawned.env).toMatchObject(kept);
             await manager.stop_all();

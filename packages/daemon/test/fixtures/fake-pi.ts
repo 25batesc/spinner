@@ -173,12 +173,28 @@ function handle(command: Command): void {
                 return;
             }
             respond(command, { disposition: "started" });
-            if (command.message === "hold") {
-                // Stays in a turn until abort, with no dialog, so a test can interrupt it.
+            if (
+                command.message === "hold" ||
+                command.message === "hold-model" ||
+                command.message?.startsWith("The model call stalled") === true
+            ) {
+                // Stays in a turn until abort, with no events, so a test can see a hung call.
                 running = true;
                 generation += 1;
                 out({ type: "agent_start" });
-                said("hold");
+                said(command.message);
+                return;
+            }
+            if (command.message === "hold-tool") {
+                running = true;
+                generation += 1;
+                out({ type: "agent_start" });
+                out({
+                    type: "tool_execution_start",
+                    toolCallId: "tool-1",
+                    toolName: "bash",
+                    args: { command: "sleep 3600" },
+                });
                 return;
             }
             if (command.message?.startsWith("ask ") === true) {

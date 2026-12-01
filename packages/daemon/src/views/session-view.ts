@@ -7,8 +7,10 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
     BoardView,
+    AgentActivity,
     GoldfishView,
     ServiceStatus,
+    WaitingOnOperator,
     ServiceView,
     SessionCost,
     SessionSummary,
@@ -52,6 +54,9 @@ export interface ViewContext {
     log: (line: string) => void;
     /** False when Settings turned Linear off. Absent means on. */
     linear_on?: () => boolean;
+    /** In-turn activity, plus a pending wake on an idle agent. */
+    activity?: (dir: string) => Record<string, AgentActivity>;
+    waiting_on_operator?: (dir: string) => WaitingOnOperator | null;
 }
 
 const PROXY_PORT_DEFAULT = 80;
@@ -87,6 +92,10 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ...(cost === undefined ? {} : { cost }),
         ...(ctx.spend_limit === undefined ? {} : { spend_limit_usd: ctx.spend_limit(shown) }),
         subagents: ctx.subagents?.(shown) ?? [],
+        ...(ctx.activity === undefined ? {} : { activity: ctx.activity(shown.dir) }),
+        ...(ctx.waiting_on_operator === undefined
+            ? {}
+            : { waiting_on_operator: ctx.waiting_on_operator(shown.dir) }),
         // A hand-written file may lack `repos`; it then has no change to show.
         changes: shown.session.repos === undefined ? [] : changes_view(shown.session),
         ...(shown.session.groups === undefined ? {} : { groups: shown.session.groups }),

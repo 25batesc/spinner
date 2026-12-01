@@ -214,6 +214,11 @@ export const ROUTES = {
     /** Abort the agent's current run. */
     "POST /sessions/:dir/agents/:name/abort": "AgentCommandResponse",
     /**
+     * Set, list or cancel a `wake`: the agent ends its turn and Spinner starts the next
+     * when a file exists, a command exits 0, or a time comes. Body: WakeRequest.
+     */
+    "POST /sessions/:dir/agents/:name/wake": "WakeResponse",
+    /**
      * Answer the prompt pi waits on (`ui_prompt_start` without its end). Body:
      * AgentAnswerRequest. 409 when no prompt with that id waits; 400 when the answer does not
      * fit the prompt's kind.
@@ -644,6 +649,16 @@ export interface SessionView {
      */
     subagents?: GoldfishView[];
     /**
+     * What each agent is doing, so a card or a row can say it without a transcript fetch.
+     * Absent on a fixture written before the field existed.
+     */
+    activity?: Record<string, AgentActivity>;
+    /**
+     * Set when the lead's last message asks the operator and nothing else will start a
+     * turn. Cleared when the operator sends the session any message. Null when it does not.
+     */
+    waiting_on_operator?: WaitingOnOperator | null;
+    /**
      * Every change of the session, oldest first: the changes put aside, then the current
      * one. The daemon always sets it; optional so a fixture written
      * before step 2 still type-checks.
@@ -651,6 +666,33 @@ export interface SessionView {
     changes?: ChangeView[];
     /** The groups of the changes (`ChangeView.group`), oldest first; absent means none. */
     groups?: ChangeGroup[];
+}
+
+/** What an in-turn agent is waiting on, or that the watchdog gave up. */
+export type AgentActivityKind = "model" | "tool" | "waiting" | "stalled";
+
+/** First characters of a tool command kept on the card. */
+export const ACTIVITY_SUMMARY_MAX = 80;
+
+/**
+ * Live facts for one agent. `since` is ISO 8601. `summary` is the command or arguments,
+ * cut and redacted. A pending wake sets `wake_note` and `wake_at` (ISO, the latest fire).
+ */
+export interface AgentActivity {
+    kind: AgentActivityKind;
+    since: string;
+    tool?: string;
+    summary?: string;
+    wake_note?: string;
+    wake_at?: string;
+}
+
+/** The lead asked the operator, and nothing will start the next turn. */
+export interface WaitingOnOperator {
+    since: string;
+    agent: string;
+    /** The first 120 characters of the asking paragraph. */
+    excerpt: string;
 }
 
 /** The state of a change in plain words, for its card (talk-change-ship.md, 2.8). */
@@ -1270,6 +1312,28 @@ export interface AgentCommandResponse {
     ok: true;
     /** pi's answer to a `prompt` or `steer`, for example `started` or `queued`. */
     disposition?: string;
+}
+
+/** `POST …/agents/:name/wake`. `command` is `when`, `list` or `cancel`. */
+export interface WakeRequest {
+    command: "when" | "list" | "cancel";
+    /** `file`, `command` or `at`. Required for `when`. */
+    when?: "file" | "command" | "at";
+    path?: string;
+    contains?: string;
+    /** The shell command, for `when: command`. */
+    run?: string;
+    interval_s?: number;
+    at?: string;
+    in_minutes?: number;
+    note?: string;
+    timeout_minutes?: number;
+    id?: string;
+}
+
+export interface WakeResponse {
+    ok: true;
+    text: string;
 }
 
 export interface ModelView {

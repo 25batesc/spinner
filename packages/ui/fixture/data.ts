@@ -826,6 +826,130 @@ export function initialWorkSessions(): SessionView[] {
         crowdView(),
         pausedSpendView(),
         warmSpendView(),
+        ...stallViews(),
+    ];
+}
+
+/** One card for each activity line, plus `s239-live` which the fixture rotates. */
+export function stallViews(): SessionView[] {
+    const agent = (process: "running" | "idle") => ({
+        lead: { harness: "rpc" as const, model: "m", process },
+    });
+    const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const toolSince = ago(12);
+    const modelSince = ago(4);
+    const wakeAt = new Date(Date.now() + 40 * 60_000).toISOString();
+    return [
+        {
+            ...view("s230-tool", session({
+                id: "s230", slug: "tool", title: "Long tool",
+                created: toolSince, branch: "feat/tool", stage: "building",
+                agents: agent("running"),
+            }), stackView("s230", "none"), [], ["lead"]),
+            activity: {
+                lead: { kind: "tool", since: toolSince, tool: "bash", summary: "pytest -q" },
+            },
+        },
+        {
+            ...view("s231-model", session({
+                id: "s231", slug: "model", title: "Waiting on the model",
+                created: modelSince, branch: "feat/model", stage: "building",
+                agents: agent("running"),
+            }), stackView("s231", "none"), [], ["lead"]),
+            activity: { lead: { kind: "model", since: modelSince } },
+        },
+        {
+            ...view("s232-wake", session({
+                id: "s232", slug: "wake", title: "Pending wake",
+                created: toolSince, branch: "feat/wake", stage: "building",
+                agents: agent("idle"),
+            }), stackView("s232", "none"), [], ["lead"]),
+            activity: {
+                lead: {
+                    kind: "waiting",
+                    since: toolSince,
+                    wake_note: "replay done",
+                    wake_at: wakeAt,
+                },
+            },
+        },
+        {
+            ...view("s233-you", session({
+                id: "s233", slug: "you", title: "Waiting on you",
+                created: toolSince, branch: "feat/you", stage: "building",
+                agents: agent("idle"),
+            }), stackView("s233", "none"), [], ["lead"]),
+            waiting_on_operator: {
+                since: toolSince,
+                agent: "lead",
+                excerpt: "send me status after 22:50 UTC",
+            },
+        },
+        {
+            ...view("s234-stalled", session({
+                id: "s234", slug: "stalled", title: "Stalled model",
+                created: toolSince, branch: "feat/stalled", stage: "building",
+                agents: agent("running"),
+            }), stackView("s234", "none"), [], ["lead"]),
+            activity: { lead: { kind: "stalled", since: toolSince } },
+        },
+        {
+            ...view("s235-edit", session({
+                id: "s235", slug: "edit", title: "Editing",
+                created: ago(0.2), branch: "feat/edit", stage: "building",
+                agents: agent("running"),
+            }), stackView("s235", "none"), [], ["lead"]),
+            activity: {
+                lead: {
+                    kind: "tool", since: ago(0.2), tool: "edit",
+                    summary: "packages/api/src/refunds.ts",
+                },
+            },
+        },
+        {
+            ...view("s236-think", session({
+                id: "s236", slug: "think", title: "Thinking",
+                created: ago(0.3), branch: "feat/think", stage: "building",
+                agents: agent("running"),
+            }), stackView("s236", "none"), [], ["lead"]),
+            activity: { lead: { kind: "model", since: ago(0.3) } },
+        },
+        {
+            ...view("s237-workers", session({
+                id: "s237", slug: "workers", title: "Workers",
+                created: ago(2), branch: "feat/workers", stage: "building",
+                agents: {
+                    lead: { harness: "rpc", model: "m", process: "idle" },
+                    bot: { harness: "rpc", model: "m", process: "running" },
+                    bot2: { harness: "rpc", model: "m", process: "running" },
+                },
+            }), stackView("s237", "none"), [], ["lead", "bot", "bot2"]),
+            activity: {
+                bot: { kind: "tool", since: ago(2), tool: "bash", summary: "the tests" },
+                bot2: { kind: "tool", since: ago(1), tool: "edit", summary: "the UI" },
+            },
+        },
+        {
+            ...view("s238-needs", session({
+                id: "s238", slug: "needs", title: "Needs you",
+                created: ago(5), branch: "feat/needs", stage: "peer-review",
+                needs_human: "verify the admin panel",
+                agents: agent("idle"),
+            }), stackView("s238", "none"), [], ["lead"]),
+        },
+        {
+            ...view("s239-live", session({
+                id: "s239", slug: "live", title: "Live activity",
+                created: ago(1), branch: "feat/live", stage: "building",
+                agents: agent("running"),
+            }), stackView("s239", "none"), [], ["lead"]),
+            activity: {
+                lead: {
+                    kind: "tool", since: ago(0.1), tool: "edit",
+                    summary: "editing packages/api/src/refunds.ts",
+                },
+            },
+        },
     ];
 }
 

@@ -5,14 +5,15 @@
 // state the record's order holds. A finished row moves into its group's fold.
 // `AgentRows.tsx` draws it.
 import {
-    role_of_agent, type AgentSpec, type GoldfishState, type GoldfishView, type RosterRow,
+    role_of_agent, type AgentActivity, type AgentSpec, type GoldfishState, type GoldfishView,
+    type RosterRow,
     type SessionView,
 } from "@spinner/protocol";
 
 import {
     agentLabel, agentState, contextLabel, contextTitle, contextTone, type ContextTone,
 } from "./agent-view.ts";
-import { toolSummary } from "./chat.ts";
+import { agentSentence, toolSummary } from "./chat.ts";
 import { chipLabel } from "./goldfish.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
@@ -240,7 +241,15 @@ function doingOf(
     state: RowState,
     transcript: Transcript | undefined,
     roster: RosterRow | undefined,
+    activity: AgentActivity | undefined,
+    now: number,
 ): { doing: string; doingTitle: string } {
+    if (activity !== undefined) {
+        const doing = agentSentence(activity, roster?.doing ?? "", now);
+        if (doing !== "") {
+            return { doing, doingTitle: "What this agent is doing" };
+        }
+    }
     const tool = state === "working"
         ? transcript?.entries.findLast(
               (entry): entry is ToolEntry => entry.kind === "tool" && entry.state === "running",
@@ -274,7 +283,13 @@ function hostedRow(
     const model = cost?.model ?? spec.model;
     const context = cost?.context ?? null;
     const rosterRow = roster.find((row) => row.agent === name);
-    const activity = doingOf(state, transcripts[name], rosterRow);
+    const activity = doingOf(
+        state,
+        transcripts[name],
+        rosterRow,
+        view.activity?.[name],
+        Date.now(),
+    );
     const updated = rosterRow?.updated.trim() ?? "";
     const actions: RowAction[] = [];
     // `compact` shows from the figure's first band (40 %), as it did beside the chip.

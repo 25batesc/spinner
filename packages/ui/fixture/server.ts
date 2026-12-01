@@ -220,6 +220,31 @@ class FixtureDaemon {
         const { machine, sessions } = this.usage();
         const ts = new Date().toISOString();
         this.emit({ type: "usage", ts, session: null, machine, sessions });
+        this.rotateLive();
+    }
+
+    /** The live card's lead activity changes every tick, so a reload is not required. */
+    rotateLive(): void {
+        const current = this.sessions.get("s239-live");
+        if (current === undefined) {
+            return;
+        }
+        const steps = [
+            { tool: "edit", summary: "packages/api/src/refunds.ts" },
+            { tool: "read", summary: "the vendor maximum spec" },
+        ];
+        const step = steps[this.ticks % steps.length] ?? steps[0];
+        this.update({
+            ...current,
+            activity: {
+                lead: {
+                    kind: "tool",
+                    since: new Date().toISOString(),
+                    tool: step?.tool ?? "edit",
+                    summary: step?.summary ?? "",
+                },
+            },
+        });
     }
 
     /**

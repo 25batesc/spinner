@@ -16,6 +16,7 @@ import type {
     ErrorResponse,
     InboxMessageRequest,
     InboxMessageResponse,
+    WakeRequest,
     JobResponse,
     MissionItemRequest,
     MissionSectionRequest,
@@ -35,6 +36,7 @@ import { find_session } from "../store/session-store.js";
 import { MissionWriteError, type MissionWriter } from "../store/mission-writer.js";
 import { agent_context, write_context_file, type ContextDeps } from "./context.js";
 import type { Deliverer } from "./delivery.js";
+import type { WakeChecker } from "./wakes.js";
 import { validate_inbox_message, write_inbox_message } from "./inbox.js";
 import { default_brief, type AgentManager } from "./manager.js";
 import { parse_session_title } from "../requests.js";
@@ -52,6 +54,7 @@ export interface AgentRouteDeps {
     /** The session view, for `PUT /sessions/:dir/title`'s answer. */
     view: ViewBuilder;
     now?: () => Date;
+    wakes?: WakeChecker;
 }
 
 const SECTIONS = ["goal", "done_when", "plan", "roster", "contracts", "log"];
@@ -137,6 +140,28 @@ export function mount_agent_routes(app: Hono, deps: AgentRouteDeps): void {
         await deps.deliverer.deliver_inbox(summary.dir, file);
         const body: InboxMessageResponse = { file };
         return c.json(body, 201);
+    });
+
+    app.post("/sessions/:dir/agents/:name/wake", async (c) => {
+        const wakes = deps.wakes;
+        if (wakes === undefined) {
+            return c.json(error_body("wakes are not available"), 503);
+        }
+        const request = parse_wake(await json_body(c));
+        if (typeof request === "string") {
+            return c.json(error_body(request), 400);
+        }
+        const dir = c.req.param("dir");
+        const name = c.req.param("name");
+        if (find_session(deps.home, dir) === null) {
+            return c.json(error_body(`no session ${dir}`), 404);
+        }
+        try {
+            const text = await wakes.handle(dir, name, request);
+            return c.json({ ok: true, text });
+        } catch (error) {
+            return c.json(error_body(describe_error(error)), 400);
+        }
     });
 
     app.post("/sessions/:dir/attach", async (c) => {
@@ -271,6 +296,88 @@ export function parse_inbox(input: unknown): InboxMessageRequest | string {
     const request = fields as InboxMessageRequest;
     const reason = validate_inbox_message(request);
     return reason ?? request;
+}
+
+export function parse_wake(input: unknown): WakeRequest | string {
+    const record = as_record(input);
+    if (typeof record === "string") {
+        return record;
+    }
+    const command = record["command"];
+    if (command !== "when" && command !== "list" && command !== "cancel") {
+        return "command must be when, list, or cancel";
+    }
+    const when = record["when"];
+    const known = when === "file" || when === "command" || when === "at";
+    if (when !== undefined && !known) {
+        return "when must be file, command, or at";
+    }
+    const request: WakeRequest = {
+        command,
+        ...(when === "file" || when === "command" || when === "at" ? { when } : {}),
+    };
+    const path = string_field(record, "path");
+    const contains = string_field(record, "contains");
+    const run = string_field(record, "run");
+    const at = string_field(record, "at");
+    const note = string_field(record, "note");
+    const id = string_field(record, "id");
+    if (path !== undefined) {
+        request.path = path;
+    }
+    if (contains !== undefined) {
+        request.contains = contains;
+    }
+    if (run !== undefined) {
+        request.run = run;
+    }
+    if (at !== undefined) {
+        request.at = at;
+    }
+    if (note !== undefined) {
+        request.note = note;
+    }
+    if (id !== undefined) {
+        request.id = id;
+    }
+    const interval = copy_number(record, "interval_s");
+    const minutes = copy_number(record, "in_minutes");
+    const timeout = copy_number(record, "timeout_minutes");
+    if (typeof interval === "string") {
+        return interval;
+    }
+    if (typeof minutes === "string") {
+        return minutes;
+    }
+    if (typeof timeout === "string") {
+        return timeout;
+    }
+    if (interval !== undefined) {
+        request.interval_s = interval;
+    }
+    if (minutes !== undefined) {
+        request.in_minutes = minutes;
+    }
+    if (timeout !== undefined) {
+        request.timeout_minutes = timeout;
+    }
+    return request;
+}
+
+function string_field(record: Record<string, unknown>, key: string): string | undefined {
+    const value = record[key];
+    return typeof value === "string" ? value : undefined;
+}
+
+function copy_number(record: Record<string, unknown>, key: string): number | string | undefined {
+    const value = record[key];
+    if (value === undefined) {
+        return undefined;
+    }
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        return `${key} must be a number`;
+    }
+    return value;
 }
 
 function tracks_pr(summary: SessionSummary): boolean {

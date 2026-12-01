@@ -47,6 +47,24 @@
                     },
                     "description": "The subagents the lead started with pi-subagents (the Goldfish of an EGM skill, or any other), newest run first. The daemon always sets it; optional for older fixtures."
                 },
+                "activity": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/AgentActivity"
+                    },
+                    "description": "What each agent is doing, so a card or a row can say it without a transcript fetch. Absent on a fixture written before the field existed."
+                },
+                "waiting_on_operator": {
+                    "anyOf": [
+                        {
+                            "$ref": "#/definitions/WaitingOnOperator"
+                        },
+                        {
+                            "type": "null"
+                        }
+                    ],
+                    "description": "Set when the lead's last message asks the operator and nothing else will start a turn. Cleared when the operator sends the session any message. Null when it does not."
+                },
                 "changes": {
                     "type": "array",
                     "items": {
@@ -1757,6 +1775,67 @@
                 "failed",
                 "stopped"
             ]
+        },
+        "AgentActivity": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "$ref": "#/definitions/AgentActivityKind"
+                },
+                "since": {
+                    "type": "string"
+                },
+                "tool": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "wake_note": {
+                    "type": "string"
+                },
+                "wake_at": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "kind",
+                "since"
+            ],
+            "additionalProperties": false,
+            "description": "Live facts for one agent. `since` is ISO 8601. `summary` is the command or arguments, cut and redacted. A pending wake sets `wake_note` and `wake_at` (ISO, the latest fire)."
+        },
+        "AgentActivityKind": {
+            "type": "string",
+            "enum": [
+                "model",
+                "tool",
+                "waiting",
+                "stalled"
+            ],
+            "description": "What an in-turn agent is waiting on, or that the watchdog gave up."
+        },
+        "WaitingOnOperator": {
+            "type": "object",
+            "properties": {
+                "since": {
+                    "type": "string"
+                },
+                "agent": {
+                    "type": "string"
+                },
+                "excerpt": {
+                    "type": "string",
+                    "description": "The first 120 characters of the asking paragraph."
+                }
+            },
+            "required": [
+                "since",
+                "agent",
+                "excerpt"
+            ],
+            "additionalProperties": false,
+            "description": "The lead asked the operator, and nothing will start the next turn."
         },
         "ChangeView": {
             "type": "object",
