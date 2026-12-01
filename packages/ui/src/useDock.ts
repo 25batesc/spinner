@@ -11,10 +11,14 @@ import {
     movePanel,
     openPanel,
     resize,
+    revealPanel,
     saveDock,
     setActive,
+    settle,
     sideColumn,
     toggleMaximize,
+    toggleMinimize,
+    type DockLayout,
     type DockTree,
     type MoveTarget,
     type PanelId,
@@ -36,8 +40,10 @@ export interface DockApi {
     move(panel: PanelId, target: MoveTarget): string | undefined;
     resizeSplit(path: number[], sizes: number[]): void;
     toggleMax(groupId: string): void;
+    minimized: readonly string[];
+    toggleMin(groupId: string): void;
     sideHidden: boolean;
-    apply(next: { tree: DockTree; sideHidden: boolean }): void;
+    apply(next: DockLayout): void;
     reset(): void;
     close(panel: PanelId): void;
     open(panel: PanelId): void;
@@ -53,14 +59,20 @@ export function useDock(): DockApi {
         saveDock(storageOrUndefined(), stored);
     }, [stored]);
 
+    // Every edit passes `settle`, so a removed group's flags do not outlive it.
+    const put = useCallback((next: StoredDock | ((current: StoredDock) => StoredDock)) => {
+        setStored((current) => settle(typeof next === "function" ? next(current) : next));
+    }, []);
+
     const keepMax = useCallback((tree: DockTree, maximized: string | null) => (
         maximized !== null && groupNode(tree, maximized) !== undefined ? maximized : null
     ), []);
 
     const activate = useCallback((panel: PanelId) => {
-        setStored((current) => {
+        put((current) => {
             const tree = setActive(current.tree, panel);
-            return { ...current, tree, maximized: keepMax(tree, current.maximized) };
+            const next = { ...current, tree, maximized: keepMax(tree, current.maximized) };
+            return revealPanel(next, panel);
         });
     }, [keepMax]);
 
@@ -70,7 +82,7 @@ export function useDock(): DockApi {
         if (outcome.reason !== undefined || outcome.tree === current.tree) {
             return outcome.reason;
         }
-        setStored({
+        put({
             ...current,
             tree: outcome.tree,
             maximized: keepMax(outcome.tree, current.maximized),
@@ -79,29 +91,33 @@ export function useDock(): DockApi {
     }, [keepMax]);
 
     const resizeSplit = useCallback((path: number[], sizes: number[]) => {
-        setStored((current) => ({
+        put((current) => ({
             ...current,
             tree: resize(current.tree, path, sizes),
         }));
     }, []);
 
     const toggleMax = useCallback((groupId: string) => {
-        setStored((current) => toggleMaximize(current, groupId));
+        put((current) => toggleMaximize(current, groupId));
     }, []);
 
-    const apply = useCallback((next: { tree: DockTree; sideHidden: boolean }) => {
-        setStored((current) => applyLayout(current, next));
+    const toggleMin = useCallback((groupId: string) => {
+        put((current) => toggleMinimize(current, groupId));
+    }, []);
+
+    const apply = useCallback((next: DockLayout) => {
+        put((current) => applyLayout(current, next));
     }, []);
 
     const reset = useCallback(() => {
-        setStored((current) => applyLayout(current, {
+        put((current) => applyLayout(current, {
             tree: defaultState().tree,
             sideHidden: false,
         }));
     }, []);
 
     const close = useCallback((panel: PanelId) => {
-        setStored((current) => {
+        put((current) => {
             const result = closePanel(current.tree, panel);
             if (result.lastPlace === null) {
                 return current;
@@ -116,36 +132,36 @@ export function useDock(): DockApi {
     }, [keepMax]);
 
     const open = useCallback((panel: PanelId) => {
-        setStored((current) => {
+        put((current) => {
             const tree = openPanel(current.tree, panel, current.lastPlaces[panel] ?? null);
             const reveal = sideColumn(tree) !== null && (
                 panel === "sessions" || groupOfSide(tree, panel)
             );
-            return {
+            return revealPanel({
                 ...current,
                 tree,
                 maximized: keepMax(tree, current.maximized),
                 sideHidden: reveal ? false : current.sideHidden,
-            };
+            }, panel);
         });
     }, [keepMax]);
 
     const show = useCallback((panel: PanelId) => {
-        setStored((current) => {
+        put((current) => {
             const tree = isOpen(current.tree, panel)
                 ? setActive(current.tree, panel)
                 : openPanel(current.tree, panel, current.lastPlaces[panel] ?? null);
             const reveal = sideColumn(tree) !== null && groupOfSide(tree, panel);
-            return {
+            return revealPanel({
                 ...current,
                 tree,
                 sideHidden: reveal ? false : current.sideHidden,
-            };
+            }, panel);
         });
     }, []);
 
     const toggleSide = useCallback(() => {
-        setStored((current) => (
+        put((current) => (
             sideColumn(current.tree) === null
                 ? current
                 : { ...current, sideHidden: !current.sideHidden }
@@ -156,6 +172,8 @@ export function useDock(): DockApi {
         tree: stored.tree,
         maximized: stored.maximized,
         sideHidden: stored.sideHidden,
+        minimized: stored.minimized,
+        toggleMin,
         activate,
         move,
         resizeSplit,

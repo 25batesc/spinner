@@ -17,7 +17,6 @@ import { DOCK_LAYOUT_EVENT, type DragSession } from "./dock-drag.ts";
 import { DockTabs } from "./DockTabs.tsx";
 import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
 import {
-    HANDLE_PX,
     PANEL_LABELS,
     groupNode,
     nudgeSizes,
@@ -49,6 +48,8 @@ export interface DockAreaProps {
     /** A page covers the work area: hosts stay mounted and hidden. */
     covered?: boolean | undefined;
     sideHidden?: boolean | undefined;
+    /** Group ids minimized to their tabs. */
+    minimized?: readonly string[] | undefined;
     marks?: Partial<Record<PanelId, boolean>> | undefined;
     notice?: ReactNode;
     panels: Record<PanelId, ReactNode>;
@@ -56,6 +57,7 @@ export interface DockAreaProps {
     onMove: (panel: PanelId, target: MoveTarget) => string | undefined;
     onResize: (path: number[], sizes: number[]) => void;
     onToggleMax: (groupId: string) => void;
+    onToggleMin?: ((groupId: string) => void) | undefined;
     onClose: (panel: PanelId) => void;
     onFocus: (groupId: string) => void;
     onPopOut?: (() => void) | undefined;
@@ -152,7 +154,14 @@ export function DockArea(props: DockAreaProps) {
     const [note, setNote] = useState<string | null>(null);
     const dragRef = useRef<DragSession | null>(null);
     const drawn = visibleTree(tree, props.sideHidden === true);
-    const frames = fit(drawn, box.width, box.height);
+    const minimized = props.minimized ?? [];
+    const frames = fit(drawn, box.width, box.height, new Set(minimized));
+    // The last open group of what is drawn stays open: strips alone show nothing.
+    const openGroups = frames.groups.filter((frame) => frame.minimized === undefined).length;
+    const toggleMin = (groupId: string) => {
+        onFocus(groupId);
+        props.onToggleMin?.(groupId);
+    };
     // A move can shift a panel without resizing its box (two groups of a column swapped, a
     // panel moved between two groups of one size), and a ResizeObserver does not see that. The
     // desktop's native preview is placed from its box's rectangle, so every change of the
@@ -273,6 +282,7 @@ export function DockArea(props: DockAreaProps) {
                             frame={frame}
                             focused={props.focused === group.id}
                             collapsed={frame.collapsed}
+                            minimized={frame.minimized}
                             maximized={maximized === group.id}
                             notice={group.panels.includes("previews") ? props.notice : undefined}
                             tabs={
@@ -280,6 +290,8 @@ export function DockArea(props: DockAreaProps) {
                                     group={group}
                                     focused={props.focused === group.id}
                                     maximized={maximized === group.id}
+                                    minimized={frame.minimized}
+                                    canMinimize={openGroups > 1}
                                     showPopOut={group.active === "previews"}
                                     marks={props.marks}
                                     onActivate={(panel) => {
@@ -290,6 +302,7 @@ export function DockArea(props: DockAreaProps) {
                                     onDrag={onDrag}
                                     onMenu={(panel, x, y) => setMenu({ panel, x, y })}
                                     onToggleMax={() => onToggleMax(group.id)}
+                                    onToggleMin={() => toggleMin(group.id)}
                                     onPopOut={props.onPopOut}
                                 />
                             }
@@ -307,15 +320,26 @@ export function DockArea(props: DockAreaProps) {
                     );
                 })}
                 {maximized === null && frames.dividers.map((divider) => (
-                    <Divider
-                        key={`${divider.path.join(".")}:${divider.index}`}
-                        direction={divider.direction}
-                        index={divider.index}
-                        sizes={sizesAt(tree, divider.path) ?? []}
-                        span={(divider.direction === "row" ? box.width : box.height) - HANDLE_PX}
-                        style={rectStyle(divider)}
-                        onResize={(sizes) => onResize(divider.path, sizes)}
-                    />
+                    divider.fixed ? (
+                        // Beside a minimized group there is nothing to drag: a hairline only.
+                        <div
+                            key={`${divider.path.join(".")}:${divider.index}`}
+                            className="dock-divider"
+                            data-direction={divider.direction}
+                            data-fixed=""
+                            style={rectStyle(divider)}
+                        />
+                    ) : (
+                        <Divider
+                            key={`${divider.path.join(".")}:${divider.index}`}
+                            direction={divider.direction}
+                            index={divider.index}
+                            sizes={sizesAt(tree, divider.path) ?? []}
+                            span={divider.unit}
+                            style={rectStyle(divider)}
+                            onResize={(sizes) => onResize(divider.path, sizes)}
+                        />
+                    )
                 ))}
                 {groups.length === 0 && (
                     <div className="dock-empty">
@@ -334,6 +358,15 @@ export function DockArea(props: DockAreaProps) {
                         tree={tree}
                         menu={menu}
                         maximized={maximized}
+                        minimized={minimized.includes(groupOfPanel(tree, menu.panel) ?? "")}
+                        canMinimize={openGroups > 1}
+                        onToggleMin={() => {
+                            const id = groupOfPanel(tree, menu.panel);
+                            if (id !== undefined) {
+                                toggleMin(id);
+                            }
+                            setMenu(null);
+                        }}
                         onClose={() => setMenu(null)}
                         onMove={(target) => {
                             applyMove(menu.panel, target);
@@ -364,6 +397,7 @@ function GroupBox(props: {
     frame: GroupFrame;
     focused: boolean;
     collapsed: boolean;
+    minimized?: "strip" | "row" | undefined;
     maximized: boolean;
     notice?: ReactNode;
     tabs: ReactNode;
@@ -375,6 +409,7 @@ function GroupBox(props: {
             data-dock-group={props.groupId}
             data-focused={props.focused ? "" : undefined}
             data-collapsed={props.collapsed ? "" : undefined}
+            data-minimized={props.maximized ? undefined : props.minimized}
             style={props.maximized
                 ? { left: 0, top: 0, width: "100%", height: "100%" }
                 : rectStyle(props.frame)}
@@ -524,9 +559,12 @@ function TabMenu(props: {
     tree: DockTree;
     menu: MenuState;
     maximized: string | null;
+    minimized: boolean;
+    canMinimize: boolean;
     onClose: () => void;
     onMove: (target: MoveTarget) => void;
     onToggleMax: () => void;
+    onToggleMin: () => void;
     onClosePanel: () => void;
     onPopOut?: (() => void) | undefined;
 }) {
@@ -579,6 +617,11 @@ function TabMenu(props: {
             <button type="button" role="menuitem" onClick={props.onToggleMax}>
                 {props.maximized === groupId ? "Restore" : "Maximize"}
             </button>
+            {(props.minimized || props.canMinimize) && (
+                <button type="button" role="menuitem" onClick={props.onToggleMin}>
+                    {props.minimized ? "Open panels" : "Minimize to tabs"}
+                </button>
+            )}
             <button type="button" role="menuitem" onClick={props.onClosePanel}>
                 Close
             </button>

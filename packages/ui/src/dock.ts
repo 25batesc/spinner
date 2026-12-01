@@ -93,6 +93,8 @@ export interface GroupFrame {
     width: number;
     height: number;
     collapsed: boolean;
+    /** The operator minimized the group: an upright strip in a row, a tab row in a column. */
+    minimized?: "strip" | "row";
 }
 
 export interface DividerFrame {
@@ -105,6 +107,10 @@ export interface DividerFrame {
     y: number;
     width: number;
     height: number;
+    /** The pixels one whole fraction of this split spans, so a drag moves with the pointer. */
+    unit: number;
+    /** A minimized neighbour has a set size: this divider does not drag. */
+    fixed: boolean;
 }
 
 export interface Fit {
@@ -1316,7 +1322,16 @@ export interface StoredDock {
     /** Group id filling the work area, or null. A flag beside the tree, not a tree edit. */
     maximized: string | null;
     sideHidden: boolean;
+    /** Group ids the operator minimized to their tabs. Flags beside the tree, as `maximized`. */
+    minimized: string[];
     lastPlaces: Partial<Record<PanelId, LastPlace>>;
+}
+
+/** What a preset or a saved layout sets. */
+export interface DockLayout {
+    tree: DockTree;
+    sideHidden: boolean;
+    minimized?: readonly string[];
 }
 
 export function defaultState(): StoredDock {
@@ -1325,8 +1340,23 @@ export function defaultState(): StoredDock {
         tree: DEFAULT_TREE,
         maximized: null,
         sideHidden: false,
+        minimized: [],
         lastPlaces: {},
     };
+}
+
+function readMinimized(value: unknown, tree: DockTree): string[] {
+    if (!Array.isArray(value)) {
+        return [];
+    }
+    const known = new Set(walk(tree).groups.map((entry) => entry.id));
+    const out: string[] = [];
+    for (const entry of value.slice(0, MAX_GROUPS)) {
+        if (typeof entry === "string" && known.has(entry) && !out.includes(entry)) {
+            out.push(entry);
+        }
+    }
+    return out;
 }
 
 function readPath(value: unknown): number[] | undefined {
@@ -1375,7 +1405,9 @@ function readPlaces(value: unknown): Partial<Record<PanelId, LastPlace>> {
 
 function stateAround(tree: DockTree, maximized: string | null): StoredDock {
     const max = maximized !== null && groupNode(tree, maximized) !== undefined ? maximized : null;
-    return { version: 2, tree, maximized: max, sideHidden: false, lastPlaces: {} };
+    return {
+        version: 2, tree, maximized: max, sideHidden: false, minimized: [], lastPlaces: {},
+    };
 }
 
 /** Version 2 as written. Version 1 (a five-panel tree, or `{ tree, maximized }`) is upgraded. */
@@ -1391,6 +1423,7 @@ export function parseState(value: unknown): StoredDock {
             tree,
             maximized: max !== null && groupNode(tree, max) !== undefined ? max : null,
             sideHidden: value["sideHidden"] === true,
+            minimized: readMinimized(value["minimized"], tree),
             lastPlaces: readPlaces(value["lastPlaces"]),
         };
     }
@@ -1425,6 +1458,7 @@ export function serializeState(stored: StoredDock): JsonObject {
         tree: serialize(stored.tree),
         maximized: stored.maximized,
         sideHidden: stored.sideHidden,
+        minimized: stored.minimized,
         lastPlaces: placesJson(stored.lastPlaces),
     };
 }
@@ -1464,17 +1498,61 @@ export function toggleMaximize(stored: StoredDock, groupId: string): StoredDock 
     return {
         ...stored,
         maximized: stored.maximized === groupId ? null : groupId,
+        minimized: stored.minimized.filter((id) => id !== groupId),
     };
+}
+
+/**
+ * Minimizes a group to its tabs, or opens it again. The last open group stays open: a work
+ * area of strips alone shows nothing.
+ */
+export function toggleMinimize(stored: StoredDock, groupId: string): StoredDock {
+    if (groupNode(stored.tree, groupId) === undefined) {
+        return stored;
+    }
+    if (stored.minimized.includes(groupId)) {
+        return { ...stored, minimized: stored.minimized.filter((id) => id !== groupId) };
+    }
+    const open = walk(stored.tree).groups.filter((entry) => (
+        entry.id !== groupId && !stored.minimized.includes(entry.id)
+    ));
+    if (open.length === 0) {
+        return stored;
+    }
+    return {
+        ...stored,
+        minimized: [...stored.minimized, groupId],
+        maximized: stored.maximized === groupId ? null : stored.maximized,
+    };
+}
+
+/** Opens the group that holds `panel` when it is minimized: a shown panel is never a strip. */
+export function revealPanel(stored: StoredDock, panel: PanelId): StoredDock {
+    const id = groupOf(stored.tree, panel);
+    if (id === undefined || !stored.minimized.includes(id)) {
+        return stored;
+    }
+    return { ...stored, minimized: stored.minimized.filter((entry) => entry !== id) };
+}
+
+/** Drops the flags of groups a tree edit removed, so a later group does not inherit them. */
+export function settle(stored: StoredDock): StoredDock {
+    const known = new Set(walk(stored.tree).groups.map((entry) => entry.id));
+    const minimized = stored.minimized.filter((id) => known.has(id));
+    const maximized = stored.maximized !== null && known.has(stored.maximized)
+        ? stored.maximized
+        : null;
+    if (minimized.length === stored.minimized.length && maximized === stored.maximized) {
+        return stored;
+    }
+    return { ...stored, minimized, maximized };
 }
 
 /**
  * A preset or a saved layout. Panels the layout closes remember where they were;
  * the hosts stay mounted in the UI, this only changes the tree.
  */
-export function applyLayout(
-    current: StoredDock,
-    next: { tree: DockTree; sideHidden: boolean },
-): StoredDock {
+export function applyLayout(current: StoredDock, next: DockLayout): StoredDock {
     const lastPlaces = { ...current.lastPlaces };
     for (const panel of PANELS) {
         if (!isOpen(current.tree, panel) || isOpen(next.tree, panel)) {
@@ -1489,11 +1567,12 @@ export function applyLayout(
     const max = current.maximized !== null && groupNode(tree, current.maximized) !== undefined
         ? current.maximized
         : null;
-    return {
+    return settle({
         version: 2,
         tree,
         maximized: max,
         sideHidden: next.sideHidden,
+        minimized: [...(next.minimized ?? [])],
         lastPlaces,
-    };
+    });
 }

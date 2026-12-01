@@ -10,6 +10,10 @@ export interface DockTabsProps {
     group: DockGroup;
     focused: boolean;
     maximized: boolean;
+    /** Set while the group is minimized: its tabs stand upright in a strip, or lie in a row. */
+    minimized?: "strip" | "row" | undefined;
+    /** False for the last open group, which cannot be minimized. */
+    canMinimize: boolean;
     showPopOut: boolean;
     /** A quiet dot, for a panel that has something waiting while it is not the active tab. */
     marks?: Partial<Record<PanelId, boolean>> | undefined;
@@ -18,6 +22,7 @@ export interface DockTabsProps {
     onDrag: (session: DragSession | null) => void;
     onMenu: (panel: PanelId, x: number, y: number) => void;
     onToggleMax: () => void;
+    onToggleMin: () => void;
     onPopOut?: (() => void) | undefined;
 }
 
@@ -83,6 +88,16 @@ export function DockTabs(props: DockTabsProps) {
             role="tablist"
             aria-label="Panels"
             data-focused={props.focused ? "" : undefined}
+            onDoubleClick={(event) => {
+                // Anywhere on the bar, a tab or the bare part (the operator's ask). The bar's
+                // own buttons keep their double click, and a minimized group has no size to
+                // fill the window from: its first click opens it.
+                const target = event.target instanceof Element ? event.target : null;
+                const onButton = target?.closest(".pane-controls, .dock-tab-close") != null;
+                if (!onButton && props.minimized === undefined) {
+                    props.onToggleMax();
+                }
+            }}
         >
             <div className="ui-tabs">
                 {group.panels.map((panel) => {
@@ -101,7 +116,6 @@ export function DockTabs(props: DockTabsProps) {
                             onPointerDown={(event) => onPointerDown(event, panel)}
                             onPointerMove={onPointerMove}
                             onPointerUp={onPointerUp}
-                            onDoubleClick={props.onToggleMax}
                             onAuxClick={(event) => {
                                 if (event.button === 1) {
                                     event.preventDefault();
@@ -136,17 +150,32 @@ export function DockTabs(props: DockTabsProps) {
                     );
                 })}
             </div>
-            <span className="pane-controls">
-                <IconButton
-                    icon={props.maximized ? "shrink" : "expand"}
-                    label={props.maximized ? "Restore" : "Maximize"}
-                    active={props.maximized}
-                    onClick={props.onToggleMax}
-                />
-                {props.showPopOut && props.onPopOut !== undefined && (
-                    <IconButton icon="pop-out" label="Pop out previews" onClick={props.onPopOut} />
-                )}
-            </span>
+            {props.minimized !== undefined ? (
+                <span className="pane-controls">
+                    <IconButton icon="expand" label="Open panels" onClick={props.onToggleMin} />
+                </span>
+            ) : (
+                <span className="pane-controls">
+                    {props.canMinimize && !props.maximized && (
+                        <IconButton
+                            icon="minimize"
+                            label="Minimize to tabs"
+                            onClick={props.onToggleMin}
+                        />
+                    )}
+                    <IconButton
+                        icon={props.maximized ? "shrink" : "expand"}
+                        label={props.maximized ? "Restore" : "Maximize"}
+                        active={props.maximized}
+                        onClick={props.onToggleMax}
+                    />
+                    {props.showPopOut && props.onPopOut !== undefined && (
+                        <IconButton
+                            icon="pop-out" label="Pop out previews" onClick={props.onPopOut}
+                        />
+                    )}
+                </span>
+            )}
         </div>
     );
 }

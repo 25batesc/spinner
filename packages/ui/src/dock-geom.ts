@@ -37,6 +37,69 @@ function inside(point: Point, rect: Rect): boolean {
         && point.y >= rect.y && point.y < rect.y + rect.height;
 }
 
+/**
+ * The set size of a subtree whose groups are all minimized, along the axis asked for, or
+ * null when a group in it is open. A minimized group is `TAB_ROW_PX` on either axis.
+ */
+function fixedSize(
+    node: DockNode, minimized: ReadonlySet<string>, horizontal: boolean,
+): number | null {
+    if (node.kind === "empty") {
+        return null;
+    }
+    if (node.kind === "group") {
+        return minimized.has(node.id) ? TAB_ROW_PX : null;
+    }
+    let total = HANDLE_PX * Math.max(0, node.children.length - 1);
+    let widest = 0;
+    for (const child of node.children) {
+        const size = fixedSize(child, minimized, horizontal);
+        if (size === null) {
+            return null;
+        }
+        total += size;
+        widest = Math.max(widest, size);
+    }
+    return (node.direction === "row") === horizontal ? total : widest;
+}
+
+/**
+ * The children's sizes when some are minimized. Each open child keeps the size it has with
+ * nothing minimized, and the room a minimized child gives up goes to the largest open one:
+ * minimizing the previews widens the work area, not the sessions list. `unit` is the pixels
+ * of one whole fraction, for a divider drag.
+ */
+function shares(
+    available: number, mins: number[], sizes: number[], fixed: (number | null)[],
+): { px: number[]; unit: number } {
+    const open = fixed.flatMap((size, index) => (size === null ? [index] : []));
+    const px = distribute(available, mins, sizes);
+    if (open.length === fixed.length) {
+        return { px, unit: available };
+    }
+    if (open.length === 0) {
+        // A column of strips, or a row of tab rows: they share the room they were given.
+        const taken = fixed.reduce<number>((total, size) => total + (size ?? 0), 0);
+        const scale = taken > 0 ? available / taken : 0;
+        return { px: fixed.map((size) => (size ?? 0) * scale), unit: 0 };
+    }
+    let spare = 0;
+    fixed.forEach((size, index) => {
+        if (size !== null) {
+            spare += (px[index] ?? 0) - size;
+            px[index] = size;
+        }
+    });
+    let largest = open[0] ?? 0;
+    for (const index of open) {
+        if ((px[index] ?? 0) > (px[largest] ?? 0)) {
+            largest = index;
+        }
+    }
+    px[largest] = Math.max(0, (px[largest] ?? 0) + spare);
+    return { px, unit: available };
+}
+
 function minMain(node: DockNode, collapsed: ReadonlySet<string>, horizontal: boolean): number {
     if (node.kind === "empty") {
         return 0;
@@ -106,6 +169,7 @@ function layout(
     node: DockNode,
     rect: Rect,
     collapsed: ReadonlySet<string>,
+    minimized: ReadonlySet<string>,
     path: number[],
     out: Fit,
 ): void {
@@ -113,18 +177,21 @@ function layout(
         return;
     }
     if (node.kind === "group") {
+        const strip = rect.width <= TAB_ROW_PX + 0.5 ? "strip" as const : "row" as const;
         out.groups.push({
             id: node.id,
             ...rect,
-            collapsed: collapsed.has(node.id),
+            collapsed: collapsed.has(node.id) || minimized.has(node.id),
+            ...(minimized.has(node.id) ? { minimized: strip } : {}),
         });
         return;
     }
     const horizontal = node.direction === "row";
     const main = horizontal ? rect.width : rect.height;
     const handles = HANDLE_PX * Math.max(0, node.children.length - 1);
+    const fixed = node.children.map((child) => fixedSize(child, minimized, horizontal));
     const mins = node.children.map((child) => minMain(child, collapsed, horizontal));
-    const sizes = distribute(Math.max(0, main - handles), mins, node.sizes);
+    const { px: sizes, unit } = shares(Math.max(0, main - handles), mins, node.sizes, fixed);
     let offset = horizontal ? rect.x : rect.y;
     node.children.forEach((child, index) => {
         const size = sizes[index] ?? 0;
@@ -140,9 +207,11 @@ function layout(
                 y: horizontal ? rect.y : offset - HANDLE_PX,
                 width: horizontal ? HANDLE_PX : rect.width,
                 height: horizontal ? rect.height : HANDLE_PX,
+                unit,
+                fixed: fixed[index - 1] !== null || fixed[index] !== null,
             });
         }
-        layout(child, childRect, collapsed, [...path, index], out);
+        layout(child, childRect, collapsed, minimized, [...path, index], out);
         offset += size + HANDLE_PX;
     });
 }
@@ -160,11 +229,17 @@ function overflows(frames: Fit, width: number, height: number): boolean {
     ));
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /**
  * Pixel rectangles for each group. When the area cannot hold every minimum, the
  * smallest groups collapse to their tab row, largest last. Nothing is negative.
+ * A group in `minimizedIds` is its tabs only. When every group drawn is in it (the open
+ * ones sit in the hidden side column), none is minimized: strips alone show nothing.
  */
-export function fit(tree: DockTree, widthPx: number, heightPx: number): Fit {
+export function fit(
+    tree: DockTree, widthPx: number, heightPx: number, minimizedIds: ReadonlySet<string> = NONE,
+): Fit {
     const width = Math.max(0, widthPx);
     const height = Math.max(0, heightPx);
     if (tree.root.kind === "empty") {
@@ -174,9 +249,10 @@ export function fit(tree: DockTree, widthPx: number, heightPx: number): Fit {
     const area = { x: 0, y: 0, width, height };
     let frames: Fit = { groups: [], dividers: [] };
     const groups = walk(tree).groups;
+    const minimized = groups.every((entry) => minimizedIds.has(entry.id)) ? NONE : minimizedIds;
     for (let i = 0; i <= groups.length; i += 1) {
         frames = { groups: [], dividers: [] };
-        layout(tree.root, area, collapsed, [], frames);
+        layout(tree.root, area, collapsed, minimized, [], frames);
         if (!overflows(frames, width, height) || collapsed.size >= groups.length) {
             return frames;
         }

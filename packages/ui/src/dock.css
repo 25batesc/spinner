@@ -32,6 +32,22 @@
 .dock-host { display: flex; flex-direction: column; }
 .dock-host > .pane { flex: 1; min-height: 0; }
 .dock-group[data-collapsed] .dock-body { display: none; }
+/* A minimized group is its tabs alone: a tab row in a column, a strip of upright names in a
+   row. A click on a name opens the group on that panel. */
+.dock-group[data-minimized] .dock-tab-close { display: none; }
+.dock-group[data-minimized="strip"] .dock-tabs {
+    flex-direction: column; justify-content: flex-start; height: 100%;
+    padding: var(--space-1) 0; box-shadow: none;
+}
+.dock-group[data-minimized="strip"] .ui-tabs {
+    flex: 0 1 auto; flex-direction: column; height: auto; overflow: hidden;
+}
+.dock-group[data-minimized="strip"] .dock-tab {
+    writing-mode: vertical-rl; width: 100%; height: auto; justify-content: center;
+    padding: var(--space-2) 0; border-bottom: 0;
+}
+.dock-group[data-minimized="strip"] .pane-controls { order: -1; margin: 0; }
+.dock-divider[data-fixed] { cursor: default; }
 
 .dock-divider {
     position: absolute; z-index: 2; touch-action: none; box-sizing: border-box;

@@ -27,6 +27,10 @@ import {
     setActive,
     sideColumn,
     toggleMaximize,
+    toggleMinimize,
+    revealPanel,
+    settle,
+    defaultState,
     type DockGroup,
     type DockNode,
     type DockSplit,
@@ -245,7 +249,8 @@ describe("setActive, resize, maximize", () => {
 
     it("toggles maximize as a flag beside the tree", () => {
         const stored: StoredDock = {
-            version: 2, tree: DEFAULT_TREE, maximized: null, sideHidden: false, lastPlaces: {},
+            version: 2, tree: DEFAULT_TREE, maximized: null, sideHidden: false, minimized: [],
+            lastPlaces: {},
         };
         const on = toggleMaximize(stored, "g-side");
         expect(on.tree).toBe(DEFAULT_TREE);
@@ -341,6 +346,7 @@ describe("serialize, parse, fromLegacy", () => {
             tree: BUILD_TREE,
             maximized: null,
             sideHidden: true,
+            minimized: [],
             lastPlaces: {},
         };
         const back = parseState(serializeState(stored));
@@ -487,6 +493,7 @@ describe("open, close, side column, presets", () => {
             tree: DEFAULT_TREE,
             maximized: null,
             sideHidden: false,
+            minimized: [],
             lastPlaces: {},
         };
         const applied = applyLayout(current, { tree: BUILD_TREE, sideHidden: true });
@@ -560,3 +567,83 @@ function walkDepth(tree: DockTree): number {
     return depthOf(tree.root);
 }
 
+describe("minimize", () => {
+    const base = (): StoredDock => ({ ...defaultState(), tree: WORKING_TREE });
+
+    it("turns the right group of a row into a 36 px strip and gives the rest its room", () => {
+        const frames = fit(WORKING_TREE, 1200, 800, new Set(["g-side"]));
+        const side = frames.groups.find((frame) => frame.id === "g-side");
+        expect(side).toMatchObject({ width: 36, height: 800, minimized: "strip" });
+        expect(side?.collapsed).toBe(true);
+        expect((side?.x ?? 0) + 36).toBeCloseTo(1200);
+        // The room goes to the work area; the sessions column keeps its width.
+        const before = fit(WORKING_TREE, 1200, 800).groups;
+        const width = (list: typeof before, id: string) => (
+            list.find((frame) => frame.id === id)?.width ?? -1
+        );
+        expect(width(frames.groups, "g-sessions")).toBeCloseTo(width(before, "g-sessions"));
+        expect(width(frames.groups, "g-work"))
+            .toBeCloseTo(width(before, "g-work") + width(before, "g-side") - 36);
+        // The divider beside the strip does not drag; the other moves with the pointer.
+        const root = frames.dividers.filter((divider) => divider.path.length === 0);
+        expect(root.map((divider) => divider.fixed)).toEqual([false, true]);
+        // One whole fraction is the row less its two handles, minimized group or not.
+        expect(root[0]?.unit).toBeCloseTo(1200 - 12);
+    });
+
+    it("turns a group of a column into its tab row", () => {
+        const frames = fit(WORKING_TREE, 1200, 800, new Set(["g-library"]));
+        const library = frames.groups.find((frame) => frame.id === "g-library");
+        expect(library).toMatchObject({ height: 36, minimized: "row" });
+        const sessions = frames.groups.find((frame) => frame.id === "g-sessions");
+        expect((sessions?.height ?? 0) + 6 + 36).toBeCloseTo(800);
+    });
+
+    it("makes a column whose groups are all minimized one strip, shared by its groups", () => {
+        const frames = fit(WORKING_TREE, 1200, 800, new Set(["g-sessions", "g-library"]));
+        const sessions = frames.groups.find((frame) => frame.id === "g-sessions");
+        const library = frames.groups.find((frame) => frame.id === "g-library");
+        expect(sessions).toMatchObject({ x: 0, width: 36, minimized: "strip" });
+        expect(library).toMatchObject({ x: 0, width: 36, minimized: "strip" });
+        expect((sessions?.height ?? 0) + (library?.height ?? 0) + 6).toBeCloseTo(800);
+    });
+
+    it("draws every group open when all of them are minimized", () => {
+        const all = new Set(["g-sessions", "g-library", "g-work", "g-side"]);
+        const frames = fit(WORKING_TREE, 1200, 800, all);
+        expect(frames.groups.every((frame) => frame.minimized === undefined)).toBe(true);
+    });
+
+    it("toggles, keeps the last open group open, and ends a maximize of that group", () => {
+        const one = toggleMinimize({ ...base(), maximized: "g-side" }, "g-side");
+        expect(one.minimized).toEqual(["g-side"]);
+        expect(one.maximized).toBeNull();
+        expect(toggleMinimize(one, "g-side").minimized).toEqual([]);
+        expect(toggleMinimize(base(), "g-none")).toEqual(base());
+        const three = ["g-sessions", "g-library", "g-side"].reduce(toggleMinimize, base());
+        expect(three.minimized).toHaveLength(3);
+        expect(toggleMinimize(three, "g-work")).toBe(three);
+        expect(toggleMaximize(one, "g-side")).toMatchObject({ maximized: "g-side", minimized: [] });
+    });
+
+    it("opens a minimized group when one of its panels is shown", () => {
+        const one = toggleMinimize(base(), "g-side");
+        expect(revealPanel(one, "previews").minimized).toEqual([]);
+        expect(revealPanel(one, "agents")).toBe(one);
+    });
+
+    it("survives a save and a load, and drops the flag of a group that is gone", () => {
+        const one = toggleMinimize(base(), "g-side");
+        const loaded = parseState(JSON.parse(JSON.stringify(serializeState(one))));
+        expect(loaded.minimized).toEqual(["g-side"]);
+        const odd = { ...serializeState(one), minimized: ["g-none", 4, "g-side", "g-side"] };
+        expect(parseState(JSON.parse(JSON.stringify(odd))).minimized).toEqual(["g-side"]);
+        expect(parseState({ version: 2, tree: serializeState(one)["tree"] }).minimized).toEqual([]);
+        const closed = closePanel(closePanel(one.tree, "prs").tree, "previews").tree;
+        expect(settle({ ...one, tree: closed }).minimized).toEqual([]);
+        const applied = applyLayout(base(), {
+            tree: WORKING_TREE, sideHidden: false, minimized: ["g-side", "g-none"],
+        });
+        expect(applied.minimized).toEqual(["g-side"]);
+    });
+});

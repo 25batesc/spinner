@@ -761,6 +761,7 @@ export function App() {
                                 settings={state.settings}
                                 tree={dock.tree}
                                 sideHidden={dock.sideHidden}
+                                minimized={dock.minimized}
                                 onApply={dock.apply}
                                 onReset={dock.reset}
                                 onToggle={(panel) => {
@@ -789,6 +790,8 @@ export function App() {
                             maximized={dock.maximized}
                             focused={focusedGroup}
                             sideHidden={dock.sideHidden}
+                            minimized={dock.minimized}
+                            onToggleMin={dock.toggleMin}
                             marks={prsHidden ? { prs: true } : undefined}
                             notice={notice === undefined ? undefined : (
                                 <div className="dock-notice">{notice}</div>

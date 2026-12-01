@@ -13,6 +13,7 @@ import {
     parseState,
     sameLayout,
     serializeState,
+    type DockLayout,
     type DockTree,
     type PanelId,
     type PresetName,
@@ -25,7 +26,8 @@ export interface LayoutButtonProps {
     settings: Settings | null;
     tree: DockTree;
     sideHidden: boolean;
-    onApply: (next: { tree: DockTree; sideHidden: boolean }) => void;
+    minimized: readonly string[];
+    onApply: (next: DockLayout) => void;
     onReset: () => void;
     onToggle: (panel: PanelId) => void;
 }
@@ -38,7 +40,9 @@ export function LayoutButton(props: LayoutButtonProps) {
     const applySaved = (entry: LayoutSetting) => {
         menu.close();
         const stored = parseState(entry.tree);
-        props.onApply({ tree: stored.tree, sideHidden: stored.sideHidden });
+        props.onApply({
+            tree: stored.tree, sideHidden: stored.sideHidden, minimized: stored.minimized,
+        });
     };
     const presetOn = (name: PresetName) => (
         sameLayout(props.tree, PRESETS[name].tree)
@@ -120,6 +124,7 @@ export function LayoutButton(props: LayoutButtonProps) {
                     settings={props.settings}
                     tree={props.tree}
                     sideHidden={props.sideHidden}
+                    minimized={props.minimized}
                     onClose={() => setSaving(false)}
                 />
             )}
@@ -138,6 +143,7 @@ function SaveDialog(props: {
     settings: Settings;
     tree: DockTree;
     sideHidden: boolean;
+    minimized: readonly string[];
     onClose: () => void;
 }) {
     const [name, setName] = useState("");
@@ -157,7 +163,7 @@ function SaveDialog(props: {
         const next = (props.settings.layouts ?? []).filter(
             (entry) => entry.name.toLowerCase() !== trimmed.toLowerCase(),
         );
-        next.push({ name: trimmed, tree: asLayout(props.tree, props.sideHidden) });
+        next.push({ name: trimmed, tree: asLayout(props) });
         void putSettings({ ...props.settings, layouts: next.slice(0, 20) }).then(props.onClose);
     };
     return (
@@ -208,9 +214,14 @@ function DeleteDialog(props: { settings: Settings; name: string; onClose: () => 
     );
 }
 
-function asLayout(tree: DockTree, sideHidden: boolean): LayoutJson {
+function asLayout(layout: DockLayout): LayoutJson {
     const state = serializeState({
-        version: 2, tree, maximized: null, sideHidden, lastPlaces: {},
+        version: 2,
+        tree: layout.tree,
+        maximized: null,
+        sideHidden: layout.sideHidden,
+        minimized: [...(layout.minimized ?? [])],
+        lastPlaces: {},
     });
     // SAFETY: serializeState returns JSON; LayoutJson is that JSON.
     return JSON.parse(JSON.stringify(state)) as LayoutJson;
