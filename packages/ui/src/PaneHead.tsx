@@ -64,7 +64,8 @@ export type IconName =
     | "video"
     | "data"
     | "log"
-    | "clock";
+    | "clock"
+    | "chevron";
 
 /** 16 px glyphs on a 16-unit grid, stroked in `currentColor`. */
 const GLYPHS: Record<IconName, string> = {
@@ -121,6 +122,7 @@ const GLYPHS: Record<IconName, string> = {
     data: "M3 3.5h10v9H3zM3 6.5h10M3 9.5h10M7 3.5v9",
     log: "M4 3.5h8v9H4zM6 6.5h4M6 9h4M6 11.5h2",
     clock: "M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11M8 5v3.2l2 1.3",
+    chevron: "M4 6l4 4 4-4",
 };
 
 export function Icon({ name }: { name: IconName }) {

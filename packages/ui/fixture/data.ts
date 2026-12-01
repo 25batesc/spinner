@@ -18,7 +18,7 @@ import {
 } from "@spinner/protocol";
 
 import { sessionCost } from "./costs.ts";
-import { fixtureGoldfish } from "./goldfish.ts";
+import { crowdGoldfish, fixtureGoldfish } from "./goldfish.ts";
 import { fixturePort } from "./port.ts";
 
 export const FIXTURE_PORT = fixturePort(process.env);
@@ -626,7 +626,39 @@ export function initialWorkSessions(): SessionView[] {
         id: "s210", slug: "csv-export", title: "CSV export",
         created: "2026-10-18T12:00:00Z", stage: "planned", branch: "feat/csv-export",
     });
-    return [view("s210-csv-export", third, stackView("s210", "none")), seededView()];
+    return [
+        view("s210-csv-export", third, stackView("s210", "none")),
+        seededView(),
+        soloView(),
+        crowdView(),
+    ];
+}
+
+/** One agent, the common case: the menu is that line and `+ add agent`, and there is no strip. */
+function soloView(): SessionView {
+    const lead = session({
+        id: "s211", slug: "solo-note", title: "Solo note",
+        created: "2026-10-19T12:00:00Z", stage: "building",
+        agents: {
+            lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
+        },
+    });
+    return view("s211-solo-note", lead, stackView("s211", "none"), [], ["lead"]);
+}
+
+/** Thirty subagents, so the menu has to scroll inside itself. */
+function crowdView(): SessionView {
+    const lead = session({
+        id: "s214", slug: "many-scouts", title: "Many scouts",
+        created: "2026-10-21T12:00:00Z", stage: "building",
+        agents: {
+            lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
+        },
+    });
+    return {
+        ...view("s214-many-scouts", lead, stackView("s214", "none"), [], ["lead"]),
+        subagents: crowdGoldfish(30),
+    };
 }
 
 /**

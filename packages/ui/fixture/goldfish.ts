@@ -47,6 +47,15 @@ export function fixtureGoldfish(): GoldfishView[] {
     ];
 }
 
+/** A long run, so the agent menu can be checked while it scrolls. Not on the seeded session. */
+export function crowdGoldfish(count: number): GoldfishView[] {
+    const at = "2026-10-21T12:00:00Z";
+    return Array.from({ length: count }, (_, index) => step("crowd0001", index, `scout_${index}`, {
+        state: index < 3 ? "running" : "queued",
+        tokens: 1000 + index, usd: 0.01, started: at, last_activity: at,
+    }));
+}
+
 const USAGE = {
     input: 1200, output: 300, cacheRead: 0, cacheWrite: 0, totalTokens: 1500,
     cost: { input: 0.01, output: 0.02, cacheRead: 0, cacheWrite: 0, total: 0.03 },

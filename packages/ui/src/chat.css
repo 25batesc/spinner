@@ -1,8 +1,7 @@
-/* The chat (docs/designs/talk-change-ship.md, 5.1 to 5.7): the default surface of an agent,
-   in the shape the operator asked for on 2026-11-13: a centred column of prose, his own
-   messages as pills at the right, a turn's work folded to one line, and a message box that
-   is one rounded card with its tools inside. The column takes the pane's remaining height;
-   the messages scroll, the box stays at the bottom. */
+/* The chat (docs/designs/talk-change-ship.md, 5.1 to 5.7): a column of prose, his own
+   messages at the right, a turn's work folded to one line, and a message box that stays at
+   the bottom. The operator (2026-11-30) wanted the previews pane's straight angles, not a
+   rounded card: radii are the app's tokens, and only the marks stay round. */
 .agent-chat {
     flex: 1 1 0; min-height: 260px; display: flex; flex-direction: column; min-width: 0;
     --chat-width: 820px;
@@ -20,7 +19,7 @@
 /* The operator's message: a pill at the right. */
 .chat-user {
     align-self: flex-end; max-width: 80%; padding: var(--space-2) var(--space-3);
-    border-radius: 18px; background: var(--fill); margin: var(--space-2) 0;
+    border-radius: var(--radius-box); background: var(--fill-soft); margin: var(--space-2) 0;
 }
 .chat-user-text { white-space: pre-wrap; }
 .chat-user-images { display: block; font-size: var(--text-meta); margin-top: 2px; }
@@ -136,15 +135,15 @@
 }
 .chat-jump {
     position: absolute; left: 50%; transform: translateX(-50%); top: -40px; z-index: 1;
-    width: 30px; height: 30px; border-radius: 50%; padding: 0; font-size: 14px;
-    background: var(--surface); border: 1px solid var(--border); color: var(--text);
-    cursor: pointer; box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+    width: 28px; height: 28px; border-radius: var(--radius-control); padding: 0;
+    font-size: 14px; background: var(--surface); border: 1px solid var(--line-soft);
+    color: var(--text); cursor: pointer;
 }
 .chat-error { margin: 0; }
 .chat-box {
     display: flex; flex-direction: column; gap: var(--space-1);
-    padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: 18px;
-    background: var(--surface);
+    padding: var(--space-2) var(--space-3); border: 1px solid var(--line-soft);
+    border-radius: var(--radius-box); background: var(--surface);
 }
 .chat-box:focus-within { border-color: var(--accent); }
 /* A file is dragged over the chat: the box shows where it will land. */
@@ -160,7 +159,7 @@
 .chat-tools { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .chat-tools-gap { flex: 1 1 auto; }
 .chat-icon {
-    flex: none; width: 28px; height: 28px; border-radius: 50%; padding: 0; border: 0;
+    flex: none; width: 28px; height: 28px; border-radius: var(--radius-control); padding: 0; border: 0;
     background: none; color: var(--muted); font-size: 16px; line-height: 1; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
 }
@@ -173,7 +172,7 @@
 }
 .chat-select:hover:not(:disabled) { color: var(--text); }
 .chat-send {
-    flex: none; width: 30px; height: 30px; border-radius: 50%; padding: 0; border: 0;
+    flex: none; width: 28px; height: 28px; border-radius: var(--radius-control); padding: 0; border: 0;
     background: var(--text); color: var(--bg); font-size: 15px; font-weight: 700; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
 }
@@ -183,18 +182,20 @@
 .chat-chip button { background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
 .chat-foot {
     display: flex; justify-content: space-between; gap: var(--space-3);
-    font-size: var(--text-meta); padding: 0 var(--space-3);
+    font-size: var(--text-meta); padding: 0 var(--space-2);
 }
 
 /* The completion after `/`: the agent's skills and prompt templates, above the box. */
 .chat-slash {
     list-style: none; margin: 0; padding: var(--space-1); display: flex; flex-direction: column;
-    border: 1px solid var(--border); border-radius: var(--radius-box); background: var(--surface);
-    box-shadow: 0 4px 16px rgb(0 0 0 / 30%); max-height: 280px; overflow-y: auto;
+    border: 1px solid var(--line-soft); border-radius: var(--radius-box); background: var(--surface);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 16%, transparent);
+    max-height: 280px; overflow-y: auto;
 }
 .chat-slash-item {
     display: flex; gap: var(--space-3); align-items: baseline; width: 100%; text-align: left;
-    background: none; border: 0; border-radius: 4px; padding: var(--space-1) var(--space-2);
+    background: none; border: 0; border-radius: var(--radius-control);
+    padding: var(--space-1) var(--space-2);
     color: inherit; font: inherit; font-size: var(--text-body); cursor: pointer; min-width: 0;
 }
 .chat-slash-item[data-picked="true"] { background: var(--fill); }
@@ -204,7 +205,8 @@
 /* A prompt an agent's pi waits on (`ChatPrompt.tsx`): a card of the box's width, right above
    the box. The question, then one numbered row per choice or a field for a value. */
 .chat-gate {
-    display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 18px;
+    display: flex; flex-direction: column; border: 1px solid var(--line-soft);
+    border-radius: var(--radius-box);
     background: var(--surface); padding: var(--space-2) var(--space-3); font-size: 14px;
     line-height: 1.5; max-height: 55vh; overflow-y: auto;
 }
@@ -218,14 +220,14 @@
 .chat-gate-option {
     display: flex; align-items: flex-start; gap: var(--space-3); width: 100%; height: auto;
     text-align: left; white-space: normal; padding: var(--space-2) var(--space-1);
-    border: 0; border-radius: 10px; background: none; color: inherit; font: inherit;
+    border: 0; border-radius: var(--radius-control); background: none; color: inherit; font: inherit;
     cursor: pointer;
 }
 .chat-gate-option:hover:not(:disabled) { background: var(--fill-soft); }
 .chat-gate-option:disabled { opacity: 0.55; cursor: default; }
 .chat-gate-option[data-posting="true"] { opacity: 1; background: var(--accent-tint); }
 .chat-gate-number {
-    flex: none; width: 26px; height: 26px; border-radius: 8px; background: var(--fill);
+    flex: none; width: 26px; height: 26px; border-radius: var(--radius-control); background: var(--fill-soft);
     color: var(--muted); font-size: var(--text-dense); font-variant-numeric: tabular-nums;
     display: inline-flex; align-items: center; justify-content: center; margin-top: 1px;
 }
@@ -240,7 +242,7 @@
     outline: none; box-shadow: none; padding: 0;
 }
 .chat-gate-skip {
-    flex: none; height: 28px; padding: 0 var(--space-3); border: 0; border-radius: 9px;
+    flex: none; height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-control);
     background: var(--fill); color: var(--text); font: inherit; cursor: pointer;
 }
 .chat-gate-skip:hover:not(:disabled) { background: var(--fill-soft); }

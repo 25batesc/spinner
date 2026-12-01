@@ -1,38 +1,33 @@
-/* The Agents view as profiles (`AgentRows.tsx`): a roster of every agent at the left, and at
-   the right a card in the colour of the agent in focus that wraps its chat. `--agent-hue` is
-   set per agent from its name (`avatarOf`). */
+/* The Agents view (`AgentRows.tsx`). The chat fills the pane. The agent list is a menu under
+   the name, not a column: the operator (2026-11-30) did not want the chat divided. The head
+   is a flat header, like the previews pane. An agent's colour is only on its avatar. */
 
-/* The view fills what the pane has left; the roster and the card each scroll on their own. */
 .agents-view {
     display: flex; flex: 1 1 0; min-height: 0; min-width: 0;
-    container-type: inline-size; container-name: agents;
+    container-type: size; container-name: agents;
 }
 .agents-view[hidden] { display: none; }
-.profiles {
-    display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: var(--space-2);
-    flex: 1 1 0; min-height: 0; min-width: 0;
-}
 
 /* The avatar: initials on the agent's colour, and a dot at its corner for the state: green
    and pulsing at work, a ring idle, amber queued, grey stopped or done, red failed. */
 .av {
     position: relative; flex: none; display: inline-flex; align-items: center;
     justify-content: center; border-radius: 50%; font-weight: 600; line-height: 1;
-    /* Mixed with the theme's own surface and text, so one rule serves every theme. */
     --agent-colour: hsl(var(--agent-hue) 65% 52%);
     color: color-mix(in srgb, var(--agent-colour) 55%, var(--text));
     background: color-mix(in srgb, var(--agent-colour) 26%, var(--surface));
     border: 1px solid color-mix(in srgb, var(--agent-colour) 55%, var(--surface));
 }
+.av-strip { width: 20px; height: 20px; font-size: 8px; }
 .av-small { width: 22px; height: 22px; font-size: 9px; }
 .av-medium { width: 30px; height: 30px; font-size: 11px; }
-.av-large { width: 38px; height: 38px; font-size: 14px; }
+.av-large { width: 28px; height: 28px; font-size: 12px; }
 .av-dot {
-    position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%;
+    position: absolute; right: -2px; bottom: -2px; width: 8px; height: 8px; border-radius: 50%;
     box-sizing: border-box; background: var(--surface); border: 2px solid var(--muted);
-    box-shadow: 0 0 0 2px var(--surface);
+    box-shadow: 0 0 0 1px var(--surface);
 }
-.av-small .av-dot { width: 7px; height: 7px; right: -1px; bottom: -1px; }
+.av-strip .av-dot, .av-small .av-dot { width: 7px; height: 7px; right: -1px; bottom: -1px; }
 .av[data-state="working"] .av-dot {
     background: var(--ok); border-color: var(--ok);
     animation: rv-pulse 1.2s ease-in-out infinite;
@@ -42,137 +37,53 @@
 .av[data-state="failed"] .av-dot { background: var(--fail); border-color: var(--fail); }
 .av[data-state="stopped"] .av-dot { border-style: dotted; }
 
-/* The roster: groups of profile lines. A line is the avatar, the name over what the agent
-   does, and at the right its context when it is filling up and its cost. */
-.rs {
-    display: flex; flex-direction: column; gap: var(--space-3); min-height: 0; min-width: 0;
-    overflow-y: auto; overscroll-behavior: contain;
-    padding: var(--space-1) var(--space-1) var(--space-2) 0;
-}
-.rs-group { display: flex; flex-direction: column; gap: 2px; }
-.rs-heading {
-    display: flex; align-items: baseline; gap: var(--space-1); margin: 0 0 2px;
-    padding: 0 var(--space-2); font-size: var(--text-meta); font-weight: 600;
-    color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em;
-}
-.rs-count { font-weight: 400; font-variant-numeric: tabular-nums; }
-.rs-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-.rs-line {
-    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
-    column-gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border: 0;
-    border-left: 3px solid transparent; border-radius: var(--radius-box); background: none;
-    color: var(--text); font: inherit; text-align: left; cursor: pointer;
-}
-.rs-line:hover { background: var(--fill-soft); }
-.rs-line.rs-selected {
-    /* Mixed with the surface, so the current profile reads in both themes. */
-    background: color-mix(in srgb, hsl(var(--agent-hue) 62% 50%) 20%, var(--surface));
-    border-left-color: hsl(var(--agent-hue) 62% 52%);
-}
-.rs-line[data-state="stopped"], .rs-line[data-state="done"], .rs-line[data-state="failed"] {
-    opacity: 0.7;
-}
-.rs-line.rs-selected { opacity: 1; }
-.rs-text { display: flex; flex-direction: column; min-width: 0; }
-.rs-name {
-    font-size: var(--text-dense); font-weight: 600; overflow: hidden; text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.rs-line[data-state="failed"] .rs-name { color: var(--fail); }
-.rs-doing {
-    font-size: var(--text-meta); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-}
-.rs-line[data-state="working"] .rs-doing { color: var(--text); }
-.rs-meta {
-    display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
-    font-size: var(--text-meta); font-variant-numeric: tabular-nums;
-}
-.rs-context.pill { padding: 0 5px; font-size: 10px; }
-[data-group="goldfish"] .rs-line { padding: 3px var(--space-2); }
-[data-group="goldfish"] .rs-name { font-weight: 500; }
-.rs-fold, .rs-add {
-    display: flex; align-items: center; gap: var(--space-1); width: 100%; height: 26px;
-    padding: 0 var(--space-2); border: 0; border-radius: var(--radius-box); background: none;
-    color: var(--muted); font: inherit; font-size: var(--text-meta); cursor: pointer;
-    text-align: left;
-}
-/* The fold sits under the agents still in play, so a hairline marks where the list ends. */
-.rs-lines > li:has(> .rs-fold) {
-    margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line-soft);
-}
-.rs-fold-mark, .rs-add-mark { width: 30px; flex: none; text-align: center; font-size: 14px; }
-.rs-fold:hover, .rs-add:hover { color: var(--text); background: var(--fill-soft); }
-.rs-add {
-    margin-top: 4px; border: 1px dashed var(--line-soft);
-}
-.rs-add:hover { border-color: var(--border); }
-.rs-add.rs-add-on {
-    color: var(--accent); background: var(--accent-tint); border-style: solid;
-    border-color: color-mix(in srgb, var(--accent) 45%, transparent);
-}
-
-/* The card that wraps the chat: a border and a head band in the agent's colour. The
-   mixes use the theme's surface and border, so the wrap stays readable in light and dark. */
+/* The profile fills the pane. No coloured border and no rounded card: the previews pane is
+   the reference, and the operator asked for that straightforwardness (2026-11-30). */
 .profile {
-    --agent-colour: hsl(var(--agent-hue) 62% 50%);
-    display: flex; flex-direction: column; min-width: 0; min-height: 0;
-    border: 1px solid color-mix(in srgb, var(--agent-colour) 55%, var(--border));
-    border-radius: 10px; background: var(--surface); overflow: hidden;
+    display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0;
 }
-.profile[data-empty="true"] { border-color: var(--border); }
-/* The body does not scroll. The chat scrolls its own messages and keeps the box at the
-   bottom; the context, the transcript and the add form scroll themselves. A padding on
-   this box used to add a second scrollbar beside the chat's. */
 .profile-body {
     flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
 }
-.profile-body > .agent-chat { min-height: 0; padding-bottom: var(--space-2); }
+.profile-body > .agent-chat { min-height: 0; }
 .profile-body > .context, .profile-body > .gf-transcript {
     flex: 1 1 0; min-height: 0; overflow: auto; box-sizing: border-box;
-    padding: var(--space-3);
+    padding: var(--space-3) var(--space-2);
 }
 .gf-transcript .agent-status { margin: 0 0 var(--space-2); }
-/* The form's own heading repeats the head's "New agent", and its card sat inside this one. */
 .profile-body > .add-agent.compose-form {
     flex: 1 1 0; min-height: 0; overflow: auto; max-width: 520px;
-    margin: var(--space-3); padding: 0; border: 0; background: none;
+    margin: var(--space-3) var(--space-2); padding: 0; border: 0; background: none;
 }
-/* `.field` grows in a column. Here that stretched the gaps and pinned the buttons to the
-   bottom of the card. The form should read top to bottom, and scroll if it is taller. */
 .profile-body > .add-agent.compose-form > .field { flex: none; }
 .profile-body .add-agent > h3 { display: none; }
+
+/* A flat header: hairline under it, the pane's own background, the type of the other heads. */
 .pf-head {
-    flex: none; display: grid; align-items: center; column-gap: var(--space-3);
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    padding: var(--space-2) var(--space-3) 0;
-    background: linear-gradient(
-        color-mix(in srgb, var(--agent-colour) 22%, var(--surface)),
-        color-mix(in srgb, var(--agent-colour) 7%, var(--surface))
-    );
-    border-bottom: 1px solid color-mix(in srgb, var(--agent-colour) 36%, var(--border));
-}
-.pf-head-empty {
-    display: flex; padding: var(--space-3); background: none;
+    position: relative; z-index: 2; flex: none;
+    display: grid; align-items: center; column-gap: var(--space-3); row-gap: 2px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: var(--space-1) var(--space-2) 0;
+    background: transparent;
     border-bottom: 1px solid var(--line-soft);
 }
-.pf-who { min-width: 0; padding: 2px 0; }
-.pf-title {
-    display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; overflow: hidden;
+.pf-head-empty {
+    display: flex; padding: var(--space-2); background: none;
+}
+.pf-who {
+    display: flex; align-items: center; gap: var(--space-2); min-width: 0;
 }
 .pf-name {
     min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: 15px; font-weight: 600;
+    font-size: var(--text-body); font-weight: 600;
 }
-.pf-role, .pf-state { flex: none; }
-.pf-role {
-    font-size: var(--text-meta); text-transform: uppercase; letter-spacing: 0.04em;
-    color: color-mix(in srgb, hsl(var(--agent-hue) 65% 52%) 60%, var(--text));
-}
-.pf-state { font-size: var(--text-meta); color: var(--muted); }
+.pf-role, .pf-state { flex: none; font-size: var(--text-meta); color: var(--muted); }
+.pf-role { text-transform: uppercase; letter-spacing: 0.04em; }
 .pf-state[data-state="working"] { color: var(--ok); }
 .pf-state[data-state="failed"] { color: var(--fail); }
 .pf-doing {
-    font-size: var(--text-dense); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    grid-column: 1 / -1; font-size: var(--text-dense);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pf-facts {
     display: flex; align-items: center; gap: var(--space-2); font-size: var(--text-dense);
@@ -183,50 +94,122 @@
 .pf-actions:empty { display: none; }
 .pf-actions:not(:empty) {
     display: inline-flex; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-2);
-    border-left: 1px solid color-mix(in srgb, var(--agent-colour) 30%, var(--border));
+    border-left: 1px solid var(--line-soft);
 }
 .pf-action {
-    height: 22px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent;
-    color: var(--muted); font: inherit; font-size: 11px; line-height: 1; cursor: pointer;
+    height: 22px; padding: 0 8px; border: 0; border-radius: var(--radius-control);
+    background: transparent; color: var(--muted); font: inherit; font-size: var(--text-meta);
+    line-height: 1; cursor: pointer;
 }
 .pf-action:hover:not(:disabled) { color: var(--accent); background: var(--accent-tint); }
 .pf-action:disabled { opacity: 0.5; cursor: default; }
 .pf-action.pf-resume { background: var(--warn-tint); color: var(--warn); font-weight: 600; }
 .pf-action.pf-stop:hover:not(:disabled) { color: var(--fail); background: var(--fail-fill); }
 .pf-action.pf-confirm { background: var(--fail-tint); color: var(--fail); font-weight: 600; }
-/* The agent's own tabs sit on the band's bottom edge, in line with the name, in its colour. */
-.pf-tabs {
-    grid-column: 1 / -1; margin-top: var(--space-1);
-    padding-left: calc(38px + var(--space-3));
-}
+.pf-tabs { grid-column: 1 / -1; margin-top: 2px; }
 .pf-tabs .tabs { border-bottom: 0; }
-.pf-tabs .tab.tab-selected {
-    border-bottom-color: var(--agent-colour); color: var(--text);
-}
+.pf-tabs .tab.tab-selected { border-bottom-color: var(--accent); color: var(--text); }
 
-/* A narrow pane keeps the chat wide: the roster becomes a strip of avatars, the name in the
-   tooltip; the head drops the model, then the cost. */
-@container agents (width < 760px) {
-    .profiles { grid-template-columns: 46px minmax(0, 1fr); }
-    .rs-text, .rs-meta, .rs-heading-text, .rs-fold-text, .rs-add-text { display: none; }
-    .rs-heading { justify-content: center; padding: 0; }
-    .rs-line { grid-template-columns: auto; justify-content: center; padding: 5px 0; }
-    .rs-fold, .rs-add { justify-content: center; padding: 0; }
-    .rs-fold-mark, .rs-add-mark { width: auto; }
-    .pf-model { display: none; }
+/* The name button and the menu. The menu is taken out of flow so the chat does not move. */
+.sw {
+    position: relative; display: flex; align-items: center; gap: var(--space-2);
+    min-width: 0; max-width: 100%;
 }
-@container agents (width < 560px) {
-    .pf-cost { display: none; }
-    .pf-head { column-gap: var(--space-2); padding: var(--space-2) var(--space-2) 0; }
+.sw-button {
+    display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; max-width: 100%;
+    height: 32px; padding: 0 var(--space-1) 0 0; border: 0; border-radius: var(--radius-control);
+    background: none; color: var(--text); font: inherit; cursor: pointer;
 }
-/* The agents pane's minimum is 280 px. One row cannot hold the name and the buttons, so the
-   facts drop under the name instead of running out of the card. */
+.sw-button:hover, .sw-button[aria-expanded="true"] { background: var(--fill-soft); }
+.sw-chevron { display: inline-flex; flex: none; color: var(--muted); }
+.sw-chevron .icon { width: 12px; height: 12px; }
+.sw-chevron-open { transform: rotate(180deg); }
+.sw-menu {
+    position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; box-sizing: border-box;
+    width: min(420px, 70cqi); max-height: 70cqh; overflow: auto; overscroll-behavior: contain;
+    padding: var(--space-1); background: var(--surface); border: 1px solid var(--line-soft);
+    border-radius: var(--radius-box);
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 16%, transparent);
+}
+.sw-group { display: flex; flex-direction: column; }
+.sw-heading {
+    margin: var(--space-1) 0 2px; padding: 0 var(--space-2);
+    font-size: var(--text-meta); font-weight: 600; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.04em;
+}
+.sw-line, .sw-fold, .sw-add {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+    column-gap: var(--space-2); width: 100%; padding: 6px var(--space-2); border: 0;
+    border-radius: var(--radius-control); background: none; color: var(--text);
+    font: inherit; text-align: left; cursor: pointer;
+}
+.sw-line:hover, .sw-fold:hover, .sw-add:hover, .sw-line:focus-visible { background: var(--fill-soft); }
+.sw-line.sw-on { background: var(--accent-tint); }
+.sw-line[data-state="stopped"], .sw-line[data-state="done"], .sw-line[data-state="failed"] {
+    opacity: 0.7;
+}
+.sw-line.sw-on { opacity: 1; }
+.sw-text { display: flex; flex-direction: column; min-width: 0; }
+.sw-name {
+    display: flex; align-items: baseline; gap: var(--space-2); min-width: 0;
+    font-size: var(--text-dense); font-weight: 600;
+}
+.sw-who, .sw-doing, .sw-said {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sw-role { flex: none; font-size: var(--text-meta); font-weight: 500; color: var(--muted); }
+.sw-doing, .sw-said { font-size: var(--text-meta); }
+.sw-line[data-state="working"] .sw-doing { color: var(--text); }
+.sw-meta {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 2px;
+    font-size: var(--text-meta); font-variant-numeric: tabular-nums;
+}
+.sw-context.pill { padding: 0 5px; font-size: 10px; }
+[data-group="goldfish"] .sw-line { padding: 3px var(--space-2); }
+[data-group="goldfish"] .sw-name { font-weight: 500; }
+.sw-fold, .sw-add {
+    display: flex; align-items: center; gap: var(--space-1); height: 26px;
+    color: var(--muted); font-size: var(--text-meta);
+}
+.sw-fold { margin-top: 4px; box-shadow: inset 0 1px 0 var(--line-soft); }
+.sw-fold-mark, .sw-add-mark { width: 22px; flex: none; text-align: center; }
+.sw-add { margin-top: 4px; border: 1px dashed var(--line-soft); }
+
+/* The others, beside the name: 20 px faces so who is busy reads with the menu closed. */
+.sw-others { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.sw-other, .sw-more {
+    position: relative; display: inline-flex; align-items: center; justify-content: center;
+    padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer;
+}
+.sw-other { width: 22px; height: 22px; }
+.sw-more {
+    height: 20px; padding: 0 4px; border-radius: var(--radius-control);
+    font: inherit; font-size: var(--text-meta);
+}
+.sw-more:hover, .sw-other:hover { background: var(--fill-soft); color: var(--text); }
+.sw-peek {
+    position: absolute; z-index: 31; top: calc(100% + 4px); left: 0; width: 240px;
+    display: flex; flex-direction: column; gap: 2px; padding: var(--space-2);
+    background: var(--surface); border: 1px solid var(--line-soft);
+    border-radius: var(--radius-box); text-align: left; white-space: normal;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 16%, transparent);
+}
+.sw-peek-name { font-size: var(--text-dense); font-weight: 600; color: var(--text); }
+.sw-peek-state { font-size: var(--text-meta); color: var(--muted); }
+.sw-peek-doing {
+    font-size: var(--text-dense); color: var(--text);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+}
+.sw-peek-facts { font-size: var(--text-meta); }
+
+/* Under about 520 px the model and the cost leave the head. They stay in the menu and the
+   peek. Context stays only while it is filling up. */
+@container agents (width < 520px) {
+    .pf-model, .pf-cost, .pf-context[data-tone="plain"] { display: none; }
+    .pf-head { column-gap: var(--space-2); }
+}
 @container agents (width < 400px) {
-    .pf-facts {
-        grid-column: 1 / -1; grid-row: 2; justify-content: flex-start; flex-wrap: wrap;
-        white-space: normal; padding: 2px 0 4px calc(38px + var(--space-2));
-    }
-    .pf-tabs { grid-row: 3; padding-left: calc(38px + var(--space-2)); }
-    /* The rule's border is a separator on one line. Wrapped, it is a stray tick. */
-    .pf-actions:not(:empty) { margin-left: 0; padding-left: 0; border-left: 0; }
+    .pf-role { display: none; }
+    .pf-facts { gap: var(--space-1); }
+    .pf-actions:not(:empty) { margin-left: 0; padding-left: var(--space-1); }
 }

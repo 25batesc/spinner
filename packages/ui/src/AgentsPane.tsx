@@ -1,5 +1,5 @@
 // The middle pane of a session: one row of view tabs and one view at a time. Agents is the
-// roster of profiles and, wrapped in the picked agent's card, its chat; Files is the session
+// chat, full width, with the agent list in a menu on the profile head; Files is the session
 // directory, with comments (`SessionFiles.tsx`); Services is the stack. Every session has the
 // same three views.
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -9,7 +9,7 @@ import { agentLabel } from "./agent-view.ts";
 import {
     AddAgent, AgentChat, SessionFileLinksContext, type SessionFileLinks,
 } from "./AgentChat.tsx";
-import { AgentRoster, hueStyle, ProfileHead } from "./AgentRows.tsx";
+import { ProfileHead } from "./AgentRows.tsx";
 import { postAgent } from "./events-client.ts";
 import { ContextTab } from "./ContextTab.tsx";
 import { GoldfishTranscript } from "./GoldfishTranscript.tsx";
@@ -175,37 +175,29 @@ export function AgentsPane(props: AgentsPaneProps) {
                     {view === undefined ? (
                         <p className="muted">No session selected.</p>
                     ) : (
-                        <div className="profiles">
-                            <AgentRoster
-                                groups={groups}
-                                selected={focusKey}
-                                adding={adding}
-                                onPick={(target) => {
-                                    const dir = view.summary.dir;
-                                    setAdding(false);
-                                    if (target.kind === "agent") {
-                                        setPicked(target.name);
-                                        setFish(null);
-                                    } else {
-                                        setFish({ run: target.run, step: target.step, dir });
-                                    }
-                                }}
-                                onAdd={() => {
-                                    setAdding(true);
-                                    setFish(null);
-                                }}
-                            />
-                            {/* The card that wraps the chat, in the colour of the agent in
-                                focus: it says whose chat and whose context this is. */}
-                            <section
-                                className="profile"
-                                style={hueStyle(focus)}
-                                data-empty={focus === null}
-                                aria-label={focus === null ? "Agent" : agentLabel(focus.name)}
-                            >
+                        <section
+                            className="profile"
+                            data-empty={focus === null}
+                            aria-label={focus === null ? "Agent" : agentLabel(focus.name)}
+                        >
                                 <ProfileHead
                                     row={focus}
+                                    groups={groups}
                                     empty={adding ? "New agent" : "This session has no agents."}
+                                    onPick={(target) => {
+                                        const dir = view.summary.dir;
+                                        setAdding(false);
+                                        if (target.kind === "agent") {
+                                            setPicked(target.name);
+                                            setFish(null);
+                                        } else {
+                                            setFish({ run: target.run, step: target.step, dir });
+                                        }
+                                    }}
+                                    onAdd={() => {
+                                        setAdding(true);
+                                        setFish(null);
+                                    }}
                                     onAction={(name, action) => {
                                         if (action === "resume") {
                                             setPicked(name);
@@ -259,8 +251,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                                         />
                                     )}
                                 </div>
-                            </section>
-                        </div>
+                        </section>
                     )}
                 </div>
                 </SessionFileLinksContext.Provider>

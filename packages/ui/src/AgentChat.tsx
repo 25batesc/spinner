@@ -57,6 +57,7 @@ import {
     type SlashCommand,
     type WorkItem,
 } from "./chat.ts";
+import { avatarOf } from "./agent-rows.ts";
 import { agentLabel } from "./agent-view.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
 import { Icon } from "./PaneHead.tsx";
@@ -867,7 +868,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         {agent === LEAD_NAME ? (
                             // Spinner's face: a small round mark that breathes while Spinner works.
                             <span className="chat-avatar" data-working={working} aria-hidden="true">
-                                R
+                                {avatarOf(agent, "lead").initials}
                             </span>
                         ) : (
                             <span className={working ? "dot session-working" : "dot chat-idle"} />

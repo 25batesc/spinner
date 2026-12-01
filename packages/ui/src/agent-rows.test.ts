@@ -1,15 +1,22 @@
 import type { AgentSpec, RosterRow, SessionView } from "@spinner/protocol";
 import { describe, expect, it } from "vitest";
 
+import { formatUsd } from "./costs.ts";
+
 import { initialWorkSessions, SEEDED_DIR } from "../fixture/data.ts";
 import {
     agentRows,
     avatarOf,
     hostedState,
+    latestSaid,
     LEAD_HUE,
+    nextSwitchIndex,
+    otherStrip,
+    peekOf,
     rowCount,
     rowOf,
     shortModel,
+    switchItems,
     type RowGroup,
 } from "./agent-rows.ts";
 import { emptyTranscript, type Transcript } from "./transcript.ts";
@@ -188,5 +195,81 @@ describe("agentRows", () => {
 
     it("leaves out an empty group", () => {
         expect(agentRows(withoutFish(withAgents(seeded(), {}, [])), {}, [])).toEqual([]);
+    });
+
+    it("keeps a second line only when the loaded transcript says more than `doing`", () => {
+        const transcript: Transcript = {
+            ...emptyTranscript,
+            entries: [
+                { kind: "assistant", text: "The filters need a cap.", thinking: "", done: true },
+                { kind: "tool", id: "t2", name: "bash", args: { command: "pnpm test" },
+                    state: "running" },
+            ],
+        };
+        const engine = agentRows(seeded(), { engine: transcript }, [])[0]?.rows
+            .find((row) => row.name === "engine");
+        expect(engine?.doing).toBe("bash pnpm test");
+        expect(engine?.said).toBe("The filters need a cap.");
+        const unloaded = agentRows(seeded(), {}, [])[0]?.rows
+            .find((row) => row.name === "engine");
+        expect(unloaded?.said).toBeNull();
+        expect(latestSaid([], "bash pnpm test")).toBeNull();
+    });
+});
+
+describe("the agent menu and the strip", () => {
+    const groups = () => agentRows(seeded(), {}, []);
+
+    it("lists the dropdown in roster order and hides finished rows until the fold opens", () => {
+        const closed = switchItems(groups(), new Set()).map((item) => item.id);
+        expect(closed).toEqual([
+            "agent:lead", "agent:engine", "agent:ui", "fold:session", "add",
+            "fish:e5f6a7b8/0", "fish:e5f6a7b8/1", "fish:e5f6a7b8/3", "fold:goldfish",
+        ]);
+        const open = switchItems(groups(), new Set(["session"])).map((item) => item.id);
+        expect(open.indexOf("agent:docs")).toBe(open.indexOf("fold:session") + 1);
+        expect(open.indexOf("add")).toBe(open.indexOf("agent:ops") + 1);
+        expect(open).not.toContain("fish:a1b2c3d4/0");
+    });
+
+    it("puts the other agents who are busy on the strip, five of them, then +n", () => {
+        const strip = otherStrip(groups(), "agent:lead");
+        expect(strip.shown.map((row) => row.name)).toEqual([
+            "engine", "critic", "design", "readiness", "ui",
+        ]);
+        expect(strip.more).toBe(6);
+        const alone = agentRows(
+            withoutFish(withAgents(seeded(), { lead: spec() }, ["lead"])), {}, [],
+        );
+        expect(otherStrip(alone, "agent:lead")).toEqual({ shown: [], more: 0 });
+    });
+
+    it("moves the arrow to the next line and stays at the ends", () => {
+        expect(nextSwitchIndex(4, 1, "ArrowDown")).toBe(2);
+        expect(nextSwitchIndex(4, 0, "ArrowUp")).toBe(0);
+        expect(nextSwitchIndex(4, 3, "ArrowDown")).toBe(3);
+        expect(nextSwitchIndex(4, -1, "ArrowUp")).toBe(3);
+        expect(nextSwitchIndex(0, 0, "ArrowDown")).toBe(-1);
+    });
+
+    it("fills the peek from the row, and keeps a Roster time that is not a timestamp", () => {
+        const lead = agentRows(seeded(), {}, [
+            { agent: "lead", owns: "", doing: "coordinating the export", blocked: "no",
+                updated: "10:00" },
+        ])[0]?.rows[0];
+        if (lead === undefined) {
+            throw new Error("no lead row");
+        }
+        const now = new Date("2026-11-30T12:00:00Z");
+        expect(peekOf(lead, now)).toEqual({
+            name: "Spinner", state: "working", doing: "coordinating the export",
+            model: lead.model,
+            context: lead.context?.label ?? null,
+            cost: lead.usd === null ? null : formatUsd(lead.usd),
+            changed: "10:00",
+        });
+        expect(lead.usd).not.toBeNull();
+        expect(peekOf({ ...lead, changed: null, doing: "—", usd: null, context: null }, now))
+            .toMatchObject({ doing: null, cost: null, context: null, changed: null });
     });
 });

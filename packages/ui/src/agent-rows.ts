@@ -13,7 +13,9 @@ import {
     agentLabel, agentState, contextLabel, contextTitle, contextTone, type ContextTone,
 } from "./agent-view.ts";
 import { toolSummary } from "./chat.ts";
+import { formatUsd } from "./costs.ts";
 import { chipLabel } from "./goldfish.ts";
+import { agoText } from "./state.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
 export type RowState = "working" | "idle" | "stopped" | "done" | "failed" | "queued";
@@ -45,6 +47,14 @@ export interface AgentRow {
     context: { label: string; tone: ContextTone; title: string } | null;
     usd: number | null;
     actions: RowAction[];
+    /**
+     * The newest thing the agent said or did that `doing` does not already show, from the
+     * transcript already in hand. Null when that transcript was never loaded: the pane does
+     * not fetch one per agent just to fill the dropdown.
+     */
+    said: string | null;
+    /** The Roster `updated` cell, or a subagent's `last_activity`; null when neither is set. */
+    changed: string | null;
 }
 
 export interface RowGroup {
@@ -58,6 +68,20 @@ export interface RowGroup {
 
 const NONE = "—";
 const FINISHED: readonly RowState[] = ["stopped", "done", "failed"];
+/** A dropdown's second line stays one line, the same cut as a tool summary. */
+const SAID_MAX = 140;
+/** The head's strip of the other agents. Past this, the strip ends in `+n`. */
+export const STRIP_MAX = 5;
+
+const STATE_WORDS: Record<RowState, string> = {
+    working: "working", idle: "idle", queued: "queued", stopped: "stopped", done: "done",
+    failed: "failed",
+};
+
+/** A row's state in words, for the head, the peek and a tooltip. */
+export function stateWord(state: RowState): string {
+    return STATE_WORDS[state];
+}
 const ROLE_RANK: Record<RowRole, number> = {
     lead: 0, worker: 1, goldfish: 2,
 };
@@ -69,6 +93,136 @@ const STATE_RANK: Record<RowState, number> = {
 /** The lead first, then by activity. `sort` is stable: equal rows keep the record's order. */
 function byActivity(a: AgentRow, b: AgentRow): number {
     return ROLE_RANK[a.role] - ROLE_RANK[b.role] || STATE_RANK[a.state] - STATE_RANK[b.state];
+}
+
+/**
+ * The strip's order. State before role, so a working subagent is not hidden behind a finished
+ * worker: the operator wants to see who is busy without opening the list (2026-11-30).
+ */
+function byBusy(a: AgentRow, b: AgentRow): number {
+    return STATE_RANK[a.state] - STATE_RANK[b.state] || ROLE_RANK[a.role] - ROLE_RANK[b.role];
+}
+
+export interface OtherStrip {
+    shown: AgentRow[];
+    /** Agents not drawn on the strip. Zero hides `+n`. */
+    more: number;
+}
+
+/** The other agents, busy first, at most `STRIP_MAX`, and how many the `+n` stands for. */
+export function otherStrip(groups: readonly RowGroup[], focusKey: string | null): OtherStrip {
+    const others = groups
+        .flatMap((group) => [...group.rows, ...group.finished])
+        .filter((row) => row.key !== focusKey)
+        .sort(byBusy);
+    return { shown: others.slice(0, STRIP_MAX), more: Math.max(0, others.length - STRIP_MAX) };
+}
+
+function clipLine(text: string): string {
+    const line = text.replace(/\s+/g, " ").trim();
+    return line.length > SAID_MAX ? `${line.slice(0, SAID_MAX)}…` : line;
+}
+
+/**
+ * The newest assistant brief or tool-call summary in entries already loaded, skipping a line
+ * that repeats `doing`. Null when the transcript has nothing further to say.
+ */
+export function latestSaid(entries: readonly Entry[], doing: string): string | null {
+    for (let index = entries.length - 1; index >= 0; index -= 1) {
+        const entry = entries[index];
+        if (entry?.kind !== "assistant" && entry?.kind !== "tool") {
+            continue;
+        }
+        const text = entry.kind === "assistant"
+            ? clipLine(entry.text)
+            : clipLine(`${entry.name} ${toolSummary(entry)}`);
+        if (text !== "" && text !== doing) {
+            return text;
+        }
+    }
+    return null;
+}
+
+export interface Peek {
+    name: string;
+    state: string;
+    /** The full `doing` text; null when the row has none. The card clamps it to three lines. */
+    doing: string | null;
+    model: string;
+    context: string | null;
+    cost: string | null;
+    /** How long ago it changed, or the Roster cell as written when that is not a timestamp. */
+    changed: string | null;
+}
+
+/** The peek card's text. `changed` is omitted when the row has no stamp. */
+export function peekOf(row: AgentRow, now: Date): Peek {
+    const changed = row.changed === null || row.changed.trim() === "" ? null : row.changed.trim();
+    return {
+        name: agentLabel(row.name),
+        state: stateWord(row.state),
+        doing: row.doing === NONE ? null : row.doing,
+        model: row.model,
+        context: row.context?.label ?? null,
+        cost: row.usd === null ? null : formatUsd(row.usd),
+        changed: changed === null ? null : (agoText(changed, now) ?? changed),
+    };
+}
+
+/** One line of the agent menu: a profile, the finished fold, or `+ add agent`. */
+export type SwitchItem =
+    | { kind: "row"; id: string; row: AgentRow }
+    | { kind: "fold"; id: string; group: RowGroupId; count: number; open: boolean }
+    | { kind: "add"; id: "add" };
+
+/**
+ * The dropdown's lines, in the order the roster used to draw: each group's rows, its
+ * `n finished` fold, those rows when the fold is open, and `+ add agent` after the session.
+ */
+export function switchItems(
+    groups: readonly RowGroup[],
+    open: ReadonlySet<string>,
+): SwitchItem[] {
+    const items: SwitchItem[] = [];
+    for (const group of groups) {
+        for (const row of group.rows) {
+            items.push({ kind: "row", id: row.key, row });
+        }
+        if (group.finished.length > 0) {
+            const shown = open.has(group.id);
+            items.push({
+                kind: "fold", id: `fold:${group.id}`, group: group.id,
+                count: group.finished.length, open: shown,
+            });
+            if (shown) {
+                for (const row of group.finished) {
+                    items.push({ kind: "row", id: row.key, row });
+                }
+            }
+        }
+        if (group.id === "session") {
+            items.push({ kind: "add", id: "add" });
+        }
+    }
+    return items;
+}
+
+/** The line an arrow key lands on. A down from the last line stays; an empty list is -1. */
+export function nextSwitchIndex(
+    count: number,
+    current: number,
+    key: "ArrowDown" | "ArrowUp",
+): number {
+    if (count <= 0) {
+        return -1;
+    }
+    if (current < 0 || current >= count) {
+        return key === "ArrowDown" ? 0 : count - 1;
+    }
+    if (key === "ArrowDown") {
+        return Math.min(count - 1, current + 1);
+    }
+    return Math.max(0, current - 1);
 }
 
 /** What an agent's round mark shows: its initials and a hue of its own. */
@@ -178,6 +332,9 @@ function hostedRow(
     const cost = view.cost?.agents[name];
     const model = cost?.model ?? spec.model;
     const context = cost?.context ?? null;
+    const rosterRow = roster.find((row) => row.agent === name);
+    const activity = doingOf(state, transcripts[name], rosterRow);
+    const updated = rosterRow?.updated.trim() ?? "";
     const actions: RowAction[] = [];
     if (hosted && state === "working") {
         actions.push("interrupt");
@@ -199,7 +356,7 @@ function hostedRow(
         role,
         roleLabel: role,
         state,
-        ...doingOf(state, transcripts[name], roster.find((row) => row.agent === name)),
+        ...activity,
         model: shortModel(model),
         modelTitle: `${spec.harness} · ${model}`,
         context: context === null
@@ -211,6 +368,8 @@ function hostedRow(
               },
         usd: cost?.usd ?? null,
         actions,
+        said: latestSaid(transcripts[name]?.entries ?? [], activity.doing),
+        changed: updated === "" ? null : updated,
     };
 }
 
@@ -252,6 +411,8 @@ function fishRow(fish: GoldfishView): AgentRow {
         context: null,
         usd: fish.usd,
         actions: [],
+        said: null,
+        changed: fish.last_activity,
     };
 }
 
