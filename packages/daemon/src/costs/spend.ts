@@ -11,7 +11,7 @@ import type {
     SpendHeld,
     SpendPause,
 } from "@spinner/protocol";
-import { SPEND_HELD_MAX, SPEND_WARN_RATIO } from "@spinner/protocol";
+import { SPEND_HELD_MAX, SPEND_WARN_RATIO, SPINNER_TEXT_PREFIX } from "@spinner/protocol";
 import { request_subagent_stops, subagents_running } from "../agents/subagents.js";
 import type { AgentManager } from "../agents/manager.js";
 import type { SpinnerHome } from "../home.js";
@@ -27,8 +27,8 @@ const USD_MICRO = 1_000_000;
  * text, so it stays short.
  */
 export const SPEND_RESUME_NOTICE =
-    "The session was paused at its spending limit and has been resumed; " +
-    "continue where you stopped.";
+    `${SPINNER_TEXT_PREFIX}the session was paused at its spending limit and has been ` +
+    "resumed; continue where you stopped.";
 
 /** What an operator prompt gets while the session is paused. One sentence, and how to lift it. */
 export const SPEND_PAUSE_REFUSAL =

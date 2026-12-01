@@ -122,7 +122,7 @@ describe("wake", { timeout: 20_000 }, () => {
         })).status).toBe(200);
         writeFileSync(file, "done\n");
         await daemon.wakes.tick();
-        await until(() => echo("lead").includes("Wake w1: replay done. The file exists."));
+        await until(() => echo("lead").includes("Spinner: wake w1: replay done. The file exists."));
 
         expect((await wake(summary.dir, {
             command: "when", when: "command", run: "printf 'ok\\n'", note: "checks",

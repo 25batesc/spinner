@@ -395,6 +395,26 @@ it("tells Spinner's own messages to an agent from the operator's", () => {
     expect(isSpinnerNotice("fix the test")).toBe(false);
 });
 
+it("shows a wake, a restart, a resume and a notes change as Spinner's, old form and new", () => {
+    const wake = "Spinner: wake w1: Check the admin Tests re-run. The command exited 0.";
+    expect(noticeOf(wake)).toEqual({
+        from: "Spinner", line: "wake w1: Check the admin Tests re-run. The command exited 0.",
+    });
+    // What the daemon sent before 2026-12-01; the operator saw these as his own bubbles.
+    const old = [
+        "Wake w2: Read admin#1044 checks.. The command exited 0, last lines:\n",
+        "The model call stalled and was restarted; continue where you stopped.",
+        "The session was paused at its spending limit and has been resumed; continue where "
+            + "you stopped.",
+        "agents/bot/NOTES.md changed.",
+    ];
+    for (const text of old) {
+        expect(noticeOf(text)?.from, text).toBe("Spinner");
+    }
+    expect(isSpinnerNotice("Wake me at nine")).toBe(false);
+    expect(isSpinnerNotice("The model call is slow today")).toBe(false);
+});
+
 it("names who sent a message that is not the operator's, and its one line", () => {
     const report =
         "Message from bot (inbox/154824-bot-lead.md): #107 follow-up: staged\n\nStaged in d2.";

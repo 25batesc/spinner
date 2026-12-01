@@ -4,7 +4,7 @@
 // two hours. This watch is that second line. A running tool is not a hang.
 import assert from "node:assert/strict";
 import type { AgentActivity, PiEvent } from "@spinner/protocol";
-import { ACTIVITY_SUMMARY_MAX, redact } from "@spinner/protocol";
+import { ACTIVITY_SUMMARY_MAX, redact, SPINNER_TEXT_PREFIX } from "@spinner/protocol";
 
 /** No event from pi, and no tool running, for this long: the model call is hung. */
 export const MODEL_SILENCE_MS = 5 * 60_000;
@@ -20,7 +20,7 @@ export const WATCH_TICK_MS = 10_000;
 
 /** The prompt that continues the same turn after an abort. */
 export const RESTART_PROMPT =
-    "The model call stalled and was restarted; continue where you stopped.";
+    `${SPINNER_TEXT_PREFIX}the model call stalled and was restarted; continue where you stopped.`;
 
 /** One quiet line in the chat for a restart. */
 export function restart_line(silence_ms: number): string {

@@ -1274,6 +1274,20 @@ export interface AgentNotRunningResponse extends ErrorResponse {
  */
 export const PENDING_PROMPT_SEPARATOR = "\n\n---\n\n";
 
+/**
+ * How every message that Spinner itself writes to an agent starts. pi records such a
+ * message as the user's. The chat tells it from the operator's words by its start, and the
+ * agent's brief names the same starts. A new message of the daemon takes
+ * `SPINNER_TEXT_PREFIX`; a message with another start shows as the operator's (the wake
+ * messages did, 2026-12-01).
+ */
+export const SPINNER_TEXT_PREFIX = "Spinner: ";
+export const SPINNER_TEXT_STARTS: readonly string[] = [
+    "MISSION.md changed by",
+    "Spinner autopilot:",
+    "Spinner:",
+];
+
 /** Upper bound on the events the daemon holds of one agent's transcript. */
 export const TRANSCRIPT_EVENTS_MAX = 2000;
 /** Upper bound on the bytes of those events as JSON; the oldest go first. */

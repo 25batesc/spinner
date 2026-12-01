@@ -225,8 +225,8 @@ describe("setup beside the lead", { timeout: 45_000 }, () => {
             ["api", "done"],
         ]);
         expect(existsSync(join(failed.summary.path, "log", "setup.failed"))).toBe(true);
-        await until(() => echo_has("Setup failed") && echo_has("web"), "failure notice");
-        expect(echo_has("Setup failed")).toBe(true);
+        await until(() => echo_has("Spinner: setup failed") && echo_has("web"), "failure notice");
+        expect(echo_has("Spinner: setup failed")).toBe(true);
         rmSync(fail);
         rmSync(gate);
         const retry = await call("POST", `/sessions/${dir}/setup/retry`);

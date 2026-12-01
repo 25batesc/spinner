@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { SPINNER_TEXT_PREFIX } from "@spinner/protocol";
 import type { SessionSummary, WakeRequest } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { list_sessions, read_session } from "../store/session-store.js";
@@ -72,8 +73,10 @@ export interface WakeDeps {
     kill_ms?: number;
 }
 
+/** The message that starts the turn. It names Spinner, so the chat does not show it as his. */
 export function wake_prompt(id: string, note: string, what: string): string {
-    return `Wake ${id}: ${note}. ${what}`;
+    const said = note.trim().replace(/\.+$/u, "");
+    return `${SPINNER_TEXT_PREFIX}wake ${id}: ${said}. ${what}`;
 }
 
 export class WakeChecker {
@@ -263,7 +266,9 @@ export class WakeChecker {
             );
             this.children.delete(key);
             if (result.code === 0) {
-                return `The command exited 0, last lines:\n${result.output}`;
+                return result.output.trim() === ""
+                    ? "The command exited 0."
+                    : `The command exited 0, last lines:\n${result.output}`;
             }
             return null;
         } finally {

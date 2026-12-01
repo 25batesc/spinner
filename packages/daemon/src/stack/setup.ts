@@ -5,7 +5,9 @@ import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { LEAD_NAME, SETUP_INTERRUPTED, SETUP_STEPS_MAX } from "@spinner/protocol";
+import {
+    LEAD_NAME, SETUP_INTERRUPTED, SETUP_STEPS_MAX, SPINNER_TEXT_PREFIX,
+} from "@spinner/protocol";
 import type { Job, SessionSetup, SessionSummary, SetupStep } from "@spinner/protocol";
 import type { AgentManager } from "../agents/manager.js";
 import type { SpinnerHome } from "../home.js";
@@ -98,7 +100,7 @@ export class SetupHost {
     /** Tells an idle lead about setups a restart interrupted. A busy lead is not woken. */
     async note_interrupted(dirs: readonly string[]): Promise<void> {
         for (const dir of dirs) {
-            await this.tell(dir, `Setup failed: ${SETUP_INTERRUPTED}.`);
+            await this.tell(dir, `${SPINNER_TEXT_PREFIX}setup failed: ${SETUP_INTERRUPTED}.`);
         }
     }
 
@@ -309,7 +311,7 @@ function skip_rest(setup: SessionSetup, repo: string, from: number): SessionSetu
 
 function failure_notice(failures: readonly { repo: string; error: string }[]): string {
     const bits = failures.map((item) => `${item.repo}: ${item.error}`);
-    const text = `Setup failed: ${bits.join("; ")}.`;
+    const text = `${SPINNER_TEXT_PREFIX}setup failed: ${bits.join("; ")}.`;
     if (text.length <= SETUP_NOTICE_CHARS) {
         return text;
     }

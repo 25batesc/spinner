@@ -3,6 +3,7 @@
 // with its attached images. `AgentChat.tsx` draws them.
 import {
     PENDING_PROMPT_SEPARATOR,
+    SPINNER_TEXT_STARTS,
     type AgentActivity,
     type AgentEnded,
 } from "@spinner/protocol";
@@ -460,16 +461,14 @@ export function withDictation(text: string, spoken: string): string {
 }
 
 /**
- * The starts of the messages Spinner itself sends to an agent as a user message: a mission
- * change, the autopilot, a comment on a preview or a file. pi records them as the user's;
- * the chat shows them as Spinner's notes, not as the operator's words. The plan and design
- * notices are from before 2026-11-23: Spinner sends none now, and an older transcript still
- * holds them.
+ * The starts of the messages Spinner itself sends to an agent as a user message: the ones
+ * the daemon writes now (`SPINNER_TEXT_STARTS`), and a comment on a preview or a file. pi
+ * records them as the user's; the chat shows them as Spinner's notes, not as the operator's
+ * words. The plan and design notices are from before 2026-11-23: Spinner sends none now, and
+ * an older transcript still holds them.
  */
 const SPINNER_STARTS = [
-    "MISSION.md changed by",
-    "Spinner autopilot:",
-    "Spinner:",
+    ...SPINNER_TEXT_STARTS,
     "Note from Spinner",
     "Implement the plan \"",
     "The design is approved:",
@@ -477,6 +476,18 @@ const SPINNER_STARTS = [
     "A preview comment",
     "Preview comment",
     "Doc comment",
+];
+
+/**
+ * Messages of Spinner from before 2026-12-01 that did not name it: a wake, a restarted model
+ * call, a resumed spend pause, another agent's changed notes. The chat showed them as the
+ * operator's words. The daemon now starts each with `Spinner:`; older transcripts hold these.
+ */
+const SPINNER_OLD_FORMS = [
+    /^Wake w\d+: /u,
+    /^The model call stalled and was restarted;/u,
+    /^The session was paused at its spending limit and has been resumed;/u,
+    /^agents\/\S+\/NOTES\.md changed\./u,
 ];
 
 /**
@@ -522,7 +533,9 @@ function partNotice(text: string): { from: string; line: string } | null {
         const from = inbox[1] ?? "";
         return from === OPERATOR_SENDER ? null : { from, line: inbox[2] ?? "" };
     }
-    if (SPINNER_STARTS.some((prefix) => start.startsWith(prefix))) {
+    const spinners = SPINNER_STARTS.some((prefix) => start.startsWith(prefix))
+        || SPINNER_OLD_FORMS.some((form) => form.test(start));
+    if (spinners) {
         // The chat names the sender itself: `Spinner autopilot: …` reads `autopilot: …`.
         return { from: SPINNER_SENDER, line: first.replace(/^Spinner:?\s+/, "") };
     }

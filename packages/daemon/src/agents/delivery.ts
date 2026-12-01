@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { SPINNER_TEXT_PREFIX } from "@spinner/protocol";
 import type { DeliveryKind, MissionSection, SessionSummary } from "@spinner/protocol";
 import type { EventBus } from "../event-bus.js";
 import type { SpinnerHome } from "../home.js";
@@ -392,7 +393,7 @@ export class Deliverer {
         }
         for (const other of this.agent_names(summary)) {
             if (other !== agent) {
-                this.notice(dir, other, `agents/${agent}/NOTES.md changed.`, false);
+                this.notice(dir, other, notes_notice(agent), false);
             }
         }
     }
@@ -519,4 +520,9 @@ function rendered_inbox(message: {
         "",
         message.body,
     ].join("\n");
+}
+
+/** What the other agents are told when an agent's notes change. It names Spinner. */
+export function notes_notice(agent: string): string {
+    return `${SPINNER_TEXT_PREFIX}agents/${agent}/NOTES.md changed.`;
 }

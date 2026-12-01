@@ -176,7 +176,7 @@ function handle(command: Command): void {
             if (
                 command.message === "hold" ||
                 command.message === "hold-model" ||
-                command.message?.startsWith("The model call stalled") === true
+                command.message?.includes("the model call stalled") === true
             ) {
                 // Stays in a turn until abort, with no events, so a test can see a hung call.
                 running = true;
