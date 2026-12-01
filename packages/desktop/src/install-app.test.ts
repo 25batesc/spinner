@@ -6,6 +6,8 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    readlinkSync,
+    symlinkSync,
     utimesSync,
     writeFileSync,
 } from "node:fs";
@@ -58,6 +60,25 @@ describe("install_bundle", () => {
         expect(installed).toBe(join(dest, "Spinner.app"));
         expect(existsSync(join(dest, "Spinner.app.incoming"))).toBe(false);
         expect(readFileSync(join(installed, "Contents", "MacOS", "Spinner"), "utf8")).toBe("new");
+    });
+
+    it("keeps the bundle's relative symlinks relative, so the copy stands alone", () => {
+        const root = mkdtempSync(join(tmpdir(), "spinner-install-"));
+        const source = fake_app(join(root, "src"));
+        const framework = join(source, "Contents", "Frameworks", "E.framework");
+        mkdirSync(join(framework, "Versions", "A", "Resources"), { recursive: true });
+        writeFileSync(join(framework, "Versions", "A", "Resources", "icudtl.dat"), "icu");
+        symlinkSync("A", join(framework, "Versions", "Current"));
+        symlinkSync("Versions/Current/Resources", join(framework, "Resources"));
+        const installed = install_bundle({
+            source_app: source,
+            dest_dir: join(root, "Applications"),
+            running: () => false,
+        });
+        const copy = join(installed, "Contents", "Frameworks", "E.framework");
+        expect(readlinkSync(join(copy, "Resources"))).toBe("Versions/Current/Resources");
+        expect(readlinkSync(join(copy, "Versions", "Current"))).toBe("A");
+        expect(readFileSync(join(copy, "Resources", "icudtl.dat"), "utf8")).toBe("icu");
     });
 
     it("does not treat another checkout's Electron as the installed app", () => {

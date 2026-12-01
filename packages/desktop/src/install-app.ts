@@ -52,7 +52,10 @@ export function install_bundle(input: InstallInput): string {
     if (existsSync(incoming)) {
         renameSync(incoming, join(tmpdir(), `spinner-app-incoming-${Date.now()}`));
     }
-    cpSync(input.source_app, incoming, { recursive: true });
+    // The bundle's frameworks are relative symlinks (`Resources -> Versions/Current/Resources`).
+    // Node's default rewrites each to an absolute path into the source, and the installed app
+    // then crashed at launch with "icudtl.dat not found in bundle" (2026-12-01).
+    cpSync(input.source_app, incoming, { recursive: true, verbatimSymlinks: true });
     assert.ok(existsSync(join(incoming, "Contents", "MacOS", "Spinner")), "the copy has no binary");
     if (existsSync(final_app)) {
         // Move the old app aside. A rename is the replace; the old copy is not deleted here.
