@@ -7,7 +7,7 @@ export const VIEW_IDS = ["agents", "files", "services"] as const;
 export type ViewId = (typeof VIEW_IDS)[number];
 
 export const TAB_LABELS: Record<ViewId, string> = {
-    agents: "Agents", files: "Files", services: "Services",
+    agents: "Agents", files: "Library", services: "Services",
 };
 
 /** The view a session opens on when nobody picked one: Agents, where the chat is. */
