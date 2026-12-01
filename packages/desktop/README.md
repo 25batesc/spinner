@@ -26,8 +26,14 @@ pnpm --filter @spinner/desktop install-app
 ```
 
 `package` writes an unsigned `Spinner.app` under `dist-app/`, with the icon and this
-checkout's path baked in. Icon candidates are in `assets/candidates/`. Switch with
-`cp assets/candidates/icon-e.svg assets/icon.svg && pnpm --filter @spinner/desktop icon`.
+checkout's path baked in. The icon is two drawings. `assets/icon-large.svg` is the
+attack ring, and `assets/icon.svg` is that same drawing, which docs and other tools
+point at. `assets/icon-small.svg` is the five-hook form. 16, 32 and 64 px, including
+the @2x files at 32 and 64, come from the small drawing. 128, 256, 512 and 1024 come
+from the large one. Rebuild with `pnpm --filter @spinner/desktop icon`, which writes
+`assets/icon.icns` and `assets/icon.png` (512, from the large drawing). Candidates
+stay in `assets/candidates/`.
+
 `install-app` builds that bundle when it is missing or older than
 `dist`, then copies it to `~/Applications/Spinner.app` (no admin right). It refuses while
 that copy is running. Open it with `open -a Spinner`, from Spotlight, or from the Dock.
@@ -99,6 +105,7 @@ least 2 minutes.
 | `src/notifications.ts` | Pure poster: one Electron `Notification` per `notify` event; a click focuses the session. |
 | `src/preload.cts` | `contextBridge` for `window.spinnerDesktop`, typed in `@spinner/protocol`'s `desktop-bridge.ts`. |
 | `src/tray.ts`, `src/tray-icon.ts` | The tray item; the icon is drawn at runtime. |
+| `scripts/icon.ts` | Builds `icon.icns` from the small drawing at 16–64 px and the large drawing above that. |
 | `scripts/package.ts` | The unsigned `.app`. |
 | `e2e/cdp.ts` | The DevTools-protocol page the drivers share. |
 | `e2e/drive.ts` | Drives a running app over CDP through the sample-stack flow. |

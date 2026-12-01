@@ -1,18 +1,23 @@
-// Renders assets/icon.svg to an .iconset and assets/icon.icns. Electron captures the SVG
-// (transparent corners; Quick Look paints them white), then sips and the Mac's iconutil
-// make the iconset. No extra package. A packaged build uses the committed icns.
+// Renders the two icon drawings to an .iconset and assets/icon.icns. Electron captures
+// each SVG (transparent corners; Quick Look paints them white), then sips and the Mac's
+// iconutil make the iconset. No extra package. A packaged build uses the committed icns.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const package_root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const svg_path = join(package_root, "assets", "icon.svg");
+const svg_large = join(package_root, "assets", "icon-large.svg");
+const svg_small = join(package_root, "assets", "icon-small.svg");
+const svg_icon = join(package_root, "assets", "icon.svg");
 const icns = join(package_root, "assets", "icon.icns");
 const png_512 = join(package_root, "assets", "icon.png");
 const CAPTURE_PX = 1024;
+
+/** Pixel sizes drawn from icon-small.svg. Every other iconset size uses icon-large.svg. */
+const SMALL_ART_PX = [16, 32, 64];
 
 /** iconutil's names. The pixel size is the file's, including the @2x variants. */
 const ICONSET: { name: string; size: number }[] = [
@@ -54,27 +59,31 @@ app.whenReady().then(async () => {
 });
 `;
 
-if (!existsSync(svg_path)) {
-    throw new Error(`${svg_path} is missing`);
+if (!existsSync(svg_large) || !existsSync(svg_small)) {
+    throw new Error("icon-large.svg and icon-small.svg are required");
 }
 
 const work = mkdtempSync(join(tmpdir(), "spinner-icon-"));
 try {
-    const rendered = join(work, "icon-1024.png");
-    capture_svg(work, svg_path, rendered);
+    const rendered_large = join(work, "large-1024.png");
+    const rendered_small = join(work, "small-1024.png");
+    capture_svg(work, svg_large, rendered_large);
+    capture_svg(work, svg_small, rendered_small);
+    copyFileSync(svg_large, svg_icon);
     const iconset = join(work, "icon.iconset");
     mkdirSync(iconset);
     for (const entry of ICONSET) {
+        const source = SMALL_ART_PX.includes(entry.size) ? rendered_small : rendered_large;
         execFileSync("sips", [
             "-z",
             String(entry.size),
             String(entry.size),
-            rendered,
+            source,
             "--out",
             join(iconset, entry.name),
         ]);
     }
-    execFileSync("sips", ["-z", "512", "512", rendered, "--out", png_512]);
+    execFileSync("sips", ["-z", "512", "512", rendered_large, "--out", png_512]);
     execFileSync("iconutil", ["-c", "icns", iconset, "-o", icns]);
     console.log(`wrote ${icns} and ${png_512}`);
 } finally {

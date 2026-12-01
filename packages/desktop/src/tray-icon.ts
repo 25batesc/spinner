@@ -1,8 +1,8 @@
 // The tray icon, drawn at runtime so the package ships no binary asset: the app mark as a
-// silhouette in black with alpha, which macOS tints as a template image. A spiked disc with
-// a hub hole, six teeth like assets/icon.svg, simplified so 16 px still reads. The daemon
-// state is text next to it, set by `tray.ts`. The PNG encoder is the minimum: one IDAT with
-// zlib, filter 0.
+// silhouette in black with alpha, which macOS tints as a template image. Five clockwise
+// hooks on a ring, the small mark in assets/icon-small.svg, simplified so 16 px still
+// reads. The daemon state is text next to it, set by `tray.ts`. The PNG encoder is the
+// minimum: one IDAT with zlib, filter 0.
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 
@@ -11,8 +11,8 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const COLOUR_TYPE_RGBA = 6;
 const BIT_DEPTH = 8;
 
-/** Six teeth, matching the app icon, so the menu-bar mark is the same spinner. */
-const TRAY_TEETH = 6;
+/** Five hooks, matching assets/icon-small.svg. */
+const HOOKS = 5;
 
 /** An RGBA silhouette of `size` pixels on a side. `size` is 16 for 1x and 32 for 2x. */
 export function tray_icon_png(size: number): Buffer {
@@ -51,23 +51,32 @@ export function tray_icon_png(size: number): Buffer {
     return png;
 }
 
-/** Opaque on a spiked disc. The hub is a hole. A corner stays clear. */
+/** Opaque on the five-hook ring. The hub is a hole. A corner stays clear. */
 function blade_alpha(dx: number, dy: number, size: number): number {
     const radius = Math.hypot(dx, dy);
     const hub = size * 0.14;
-    if (radius <= hub) {
+    const ring = size * 0.3;
+    const tip = size * 0.47;
+    if (radius <= hub || radius > tip) {
         return 0;
+    }
+    if (radius <= ring) {
+        return 255;
     }
     let angle = Math.atan2(dx, -dy);
     if (angle < 0) {
         angle += Math.PI * 2;
     }
-    const sector = (Math.PI * 2) / TRAY_TEETH;
-    const local = (angle % sector) / sector;
-    const peak = 0.62;
-    const tooth = local < peak ? local / peak : (1 - local) / (1 - peak);
-    const edge = size * (0.28 + 0.18 * tooth * tooth);
-    return radius <= edge ? 255 : 0;
+    const sector = (Math.PI * 2) / HOOKS;
+    const t = (radius - ring) / (tip - ring);
+    const shift = t * sector * 0.42;
+    let local = angle - shift;
+    local = ((local % sector) + sector) % sector;
+    const along = local / sector;
+    const half = 0.2 - 0.05 * t;
+    const centre = 0.38;
+    const from_hook = Math.min(Math.abs(along - centre), 1 - Math.abs(along - centre));
+    return from_hook <= half ? 255 : 0;
 }
 
 function chunk(type: string, data: Buffer): Buffer {
