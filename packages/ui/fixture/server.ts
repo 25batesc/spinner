@@ -37,7 +37,7 @@ import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import {
-    FIXTURE_PORT, initialWorkSessions,
+    chromeSessions, FIXTURE_PORT, initialWorkSessions,
     initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
     fixtureProject, pr, session, stackView, view, withContext, type FixtureProject,
 } from "./data.ts";
@@ -157,10 +157,27 @@ class FixtureDaemon {
     port = FIXTURE_PORT;
 
     constructor() {
-        for (const item of [...initialSessions(), ...initialWorkSessions()]) {
+        for (const item of [
+            ...initialSessions(), ...initialWorkSessions(), ...chromeSessions(),
+        ]) {
             this.sessions.set(item.summary.dir, item);
         }
+        const old = session({
+            id: "s200", slug: "archived-deck", title: "Archived deck",
+            created: "2026-09-01T12:00:00Z", last_interaction: "2026-09-02T12:00:00Z",
+            branch: "feat/archived-deck", stage: "closed",
+        });
+        this.archived.set(
+            "s200-archived-deck",
+            view("s200-archived-deck", old, stackView("s200", "none"), [
+                pr(9, "web", { state: "merged", title: "Deck", url:
+                    "https://github.com/example/web/pull/9" }),
+            ]),
+        );
     }
+
+    /** Archived sessions the filter and the read-only page read. Close moves one here. */
+    archived = new Map<string, SessionView>();
 
     /**
      * `GET /usage` and the `usage` event: each up session's stack total and services, nudged
@@ -531,34 +548,35 @@ class FixtureDaemon {
     create(
         action: "new" | "adopt", title: string, urls: string[], project: unknown, text?: string,
     ): Job {
-        return this.start(action, null, async (log) => {
-            const id = `s${100 + this.counter}`;
-            const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-            const dir = `${id}-${slug}`;
+        const id = `s${100 + this.counter}`;
+        const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        const dir = `${id}-${slug || "session"}`;
+        const prs = urls.map((url, index) => {
+            const parts = /\/([^/]+)\/pull\/(\d+)/.exec(url);
+            return parts === null
+                ? pr(500 + index, "web")
+                : pr(Number(parts[2]), parts[1] ?? "web", { url });
+        });
+        const lead = text === undefined ? {} : {
+            lead: {
+                harness: "rpc" as const, model: "fixture/default", process: "running" as const,
+            },
+        };
+        const base = session({
+            id, slug: slug || "session", title, created: new Date().toISOString(),
+            stage: urls.length > 0 ? "peer-review" : "planned",
+            agents: lead,
+            ...(typeof project === "string" ? { project } : {}),
+        });
+        const stack = stackView(id, typeof project === "string" ? "down" : "none");
+        // The directory exists before the slow attach, as the daemon's `new_session` does.
+        this.update(view(dir, base, stack, prs, text === undefined ? [] : ["lead"]));
+        return this.start(action, dir, async (log) => {
             log(`creating ${dir}`);
             await sleep(STEP_DELAY_MS);
-            const prs = urls.map((url, index) => {
-                const parts = /\/([^/]+)\/pull\/(\d+)/.exec(url);
-                return parts === null
-                    ? pr(500 + index, "web")
-                    : pr(Number(parts[2]), parts[1] ?? "web", { url });
-            });
             for (const item of prs) {
                 log(`adopted ${item.repo}#${item.number}`);
             }
-            const lead = text === undefined ? {} : {
-                lead: {
-                    harness: "rpc" as const, model: "fixture/default", process: "running" as const,
-                },
-            };
-            const base = session({
-                id, slug, title, created: new Date().toISOString(),
-                stage: urls.length > 0 ? "peer-review" : "planned",
-                agents: lead,
-                ...(typeof project === "string" ? { project } : {}),
-            });
-            const stack = stackView(id, typeof project === "string" ? "down" : "none");
-            this.update(view(dir, base, stack, prs, text === undefined ? [] : ["lead"]));
             if (text !== undefined) {
                 log("started lead");
                 log("sent the first message to lead");
@@ -588,6 +606,7 @@ class FixtureDaemon {
                 put(base, "down");
             } else {
                 this.sessions.delete(dir);
+                this.archived.set(dir, current);
                 this.emit({ type: "session.closed", ts: new Date().toISOString(), session: dir });
                 log("session archived");
             }
@@ -626,7 +645,35 @@ class FixtureDaemon {
         }
         const dir = /^\/sessions\/([^/]+)$/.exec(path)?.[1];
         const jobId = /^\/jobs\/([^/]+)$/.exec(path)?.[1];
-        if (method === "GET" && path === "/sessions") {
+        if (method === "GET" && path === "/archive") {
+            sendJson(response, {
+                sessions: [...this.archived.values()].map((item) => ({
+                    view: item, bytes: 4096, files: 12,
+                })),
+            });
+        } else if (method === "POST" && path.startsWith("/archive/") && path.endsWith("/restore")) {
+            const name = path.split("/")[2] ?? "";
+            const found = this.archived.get(name);
+            if (found === undefined) {
+                sendJson(response, { error: `no archived session ${name}` }, 404);
+            } else if (this.sessions.has(name)) {
+                sendJson(response, { error: `a live session already uses ${name}` }, 409);
+            } else {
+                this.archived.delete(name);
+                this.update(found);
+                sendJson(response, { ok: true });
+            }
+        } else if (method === "POST" && path.startsWith("/archive/") && path.endsWith("/reveal")) {
+            sendJson(response, { ok: true });
+        } else if (method === "DELETE" && path.startsWith("/archive/")) {
+            const name = path.split("/")[2] ?? "";
+            if (!this.archived.has(name)) {
+                sendJson(response, { error: `no archived session ${name}` }, 404);
+            } else {
+                this.archived.delete(name);
+                sendJson(response, { ok: true });
+            }
+        } else if (method === "GET" && path === "/sessions") {
             sendJson(response, { sessions: [...this.sessions.values()] });
         } else if (method === "GET" && dir !== undefined && this.sessions.has(dir)) {
             sendJson(response, { session: this.sessions.get(dir) });

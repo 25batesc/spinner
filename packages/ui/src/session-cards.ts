@@ -1,0 +1,264 @@
+// What a session card says, and which cards the list shows. The PR words come from
+// `changeStatus`, the same function the PR view uses, counted per change. Pure, so the
+// pane only draws.
+import type { ChangeView, SessionView } from "@spinner/protocol";
+
+import { changeStatus } from "./changes.ts";
+import { formatUsd } from "./costs.ts";
+import type { SidebarStorage } from "./sidebar.ts";
+import { agentWorking, agoText, needsHuman } from "./state.ts";
+
+export type CardSort = "worked" | "name" | "cost" | "needs";
+export type CardFilter = "active" | "up" | "needs" | "archived";
+
+export const CARD_SORTS: readonly CardSort[] = ["worked", "name", "cost", "needs"];
+export const CARD_FILTERS: readonly CardFilter[] = ["active", "up", "needs", "archived"];
+
+export const CARDS_KEY = "spinner.cards.v1";
+
+export interface CardsChoice {
+    filter: CardFilter;
+    sort: CardSort;
+}
+
+export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "worked" };
+
+/** A counted status on line 2. Only `needs you` and `CI failing` keep a tone. */
+export interface CardPrBit {
+    text: string;
+    count: number;
+    tone: "plain" | "warn" | "fail";
+}
+
+export interface CardFace {
+    title: string;
+    working: boolean;
+    /** Set only for a stack that is up or failed. Down and none say nothing. */
+    stack: "up" | "failed" | null;
+    prs: CardPrBit[];
+    /** The checked-out branch, or null when the session has none. */
+    branch: string | null;
+    cost: string | null;
+    ago: string | null;
+    /** The needs-you sentence, for the card's tooltip. Empty when there is none. */
+    tooltip: string;
+}
+
+export interface ListedSession {
+    dir: string;
+    view: SessionView;
+    archived: boolean;
+}
+
+const OPEN_TEXT = "PR open";
+
+/** `PR open` reads as `open` on a card; every other status keeps its words. */
+function bitText(text: string): string {
+    return text === OPEN_TEXT ? "open" : text;
+}
+
+function bitTone(text: string, tone: string): CardPrBit["tone"] {
+    if (text === "needs you" && tone === "warn") {
+        return "warn";
+    }
+    if (text === "CI failing" && tone === "fail") {
+        return "fail";
+    }
+    return "plain";
+}
+
+/** Pull-request counts for the card, rank order, zeroes left out. */
+export function cardPrBits(changes: readonly ChangeView[]): CardPrBit[] {
+    const seen = new Map<string, CardPrBit & { rank: number }>();
+    for (const change of changes) {
+        if (change.prs.length === 0) {
+            continue;
+        }
+        const status = changeStatus(change);
+        const text = bitText(status.text);
+        const found = seen.get(text);
+        if (found === undefined) {
+            seen.set(text, {
+                text, count: 1, tone: bitTone(status.text, status.tone), rank: status.rank,
+            });
+        } else {
+            found.count += 1;
+        }
+    }
+    return [...seen.values()]
+        .sort((a, b) => a.rank - b.rank)
+        .map(({ text, count, tone }) => ({ text, count, tone }));
+}
+
+function branchOf(view: SessionView): string | null {
+    const current = (view.changes ?? []).find((change) => change.current);
+    const branch = current?.branch ?? view.summary.session.branch;
+    return branch.length > 0 ? branch : null;
+}
+
+/** The needs-you sentence: the board's line, else a change's own line. */
+function tooltipOf(view: SessionView): string {
+    const own = needsHuman(view);
+    if (own !== null) {
+        return own;
+    }
+    for (const change of view.changes ?? []) {
+        if (change.needs_human !== null && change.needs_human.length > 0) {
+            return change.needs_human;
+        }
+    }
+    return "";
+}
+
+/** The three lines of one card, and nothing the list used to shout. */
+export function cardFace(view: SessionView, now: Date): CardFace {
+    const stack = view.stack.state;
+    const cost = view.cost;
+    return {
+        title: view.summary.session.title,
+        working: agentWorking(view),
+        stack: stack === "up" || stack === "failed" ? stack : null,
+        prs: cardPrBits(view.changes ?? []),
+        branch: branchOf(view),
+        cost: cost === undefined ? null : formatUsd(cost.usd),
+        ago: agoText(view.summary.session.last_interaction, now),
+        tooltip: tooltipOf(view),
+    };
+}
+
+function haystack(item: ListedSession): string {
+    const { view } = item;
+    const session = view.summary.session;
+    const parts = [item.dir, session.title, session.branch];
+    for (const key of Object.keys(session.repos ?? {})) {
+        parts.push(key);
+    }
+    for (const change of view.changes ?? []) {
+        parts.push(change.branch);
+        for (const pr of change.prs) {
+            parts.push(pr.repo, String(pr.number), `${pr.repo}#${pr.number}`);
+        }
+    }
+    return parts.join("\n").toLowerCase();
+}
+
+/** True when `query` is empty or hits the title, a branch, a repo name or a PR number. */
+export function matchesQuery(item: ListedSession, query: string): boolean {
+    const needle = query.trim().toLowerCase();
+    return needle.length === 0 || haystack(item).includes(needle);
+}
+
+function passesFilter(item: ListedSession, filter: CardFilter): boolean {
+    if (filter === "archived") {
+        return item.archived;
+    }
+    if (item.archived) {
+        return false;
+    }
+    if (filter === "up") {
+        return item.view.stack.state === "up";
+    }
+    if (filter === "needs") {
+        return needsHuman(item.view) !== null;
+    }
+    return true;
+}
+
+function workedAt(view: SessionView): string {
+    return view.summary.session.last_interaction ?? view.summary.session.created;
+}
+
+function compareWorked(a: ListedSession, b: ListedSession): number {
+    return workedAt(b.view).localeCompare(workedAt(a.view));
+}
+
+/** The list after the filter, the query and the sort. Archived rows stay out of Active. */
+export function visibleSessions(
+    items: readonly ListedSession[],
+    filter: CardFilter,
+    query: string,
+    sort: CardSort,
+): ListedSession[] {
+    const shown = items.filter((item) => passesFilter(item, filter) && matchesQuery(item, query));
+    const copy = [...shown];
+    if (sort === "name") {
+        copy.sort((a, b) => a.view.summary.session.title.localeCompare(
+            b.view.summary.session.title,
+        ));
+        return copy;
+    }
+    if (sort === "cost") {
+        copy.sort((a, b) => (b.view.cost?.usd ?? 0) - (a.view.cost?.usd ?? 0));
+        return copy;
+    }
+    if (sort === "needs") {
+        copy.sort((a, b) => {
+            const aNeeds = needsHuman(a.view) !== null ? 0 : 1;
+            const bNeeds = needsHuman(b.view) !== null ? 0 : 1;
+            return aNeeds - bNeeds || compareWorked(a, b);
+        });
+        return copy;
+    }
+    copy.sort(compareWorked);
+    return copy;
+}
+
+function known<T extends string>(value: unknown, names: readonly T[]): T | null {
+    return names.find((name) => name === value) ?? null;
+}
+
+/** A missing or broken record is the default: Active, last worked. */
+export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
+    let parsed: unknown;
+    try {
+        const raw = storage?.getItem(CARDS_KEY);
+        parsed = raw === null || raw === undefined ? undefined : JSON.parse(raw);
+    } catch {
+        parsed = undefined;
+    }
+    if (typeof parsed !== "object" || parsed === null) {
+        return DEFAULT_CARDS;
+    }
+    const record = parsed as { filter?: unknown; sort?: unknown };
+    return {
+        filter: known(record.filter, CARD_FILTERS) ?? DEFAULT_CARDS.filter,
+        sort: known(record.sort, CARD_SORTS) ?? DEFAULT_CARDS.sort,
+    };
+}
+
+export function saveCards(storage: SidebarStorage | undefined, choice: CardsChoice): void {
+    try {
+        storage?.setItem(CARDS_KEY, JSON.stringify(choice));
+    } catch {
+        // A full quota keeps the choice for this page only.
+    }
+}
+
+/** Past 85 % of memory used, the machine line takes the warn tone. */
+export function memoryPastWarn(used: number, total: number): boolean {
+    return total > 0 && used / total > 0.85;
+}
+
+/** The first line of a paste, for the optimistic card. The daemon sets the real title. */
+export function pendingTitle(text: string): string {
+    const line = text.split("\n").find((entry) => entry.trim().length > 0)?.trim() ?? "";
+    return line.length > 0 ? line.slice(0, 80) : "New session";
+}
+
+/** The daemon's sentence out of a failed POST, else the thrown text. */
+export function daemonSentence(failure: unknown): string {
+    const text = failure instanceof Error ? failure.message : String(failure);
+    const start = text.indexOf("{");
+    if (start < 0) {
+        return text;
+    }
+    try {
+        const body = JSON.parse(text.slice(start)) as { error?: unknown };
+        if (typeof body.error === "string" && body.error.length > 0) {
+            return body.error;
+        }
+    } catch {
+        return text;
+    }
+    return text;
+}

@@ -3,7 +3,8 @@
 // confirm runs the existing `close` job through the caller. The context bar's `⋯` menu asks
 // the same question (`SessionToolbar.tsx`).
 export const ARCHIVE_QUESTION =
-    "Archive this session? It moves to the archive and its agents stop.";
+    "Archive this session: the local stack and worktrees are removed, " +
+    "the directory moves to the archive, and pull requests on GitHub stay.";
 
 export function ArchiveButton({ onClick }: { onClick: () => void }) {
     return (

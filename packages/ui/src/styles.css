@@ -222,11 +222,7 @@ html, body, #root { height: 100%; margin: 0; }
 .context-bar .usage-line, .context-bar .machine-line {
     font-size: var(--text-meta); font-variant-numeric: tabular-nums;
 }
-.context-bar .context-needs {
-    margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; display: block;
-    line-height: 18px;
-}
-.context-stack { color: var(--text); }
+
 .menu button:disabled { opacity: 0.4; cursor: default; }
 .menu button:disabled:hover { background: transparent; }
 /* The round badge from round 2 on: accent, so a long-lived session stands out. */
@@ -264,9 +260,7 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .side-compose { flex: none; padding: 0 var(--space-3) var(--space-2); }
 .side-add { width: 100%; justify-content: flex-start; }
-.sidebar .session-list {
-    flex: 1; min-height: 0; overflow-y: auto; padding: 0 var(--space-3) var(--space-1);
-}
+
 /* The settings view: the title row names it, so its own pane head hides; it scrolls whole. */
 .sidebar[data-view="settings"] .side-body > .pane {
     padding: 0 var(--space-3) var(--space-2); overflow: auto;
@@ -277,15 +271,7 @@ html, body, #root { height: 100%; margin: 0; }
     background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 50%, transparent);
     color: var(--accent);
 }
-/* The three detail levels follow the column's width (`widthLevel` sets `data-level`): `full`
-   is the whole card; `pills` keeps the title and the pills and drops the meta and the
-   needs-you line; `title` keeps the title alone. The title row keeps the count. */
-.sidebar[data-level="pills"] .session { height: 72px; }
-.sidebar[data-level="pills"] .session-needs,
-.sidebar[data-level="pills"] .session .badges > .muted { display: none; }
-.sidebar[data-level="title"] .session { height: 52px; }
-.sidebar[data-level="title"] .session-needs,
-.sidebar[data-level="title"] .session .badges { display: none; }
+/* A narrow column drops the card's quieter lines (`widthLevel` sets `data-level`). */
 .sidebar[data-level="title"] .side-title-count { display: none; }
 /* The rail's needs-you count, always shown: a warn pill on the corner of the sessions icon. */
 .bar-item { position: relative; display: flex; }
@@ -319,37 +305,7 @@ html, body, #root { height: 100%; margin: 0; }
 .status[data-connection="open"]::before { background: var(--ok); }
 .status[data-connection="closed"]::before { background: var(--fail); }
 .muted { color: var(--muted); }
-.session-list { list-style: none; margin: 0; padding: 0; }
-/* Every card is the same height: up to two title lines at the top, then
-   the badge line and the needs-you line at the bottom. The selected card takes the accent
-   tint and a bar on its left edge, as the active row of a PR list does. */
-.session {
-    display: flex; flex-direction: column; gap: var(--space-1); width: 100%; text-align: left;
-    height: 92px; box-sizing: border-box; margin-bottom: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
-    background: var(--surface); color: inherit; font: inherit; cursor: pointer; overflow: hidden;
-    transition: background-color 0.1s, border-color 0.1s;
-}
-.session:hover { background: color-mix(in srgb, var(--surface) 100%, var(--text) 5%); }
-.session-title {
-    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
-    flex: none; overflow: hidden; line-height: 16px; max-height: 32px;
-    font-size: var(--text-body); font-weight: 600;
-}
-/* One 18 px line that wraps into its hidden overflow: a fact that does not fit whole drops
-   out instead of showing a cut number. The usage goes last, so it gives way first. */
-.session .badges {
-    flex: none; margin-top: auto; min-width: 0; height: 18px; overflow: hidden;
-    flex-wrap: wrap; row-gap: 20px;
-}
-.session .badges .usage-line { order: 2; font-variant-numeric: tabular-nums; }
-.session .badges .pr-badge { order: 1; }
-.session .badges .sync-badge { order: 1; }
-.session-needs {
-    flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 16px;
-    line-height: 16px;
-}
+
 /* The daemon reads a home that is not ~/.spinner: said above the list, wrapped. */
 .home-note { margin: 0 0 var(--space-2); white-space: normal; overflow-wrap: anywhere; }
 /* An agent of the session runs a turn: a green dot before the title that breathes. */
@@ -362,14 +318,7 @@ html, body, #root { height: 100%; margin: 0; }
     0%, 100% { opacity: 1; }
     50% { opacity: 0.35; }
 }
-/* The last line of a card: the needs-you text at the left, "n min ago" at the right; the
-   ago text never drops out, unlike a badge past the row's width. */
-.session-foot {
-    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
-    flex: none; min-width: 0; height: 16px; line-height: 16px;
-}
-.session-foot .session-needs { flex: 1 1 auto; min-width: 0; }
-.session-ago { flex: none; font-size: var(--text-meta); white-space: nowrap; }
+
 /* The composer (s038): the middle pane holds one large box in its centre and nothing else, as
    in Devin. Under the box: the PRs found, then the project at the left and the one primary
    button at the right. The drawer keeps its place at the bottom of the pane. */
@@ -423,35 +372,8 @@ html, body, #root { height: 100%; margin: 0; }
 .compose-project { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 
 .compose-actions button { height: var(--control-form); padding: 0 14px; }
-/* The card's `archive` (s038): a small pill at the top right that shows on hover and on
-   keyboard focus; its confirm takes the card's place with a red hairline. */
-.session-item { position: relative; }
-.card-archive {
-    position: absolute; top: var(--space-1); right: var(--space-1); display: inline-flex;
-    align-items: center; height: 20px; padding: 0 var(--space-2); opacity: 0;
-    font: inherit; font-size: var(--text-meta); font-weight: 500; color: var(--muted);
-    background: var(--surface); border: 1px solid var(--line-soft); border-radius: 999px;
-    cursor: pointer; transition: opacity 0.1s;
-}
-.session-item:hover .card-archive, .card-archive:focus-visible { opacity: 1; }
-.card-archive:hover {
-    color: var(--fail); border-color: color-mix(in srgb, var(--fail) 50%, transparent);
-}
-.card-confirm {
-    display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-2);
-    box-sizing: border-box; min-height: 92px; margin-bottom: var(--space-2);
-    padding: var(--space-2) var(--space-3); font-size: var(--text-dense);
-    border: 1px solid color-mix(in srgb, var(--fail) 50%, transparent);
-    border-radius: var(--radius-box); background: var(--surface);
-}
 .card-confirm-actions { display: flex; gap: var(--space-2); }
-.session.session-selected {
-    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-    background: var(--accent-tint); box-shadow: inset 3px 0 0 var(--accent);
-}
 .badges { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
-/* The usage line beside the stack state, on the cards and the context bar: `1.2 GB · 14 %`. */
-.session .badges { font-size: var(--text-dense); }
 .badges .dot { flex: none; }
 .usage-line { font-size: 11px; }
 .machine-line { font-size: 11px; white-space: nowrap; }
@@ -500,9 +422,7 @@ html, body, #root { height: 100%; margin: 0; }
     display: flex; flex-direction: row; align-items: center; flex-wrap: nowrap; flex: none;
     gap: var(--space-2); margin-left: auto;
 }
-.context-bar .context-needs ~ .toolbar {
-    margin-left: var(--space-2);
-}
+
 .toolbar-group { display: flex; flex-wrap: nowrap; }
 .toolbar-menu { position: relative; display: flex; }
 .toolbar-menu .menu { top: 28px; min-width: 140px; gap: 2px; }

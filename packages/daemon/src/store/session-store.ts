@@ -72,7 +72,11 @@ export type ReadResult =
 export function read_session(home: SpinnerHome, dir: string): ReadResult {
     assert.ok(dir.length > 0, "session dir name must not be empty");
     assert.ok(!dir.includes("/"), "session dir name must not contain a slash");
-    const path = join(home.sessions, dir);
+    return read_session_at(dir, join(home.sessions, dir));
+}
+
+/** Reads `session.yaml` at `path`, live or archived. Never throws. */
+export function read_session_at(dir: string, path: string): ReadResult {
     const file = join(path, "session.yaml");
     if (!existsSync(file)) {
         return { ok: false, error: `${file} does not exist` };

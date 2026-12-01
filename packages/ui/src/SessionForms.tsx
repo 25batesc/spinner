@@ -3,7 +3,7 @@
 // the composer: `+ New session` opens it, and the middle pane shows it while no session is
 // selected. The App clears the draft once the job that creates the session finishes and
 // selects the session.
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import type { ProjectView } from "@spinner/protocol";
 
@@ -11,7 +11,11 @@ import {
     EXTRACT_PAUSE_MS, nextTicks, prKey, startBody, toggleTick, type ExtractedPr,
 } from "./compose.ts";
 import { fetchProjects } from "./events-client.ts";
+import { ASSISTANT_NAME } from "@spinner/protocol";
+
+import { pendingTitle } from "./session-cards.ts";
 import { extractPrs } from "./remote.ts";
+import type { SidebarStorage } from "./sidebar.ts";
 
 export type RunAction = (path: string, body?: unknown) => Promise<void>;
 
@@ -25,24 +29,51 @@ function useProjects(): ProjectView[] {
     return projects;
 }
 
-function ProjectSelect(props: {
+const LAST_PROJECT_KEY = "spinner.last-project.v1";
+
+/** The project the operator started last, or "" for no project. */
+export function loadLastProject(storage: SidebarStorage | undefined): string {
+    return storage?.getItem(LAST_PROJECT_KEY) ?? "";
+}
+
+export function saveLastProject(storage: SidebarStorage | undefined, project: string): void {
+    try {
+        storage?.setItem(LAST_PROJECT_KEY, project);
+    } catch {
+        // A full quota keeps the choice for this page only.
+    }
+}
+
+function ProjectRow(props: {
     projects: ProjectView[];
     value: string;
     onChange: (value: string) => void;
 }) {
+    const options = [
+        { path: "", name: "no project", repos: 0 },
+        ...props.projects.map((project) => ({
+            path: project.path, name: project.name, repos: project.repos.length,
+        })),
+    ];
     return (
-        <select
-            value={props.value}
-            onChange={(event) => props.onChange(event.target.value)}
-            aria-label="Project"
-        >
-            <option value="">no stack</option>
-            {props.projects.map((project) => (
-                <option key={project.path} value={project.path}>
-                    {project.name}
-                </option>
+        <div className="sc-projects" role="radiogroup" aria-label="Project">
+            {options.map((option) => (
+                <button
+                    key={option.path === "" ? "none" : option.path}
+                    type="button"
+                    className="sc-project"
+                    role="radio"
+                    aria-checked={props.value === option.path}
+                    aria-pressed={props.value === option.path}
+                    onClick={() => props.onChange(option.path)}
+                >
+                    {option.name}
+                    {option.path !== "" && (
+                        <span className="muted"> {option.repos}</span>
+                    )}
+                </button>
             ))}
-        </select>
+        </div>
     );
 }
 
@@ -149,12 +180,13 @@ function PrChecklist(props: { extraction: Extraction; onToggle: (url: string) =>
 }
 
 export interface ComposeFormProps {
-    run: RunAction;
     /** The draft lives with the caller, so a switch to a session and back keeps the text. */
     draft: ComposeDraft;
     onDraft: (draft: ComposeDraft) => void;
-    /** True while the job that `Start` posted runs; the button waits for the session. */
-    starting: boolean;
+    /** Posts the create. The caller shows the session at once. */
+    onStart: (body: unknown, title: string) => void;
+    /** The daemon's sentence when the last start failed. */
+    error: string | null;
 }
 
 export interface ComposeDraft {
@@ -164,52 +196,78 @@ export interface ComposeDraft {
 
 export const EMPTY_DRAFT: ComposeDraft = { text: "", project: "" };
 
-/** The compose box. `Start` posts the job; the drawer below shows it run. */
-export function ComposeForm({ run, draft, onDraft, starting }: ComposeFormProps) {
+function grow(area: HTMLTextAreaElement): void {
+    area.style.height = "auto";
+    area.style.height = `${Math.min(area.scrollHeight, 280)}px`;
+}
+
+/** The new-session box: a heading, the paste, the project, and Start. */
+export function ComposeForm({ draft, onDraft, onStart, error }: ComposeFormProps) {
     const projects = useProjects();
     const { text, project } = draft;
     const setText = (next: string) => onDraft({ ...draft, text: next });
     const setProject = (next: string) => onDraft({ ...draft, project: next });
     const [extraction, toggle] = useExtraction(text, project);
+    const area = useRef<HTMLTextAreaElement>(null);
 
-    const submit = (event: FormEvent) => {
-        event.preventDefault();
-        if (text.trim() === "" || starting) {
+    const submit = () => {
+        if (text.trim() === "") {
             return;
         }
-        void run("/sessions", startBody(text, project, extraction.ticked, extraction.prs));
+        onStart(startBody(text, project, extraction.ticked, extraction.prs), pendingTitle(text));
+    };
+    const onSubmit = (event: FormEvent) => {
+        event.preventDefault();
+        submit();
+    };
+    const onKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            submit();
+        }
     };
 
     return (
-        <form className="compose-form" onSubmit={submit} aria-label="New session">
-            <h3>New session</h3>
+        <form className="sc-start" onSubmit={onSubmit} aria-label="New session">
+            <h2>What should Spinner build?</h2>
             <textarea
+                ref={area}
+                className="sc-compose"
                 value={text}
-                onChange={(event) => setText(event.target.value)}
-                placeholder={SESSION_PLACEHOLDER}
+                onChange={(event) => {
+                    setText(event.target.value);
+                    grow(event.target);
+                }}
+                onKeyDown={onKey}
                 aria-label="What this is about"
-                rows={8}
+                rows={5}
                 autoFocus
             />
+            <ProjectRow projects={projects} value={project} onChange={setProject} />
             <PrChecklist extraction={extraction} onToggle={toggle} />
-            {extraction.pending && <p className="muted compose-extracting">Looking for PRs…</p>}
-            {extraction.error !== null && <p className="needs-human">{extraction.error}</p>}
-            <div className="compose-actions">
-                <label className="compose-project">
-                    <span className="field-label">Project</span>
-                    <ProjectSelect projects={projects} value={project} onChange={setProject} />
-                </label>
-                <button
-                    type="submit"
-                    className="primary"
-                    disabled={text.trim() === "" || starting}
-                >
-                    {starting ? "Starting…" : "Start"}
-                </button>
-            </div>
+            {extraction.pending && <p className="muted sc-hint">Looking for PRs…</p>}
+            {extraction.error !== null && <p className="sc-start-error">{extraction.error}</p>}
+            {error !== null && <p className="sc-start-error">{error}</p>}
+            <button type="submit" className="primary" disabled={text.trim() === ""}>
+                Start
+            </button>
+            <p className="muted sc-hint">
+                Paste a ticket, a PR link, or a sentence. Cmd+Enter starts.
+            </p>
         </form>
     );
 }
 
-const SESSION_PLACEHOLDER =
-    "Tell Spinner what you need. Paste a ticket, a PR link, or a sentence.";
+/** Shown the moment Start is clicked, until the daemon's session replaces it. */
+export function SessionStarting(props: { title: string; text: string }) {
+    return (
+        <section className="sc-pending" aria-label="Starting session">
+            <div className="sc-pending-agent">
+                <span className="dot session-working" title="Starting" />
+                {ASSISTANT_NAME} is starting
+            </div>
+            <h2>{props.title}</h2>
+            <div className="sc-pending-text">{props.text}</div>
+        </section>
+    );
+}

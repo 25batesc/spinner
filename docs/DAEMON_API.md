@@ -17,7 +17,11 @@ WebSockets below.
 |---|---|---|---|
 | `GET /health` | | `HealthResponse` | The home, the start time, the build and `ui_commit`, the UI snapshot served. |
 | `GET /projects` | | `ProjectsResponse` | Every `spinner.yaml` the daemon can find. |
-| `GET /sessions` | | `SessionsResponse` | Every session as the daemon sees it. |
+| `GET /sessions` | | `SessionsResponse` | Every live session as the daemon sees it. |
+| `GET /archive` | | `ArchiveListResponse` | Archived sessions from `session.yaml` and the cost ledger. Nothing is started. Each entry has `bytes` and `files`. |
+| `POST /archive/:dir/restore` | | `OkResponse` | Moves the directory back to `sessions`. 409 when that name is live. Agents are not started. |
+| `POST /archive/:dir/reveal` | | `OkResponse` | Shows the archived directory in the file manager. |
+| `DELETE /archive/:dir` | | `OkResponse` | Deletes one archived session. The name must match `s<digits>-<slug>`, the path must stay under `archive`, and a symlink is refused. Registered worktrees are removed first. There is no delete route for a live session. |
 | `GET /sessions/:dir` | | `SessionResponse` | 404 without the session. |
 | `GET /sessions/:dir/mission` | | `text/markdown` | The raw `MISSION.md`. |
 | `POST /sessions` | `NewSessionRequest` | `JobResponse` | With `title`: the job attaches the project. With `text` (chat first, below): the job attaches, adopts, starts the lead and sends it the text. `track: design` asks for the EGM design track; absent means `direct`, the fast path. `design` falls back to `direct` when EGM is not ready or a pull request is adopted. |
@@ -29,7 +33,7 @@ WebSockets below.
 | `POST /sessions/:dir/attach` | `AttachRequest` | `JobResponse` | Worktrees on the PR branches. |
 | `POST /sessions/:dir/up` | `UpRequest`, optional | `JobResponse` | `build: true` rebuilds the dev images. |
 | `POST /sessions/:dir/down` | | `JobResponse` | Volumes and the database stay. |
-| `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. |
+| `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. It does not refuse on a running agent, an open pull request, or uncommitted work. |
 | `POST /sessions/:dir/pr` | `PrRequest` | `JobResponse` | One PR per changed repo, as the operator. |
 | `GET /sessions/:dir/threads` | | `ThreadsResponse` | From the last render. |
 | `POST /sessions/:dir/threads/refresh` | | `ThreadsResponse` | Re-renders from GitHub now. |

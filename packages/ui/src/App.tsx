@@ -2,6 +2,9 @@ import { Fragment, useEffect, useRef, useState } from "react";
 
 import { AgentsPane } from "./AgentsPane.tsx";
 import { fetchProjects, fetchThemes, postAction, putSettings } from "./events-client.ts";
+import {
+    deleteArchive, fetchArchive, restoreArchive, revealArchive,
+} from "./remote.ts";
 import { failureAppeared, type JobWatch } from "./JobNotice.tsx";
 import { ComposerPane } from "./Composer.tsx";
 import { isOpen, isStrip, PANES, type PaneName } from "./layout.ts";
@@ -28,9 +31,13 @@ import { ProjectPage } from "./ProjectPage.tsx";
 import { NEW_PROJECT, projectRows, stackRows } from "./projects.ts";
 import { ProjectsPane } from "./ProjectsPane.tsx";
 import { TicketsPane } from "./TicketsPane.tsx";
+import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
+import { daemonSentence, memoryPastWarn, type ListedSession } from "./session-cards.ts";
+import { machineLine } from "./usage.ts";
 import {
-    ComposeForm, EMPTY_DRAFT, type ComposeDraft,
+    ComposeForm, EMPTY_DRAFT, loadLastProject, saveLastProject, SessionStarting,
+    type ComposeDraft,
 } from "./SessionForms.tsx";
 import { SessionToolbar } from "./SessionToolbar.tsx";
 import { DEFAULT_VIEW } from "./session-views.ts";
@@ -45,6 +52,7 @@ import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import {
     needsHuman, revisionsOf, runningJob, sortedSessions, type UiState,
 } from "./state.ts";
+import type { ArchiveEntry } from "@spinner/protocol";
 import type { ChatState } from "./transcript-sync.ts";
 import { useLayout } from "./useResizable.ts";
 import { useSpinner } from "./useSpinner.ts";
@@ -90,7 +98,7 @@ function windowStorage(): Storage | undefined {
  * What the middle pane shows: the selected session, the composer that `+ New session` opens
  * (s038), or a project's page.
  */
-type Middle = "agents" | "new-session" | "project";
+type Middle = "agents" | "new-session" | "project" | "archive" | "starting";
 
 function isComposer(middle: Middle): boolean {
     return middle === "new-session";
@@ -113,8 +121,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     }, [focus, inRoute]);
     const [middle, setMiddle] = useState<Middle>("agents");
     // A pick in a list and a rail switch leave the composer; the draft stays for the way back.
-    const leaveComposer = () =>
-        setMiddle((old) => (isComposer(old) || old === "project" ? "agents" : old));
+    const leaveComposer = () => setMiddle("agents");
     // The agents pane's view and picked agent live here, so a created session can open on
     // its lead: the `agents` view with `lead` picked. The view is held per session: a
     // session nobody picked a view for opens on the default view.
@@ -135,12 +142,20 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     const [actionError, setActionError] = useState<string | null>(null);
     // The composer's text: it lives here, so a look at a session and back keeps it; the
     // created session clears it.
-    const [draft, setDraft] = useState<ComposeDraft>(EMPTY_DRAFT);
+    const [draft, setDraft] = useState<ComposeDraft>(() => ({
+        ...EMPTY_DRAFT,
+        project: inRoute ? "" : loadLastProject(windowStorage()),
+    }));
+    const [pending, setPending] = useState<{
+        title: string; text: string; dir: string | null;
+    } | null>(null);
+    const [startError, setStartError] = useState<string | null>(null);
 
     const sessions = sortedSessions(state);
     // The composer stands in for a selection: the context bar, the cards and the previews
     // show none while it is open.
-    const selected = isComposer(middle) ? undefined : focusedDir(focus, sessions);
+    const browsing = isComposer(middle) || middle === "archive" || middle === "starting";
+    const selected = browsing ? undefined : focusedDir(focus, sessions);
     const view = selected === undefined ? undefined : state.sessions[selected];
     // The selected session's needs-you line counts as seen while the operator looks at it.
     useEffect(() => {
@@ -151,22 +166,59 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     const busy = selected !== undefined && runningJob(state, selected) !== undefined;
     const job = watched === undefined ? undefined : state.jobs[watched];
 
-    // True while the composer's `Start` job runs: its button waits.
-    const creates = job?.action === "new" || job?.action === "adopt";
-    const starting = creates && job.state === "running";
-    // A finished `new` or `adopt` names its session; show it. A session opens on its lead,
-    // the agent in charge. The composer's draft clears.
+    // The session directory appears before the lead's job finishes. Focus it then. The
+    // starting view stays until the job is ok, so his message does not vanish while the
+    // lead is still being prompted. A failed create with no session returns to the form.
     useEffect(() => {
-        const dir = job?.session ?? null;
-        if (!creates || job?.state !== "ok" || dir === null) {
+        const dir = pending?.dir;
+        if (dir === null || dir === undefined || state.sessions[dir] === undefined) {
             return;
         }
         setFocus({ session: dir });
+        if (job?.state !== "ok" || job.session !== dir) {
+            return;
+        }
         setMiddle("agents");
-        setDraft(EMPTY_DRAFT);
+        setDraft((old) => ({ ...EMPTY_DRAFT, project: old.project }));
+        setPending(null);
         setViewPicks((old) => ({ ...old, [dir]: "agents" }));
         setAgentPicked("lead");
-    }, [job?.state, job?.action, job?.session]);
+    }, [pending?.dir, state.sessions, job?.state, job?.session]);
+    useEffect(() => {
+        if (pending === null || job?.state !== "failed") {
+            return;
+        }
+        const dir = pending.dir;
+        if (dir !== null && state.sessions[dir] !== undefined) {
+            return;
+        }
+        setStartError(job.error ?? "The session was not created.");
+        setPending(null);
+        setMiddle("new-session");
+    }, [job?.state, job?.error, pending, state.sessions]);
+    useEffect(() => {
+        if (pending === null || pending.dir !== null || job?.session == null) {
+            return;
+        }
+        setPending({ ...pending, dir: job.session });
+    }, [job?.session, pending]);
+    const beginStart = (body: unknown, title: string) => {
+        saveLastProject(windowStorage(), draft.project);
+        setStartError(null);
+        setPending({ title, text: draft.text, dir: null });
+        setMiddle("starting");
+        postAction("/sessions", body).then(
+            (accepted) => {
+                setWatched(accepted.id);
+                setPending((old) => old === null ? null : { ...old, dir: accepted.session });
+            },
+            (failure: unknown) => {
+                setPending(null);
+                setMiddle("new-session");
+                setStartError(daemonSentence(failure));
+            },
+        );
+    };
     const agentsShown = selected === undefined
         ? DEFAULT_VIEW
         : viewPicks[selected] ?? DEFAULT_VIEW;
@@ -202,7 +254,8 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     return {
         sessions, selected, view, busy, run, job, actionError, dismiss,
         focus, pick, leaveComposer, setActionError, draft, setDraft, seen, middle, setMiddle,
-        agentsShown, setAgentsShown, agentPicked, setAgentPicked, starting, archive,
+        agentsShown, setAgentsShown, agentPicked, setAgentPicked, archive,
+        pending, startError, beginStart,
     };
 }
 
@@ -210,6 +263,29 @@ export function App() {
     const route = paneRouteOf(window.location.search);
     const [state, dispatch] = useSpinner();
     const app = useAppState(state, route);
+    const [archived, setArchived] = useState<ArchiveEntry[]>([]);
+    const [archiveDir, setArchiveDir] = useState<string | undefined>(undefined);
+    const [deleting, setDeleting] = useState<string | undefined>(undefined);
+    const [archiveError, setArchiveError] = useState<string | null>(null);
+    const reloadArchive = () => {
+        fetchArchive().then(
+            (body) => setArchived(body.sessions),
+            () => undefined,
+        );
+    };
+    useEffect(() => {
+        reloadArchive();
+    }, [Object.keys(state.sessions).length]);
+    const archivedRows: ListedSession[] = archived.map((entry) => ({
+        dir: entry.view.summary.dir,
+        view: entry.view,
+        archived: true,
+    }));
+    const openArchive = (dir: string) => {
+        setArchiveError(null);
+        setArchiveDir(dir);
+        app.setMiddle("archive");
+    };
     const { sessions, selected, view, busy, run, seen } = app;
     const layout = useLayout();
     // The side panel's view, or none, remembered per window (`sidebar.ts`).
@@ -382,17 +458,37 @@ export function App() {
     const sessionsPane = (
         <SessionsPane
             sessions={sessions}
-            usage={state.usage}
             selected={selected}
+            archived={archivedRows}
             onSelect={app.pick}
+            onOpenArchive={openArchive}
+            onRestore={(dir) => {
+                setArchiveError(null);
+                restoreArchive(dir).then(reloadArchive, (failure: unknown) => {
+                    setArchiveError(daemonSentence(failure));
+                });
+            }}
+            onDelete={(dir) => setDeleting(dir)}
             onArchive={app.archive}
-            run={run}
+            pendingTitle={
+                app.pending !== null && (
+                    app.pending.dir === null
+                    || state.sessions[app.pending.dir] === undefined
+                )
+                    ? app.pending.title
+                    : null
+            }
             onNew={() => setMiddle("new-session")}
             composing={composing}
         />
     );
     const composerForm = (
-        <ComposeForm run={run} draft={app.draft} onDraft={app.setDraft} starting={app.starting} />
+        <ComposeForm
+            draft={app.draft}
+            onDraft={app.setDraft}
+            onStart={app.beginStart}
+            error={app.startError}
+        />
     );
     const composerPane = (
         <ComposerPane label="Composer" form={composerForm} />
@@ -505,9 +601,38 @@ export function App() {
             {sideViews[sideView].pane}
         </Sidebar>
     );
+    const archiveEntry = archived.find((entry) => entry.view.summary.dir === archiveDir);
     let middlePane = agentsPane;
-    if (composing) {
+    if (middle === "starting" && app.pending !== null) {
+        middlePane = (
+            <ComposerPane
+                label="Starting session"
+                form={<SessionStarting title={app.pending.title} text={app.pending.text} />}
+            />
+        );
+    } else if (composing) {
         middlePane = composerPane;
+    } else if (middle === "archive" && archiveEntry !== undefined) {
+        middlePane = (
+            <SessionArchivePage
+                entry={archiveEntry}
+                error={archiveError}
+                onReveal={() => {
+                    revealArchive(archiveEntry.view.summary.dir).catch((failure: unknown) => {
+                        setArchiveError(daemonSentence(failure));
+                    });
+                }}
+                onRestore={() => {
+                    const dir = archiveEntry.view.summary.dir;
+                    restoreArchive(dir).then(() => {
+                        setArchiveDir(undefined);
+                        app.setMiddle("agents");
+                        reloadArchive();
+                    }, (failure: unknown) => setArchiveError(daemonSentence(failure)));
+                }}
+                onDelete={() => setDeleting(archiveEntry.view.summary.dir)}
+            />
+        );
     } else if (middle === "project" && projectName !== undefined) {
         middlePane = (
             <ProjectPage
@@ -527,9 +652,22 @@ export function App() {
         );
     }
     const panes = { sessions: sidePanel, agents: middlePane, previews: previewsPane };
+    const machine = state.usage?.machine;
+    const hot = machine !== undefined && memoryPastWarn(
+        machine.mem_total_bytes - machine.mem_free_bytes,
+        machine.mem_total_bytes,
+    );
     const status = (
         <footer className="status" data-connection={state.connection}>
-            daemon: {state.connection}
+            <span>daemon: {state.connection}</span>
+            {machine !== undefined && (
+                <span
+                    className={hot ? "sc-machine sc-hot" : "muted sc-machine"}
+                    title={hot ? "Memory use is past 85 %" : "Memory used of the total"}
+                >
+                    {machineLine(machine)}
+                </span>
+            )}
         </footer>
     );
 
@@ -563,14 +701,17 @@ export function App() {
         const props = layout.handle(before, pane);
         return [<div key={`${before}|${pane}`} className="handle" {...props} />, cell];
     });
+    const deletingEntry = deleting === undefined
+        ? undefined
+        : archiveEntryOf(archived, deleting);
     return (
         <div className={expanded ? "shell shell-expanded" : "shell"}>
             <ContextBar
                 view={view}
-                usage={state.usage}
                 toolbar={
                     <SessionToolbar
                         dir={selected}
+                        stack={view?.stack.state}
                         busy={busy}
                         run={run}
                         onArchive={app.archive}
@@ -594,6 +735,30 @@ export function App() {
                     {status}
                 </div>
             </div>
+            {deletingEntry !== undefined && (
+                <DeleteArchiveDialog
+                    entry={deletingEntry}
+                    onCancel={() => setDeleting(undefined)}
+                    onDelete={() => {
+                        const dir = deletingEntry.view.summary.dir;
+                        deleteArchive(dir).then(() => {
+                            setDeleting(undefined);
+                            if (archiveDir === dir) {
+                                setArchiveDir(undefined);
+                                app.setMiddle("agents");
+                            }
+                            reloadArchive();
+                        }, (failure: unknown) => {
+                            setArchiveError(daemonSentence(failure));
+                            setDeleting(undefined);
+                        });
+                    }}
+                />
+            )}
         </div>
     );
+}
+
+function archiveEntryOf(entries: ArchiveEntry[], dir: string): ArchiveEntry | undefined {
+    return entries.find((entry) => entry.view.summary.dir === dir);
 }

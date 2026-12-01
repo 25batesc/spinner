@@ -1,0 +1,221 @@
+// The card's three lines, the filter and each sort. A card that still said "planned" or
+// "stack down" would fail these.
+import { describe, expect, it } from "vitest";
+
+import type { ChangePr, ChangeView, SessionView } from "@spinner/protocol";
+
+import { session, stackView, view } from "../fixture/data.ts";
+import {
+    cardFace,
+    daemonSentence,
+    loadCards,
+    matchesQuery,
+    memoryPastWarn,
+    pendingTitle,
+    saveCards,
+    visibleSessions,
+    type ListedSession,
+} from "./session-cards.ts";
+import type { SidebarStorage } from "./sidebar.ts";
+
+const NOW = new Date("2026-11-30T12:00:00Z");
+
+function change(partial: Partial<ChangeView> & Pick<ChangeView, "id" | "state">): ChangeView {
+    return {
+        title: partial.id,
+        branch: `feat/${partial.id}`,
+        current: false,
+        stage: "building",
+        needs_human: null,
+        prs: [],
+        on: null,
+        started: "2026-11-01T00:00:00Z",
+        ended: null,
+        ...partial,
+    };
+}
+
+function pull(number: number, repo: string, partial: Partial<ChangePr> = {}): ChangePr {
+    return {
+        repo, number, url: `https://github.com/acme/${repo}/pull/${number}`,
+        state: "open", ...partial,
+    };
+}
+
+function listed(
+    dir: string,
+    title: string,
+    partial: Partial<SessionView> = {},
+    archived = false,
+): ListedSession {
+    const base = session({
+        id: dir.split("-")[0] ?? "s1",
+        slug: "x",
+        title,
+        branch: `feat/${dir}`,
+        last_interaction: "2026-11-30T11:00:00Z",
+        repos: { web: { path: "~/web", changed: false } },
+    });
+    const built = view(dir, base, stackView("s1", "down"));
+    return {
+        dir,
+        view: { ...built, ...partial, summary: partial.summary ?? built.summary },
+        archived,
+    };
+}
+
+describe("cardFace", () => {
+    it("shows the title, the cost and the last worked time, and no stack word when down", () => {
+        const face = cardFace(listed("s001-a", "Maze robot").view, NOW);
+        expect(face.title).toBe("Maze robot");
+        expect(face.stack).toBeNull();
+        expect(face.cost).toBe("$0.00");
+        expect(face.ago).toBe("1 h ago");
+        expect(face.working).toBe(false);
+        expect(JSON.stringify(face)).not.toContain("planned");
+        expect(JSON.stringify(face)).not.toContain("stack down");
+    });
+
+    it("marks a stack only when it is up or failed, and a working agent", () => {
+        const up = listed("s002-up", "Up", {
+            stack: stackView("s2", "up"),
+            agents_running: ["lead"],
+            summary: {
+                ...listed("s002-up", "Up").view.summary,
+                session: {
+                    ...listed("s002-up", "Up").view.summary.session,
+                    agents: { lead: { harness: "rpc", model: "m", process: "running" } },
+                },
+            },
+        });
+        expect(cardFace(up.view, NOW).stack).toBe("up");
+        expect(cardFace(up.view, NOW).working).toBe(true);
+        const failed = listed("s003-bad", "Bad", {
+            stack: { ...stackView("s3", "down"), state: "failed" },
+        });
+        expect(cardFace(failed.view, NOW).stack).toBe("failed");
+        const none = listed("s004-none", "None", { stack: stackView("s4", "none") });
+        expect(cardFace(none.view, NOW).stack).toBeNull();
+    });
+
+    it("counts pull requests in the PR view's words", () => {
+        const changes = [
+            change({
+                id: "c1", state: "PR open", current: true, branch: "feat/vendor",
+                needs_human: "verify the admin panel",
+                prs: [pull(6198, "backend")],
+            }),
+            change({
+                id: "c2", state: "PR open", prs: [pull(12, "web", { checks: "red" })],
+            }),
+            change({
+                id: "c3", state: "merged", prs: [pull(4, "web", { state: "merged" })],
+            }),
+            change({ id: "c4", state: "building" }),
+        ];
+        const face = cardFace({ ...listed("s017-x", "FeasBot").view, changes }, NOW);
+        expect(face.prs).toEqual([
+            { text: "needs you", count: 1, tone: "warn" },
+            { text: "CI failing", count: 1, tone: "fail" },
+            { text: "merged", count: 1, tone: "plain" },
+        ]);
+        expect(face.branch).toBe("feat/vendor");
+        expect(face.tooltip).toContain("verify the admin panel");
+        const bare = cardFace(listed("s009-bare", "Bare").view, NOW);
+        expect(bare.prs).toEqual([]);
+    });
+});
+
+describe("visibleSessions", () => {
+    const live = listed("s010-live", "Live refunds");
+    const needs = listed("s011-needs", "Needs copy", {
+        summary: {
+            dir: "s011-needs",
+            path: "/tmp/s011-needs",
+            session: {
+                ...listed("s011-needs", "Needs copy").view.summary.session,
+                needs_human: "Approve the copy",
+                last_interaction: "2026-11-29T11:00:00Z",
+            },
+        },
+    });
+    const costly = listed("s012-cost", "Costly", {
+        cost: { usd: 22.32, tokens_in: 1, tokens_out: 1, agents: {} },
+        summary: {
+            dir: "s012-cost",
+            path: "/tmp/s012-cost",
+            session: {
+                ...listed("s012-cost", "Costly").view.summary.session,
+                last_interaction: "2026-11-28T11:00:00Z",
+                branch: "feat/vendor-max",
+                repos: { backend: { path: "~/backend", changed: true } },
+            },
+        },
+        changes: [
+            change({
+                id: "c1", state: "PR open", current: true, branch: "feat/vendor-max",
+                prs: [pull(6198, "backend")],
+            }),
+        ],
+    });
+    const archived = listed("s013-old", "Old deck", {}, true);
+    const all = [live, needs, costly, archived];
+
+    it("filters by stack, needs you and archived, and matches a branch, a repo and a PR", () => {
+        expect(visibleSessions(all, "active", "", "worked").map((item) => item.dir))
+            .toEqual(["s010-live", "s011-needs", "s012-cost"]);
+        expect(visibleSessions(all, "needs", "", "worked").map((item) => item.dir))
+            .toEqual(["s011-needs"]);
+        expect(visibleSessions(all, "archived", "", "name").map((item) => item.dir))
+            .toEqual(["s013-old"]);
+        expect(visibleSessions(all, "active", "6198", "name").map((item) => item.dir))
+            .toEqual(["s012-cost"]);
+        expect(matchesQuery(costly, "backend")).toBe(true);
+        expect(matchesQuery(costly, "vendor-max")).toBe(true);
+        expect(matchesQuery(live, "6198")).toBe(false);
+    });
+
+    it("sorts by last worked, name, cost and needs you first", () => {
+        expect(visibleSessions(all, "active", "", "worked").map((item) => item.dir))
+            .toEqual(["s010-live", "s011-needs", "s012-cost"]);
+        expect(visibleSessions(all, "active", "", "name").map((item) => item.dir))
+            .toEqual(["s012-cost", "s010-live", "s011-needs"]);
+        expect(visibleSessions(all, "active", "", "cost")[0]?.dir).toBe("s012-cost");
+        expect(visibleSessions(all, "active", "", "needs")[0]?.dir).toBe("s011-needs");
+    });
+});
+
+describe("loadCards", () => {
+    it("keeps a known choice and falls back from a broken record", () => {
+        const store: Record<string, string> = {};
+        const storage: SidebarStorage = {
+            getItem: (key) => store[key] ?? null,
+            setItem: (key, value) => {
+                store[key] = value;
+            },
+        };
+        saveCards(storage, { filter: "archived", sort: "cost" });
+        expect(loadCards(storage)).toEqual({ filter: "archived", sort: "cost" });
+        store["spinner.cards.v1"] = "{";
+        expect(loadCards(storage)).toEqual({ filter: "active", sort: "worked" });
+        expect(loadCards(undefined)).toEqual({ filter: "active", sort: "worked" });
+    });
+});
+
+describe("memoryPastWarn", () => {
+    it("warns only past 85 percent used", () => {
+        expect(memoryPastWarn(86, 100)).toBe(true);
+        expect(memoryPastWarn(85, 100)).toBe(false);
+        expect(memoryPastWarn(1, 0)).toBe(false);
+    });
+});
+
+describe("pendingTitle and daemonSentence", () => {
+    it("uses the first line, and the daemon's error field", () => {
+        expect(pendingTitle("\n  Ship refunds  \nmore")).toBe("Ship refunds");
+        expect(pendingTitle("")).toBe("New session");
+        const error = new Error('POST /sessions failed (409): {"error":"title is taken"}');
+        expect(daemonSentence(error)).toBe("title is taken");
+        expect(daemonSentence(new Error("offline"))).toBe("offline");
+    });
+});

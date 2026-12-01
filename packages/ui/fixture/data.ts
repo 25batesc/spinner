@@ -505,6 +505,78 @@ export function withContext(
     return { ...current, cost: { ...cost, agents } };
 }
 
+/** Extra sessions so the card list, the filter and the sort can be judged. */
+export function chromeSessions(): SessionView[] {
+    const ago = (iso: string, title: string, id: string, slug: string) =>
+        session({
+            id, slug, title, created: iso, last_interaction: iso,
+            branch: `feat/${slug}`, stage: "planned",
+        });
+    const rows: SessionView[] = [
+        view("s220-maze", ago("2026-11-30T11:57:00Z", "Maze robot RL demo", "s220", "maze"),
+            stackView("s220", "up")),
+        view("s221-platform", session({
+            id: "s221", slug: "platform", title: "Mario-style platformer kit",
+            created: "2026-11-30T07:00:00Z", last_interaction: "2026-11-30T07:00:00Z",
+            branch: "feat/platform", stage: "peer-review",
+            needs_human: "verify locally (game#1)",
+            agents: { lead: { harness: "rpc", model: "m", process: "running" } },
+        }), stackView("s221", "up"), [pr(1, "game", { title: "Game kit" })]),
+        view("s222-feas", session({
+            id: "s222", slug: "feasbot", title: "FeasBot evals: third-party confidence",
+            created: "2026-11-30T06:00:00Z", last_interaction: "2026-11-30T06:00:00Z",
+            branch: "feat/feasbot-vendor-max",
+            needs_human: "verify locally (backend#6198)",
+            repos: { backend: { path: "~/code/backend", changed: true } },
+        }), stackView("s222", "down"), [
+            pr(6198, "backend", { title: "Vendor maximum", checks: "red" }),
+        ]),
+        view(
+            "s223-apps",
+            ago("2026-11-22T12:00:00Z", "FeasBot into apps/ai", "s223", "apps"),
+            stackView("s223", "down"),
+        ),
+        view(
+            "s224-voxel",
+            ago("2026-11-16T12:00:00Z", "Blockcraft voxel", "s224", "voxel"),
+            stackView("s224", "none"),
+        ),
+        view(
+            "s225-agents",
+            ago("2026-11-12T12:00:00Z", "Agents view redesign", "s225", "agents"),
+            stackView("s225", "none"),
+        ),
+        view(
+            "s226-preview",
+            ago("2026-11-10T12:00:00Z", "Preview comments", "s226", "preview"),
+            stackView("s226", "down"),
+        ),
+        view(
+            "s227-research",
+            ago("2026-11-02T12:00:00Z", "Cint/Lucid survey APIs", "s227", "research"),
+            stackView("s227", "none"),
+        ),
+        view("s228-memo", session({
+            id: "s228", slug: "memo", title: "Parallel memo and deck generation",
+            created: "2026-11-01T12:00:00Z", last_interaction: "2026-11-01T12:00:00Z",
+            branch: "feat/memo", stage: "planned",
+        }), { ...stackView("s228", "down"), state: "failed" }),
+        view("s229-dogfood", session({
+            id: "s229", slug: "dogfood", title: "Spinner dogfood fixes",
+            created: "2026-10-20T12:00:00Z", last_interaction: "2026-10-20T12:00:00Z",
+            branch: "feat/dogfood", stage: "merged",
+        }), stackView("s229", "down"), [pr(4, "web", { state: "merged", title: "Dogfood" })]),
+    ];
+    return rows.map((item, index) => ({
+        ...item,
+        cost: {
+            usd: [22.32, 8.92, 2032.31, 12.22, 33.84, 28.56, 20.52, 1.45, 12.91, 390.71][index]
+                ?? 0,
+            tokens_in: 1000, tokens_out: 100, agents: {},
+        },
+    }));
+}
+
 export function initialSessions(): SessionView[] {
     const refund = session({
         id: "s17",

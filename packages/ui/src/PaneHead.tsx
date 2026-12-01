@@ -4,24 +4,9 @@
 // link text.
 import type { ReactNode } from "react";
 
-import type { CostTotals, PrFacts, SessionView } from "@spinner/protocol";
+import type { SessionView } from "@spinner/protocol";
 
-import {
-    agentLabel, contextLabel, contextTitle, contextTone, fullestContext,
-} from "./agent-view.ts";
-import { ciMark, diffText, prChip, prTone, type Tone } from "./changes.ts";
-import { openChange } from "./ChangesRail.tsx";
-import { formatTokens, formatUsd } from "./costs.ts";
 import type { PaneName } from "./layout.ts";
-import { needsHuman, stageOf } from "./state.ts";
-import {
-    machineLine,
-    memoryLow,
-    stackLine,
-    stackUsageOf,
-    type UsageSample,
-} from "./usage.ts";
-import { useMenu } from "./useMenu.ts";
 
 export type IconName =
     | "sessions"
@@ -305,239 +290,31 @@ export function ActivityBar(props: ActivityBarProps) {
 }
 
 /**
- * `$1.23`: what a session (or the operator agent) has spent, beside the usage line of a card
- * and the context bar; the tokens in the tooltip. Nothing from a daemon before s013.
- */
-export function CostFigure({ cost }: { cost: CostTotals | undefined }) {
-    if (cost === undefined) {
-        return null;
-    }
-    const tokens = `${formatTokens(cost.tokens_in)} in · ${formatTokens(cost.tokens_out)} out`;
-    return (
-        <span className="muted usage-cost" title={tokens}>
-            {formatUsd(cost.usd)}
-        </span>
-    );
-}
-
-/**
- * The session's fullest agent's context use (dogfood row 45, r4.2): `engine 52 %` from 40 %,
- * amber from 50 %, red from 75 %, the same bands and tooltip as the agent chip
- * (`agent-view.ts`). Nothing under 40 % or without a known window.
- */
-export function ContextFigure({ view }: { view: SessionView }) {
-    const fullest = fullestContext(view);
-    const tone = contextTone(fullest?.context);
-    if (fullest === null || tone === null) {
-        return null;
-    }
-    const toneClass = tone === "plain" ? "" : ` pill-${tone}`;
-    return (
-        <span
-            className={`pill context-figure${toneClass}`}
-            data-tone={tone}
-            data-agent={fullest.name}
-            title={`${agentLabel(fullest.name)}: ${contextTitle(fullest.context)}`}
-        >
-            {agentLabel(fullest.name)} {contextLabel(fullest.context)}
-        </span>
-    );
-}
-
-/**
- * What the worktrees hold that the remote branch lacks (the daemon's sync facts, dogfooding
- * 2026-11-09): `push failed` in red when a push was refused, `↑n unpushed` in amber for
- * commits the remote lacks (a branch without a remote yet counts too), `n uncommitted` in
- * amber for changed tracked files. Nothing when every worktree is on the remote.
- */
-export function SyncBadge({ view }: { view: SessionView }) {
-    const repos = Object.entries(view.summary.session.repos ?? {});
-    const synced = repos.filter(([, repo]) => repo.sync !== undefined);
-    if (synced.length === 0) {
-        return null;
-    }
-    const failed = synced.filter(([, repo]) => repo.sync?.error != null);
-    const ahead = synced.reduce((sum, [, repo]) => sum + (repo.sync?.ahead ?? 0), 0);
-    const dirty = synced.reduce((sum, [, repo]) => sum + (repo.sync?.dirty ?? 0), 0);
-    const names = (list: [string, unknown][]) => list.map(([name]) => name).join(", ");
-    if (failed.length > 0) {
-        const reasons = failed.map(([name, repo]) => `${name}: ${repo.sync?.error}`).join("\n");
-        return (
-            <span className="pill pill-fail sync-badge" title={reasons}>
-                push failed
-            </span>
-        );
-    }
-    if (ahead > 0) {
-        const title = `${ahead} commit(s) not on the remote (${names(synced)})`;
-        return (
-            <span className="pill pill-warn sync-badge" title={title}>
-                ↑{ahead} unpushed
-            </span>
-        );
-    }
-    if (dirty > 0) {
-        const title = `${dirty} changed file(s) not committed (${names(synced)})`;
-        return (
-            <span className="pill pill-warn sync-badge" title={title}>
-                {dirty} uncommitted
-            </span>
-        );
-    }
-    return null;
-}
-
-/** `⑂ 4`: the session's PR count; green once every PR's checks are green. */
-export function PrBadge({ prs }: { prs: PrFacts[] }) {
-    if (prs.length === 0) {
-        return null;
-    }
-    const green = prs.every((pr) => pr.checks === "green");
-    const title = green ? "All checks green" : "Checks pending or red";
-    return (
-        <span className={green ? "pr-badge pr-badge-green" : "pr-badge"} title={title}>
-            ⑂ {prs.length}
-        </span>
-    );
-}
-
-const TONE_CLASS: Record<Tone, string> = {
-    ok: "pill-ok", warn: "pill-warn", fail: "pill-fail", done: "pill-accent", plain: "",
-};
-
-/**
- * The PR chip after the session's title: `#412` for one pull request, the count for several,
- * coloured by their state. A click opens a popover of every pull request of the session; a
- * row opens the PR view on its change, its `↗` opens GitHub. Nothing without a pull request.
- */
-function PrChip({ view }: { view: SessionView }) {
-    const menu = useMenu<HTMLSpanElement>();
-    const chip = prChip(view);
-    if (chip === null) {
-        return null;
-    }
-    const open = (change: string) => {
-        menu.close();
-        openChange({ dir: view.summary.dir, change });
-    };
-    return (
-        <span className="pr-chip-menu" ref={menu.ref}>
-            <button
-                type="button"
-                className={`pill pr-chip ${TONE_CLASS[chip.tone]}`.trim()}
-                title={chip.title}
-                aria-expanded={menu.open}
-                onClick={menu.toggle}
-            >
-                <Icon name="pull-request" />
-                {chip.label}
-            </button>
-            {menu.open && (
-                <div className="menu pr-chip-popover" role="menu" aria-label="Pull requests">
-                    {chip.rows.map(({ change, pr }) => (
-                        <div key={`${pr.repo}#${pr.number}`} className="pr-chip-row">
-                            <button
-                                type="button"
-                                className="pr-chip-open"
-                                title="Open the PR view on this change"
-                                onClick={() => open(change.id)}
-                            >
-                                <span className="pr-chip-title">{pr.title ?? change.title}</span>
-                                <span className="muted pr-chip-meta">
-                                    {pr.repo}#{pr.number}
-                                    {diffText(pr) !== "" && ` · ${diffText(pr)}`}
-                                    {ciMark(pr) !== "" && (
-                                        <span className="pr-chip-ci" data-checks={pr.checks}>
-                                            {" "}{ciMark(pr)}
-                                        </span>
-                                    )}
-                                </span>
-                                <span className={`pill ${TONE_CLASS[prTone(pr)]}`.trim()}>
-                                    {pr.state}
-                                </span>
-                            </button>
-                            {pr.url !== null && (
-                                <a
-                                    className="pr-chip-link"
-                                    href={pr.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    title="Open on GitHub"
-                                    aria-label={`Open ${pr.repo}#${pr.number} on GitHub`}
-                                >
-                                    ↗
-                                </a>
-                            )}
-                        </div>
-                    ))}
-                </div>
-            )}
-        </span>
-    );
-}
-
-/**
- * The bar above the panes, always visible: the active session's title, its PR chip, stage,
- * stack and `needs you` line, from `SessionView` alone, then the session's toolbar at the
- * right end. One line, the title truncated.
+ * The bar above the panes: the session title, then the stack control and the menu. The
+ * same facts stay on the card, in the agent head and in the PR view, so the bar does not
+ * repeat them.
  */
 export interface ContextBarProps {
     view: SessionView | undefined;
-    /** The last usage sample: the session's line and the machine line. */
-    usage: UsageSample | null;
-    /** The session's actions (`SessionToolbar`), after the needs-you pill. */
+    /** The session's actions (`SessionToolbar`), at the right. */
     toolbar?: ReactNode;
 }
 
-/** The machine line: `machine 9.8 / 32 GB · 3 stacks up`, red when free memory is low. */
-function MachineLine({ usage }: { usage: UsageSample | null }) {
-    if (usage === null) {
-        return null;
-    }
-    const low = memoryLow(usage.machine);
-    return (
-        <span
-            className={low ? "needs-human machine-line" : "muted machine-line"}
-            title={low ? "Free memory is under 10 %" : "Memory used of the total"}
-        >
-            {machineLine(usage.machine)}
-        </span>
-    );
-}
-
 export function ContextBar(props: ContextBarProps) {
-    const { view, usage, toolbar } = props;
+    const { view, toolbar } = props;
     if (view === undefined) {
         return (
             <div className="context-bar muted">
-                No session selected. <MachineLine usage={usage} />
+                No session selected.
                 {toolbar}
             </div>
         );
     }
-    const needs = needsHuman(view);
-    const stack = stackUsageOf(view, usage);
     return (
         <div className="context-bar" aria-label="Session">
             <span className="context-title" title={view.summary.session.title}>
                 {view.summary.session.title}
             </span>
-            <PrChip view={view} />
-            <span className="badge">{stageOf(view)}</span>
-            <span className="pill context-stack">
-                <span className={`dot dot-${view.stack.state}`} />
-                stack {view.stack.state}
-            </span>
-            {stack !== null && <span className="muted usage-line">{stackLine(stack)}</span>}
-            <CostFigure cost={view.cost} />
-            <ContextFigure view={view} />
-            <MachineLine usage={usage} />
-            <SyncBadge view={view} />
-            {needs !== null && (
-                <span className="needs-human pill pill-warn context-needs" title={needs}>
-                    {needs}
-                </span>
-            )}
             {toolbar}
         </div>
     );

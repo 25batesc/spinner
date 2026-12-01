@@ -103,6 +103,14 @@ export const ROUTES = {
     "POST /sessions/:dir/down": "JobResponse",
     /** Remove containers, database and worktrees; archive the session. */
     "POST /sessions/:dir/close": "JobResponse",
+    /** Archived sessions, read from disk. Nothing is started. */
+    "GET /archive": "ArchiveListResponse",
+    /** Move an archived session back. 409 when that name is live. Agents stay stopped. */
+    "POST /archive/:dir/restore": "OkResponse",
+    /** Show the archived directory in the file manager. */
+    "POST /archive/:dir/reveal": "OkResponse",
+    /** Delete one archived session. A live session has no delete route. */
+    "DELETE /archive/:dir": "OkResponse",
     /** Push every changed repo and open one PR per repo as the operator. Body: PrRequest. */
     "POST /sessions/:dir/pr": "JobResponse",
     /** The review threads of every PR, from the last render. 404 without a session. */
@@ -670,6 +678,17 @@ export interface OkResponse {
 
 export interface SessionsResponse {
     sessions: SessionView[];
+}
+
+/** One archived session, plus the size the delete dialog names. */
+export interface ArchiveEntry {
+    view: SessionView;
+    bytes: number;
+    files: number;
+}
+
+export interface ArchiveListResponse {
+    sessions: ArchiveEntry[];
 }
 
 export interface SessionResponse {

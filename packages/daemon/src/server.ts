@@ -23,6 +23,7 @@ import type {
     AgentCommandResponse,
     AgentEventsResponse,
     AgentTranscriptResponse,
+    ArchiveListResponse,
     CostRow,
     CostsResponse,
     AgentNotRunningResponse,
@@ -100,7 +101,7 @@ import { mount_pipeline_routes } from "./pipeline/routes.js";
 import { watch_stack_jobs } from "./stack/job-record.js";
 import { service_log_lines, StackLogsError } from "./stack/logs.js";
 import { start_usage_sampler, type UsageSampler } from "./stack/usage.js";
-import { start_cost_ledger, type LedgerLoop } from "./costs/ledger.js";
+import { start_cost_ledger, session_cost_of, type LedgerLoop } from "./costs/ledger.js";
 import { parse_span, report } from "./costs/periods.js";
 import { list_themes, read_settings, write_settings } from "./settings.js";
 import { snapshot_ui } from "./ui-snapshot.js";
@@ -128,6 +129,15 @@ import {
 } from "./requests.js";
 import { start_lead_session, type LeadStartDeps } from "./agents/lead.js";
 import { MissionWriter, SPEC_AUTHOR } from "./store/mission-writer.js";
+import {
+    archive_status,
+    delete_archived,
+    directory_measure,
+    list_archived,
+    resolve_archived,
+    restore_archived,
+} from "./store/archive.js";
+import { reveal_in_file_manager } from "./files/routes.js";
 import {
     find_session,
     list_sessions,
@@ -229,6 +239,8 @@ export interface AppDeps {
     usage?: () => UsageResponse;
     /** `GET /costs`: the ledger's rows; a route test passes a stub. 503 when absent. */
     cost_rows?: () => CostRow[];
+    /** Reread transcripts before an archive list, so a just-moved session still has a cost. */
+    refold_costs?: () => void;
     models: () => Promise<ModelView[]>;
     bus: EventBus;
     /** ext: the mission writer and the deliverer; the agent routes mount when both are set. */
@@ -361,6 +373,56 @@ export function create_app(deps: AppDeps): Hono {
         const result = list_sessions(deps.home);
         const body: SessionsResponse = { sessions: result.sessions.map(deps.view) };
         return c.json(body);
+    });
+
+    app.get("/archive", (c) => {
+        deps.refold_costs?.();
+        const rows = deps.cost_rows?.() ?? [];
+        const sessions = list_archived(deps.home).map((summary) => {
+            const cost = session_cost_of(rows.filter((row) => row.session === summary.dir));
+            const measured = directory_measure(summary.path);
+            const view = { ...deps.view(summary), cost };
+            return { view, bytes: measured.bytes, files: measured.files };
+        });
+        const body: ArchiveListResponse = { sessions };
+        return c.json(body);
+    });
+
+    const refused = (c: Context, error: unknown) => {
+        const status = archive_status(error);
+        return c.json(error_body(status.message), status.status);
+    };
+
+    app.post("/archive/:dir/restore", (c) => {
+        try {
+            restore_archived(deps.home, c.req.param("dir"));
+            const body: OkResponse = { ok: true };
+            return c.json(body);
+        } catch (error) {
+            return refused(c, error);
+        }
+    });
+
+    app.post("/archive/:dir/reveal", async (c) => {
+        try {
+            const path = resolve_archived(deps.home, c.req.param("dir"));
+            const reveal = deps.files?.reveal ?? reveal_in_file_manager;
+            await reveal(path);
+            const body: OkResponse = { ok: true };
+            return c.json(body);
+        } catch (error) {
+            return refused(c, error);
+        }
+    });
+
+    app.delete("/archive/:dir", async (c) => {
+        try {
+            await delete_archived(deps.home, c.req.param("dir"));
+            const body: OkResponse = { ok: true };
+            return c.json(body);
+        } catch (error) {
+            return refused(c, error);
+        }
     });
 
     app.post("/sessions", async (c) => {
@@ -1157,6 +1219,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         agents,
         usage: () => sampler.response(),
         cost_rows: () => costs?.ledger.rows() ?? [],
+        refold_costs: () => {
+            costs?.ledger.refold();
+        },
         models: () => catalog.list(),
         bus,
         writer,

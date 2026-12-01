@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 
 import type {
+    ArchiveListResponse,
     AttachmentResponse,
     CommentResponse,
     CommentsResponse,
@@ -158,6 +159,30 @@ export async function saveSessionFile(
     body: SessionFileSaveRequest,
 ): Promise<SessionFileResponse> {
     return send("PUT", `/sessions/${dir}/files/text`, body);
+}
+
+/** Archived sessions, read from disk. Nothing is started. */
+export function fetchArchive(signal?: AbortSignal): Promise<ArchiveListResponse> {
+    return getJson<ArchiveListResponse>("/archive", signal);
+}
+
+/** Moves an archived session back. The watcher then sends `session.created`. */
+export async function restoreArchive(dir: string): Promise<void> {
+    await send("POST", `/archive/${dir}/restore`, {});
+}
+
+/** Shows the archived directory in Finder. */
+export async function revealArchive(dir: string): Promise<void> {
+    await send("POST", `/archive/${dir}/reveal`, {});
+}
+
+/** Deletes one archived session. The pull requests on GitHub stay. */
+export async function deleteArchive(dir: string): Promise<void> {
+    const path = `/archive/${dir}`;
+    const response = await fetch(path, { method: "DELETE" });
+    if (!response.ok) {
+        throw await failure("DELETE", path, response);
+    }
 }
 
 /** Shows a file, or the session directory for `""`, in the file manager. */

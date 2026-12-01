@@ -1,8 +1,8 @@
-// The session's actions, at the right end of the context bar: the local stack, and behind a
-// `⋯` menu `archive`, which runs the `close` job after one in-place confirm (s038). The
-// pipeline's actions live on each change's block in the PR view (ChangesRail.tsx). On a
-// narrow window every button moves into the menu, so the bar keeps its title and pills.
+// The session's actions, at the right end of the title bar: one stack control, and behind a
+// `⋯` menu `archive`. On a narrow window the stack control moves into the menu.
 import { useEffect, useState } from "react";
+
+import type { StackStateName } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import { IconButton } from "./PaneHead.tsx";
@@ -11,6 +11,8 @@ import { useMenu } from "./useMenu.ts";
 
 export interface SessionToolbarProps {
     dir: string | undefined;
+    /** The session's stack, or undefined when no session is selected. */
+    stack: StackStateName | undefined;
     /** True while a job runs on this session; the buttons wait. */
     busy: boolean;
     run: RunAction;
@@ -21,16 +23,8 @@ export interface SessionToolbarProps {
 /** Under this window width the whole toolbar is the menu. */
 export const TOOLBAR_COMPACT_PX = 1200;
 
-/** One sentence per session button, as its tooltip. */
-const SESSION_TIPS = {
-    up: "Start this session's stack on this machine.",
-    down: "Stop the local stack; the database and the volumes stay.",
-} as const;
-
 const ARCHIVE_TIP =
-    "Archive the session: its agents stop; the containers, the database and the worktrees go.";
-
-type SessionAction = keyof typeof SESSION_TIPS;
+    "Archive the session: the stack and worktrees go, and the directory moves to the archive.";
 
 /** True under `TOOLBAR_COMPACT_PX`; the toolbar folds on it. */
 export function useCompact(): boolean {
@@ -43,32 +37,69 @@ export function useCompact(): boolean {
     return compact;
 }
 
+function StackControl(props: {
+    state: StackStateName | undefined;
+    off: boolean;
+    onUp: () => void;
+    onDown: () => void;
+}) {
+    const { state, off, onUp, onDown } = props;
+    if (state === "up") {
+        return (
+            <span className="toolbar-group">
+                <span className="sc-stack-mark" data-state="up" title="stack up">
+                    <span className="dot dot-up" />
+                    stack up
+                </span>
+                <button type="button" disabled={off} title="Stop the local stack." onClick={onDown}>
+                    stop
+                </button>
+            </span>
+        );
+    }
+    if (state === "starting") {
+        return (
+            <span className="toolbar-group">
+                <button type="button" disabled>starting…</button>
+            </span>
+        );
+    }
+    if (state === "failed") {
+        return (
+            <span className="toolbar-group">
+                <span className="sc-stack-mark" data-state="failed">stack failed</span>
+                <button type="button" disabled={off} onClick={onUp}>retry</button>
+            </span>
+        );
+    }
+    return (
+        <span className="toolbar-group">
+            <button
+                type="button"
+                disabled={off}
+                title="Start this session's stack on this machine."
+                onClick={onUp}
+            >
+                run local
+            </button>
+        </span>
+    );
+}
+
 export function SessionToolbar(props: SessionToolbarProps) {
-    const { dir, busy, run } = props;
+    const { dir, busy, run, stack } = props;
     const compact = useCompact();
-    // The `archive` item asks once inside the menu; a closed menu forgets the question.
     const [asking, setAsking] = useState(false);
     const menu = useMenu<HTMLSpanElement>(() => setAsking(false));
     const off = dir === undefined || busy;
-    const post = (action: SessionAction) => () => {
+    const up = () => {
         menu.close();
-        void run(`/sessions/${dir}/${action}`);
+        void run(`/sessions/${dir}/up`);
     };
-    const button = (action: SessionAction, label: string) => (
-        <button
-            disabled={off}
-            title={SESSION_TIPS[action]}
-            onClick={post(action)}
-        >
-            {label}
-        </button>
-    );
-    const stack = (
-        <span className="toolbar-group">
-            {button("up", "run local")}
-            {button("down", "stop local")}
-        </span>
-    );
+    const down = () => {
+        menu.close();
+        void run(`/sessions/${dir}/down`);
+    };
     const archive = () => {
         menu.close();
         if (dir !== undefined) {
@@ -107,8 +138,7 @@ export function SessionToolbar(props: SessionToolbarProps) {
             role="toolbar"
             aria-label="Session actions"
         >
-            {!compact && stack}
-            {!compact && <span className="toolbar-sep" />}
+            {!compact && <StackControl state={stack} off={off} onUp={up} onDown={down} />}
             <span className="toolbar-group toolbar-menu" ref={menu.ref}>
                 <IconButton
                     icon="more"
@@ -117,9 +147,10 @@ export function SessionToolbar(props: SessionToolbarProps) {
                     onClick={menu.toggle}
                 />
                 {menu.open && (
-                    // The stack and end buttons close the menu themselves.
                     <div className="menu" role="menu" aria-label="Session actions">
-                        {compact && stack}
+                        {compact && (
+                            <StackControl state={stack} off={off} onUp={up} onDown={down} />
+                        )}
                         {end}
                     </div>
                 )}
