@@ -5,6 +5,7 @@
 // sends the rectangle. Nothing else in the UI changes.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
+import { DOCK_LAYOUT_EVENT } from "./dock-drag.ts";
 import type {
     Comment,
     FindResult,
@@ -36,6 +37,12 @@ export interface PreviewProps {
     focus?: boolean | undefined;
     /** What comment mode needs (s054); absent where a preview takes no comments. */
     comments?: PreviewComments | undefined;
+    /**
+     * False while the panel is behind another tab, collapsed, or covered by a maximized
+     * group. The desktop hides the native view; the iframe stays mounted so a move does
+     * not reload it.
+     */
+    shown?: boolean | undefined;
 }
 
 /** The session facts comment mode needs: who can get a comment, and the open pins. */
@@ -398,7 +405,10 @@ function BridgePreview({
     previewKey,
     url,
     comments,
-}: Pick<PreviewProps, "previewKey" | "url" | "comments"> & { bridge: SpinnerDesktop }) {
+    shown = true,
+}: Pick<PreviewProps, "previewKey" | "url" | "comments" | "shown"> & {
+    bridge: SpinnerDesktop;
+}) {
     const box = useRef<HTMLDivElement>(null);
     const [nav, setNav] = useState(() => initialNavigation(url));
     // Comment mode (s054): the page as a still picture while the native view is hidden.
@@ -408,8 +418,9 @@ function BridgePreview({
 
     useEffect(() => {
         const element = box.current;
-        if (isFrozen) {
-            // The UI draws over the picture; the live view must not cover it.
+        if (isFrozen || !shown) {
+            // Hidden behind a tab, or the UI draws over the picture: the live view must
+            // not cover the window. `hide` keeps the page for the next show.
             void bridge.previews.hide(previewKey);
             return;
         }
@@ -442,17 +453,20 @@ function BridgePreview({
         const observer = new ResizeObserver(schedule);
         observer.observe(element);
         window.addEventListener("resize", schedule);
+        // The dock moves a group without resizing it; it says so with this event.
+        window.addEventListener(DOCK_LAYOUT_EVENT, schedule);
         document.addEventListener("scroll", schedule, true);
         return () => {
             observer.disconnect();
             window.removeEventListener("resize", schedule);
+            window.removeEventListener(DOCK_LAYOUT_EVENT, schedule);
             document.removeEventListener("scroll", schedule, true);
             if (frame !== 0) {
                 cancelAnimationFrame(frame);
             }
             void bridge.previews.hide(previewKey);
         };
-    }, [bridge, previewKey, url, isFrozen]);
+    }, [bridge, previewKey, url, isFrozen, shown]);
 
     useEffect(() => {
         if (note === null) {
@@ -574,11 +588,19 @@ function TopLevelNote({ url }: Pick<PreviewProps, "url">) {
     );
 }
 
-export function Preview({ previewKey, url, title, topLevel, focus, comments }: PreviewProps) {
+export function Preview({
+    previewKey, url, title, topLevel, focus, comments, shown = true,
+}: PreviewProps) {
     const bridge = window.spinnerDesktop;
     if (bridge !== undefined) {
         return (
-            <BridgePreview bridge={bridge} previewKey={previewKey} url={url} comments={comments} />
+            <BridgePreview
+                bridge={bridge}
+                previewKey={previewKey}
+                url={url}
+                comments={comments}
+                shown={shown}
+            />
         );
     }
     return <FramePreview url={url} title={title} topLevel={topLevel} focus={focus} />;

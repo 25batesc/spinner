@@ -283,7 +283,27 @@ export interface Settings {
     sessions?: {
         spend_limit_usd?: number;
     };
+    /**
+     * Named dock layouts. Absent is fine. The daemon keeps at most 20, drops a
+     * malformed entry, and checks only that `tree` is bounded JSON. The UI
+     * normalizes the tree when it is applied.
+     */
+    layouts?: LayoutSetting[];
 }
+
+/** One saved dock layout. `tree` is the serialized dock tree. */
+export interface LayoutSetting {
+    name: string;
+    tree: LayoutJson;
+}
+
+export type LayoutJson =
+    | string
+    | number
+    | boolean
+    | null
+    | LayoutJson[]
+    | { [key: string]: LayoutJson };
 
 export const SETTINGS_DEFAULT: Settings = { theme: THEME_SYSTEM };
 

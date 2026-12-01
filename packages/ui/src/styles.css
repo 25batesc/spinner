@@ -478,7 +478,9 @@ html, body, #root { height: 100%; margin: 0; }
 .preview-box { background: none; }
 /* A sentence with a link inside it: as a flex row the notice would lay the words before the
    link, the link and the words after it out as three columns. */
-.preview-note { display: block; margin: 0; font-size: var(--text-dense); border-radius: 0; }
+.preview-note.ui-notice {
+    display: block; margin: 0; font-size: var(--text-dense); border-radius: 0;
+}
 /* A dot: filled green for up or working, amber for starting or unhealthy, red for failed, a
    hollow ring for none or idle, a dashed ring for off. */
 .tab-dot { margin-right: 6px; vertical-align: 0; }

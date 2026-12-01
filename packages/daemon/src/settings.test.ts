@@ -205,6 +205,25 @@ describe("settings", () => {
         expect((await call("GET", "/settings")).status).toBe(500);
     });
 
+    it("keeps valid layouts and drops a malformed entry", async () => {
+        const tree = { root: { kind: "group", id: "g", panels: ["agents"], active: "agents" } };
+        const written = await call("PUT", "/settings", {
+            theme: "system",
+            layouts: [
+                { name: "Mine", tree },
+                { name: "mine", tree },
+                { name: "", tree },
+                { name: "Bad", tree: "nope" },
+                { name: "Other", tree },
+            ],
+        });
+        expect(written.status).toBe(200);
+        const layouts = ((await written.json()) as SettingsResponse).settings.layouts;
+        expect(layouts?.map((entry) => entry.name)).toEqual(["Mine", "Other"]);
+        const not_list = await call("PUT", "/settings", { theme: "system", layouts: "no" });
+        expect(not_list.status).toBe(400);
+    });
+
     it("accepts a custom theme once its file validates", async () => {
         mkdirSync(join(home.root, "themes"), { recursive: true });
         writeFileSync(join(home.root, "themes", "ocean.json"), JSON.stringify(custom_palette()));

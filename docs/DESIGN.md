@@ -36,7 +36,12 @@ The old names were aliases during the migration and are removed.
 ## Components
 
 `packages/ui/src/ui.css`, imported once. `.ui-pane-head` (36 px, chrome,
-hairline). `.ui-tabs` / `.ui-tab` (2 px accent underline). `.ui-toolbar` (32 px).
+hairline). `.ui-tabs` / `.ui-tab` (2 px accent underline). A dock group uses that row on
+`--bg-chrome` with a hairline. The active tab of the focused group has the accent
+underline; the active tab of another group has a `--text` label and a `--line`
+underline. Drop zones, while a tab is dragged, are translucent `--accent-select`
+overlays with a 1 px `--accent` outline: the centre and four edges of a group, and a
+thin band on each outer edge of the work area. `.ui-toolbar` (32 px).
 `.ui-row` (28 px; hover raised; selected is raised plus a 2 px accent edge).
 `.ui-card`. `.ui-btn`, `.ui-btn-primary`, `.ui-btn-danger` (red text),
 `.ui-btn-fill` (red fill, confirm only), `.ui-btn-icon`. `.ui-input`,

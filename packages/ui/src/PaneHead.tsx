@@ -4,9 +4,7 @@
 // link text.
 import type { ReactNode } from "react";
 
-import type { SessionView } from "@spinner/protocol";
-
-import type { PaneName } from "./layout.ts";
+import type { PaneName, SessionView } from "@spinner/protocol";
 
 export type IconName =
     | "sessions"
@@ -190,46 +188,6 @@ export function PaneHead({ name, controls, leading }: PaneHeadProps) {
                 </span>
             )}
         </header>
-    );
-}
-
-/** One view of a collapsed pane: its icon in the rail opens the pane on that view. */
-export interface RailView {
-    id: string;
-    label: string;
-    icon: IconName;
-}
-
-export interface PaneRailProps {
-    name: PaneName;
-    /** The views the pane has; one icon each. */
-    views: RailView[];
-    popped: boolean;
-    /** Restores a collapsed pane on a view, or docks a popped-out one back. */
-    onRestore: (view: string) => void;
-}
-
-/**
- * The rail that stands in for a collapsed or popped-out pane: one icon per view, like the
- * rail at the far left. It replaces a 24 px strip with the pane's name turned sideways (the
- * operator's word of 2026-12-01: "I don't like how the previews bar on the right goes
- * sideways text"; he named Unity's Inspector, whose tabs read straight).
- */
-export function PaneRail({ name, views, popped, onRestore }: PaneRailProps) {
-    return (
-        <nav className="activity-bar activity-bar-right" aria-label={`${name}, collapsed`}>
-            {views.map((view) => (
-                <IconButton
-                    key={view.id}
-                    icon={view.icon}
-                    label={popped
-                        ? `${view.label} is in its own window; dock it back`
-                        : `Show ${view.label}`}
-                    className={popped ? "bar-popped" : undefined}
-                    onClick={() => onRestore(view.id)}
-                />
-            ))}
-        </nav>
     );
 }
 

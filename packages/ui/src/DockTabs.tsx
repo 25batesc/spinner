@@ -1,0 +1,133 @@
+// One group's tab row: the shared tabs, the group's icon buttons, and the keyboard
+// row. A pointer drag starts here; the drop zones live in `DockArea`.
+import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+
+import { startDrag, updateDrag, type DragSession } from "./dock-drag.ts";
+import { PANEL_LABELS, type DockGroup, type PanelId } from "./dock.ts";
+import { IconButton } from "./PaneHead.tsx";
+
+export interface DockTabsProps {
+    group: DockGroup;
+    focused: boolean;
+    maximized: boolean;
+    showPopOut: boolean;
+    /** A quiet dot, for a panel that has something waiting while it is not the active tab. */
+    marks?: Partial<Record<PanelId, boolean>> | undefined;
+    onActivate: (panel: PanelId) => void;
+    onDrag: (session: DragSession | null) => void;
+    onMenu: (panel: PanelId, x: number, y: number) => void;
+    onToggleMax: () => void;
+    onPopOut?: (() => void) | undefined;
+}
+
+export function DockTabs(props: DockTabsProps) {
+    const { group, onActivate, onDrag, onMenu } = props;
+    const drag = useRef<DragSession | null>(null);
+    const onKey = (event: KeyboardEvent<HTMLButtonElement>, panel: PanelId) => {
+        if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+            const dir = event.key === "ArrowRight" ? 1 : -1;
+            const index = group.panels.indexOf(panel);
+            const next = group.panels[(index + dir + group.panels.length) % group.panels.length];
+            if (next !== undefined) {
+                onActivate(next);
+                const row = event.currentTarget.parentElement;
+                queueMicrotask(() => {
+                    row?.querySelector<HTMLElement>(`[data-dock-tab="${next}"]`)?.focus();
+                });
+            }
+            event.preventDefault();
+            return;
+        }
+        if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+            const rect = event.currentTarget.getBoundingClientRect();
+            onMenu(panel, rect.left, rect.bottom);
+            event.preventDefault();
+        }
+    };
+    const onPointerDown = (event: PointerEvent<HTMLButtonElement>, panel: PanelId) => {
+        if (event.button !== 0) {
+            return;
+        }
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = startDrag(panel, event.clientX, event.clientY, event.pointerId);
+    };
+    const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+        const current = drag.current;
+        if (current === null || current.pointerId !== event.pointerId) {
+            return;
+        }
+        const next = updateDrag(current, event.clientX, event.clientY);
+        drag.current = next;
+        if (next.active) {
+            onDrag(next);
+        }
+    };
+    const onPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
+        const current = drag.current;
+        drag.current = null;
+        if (current === null) {
+            return;
+        }
+        if (current.active) {
+            onDrag(updateDrag(current, event.clientX, event.clientY));
+            onDrag(null);
+            return;
+        }
+        onActivate(current.panel);
+    };
+    return (
+        <div
+            className="dock-tabs ui-pane-head"
+            role="tablist"
+            aria-label="Panels"
+            data-focused={props.focused ? "" : undefined}
+        >
+            <div className="ui-tabs">
+                {group.panels.map((panel) => {
+                    const selected = panel === group.active;
+                    return (
+                        <button
+                            key={panel}
+                            type="button"
+                            role="tab"
+                            aria-selected={selected}
+                            tabIndex={selected ? 0 : -1}
+                            className="tab ui-tab dock-tab"
+                            data-dock-tab={panel}
+                            data-view={panel}
+                            onKeyDown={(event) => onKey(event, panel)}
+                            onPointerDown={(event) => onPointerDown(event, panel)}
+                            onPointerMove={onPointerMove}
+                            onPointerUp={onPointerUp}
+                            onDoubleClick={props.onToggleMax}
+                            onContextMenu={(event) => {
+                                event.preventDefault();
+                                onMenu(panel, event.clientX, event.clientY);
+                            }}
+                        >
+                            {PANEL_LABELS[panel]}
+                            {props.marks?.[panel] === true && (
+                                <span
+                                    className="ui-dot ui-dot-warn dock-mark"
+                                    aria-label="Waiting"
+                                />
+                            )}
+                        </button>
+                    );
+                })}
+            </div>
+            <span className="pane-controls">
+                <IconButton
+                    icon={props.maximized ? "shrink" : "expand"}
+                    label={props.maximized ? "Restore" : "Maximize"}
+                    active={props.maximized}
+                    onClick={props.onToggleMax}
+                />
+                {props.showPopOut && props.onPopOut !== undefined && (
+                    <IconButton icon="pop-out" label="Pop out previews" onClick={props.onPopOut} />
+                )}
+            </span>
+        </div>
+    );
+}

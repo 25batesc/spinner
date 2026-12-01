@@ -1,0 +1,87 @@
+/* The dock: groups placed from the tree, tab rows on chrome, dividers as hairlines.
+   Drop zones are the only colour a drag adds. No literal colours. */
+
+.dock-area {
+    position: relative; height: 100%; min-width: 0; min-height: 0; overflow: hidden;
+}
+.dock-group {
+    position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    overflow: hidden; background: var(--bg-pane); box-sizing: border-box;
+}
+.dock-tabs { min-width: 0; }
+.dock-tabs .ui-tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.dock-tabs .pane-controls { margin-left: auto; align-self: center; }
+.dock-group .dock-tab[aria-selected="true"] {
+    color: var(--text); border-bottom-color: var(--line); font-weight: 600;
+}
+.dock-group[data-focused] .dock-tab[aria-selected="true"] { border-bottom-color: var(--accent); }
+.dock-body { flex: 1; min-height: 0; position: relative; }
+.dock-slot, .dock-host { height: 100%; min-height: 0; }
+.dock-host { display: flex; flex-direction: column; }
+.dock-host > .pane { flex: 1; min-height: 0; }
+.dock-group[data-collapsed] .dock-body { display: none; }
+
+.dock-divider {
+    position: absolute; z-index: 2; touch-action: none; box-sizing: border-box;
+}
+.dock-divider[data-direction="row"] { cursor: col-resize; }
+.dock-divider[data-direction="column"] { cursor: row-resize; }
+.dock-divider::after {
+    content: ""; position: absolute; background: var(--line);
+}
+.dock-divider[data-direction="row"]::after {
+    top: 0; bottom: 0; left: 50%; width: 1px;
+}
+.dock-divider[data-direction="column"]::after {
+    left: 0; right: 0; top: 50%; height: 1px;
+}
+.dock-divider:focus-visible::after, .dock-divider:active::after { background: var(--accent); }
+.dock-divider:focus-visible { outline: none; }
+
+.dock-shield { position: absolute; inset: 0; z-index: 4; }
+.dock-dragging iframe, .dock-dragging .preview-box { pointer-events: none; }
+.dock-outer {
+    position: absolute; z-index: 6; pointer-events: none; background: var(--accent-select);
+    opacity: 0.35;
+}
+.dock-outer[data-hot] { opacity: 0.8; outline: 1px solid var(--accent); }
+.dock-outer-left { left: 0; top: 0; bottom: 0; width: 12px; }
+.dock-outer-right { right: 0; top: 0; bottom: 0; width: 12px; }
+.dock-outer-up { left: 0; right: 0; top: 0; height: 12px; }
+.dock-outer-down { left: 0; right: 0; bottom: 0; height: 12px; }
+.dock-zones { position: absolute; z-index: 6; pointer-events: none; }
+/* One rectangle shows where the panel will land: the half of the group for an edge, the
+   whole body for the centre. The bands that decide the target are in `dock.ts`; drawing all
+   five at once read as one blue block. */
+.dock-zone {
+    position: absolute; display: none; background: var(--accent-select);
+    outline: 1px solid var(--accent); outline-offset: -1px; opacity: 0.6;
+}
+.dock-zone[data-hot] { display: block; }
+.dock-zone-up { left: 0; right: 0; top: 36px; height: calc((100% - 36px) / 2); }
+.dock-zone-down { left: 0; right: 0; bottom: 0; height: calc((100% - 36px) / 2); }
+.dock-zone-left { left: 0; top: 36px; bottom: 0; width: 50%; }
+.dock-zone-right { right: 0; top: 36px; bottom: 0; width: 50%; }
+.dock-zone-centre { left: 0; right: 0; top: 36px; bottom: 0; }
+.dock-insert {
+    position: absolute; top: 6px; width: 2px; height: 24px; background: var(--accent);
+}
+.dock-ghost {
+    position: fixed; z-index: 20; pointer-events: none; padding: 2px 8px;
+    background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-control);
+    box-shadow: var(--shadow); color: var(--text); font-size: var(--text-dense);
+}
+.dock-note {
+    position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 8;
+    padding: 4px 8px; background: var(--bg-raised); border: 1px solid var(--line);
+    border-radius: var(--radius-control); color: var(--text-2); font-size: var(--text-dense);
+}
+.dock-menu { position: fixed; z-index: 30; }
+.dock-notice { flex: none; }
+.dock-mark { margin-left: 6px; }
+.dock-cell { position: relative; min-width: 0; min-height: 0; height: 100%; }
+.dock-cover {
+    position: absolute; inset: 0; z-index: 5; overflow: auto;
+    background: var(--bg-pane); display: flex; flex-direction: column; min-height: 0;
+}
+.dock-cover > .pane, .dock-cover > .hub-main { flex: 1; min-height: 0; }

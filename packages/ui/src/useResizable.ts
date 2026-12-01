@@ -1,5 +1,5 @@
-// Drag-to-resize, collapse, hide and restore for the three panes. The rules live in `layout.ts`;
-// this hook binds them to React state, the pointer, the keyboard and `localStorage`.
+// Drag, hide and restore for the left side panel. The dock's own dividers live in
+// `DockArea.tsx`. The rules are in `layout.ts`.
 import {
     useCallback,
     useEffect,
@@ -12,67 +12,39 @@ import {
 } from "react";
 
 import {
-    columns,
-    fitLayout,
-    LIMITS,
     SNAP_PX,
-    loadLayout,
-    reduceLayout,
-    saveLayout,
-    visiblePanes,
-    type Layout,
-    type LayoutAction,
-    type PaneName,
+    SIDE_MIN,
+    columns,
+    fitSide,
+    loadSide,
+    reduceSide,
+    saveSide,
+    type SideAction,
+    type SideState,
 } from "./layout.ts";
 
-/** One keyboard step on a focused divider, in CSS pixels. */
 const KEY_STEP_PX = 24;
 
 export interface HandleProps {
     role: "separator";
     tabIndex: 0;
     "aria-label": string;
+    "aria-orientation": "vertical";
     onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
     onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
     onPointerUp: (event: PointerEvent<HTMLDivElement>) => void;
-    onDoubleClick: () => void;
     onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
 }
 
 export interface PaneLayout {
-    /** The stored layout: what the operator set, whatever the window's width. */
-    layout: Layout;
-    /**
-     * The layout as the grid's width allows (`fitLayout`): a narrow window shrinks, then
-     * folds, the previews and the side panel here without a change to `layout`.
-     */
-    fitted: Layout;
-    /** Goes on the grid element; its width feeds `fitted`. */
+    side: SideState;
+    fitted: SideState;
     container: RefCallback<HTMLDivElement>;
-    /** The panes with a column, left to right; a divider sits between two of them. */
-    visible: PaneName[];
-    /** The `grid-template-columns` value for the fitted layout. */
     columns: string;
-    /** True during a divider drag; the layout then ignores pointer events on the previews. */
     dragging: boolean;
-    /** The pane a drag has pulled past its minimum by `SNAP_PX`: it folds on release. */
-    armed: PaneName | null;
-    /** Props for the divider between two neighbouring visible panes. */
-    handle(left: PaneName, right: PaneName): HandleProps;
-    /** Folds the pane: the left panel hides, the previews become a strip, agents stay. */
-    fold(pane: PaneName): void;
-    restore(pane: PaneName): void;
-    setPopped(pane: PaneName, popped: boolean): void;
-    setExpanded(expanded: boolean): void;
-}
-
-/** The widths of the two panes beside a divider when the drag began. */
-interface Drag {
-    left: PaneName;
-    right: PaneName;
-    x: number;
-    leftStart: number;
-    rightStart: number;
+    handle: HandleProps;
+    fold(): void;
+    restore(): void;
 }
 
 function storageOrUndefined(): Storage | undefined {
@@ -83,61 +55,14 @@ function storageOrUndefined(): Storage | undefined {
     }
 }
 
-/** The rendered widths of the elements beside the divider, strips included. */
-function neighbourWidths(handle: HTMLElement): { left: number; right: number } {
-    const widthOf = (element: Element | null) =>
-        element === null ? 0 : element.getBoundingClientRect().width;
-    return {
-        left: widthOf(handle.previousElementSibling),
-        right: widthOf(handle.nextElementSibling),
-    };
-}
-
-/**
- * One side of a divider after the pointer moved: a shown pane takes the width, clamped at its
- * minimum; a collapsed pane reopens once the pointer is back past the minimum. A popped-out
- * strip is left alone; its window owns the pane. The fold itself waits for the release.
- */
-function moveSide(layout: Layout, pane: PaneName, next: number): LayoutAction | null {
-    const state = layout.panes[pane];
-    const { min } = LIMITS[pane];
-    if (state.popped || state.hidden) {
-        return null;
-    }
-    if (state.collapsed) {
-        return next >= min ? { kind: "restore", pane, width: next } : null;
-    }
-    return { kind: "drag", pane, width: next };
-}
-
-/** True when the pointer pulled an open pane `SNAP_PX` past its minimum. */
-function overshoots(layout: Layout, pane: PaneName, next: number): boolean {
-    const state = layout.panes[pane];
-    return !state.hidden && !state.popped && !state.collapsed && next < LIMITS[pane].min - SNAP_PX;
-}
-
-/** The agents pane never folds: the drag stops where it reaches the agents minimum. */
-function stopAtAgents(current: Drag, dx: number): number {
-    const min = LIMITS.agents.min;
-    if (current.left === "agents") {
-        return Math.max(dx, min - current.leftStart);
-    }
-    if (current.right === "agents") {
-        return Math.min(dx, current.rightStart - min);
-    }
-    return dx;
-}
-
 export function useLayout(): PaneLayout {
-    const [layout, dispatch] = useReducer(reduceLayout, undefined, () =>
-        loadLayout(storageOrUndefined()),
+    const [side, dispatch] = useReducer(reduceSide, undefined, () =>
+        loadSide(storageOrUndefined()),
     );
-    const latest = useRef(layout);
-    latest.current = layout;
-    const drag = useRef<Drag | null>(null);
+    const latest = useRef(side);
+    latest.current = side;
+    const drag = useRef<{ x: number; start: number } | null>(null);
     const [dragging, setDragging] = useState(false);
-    const [armed, setArmed] = useState<PaneName | null>(null);
-    // The grid's width, from a ResizeObserver on the element; 0 until the first measure.
     const [width, setWidth] = useState(0);
     const observer = useRef<ResizeObserver | null>(null);
     const container = useCallback<RefCallback<HTMLDivElement>>((element) => {
@@ -157,113 +82,64 @@ export function useLayout(): PaneLayout {
     }, []);
 
     useEffect(() => {
-        saveLayout(storageOrUndefined(), layout);
-    }, [layout]);
+        saveSide(storageOrUndefined(), side);
+    }, [side]);
 
-    const act = useCallback((action: LayoutAction) => dispatch(action), []);
+    const act = useCallback((action: SideAction) => dispatch(action), []);
 
-    // Both sides move at once: the left grows by `dx`, the right shrinks by it. The free pane
-    // takes its width too, so a later restore of its neighbour leaves no jump.
-    const move = useCallback(
-        (current: Drag, moved: number) => {
-            const dx = stopAtAgents(current, moved);
-            const sides: [PaneName, number, number][] = [
-                [current.left, current.leftStart, current.leftStart + dx],
-                [current.right, current.rightStart, current.rightStart - dx],
-            ];
-            let pulled: PaneName | null = null;
-            for (const [pane, , next] of sides) {
-                const action = moveSide(latest.current, pane, next);
-                if (action !== null) {
-                    act(action);
-                }
-                if (overshoots(latest.current, pane, next)) {
-                    pulled = pane;
-                }
-            }
-            setArmed(pulled);
-        },
-        [act],
-    );
-    // The fold on release: the width at pointer down is what a restore brings back, not the
-    // minimum the pane sat at while the pointer was past it.
-    const release = useCallback(() => {
-        const current = drag.current;
-        if (current !== null && armed !== null) {
-            const start = armed === current.left ? current.leftStart : current.rightStart;
-            const remember = start >= LIMITS[armed].min ? start : undefined;
-            act({ kind: "collapse", pane: armed, remember });
+    const moveTo = useCallback((start: number, dx: number) => {
+        const next = start + dx;
+        if (next < SIDE_MIN - SNAP_PX) {
+            act({ kind: "collapse", remember: start >= SIDE_MIN ? start : undefined });
+            return;
         }
-        drag.current = null;
-        setDragging(false);
-        setArmed(null);
-    }, [act, armed]);
+        act({ kind: "drag", width: next });
+    }, [act]);
 
-    const handle = useCallback(
-        (left: PaneName, right: PaneName): HandleProps => {
-            const begin = (element: HTMLElement, x: number): Drag => {
-                const widths = neighbourWidths(element);
-                return { left, right, x, leftStart: widths.left, rightStart: widths.right };
-            };
-            const restoreBoth = () => {
-                for (const pane of [left, right]) {
-                    if (latest.current.panes[pane].collapsed) {
-                        act({ kind: "restore", pane });
-                    }
-                }
-            };
-            return {
-                role: "separator",
-                tabIndex: 0,
-                "aria-label": `Resize ${left} and ${right}`,
-                onPointerDown: (event) => {
-                    event.currentTarget.setPointerCapture(event.pointerId);
-                    drag.current = begin(event.currentTarget, event.clientX);
-                    setDragging(true);
-                },
-                onPointerMove: (event) => {
-                    if (drag.current === null) {
-                        return;
-                    }
-                    move(drag.current, event.clientX - drag.current.x);
-                },
-                onPointerUp: release,
-                onDoubleClick: restoreBoth,
-                onKeyDown: (event) => {
-                    if (event.key === "Enter") {
-                        restoreBoth();
-                    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                        const sign = event.key === "ArrowRight" ? 1 : -1;
-                        move(begin(event.currentTarget, 0), sign * KEY_STEP_PX);
-                    } else {
-                        return;
-                    }
-                    event.preventDefault();
-                },
-            };
+    const handle: HandleProps = {
+        role: "separator",
+        tabIndex: 0,
+        "aria-label": "Resize sessions",
+        "aria-orientation": "vertical",
+        onPointerDown: (event) => {
+            event.currentTarget.setPointerCapture(event.pointerId);
+            const panel = event.currentTarget.previousElementSibling;
+            const start = panel === null
+                ? latest.current.width
+                : panel.getBoundingClientRect().width;
+            drag.current = { x: event.clientX, start };
+            setDragging(true);
         },
-        [act, move, release],
-    );
+        onPointerMove: (event) => {
+            const current = drag.current;
+            if (current === null) {
+                return;
+            }
+            moveTo(current.start, event.clientX - current.x);
+        },
+        onPointerUp: () => {
+            drag.current = null;
+            setDragging(false);
+        },
+        onKeyDown: (event) => {
+            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") {
+                return;
+            }
+            const sign = event.key === "ArrowRight" ? 1 : -1;
+            moveTo(latest.current.width, sign * KEY_STEP_PX);
+            event.preventDefault();
+        },
+    };
 
-    const fitted = fitLayout(layout, width);
+    const fitted = fitSide(side, width);
     return {
-        layout,
+        side,
         fitted,
         container,
-        visible: visiblePanes(fitted),
         columns: columns(fitted),
         dragging,
-        armed,
         handle,
-        fold: useCallback(
-            (pane: PaneName) => act({ kind: "collapse", pane, remember: undefined }),
-            [act],
-        ),
-        restore: useCallback((pane: PaneName) => act({ kind: "restore", pane }), [act]),
-        setPopped: useCallback(
-            (pane: PaneName, popped: boolean) => act({ kind: "popped", pane, popped }),
-            [act],
-        ),
-        setExpanded: useCallback((expanded: boolean) => act({ kind: "expand", expanded }), [act]),
+        fold: useCallback(() => act({ kind: "collapse", remember: undefined }), [act]),
+        restore: useCallback(() => act({ kind: "restore" }), [act]),
     };
 }

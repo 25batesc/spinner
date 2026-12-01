@@ -249,7 +249,17 @@ Where agent tools run: on the host, in the worktree, in v1. v2 adds an optional 
 
 ### Web UI (packages/ui)
 
-React + Vite, served by the daemon at `http://localhost:7777`. Three panes from the sketch:
+React + Vite, served by the daemon at `http://localhost:7777`. The work area is a dock
+tree (`packages/ui/src/dock.ts`): splits of rows or columns, and tab groups. The five
+panels (`agents`, `library`, `services`, `prs`, `previews`) each exist once. A move
+re-attaches the panel's host element; the panel is not rendered again, so a draft and
+a scroll position survive. The current tree is in `localStorage` (`spinner.dock.v1`).
+An old three-pane record is read once and becomes the default tree with those
+proportions. Named layouts live in `settings.yaml` under `layouts`. The sessions list
+stays the side panel, not a dock panel. A page (Projects, Settings, a new session, an
+archive) covers the work area; the tree stays mounted underneath.
+
+Three panes from the sketch:
 
 - **Sessions / board** (left): every session with its pipeline stage, its `needs_human` line, and badges (stack up/down, agents working/blocked, checks, open bot/human threads, queue position). Sorted so sessions waiting on you are on top. `new session`. The same data is `spinner board` in the terminal.
 - **Activity feed** (bottom of the middle pane): pipeline transitions and notifications across all sessions ("s17: review bot posted 4 comments", "s14: popped out of queue, rebasing", "s12: merged"), so you never have to visit a tab to learn something changed.

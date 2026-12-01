@@ -1,23 +1,18 @@
-// The pane geometry rules: a drag clamps at the minimum and `collapse` folds the pane the way
-// its kind says (the left panel hides, the previews become a strip, agents never fold),
-// restore brings the remembered width back, the free column moves to the open pane, expand
-// shows the previews alone, and the layout survives a round trip through storage while bad
-// or partial records fall back to the defaults. A narrow window is a derived layout: the
-// previews shrink, then the side panel, then the previews collapse, then the side panel folds,
-// and the agents pane never goes under 280 px.
+// The side panel: a drag clamps, a drag past the snap hides it, a narrow window
+// shrinks then hides it without changing the stored width, and the old three-pane
+// record still yields the sessions width.
 import { describe, expect, it } from "vitest";
 
 import {
-    columns,
-    DEFAULT_LAYOUT,
-    fitLayout,
-    loadLayout,
-    reduceLayout,
-    saveLayout,
+    DEFAULT_SIDE,
     STORAGE_KEY,
-    visiblePanes,
-    type Layout,
+    columns,
+    fitSide,
+    loadSide,
+    reduceSide,
+    saveSide,
     type LayoutStorage,
+    type SideState,
 } from "./layout.ts";
 
 function memory(initial: Record<string, string> = {}): LayoutStorage & { store: typeof initial } {
@@ -31,201 +26,59 @@ function memory(initial: Record<string, string> = {}): LayoutStorage & { store: 
     };
 }
 
-const fold = (layout: Layout, pane: "sessions" | "agents" | "previews", remember?: number) =>
-    reduceLayout(layout, { kind: "collapse", pane, remember });
-
-describe("reduceLayout", () => {
-    it("clamps a drag between the minimum and the maximum and never folds by itself", () => {
-        const wide = reduceLayout(DEFAULT_LAYOUT, { kind: "drag", pane: "sessions", width: 999 });
-        expect(wide.panes.sessions.width).toBe(480);
-        const narrow = reduceLayout(DEFAULT_LAYOUT, { kind: "drag", pane: "sessions", width: 60 });
-        expect(narrow.panes.sessions).toMatchObject({ width: 140, hidden: false });
-        const right = reduceLayout(DEFAULT_LAYOUT, { kind: "drag", pane: "previews", width: 10 });
-        expect(right.panes.previews).toMatchObject({ width: 200, collapsed: false });
-    });
-
-    it("folds each pane its own way: the left panel hides, previews strip, agents stay", () => {
-        const left = fold(DEFAULT_LAYOUT, "sessions", 260);
-        expect(left.panes.sessions).toMatchObject({ hidden: true, collapsed: false, width: 260 });
-        const right = fold(DEFAULT_LAYOUT, "previews", 520);
-        expect(right.panes.previews).toMatchObject({ collapsed: true, hidden: false, width: 520 });
-        expect(fold(DEFAULT_LAYOUT, "agents")).toEqual(DEFAULT_LAYOUT);
-    });
-
-    it("restore brings back the remembered width, or the width the restoring drag gives", () => {
-        const narrowed = reduceLayout(DEFAULT_LAYOUT, {
-            kind: "drag", pane: "previews", width: 300,
-        });
-        const collapsed = fold(narrowed, "previews", 520);
-        expect(collapsed.panes.previews.width).toBe(520);
-        const restored = reduceLayout(collapsed, { kind: "restore", pane: "previews" });
-        expect(restored.panes.previews).toEqual({
-            width: 520, collapsed: false, hidden: false, popped: false,
-        });
-        const dragged = reduceLayout(collapsed, { kind: "restore", pane: "previews", width: 333 });
-        expect(dragged.panes.previews.width).toBe(333);
-    });
-
-    it("restore clears the popped flag too", () => {
-        const popped = reduceLayout(DEFAULT_LAYOUT, {
-            kind: "popped", pane: "agents", popped: true,
-        });
-        expect(columns(popped)).toBe("260px 6px 40px 6px 1fr");
-        const back = reduceLayout(popped, { kind: "restore", pane: "agents" });
-        expect(back.panes.agents.popped).toBe(false);
+describe("reduceSide", () => {
+    it("clamps a drag and hides only on collapse", () => {
+        const wide = reduceSide(DEFAULT_SIDE, { kind: "drag", width: 999 });
+        expect(wide).toEqual({ width: 480, hidden: false });
+        const narrow = reduceSide(DEFAULT_SIDE, { kind: "drag", width: 60 });
+        expect(narrow).toEqual({ width: 140, hidden: false });
+        const hidden = reduceSide(wide, { kind: "collapse", remember: 300 });
+        expect(hidden).toEqual({ width: 300, hidden: true });
+        expect(reduceSide(hidden, { kind: "restore" })).toEqual({ width: 300, hidden: false });
     });
 });
 
-describe("columns and visiblePanes", () => {
-    it("gives the agents pane the free space by default", () => {
-        expect(columns(DEFAULT_LAYOUT)).toBe("260px 6px 1fr 6px 520px");
-    });
-
-    it("drops the left panel's column and divider when it is hidden", () => {
-        const hidden = fold(DEFAULT_LAYOUT, "sessions");
-        expect(visiblePanes(hidden)).toEqual(["agents", "previews"]);
-        expect(columns(hidden)).toBe("1fr 6px 520px");
-        const both = fold(hidden, "previews");
-        expect(columns(both)).toBe("1fr 6px 40px");
-    });
-
-    it("expand shows the previews alone and keeps the panes underneath", () => {
-        const expanded = reduceLayout(fold(DEFAULT_LAYOUT, "sessions"), {
-            kind: "expand", expanded: true,
-        });
-        expect(visiblePanes(expanded)).toEqual(["previews"]);
-        expect(columns(expanded)).toBe("1fr");
-        const back = reduceLayout(expanded, { kind: "expand", expanded: false });
-        expect(columns(back)).toBe("1fr 6px 520px");
-    });
-
-    // Expanded is one state with one exit: a fold, a drag or a restore that slipped through
-    // would change what the exit brings back.
-    it("refuses collapse while expanded", () => {
-        const expanded = reduceLayout(DEFAULT_LAYOUT, { kind: "expand", expanded: true });
-        const after = reduceLayout(expanded, {
-            kind: "collapse", pane: "sessions", remember: undefined,
-        });
-        expect(after).toBe(expanded);
-        expect(reduceLayout(expanded, {
-            kind: "collapse", pane: "previews", remember: undefined,
-        })).toBe(expanded);
-    });
-
-    it("refuses drag while expanded", () => {
-        const expanded = reduceLayout(DEFAULT_LAYOUT, { kind: "expand", expanded: true });
-        expect(reduceLayout(expanded, { kind: "drag", pane: "sessions", width: 400 }))
-            .toBe(expanded);
-    });
-
-    it("refuses restore while expanded, and the exit brings the earlier layout back", () => {
-        const folded = fold(DEFAULT_LAYOUT, "sessions");
-        const expanded = reduceLayout(folded, { kind: "expand", expanded: true });
-        expect(reduceLayout(expanded, { kind: "restore", pane: "sessions" })).toBe(expanded);
-        const back = reduceLayout(expanded, { kind: "expand", expanded: false });
-        expect(back).toEqual(folded);
-    });
-});
-
-describe("fitLayout", () => {
-    // The defaults ask for 260 + 6 + 280 + 6 + 520 = 1072 px with the agents at their minimum.
+describe("fitSide and columns", () => {
     it("leaves a layout that fits, and one not measured yet, alone", () => {
-        expect(fitLayout(DEFAULT_LAYOUT, 1072)).toBe(DEFAULT_LAYOUT);
-        expect(fitLayout(DEFAULT_LAYOUT, 1460)).toBe(DEFAULT_LAYOUT);
-        expect(fitLayout(DEFAULT_LAYOUT, 0)).toBe(DEFAULT_LAYOUT);
+        expect(fitSide(DEFAULT_SIDE, 0)).toBe(DEFAULT_SIDE);
+        expect(fitSide(DEFAULT_SIDE, 1200)).toBe(DEFAULT_SIDE);
+        expect(columns(DEFAULT_SIDE)).toBe("260px 6px minmax(0, 1fr)");
     });
 
-    it("shrinks the previews first, down to their minimum, so the agents keep 280 px", () => {
-        // A 900 px window: 860 px for the grid. The previews give up the 212 px deficit.
-        const fitted = fitLayout(DEFAULT_LAYOUT, 860);
-        expect(columns(fitted)).toBe("260px 6px 1fr 6px 308px");
-        expect(fitted.panes.previews.collapsed).toBe(false);
-        // 752 px: the previews stop at 200 and the side panel gives the other 120 px.
-        const tighter = fitLayout(DEFAULT_LAYOUT, 752);
-        expect(columns(tighter)).toBe("260px 6px 1fr 6px 200px");
-        expect(columns(fitLayout(DEFAULT_LAYOUT, 660))).toBe("168px 6px 1fr 6px 200px");
-    });
-
-    it("collapses the previews to a strip before it folds the side panel", () => {
-        // Under 632 px (140 + 6 + 280 + 6 + 200) the minimums do not fit: the previews strip.
-        const strip = fitLayout(DEFAULT_LAYOUT, 560);
-        expect(columns(strip)).toBe("140px 6px 1fr 6px 40px");
-        expect(strip.panes.previews).toMatchObject({ collapsed: true, hidden: false });
-        expect(strip.panes.sessions.hidden).toBe(false);
-        // Under 456 px (140 + 6 + 280 + 6 + 40) the side panel folds too.
-        const folded = fitLayout(DEFAULT_LAYOUT, 400);
-        expect(visiblePanes(folded)).toEqual(["agents", "previews"]);
-        expect(columns(folded)).toBe("1fr 6px 40px");
-    });
-
-    it("never changes the stored layout, the expanded view or a folded agents pane", () => {
-        fitLayout(DEFAULT_LAYOUT, 400);
-        expect(DEFAULT_LAYOUT.panes.previews).toMatchObject({ width: 520, collapsed: false });
-        const expanded = reduceLayout(DEFAULT_LAYOUT, { kind: "expand", expanded: true });
-        expect(fitLayout(expanded, 400)).toBe(expanded);
-        const popped = reduceLayout(DEFAULT_LAYOUT, {
-            kind: "popped", pane: "agents", popped: true,
-        });
-        expect(fitLayout(popped, 400)).toBe(popped);
-    });
-
-    it("counts a hidden side panel and a strip at their real widths", () => {
-        const hidden = fold(DEFAULT_LAYOUT, "sessions");
-        // 280 + 6 + 520 = 806 fits in 806; at 700 the previews shrink to 414.
-        expect(fitLayout(hidden, 806)).toBe(hidden);
-        expect(columns(fitLayout(hidden, 700))).toBe("1fr 6px 414px");
-        const strip = fold(DEFAULT_LAYOUT, "previews");
-        // 260 + 6 + 280 + 6 + 40 = 592; at 500 the side panel shrinks to 168.
-        expect(columns(fitLayout(strip, 500))).toBe("168px 6px 1fr 6px 40px");
+    it("steps the side panel down, then hides it, so the dock keeps 280 px", () => {
+        // Room for 200 px: below full (240), so the panel steps to the pills width.
+        expect(fitSide(DEFAULT_SIDE, 200 + 6 + 280)).toEqual({ width: 190, hidden: false });
+        expect(fitSide(DEFAULT_SIDE, 140 + 6 + 280)).toEqual({ width: 140, hidden: false });
+        const hidden = fitSide(DEFAULT_SIDE, 400);
+        expect(hidden.hidden).toBe(true);
+        expect(columns(hidden)).toBe("minmax(0, 1fr)");
+        expect(DEFAULT_SIDE).toEqual({ width: 260, hidden: false });
     });
 });
 
-describe("loadLayout and saveLayout", () => {
-    it("round-trips widths, folds and expand, but never the popped flag", () => {
-        const storage = memory();
-        const layout: Layout = {
-            panes: {
-                sessions: { width: 300, collapsed: false, hidden: true, popped: false },
-                agents: { width: 640, collapsed: false, hidden: false, popped: true },
-                previews: { width: 700, collapsed: true, hidden: false, popped: false },
-            },
-            expanded: true,
-        };
-        saveLayout(storage, layout);
-        const loaded = loadLayout(storage);
-        expect(loaded.expanded).toBe(true);
-        expect(loaded.panes.sessions).toEqual(layout.panes.sessions);
-        expect(loaded.panes.agents).toEqual({ ...layout.panes.agents, popped: false });
-        expect(loaded.panes.previews).toEqual(layout.panes.previews);
-    });
-
-    it("falls back field by field on a missing, broken or out-of-range record", () => {
-        expect(loadLayout(undefined)).toEqual(DEFAULT_LAYOUT);
-        expect(loadLayout(memory({ [STORAGE_KEY]: "{not json" }))).toEqual(DEFAULT_LAYOUT);
-        const partial = memory({
+describe("loadSide and saveSide", () => {
+    it("reads the sessions pane of the old record and writes the width back", () => {
+        const storage = memory({
             [STORAGE_KEY]: JSON.stringify({
-                panes: { previews: { width: 5000, collapsed: "yes" }, agents: { hidden: true } },
+                panes: {
+                    sessions: { width: 300, collapsed: false, hidden: true, popped: false },
+                    agents: { width: 640, collapsed: false, hidden: false },
+                    previews: { width: 520, collapsed: true, hidden: false },
+                },
+                expanded: true,
             }),
         });
-        const loaded = loadLayout(partial);
-        expect(loaded.panes.sessions).toEqual(DEFAULT_LAYOUT.panes.sessions);
-        expect(loaded.panes.agents.hidden).toBe(false);
-        // The previews have no cap of their own: the agents minimum bounds the drag instead.
-        expect(loaded.panes.previews).toEqual({
-            width: 5000, collapsed: false, hidden: false, popped: false,
-        });
-    });
-
-    it("swallows a storage that throws", () => {
-        const broken: LayoutStorage = {
-            getItem: () => {
-                throw new Error("quota");
-            },
-            setItem: () => {
-                throw new Error("quota");
-            },
+        const loaded = loadSide(storage);
+        expect(loaded).toEqual({ width: 300, hidden: true });
+        const next: SideState = { width: 220, hidden: false };
+        saveSide(storage, next);
+        const raw = JSON.parse(storage.store[STORAGE_KEY] ?? "{}") as {
+            panes: { agents: { width: number }; sessions: { width: number; hidden: boolean } };
+            expanded: boolean;
         };
-        expect(loadLayout(broken)).toEqual(DEFAULT_LAYOUT);
-        expect(() => saveLayout(broken, DEFAULT_LAYOUT)).not.toThrow();
+        expect(raw.panes.sessions).toMatchObject({ width: 220, hidden: false });
+        expect(raw.panes.agents.width).toBe(640);
+        expect(raw.expanded).toBe(true);
+        expect(loadSide(memory())).toEqual(DEFAULT_SIDE);
     });
 });

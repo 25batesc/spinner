@@ -1,17 +1,16 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AgentsPane } from "./AgentsPane.tsx";
 import { fetchProjects, fetchThemes, postAction, putSettings } from "./events-client.ts";
 import {
     deleteArchive, fetchArchive, restoreArchive, revealArchive,
 } from "./remote.ts";
-import { failureAppeared, type JobWatch } from "./JobNotice.tsx";
+
 import { ComposerPane } from "./Composer.tsx";
-import { isOpen, isStrip, PANES, type PaneName } from "./layout.ts";
+import type { PaneName } from "@spinner/protocol";
 import {
     ActivityBar,
     ContextBar,
-    PaneRail,
     type PanelView,
 } from "./PaneHead.tsx";
 import {
@@ -23,7 +22,15 @@ import {
 import {
     focusedDir, loadFocus, nextAfter, saveFocus, type Focus,
 } from "./focus.ts";
-import { PreviewPane, viewTabs } from "./PreviewPane.tsx";
+import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
+import { DockArea } from "./DockArea.tsx";
+import { useDock } from "./useDock.ts";
+import { groupNode, groupOf, type DockTree, type PanelId } from "./dock.ts";
+import { SessionFiles } from "./SessionFiles.tsx";
+import { ServiceTable } from "./ServiceTable.tsx";
+import { opensOnChanges } from "./changes.ts";
+import { JobNotice } from "./JobNotice.tsx";
+import { LayoutButton } from "./LayoutMenu.tsx";
 import { useLoaded } from "./remote.ts";
 import { ticketUnits } from "./changes.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
@@ -40,7 +47,6 @@ import {
     type ComposeDraft,
 } from "./SessionForms.tsx";
 import { SessionToolbar } from "./SessionToolbar.tsx";
-import { DEFAULT_VIEW } from "./session-views.ts";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { linearSwitchOn, preselectedProject } from "./settings-page.ts";
 import { Sidebar } from "./Sidebar.tsx";
@@ -81,10 +87,10 @@ export interface PaneRoute {
 export function paneRouteOf(search: string): PaneRoute | undefined {
     const params = new URLSearchParams(search);
     const pane = params.get("pane");
-    if (pane === null || !PANES.includes(pane as PaneName)) {
+    if (pane !== "sessions" && pane !== "agents" && pane !== "previews") {
         return undefined;
     }
-    return { pane: pane as PaneName, session: params.get("session") ?? undefined };
+    return { pane, session: params.get("session") ?? undefined };
 }
 
 function windowStorage(): Storage | undefined {
@@ -129,7 +135,6 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     // The agents pane's view and picked agent live here, so a created session can open on
     // its lead: the `agents` view with `lead` picked. The view is held per session: a
     // session nobody picked a view for opens on the default view.
-    const [viewPicks, setViewPicks] = useState<Record<string, string>>({});
     const [agentPicked, setAgentPicked] = useState<string | undefined>(undefined);
     const pick = (dir: string) => {
         setFocus({ session: dir });
@@ -185,7 +190,6 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         setMiddle("agents");
         setDraft((old) => ({ ...EMPTY_DRAFT, project: old.project }));
         setPending(null);
-        setViewPicks((old) => ({ ...old, [dir]: "agents" }));
         setAgentPicked("lead");
     }, [pending?.dir, state.sessions, job?.state, job?.session]);
     useEffect(() => {
@@ -223,15 +227,6 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
             },
         );
     };
-    const agentsShown = selected === undefined
-        ? DEFAULT_VIEW
-        : viewPicks[selected] ?? DEFAULT_VIEW;
-    const setAgentsShown = (next: string) => {
-        if (selected !== undefined) {
-            setViewPicks((old) => ({ ...old, [selected]: next }));
-        }
-    };
-
     const run = (path: string, body?: unknown): Promise<void> => {
         setActionError(null);
         return postAction(path, body).then(
@@ -258,7 +253,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
     return {
         sessions, selected, view, busy, run, job, actionError, dismiss,
         focus, pick, leaveComposer, setActionError, draft, setDraft, seen, middle, setMiddle,
-        agentsShown, setAgentsShown, agentPicked, setAgentPicked, archive,
+        agentPicked, setAgentPicked, archive,
         pending, startError, beginStart,
         page, setPage, projectName, setProjectName,
     };
@@ -294,8 +289,11 @@ export function App() {
     };
     const { sessions, selected, view, busy, run, seen } = app;
     const layout = useLayout();
-    // The view an icon of the collapsed right pane's rail asked for.
-    const [rightAsk, setRightAsk] = useState<{ tab: string; seq: number } | undefined>();
+    const dock = useDock();
+    const [focusedGroup, setFocusedGroup] = useState<string | null>(null);
+    const [fileAsk, setFileAsk] = useState<{ path: string; seq: number } | undefined>();
+    const [prFocus, setPrFocus] = useState<{ change: string; seq: number } | undefined>();
+    const shownPreview = useRef<PopOutRequest["preview"]>(undefined);
     // The side panel's view, or none, remembered per window (`sidebar.ts`).
     const inRoute = route !== undefined;
     const [sidebar, setSidebar] = useState<SidebarState>(() =>
@@ -307,7 +305,7 @@ export function App() {
         }
     }, [sidebar, inRoute]);
     const {
-        middle, setMiddle, agentsShown, setAgentsShown, agentPicked, setAgentPicked,
+        middle, setMiddle, agentPicked, setAgentPicked,
         page, setPage, projectName, setProjectName,
     } = app;
     // Once, when settings arrive: an empty composer draft takes the default project.
@@ -336,38 +334,23 @@ export function App() {
             applyPalette(palette, document.documentElement, themeName);
         }
     }, [themeName, themes]);
-    // A failed job or a failed action shows as a notice in the right pane, so the pane comes
-    // back from its strip; the previous read lives in a ref, so a render compares against it.
-    const watchNow: JobWatch = {
-        jobId: app.job?.id ?? null,
-        jobState: app.job?.state ?? null,
-        error: app.actionError,
-    };
-    const watchBefore = useRef<JobWatch>(watchNow);
-    useEffect(() => {
-        const failed = failureAppeared(watchBefore.current, watchNow);
-        if (failed && layout.fitted.panes.previews.collapsed) {
-            layout.restore("previews");
-        }
-        watchBefore.current = watchNow;
-    }, [watchNow.jobId, watchNow.jobState, watchNow.error]);
-    const notice = { job: app.job, error: app.actionError, onDismiss: app.dismiss };
+    const notice = app.job !== undefined || app.actionError !== null
+        ? <JobNotice job={app.job} error={app.actionError} onDismiss={app.dismiss} />
+        : undefined;
     const popped = useRef<Partial<Record<PaneName, PoppedOut>>>({});
 
     const docked = (pane: PaneName) => () => {
         delete popped.current[pane];
-        layout.setPopped(pane, false);
     };
-    // The previews header pops its pane out: the desktop app moves the current tab's view
-    // into a window, a browser opens the `?pane=previews` route. The strip docks it back.
-    const popOut = (pane: PaneName, preview?: PopOutRequest["preview"]) => {
-        const handle = popOutPane({ pane, session: selected, preview }, docked(pane));
+    const popOut = () => {
+        const handle = popOutPane({
+            pane: "previews", session: selected, preview: shownPreview.current,
+        }, docked("previews"));
         if (typeof handle === "string") {
             app.setActionError(handle);
             return;
         }
-        popped.current[pane] = handle;
-        layout.setPopped(pane, true);
+        popped.current["previews"] = handle;
     };
     // A popped-out window outlives a reload of this page (the desktop app also opens one from
     // its tray), so the strips come back and dock the pane on a click.
@@ -377,7 +360,6 @@ export function App() {
         }
         resumePoppedOut((pane, attach) => {
             popped.current[pane] = attach(docked(pane));
-            layout.setPopped(pane, true);
         });
         // Once, on mount: the handles live in a ref and `setPopped` is stable.
     }, []);
@@ -395,41 +377,10 @@ export function App() {
         });
         // Once, on mount: `pick` and `setMiddle` only call state setters.
     }, []);
-    // Escape leaves the expanded previews.
-    const expanded = layout.layout.expanded;
-    useEffect(() => {
-        if (!expanded) {
-            return;
-        }
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key === "Escape") {
-                layout.setExpanded(false);
-            }
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [expanded, layout.setExpanded]);
-
-    // A strip the window's width made (the stored pane is open) has nothing to restore: the
-    // click folds the side panel instead, which is the room the previews need.
-    const restore = (pane: PaneName) => {
-        const handle = popped.current[pane];
-        if (handle !== undefined) {
-            handle.dock();
-        } else if (isStrip(layout.fitted.panes[pane]) && isOpen(layout.layout.panes[pane])) {
-            layout.fold("sessions");
-        } else {
-            layout.restore(pane);
-        }
-    };
-    const sessionsState = layout.layout.panes.sessions;
-    // The panel is on screen when the fitted layout gives it an open column: not collapsed,
-    // not folded by a drag or by the window's width, not popped out, not under expanded.
-    const columnShown =
-        !expanded && layout.visible.includes("sessions") && isOpen(layout.fitted.panes.sessions);
+    const columnShown = !layout.fitted.hidden;
     // The view and the column's fold agree: a drag past the snap folds the column, so the
     // view goes to none; a view of none folds the column (a record from another window).
-    const folded = sessionsState.hidden;
+    const folded = layout.side.hidden;
     useEffect(() => {
         if (inRoute) {
             return;
@@ -437,25 +388,50 @@ export function App() {
         if (folded && sidebar.view !== null) {
             setSidebar({ view: null });
         } else if (!folded && sidebar.view === null) {
-            layout.fold("sessions");
+            layout.fold();
         }
-    }, [folded, sidebar.view, inRoute]);
+    }, [folded, sidebar.view, inRoute, layout]);
     const openColumn = () => {
-        if (sessionsState.popped) {
-            restore("sessions");
-        } else if (sessionsState.hidden) {
-            layout.restore("sessions");
-        } else if (layout.fitted.panes.sessions.hidden) {
-            // The width folded the column: collapse the previews so it has room.
-            layout.fold("previews");
+        if (layout.side.hidden || layout.fitted.hidden) {
+            layout.restore();
         }
     };
     // Sessions and tickets are rail views. Projects and Settings are pages; the rail
     // keeps the sessions list so a click on a session comes back.
+    const cover = page !== "session"
+        ? page
+        : middle === "archive" ? "archive"
+        : middle === "starting" ? "starting"
+        : middle === "new-session" || (middle === "agents" && selected === undefined)
+            ? "new-session"
+            : null;
+    const closeCover = () => {
+        setPage("session");
+        setMiddle("agents");
+        setProjectName(undefined);
+        setArchiveDir(undefined);
+    };
+    useEffect(() => {
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key !== "Escape" || route !== undefined) {
+                return;
+            }
+            if (dock.maximized !== null) {
+                dock.toggleMax(dock.maximized);
+                return;
+            }
+            if (cover === null) {
+                return;
+            }
+            if (cover === "new-session" && app.draft.text !== "") {
+                return;
+            }
+            closeCover();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [cover, dock, route, app.draft.text]);
     const pickRail = (id: PanelView["id"]) => {
-        if (expanded) {
-            return;
-        }
         if (id === "projects" || id === "settings") {
             setPage((current) => (current === id ? "session" : id));
             if (id === "projects") {
@@ -468,27 +444,37 @@ export function App() {
             openColumn();
             return;
         }
+        // A page is a cover. Sessions closes it and leaves the list open.
+        if (page !== "session" && id === "sessions") {
+            setPage("session");
+            app.leaveComposer();
+            setSidebar({ view: "sessions" });
+            openColumn();
+            return;
+        }
         setPage("session");
-        const next = pickView(sidebar, id, columnShown);
+        const next = pickView(sidebar, id, columnShown && page === "session");
         setSidebar(next);
         if (next.view !== null) {
             app.leaveComposer();
         }
         if (next.view === null) {
-            layout.fold("sessions");
+            layout.fold();
         } else {
             openColumn();
         }
     };
     const openSession = (dir: string) => {
         setPage("session");
+        setMiddle("agents");
         app.pick(dir);
     };
-    // The PR chip opens the PR view: a collapsed previews pane comes back for it.
-    useOpenChange(() => {
-        if (layout.fitted.panes.previews.collapsed) {
-            layout.restore("previews");
+    useOpenChange((detail) => {
+        if (detail.dir !== selected) {
+            return;
         }
+        dock.activate("prs");
+        setPrFocus((old) => ({ change: detail.change, seq: (old?.seq ?? 0) + 1 }));
     });
     // The composer is the empty state too: a home with no sessions opens on it.
     const composing = middle === "new-session" || (middle === "agents" && selected === undefined);
@@ -537,49 +523,83 @@ export function App() {
     const composerPane = (
         <ComposerPane label="Composer" form={composerForm} />
     );
+    const revisions = revisionsOf(state, selected);
+    const openFile = (path: string) => {
+        setFileAsk((old) => ({ path, seq: (old?.seq ?? 0) + 1 }));
+        dock.activate("library");
+    };
     const agentsPane = (
         <AgentsPane
             view={view}
             run={run}
             chats={chatsFor(selected, state.chats)}
-            onPage={(agent, page) => {
+            onPage={(agent, transcriptPage) => {
                 if (selected !== undefined) {
-                    dispatch({ kind: "transcript", session: selected, agent, page });
+                    dispatch({
+                        kind: "transcript", session: selected, agent, page: transcriptPage,
+                    });
                 }
             }}
-            usage={state.usage}
-            revisions={revisionsOf(state, selected)}
+            revisions={revisions}
             mission={selected === undefined ? undefined : state.missions[selected]}
-            controls={inRoute ? undefined : []}
-            shown={agentsShown}
-            onShown={setAgentsShown}
+            onOpenFile={openFile}
             picked={agentPicked}
             onPicked={setAgentPicked}
             onError={app.setActionError}
         />
     );
-    const previewsPane = (
-        <PreviewPane
+    const libraryPane = view === undefined ? (
+        <section className="pane" aria-label="Library">
+            <p className="ui-empty">No session selected.</p>
+        </section>
+    ) : (
+        <section className="pane library-pane" aria-label="Library">
+            <SessionFiles
+                key={view.summary.dir}
+                view={view}
+                active={groupOf(dock.tree, "library") !== undefined}
+                commentsRevision={revisions.comments}
+                request={fileAsk}
+            />
+        </section>
+    );
+    const servicesPane = view === undefined ? (
+        <section className="pane" aria-label="Services">
+            <p className="ui-empty">No session selected.</p>
+        </section>
+    ) : (
+        <section className="pane" aria-label="Services">
+            <ServiceTable view={view} usage={state.usage} />
+        </section>
+    );
+    const prsPane = (
+        <PrsPanel
             view={view}
             busy={busy}
             run={run}
-            commentsRevision={revisionsOf(state, selected).comments}
-            pipelineRevision={revisionsOf(state, selected).pipeline}
-            notice={notice}
-            ask={rightAsk}
-            controls={
-                inRoute
-                    ? undefined
-                    : {
-                          // Hidden while expanded: the expand icon is the one exit.
-                          onToggle: expanded ? undefined : () => layout.fold("previews"),
-                          expanded,
-                          onExpand: layout.setExpanded,
-                          onPopOut: (preview) => popOut("previews", preview),
-                      }
-            }
+            pipelineRevision={revisions.pipeline}
+            focus={prFocus}
         />
     );
+    const previewsPane = (
+        <PreviewsPanel
+            view={view}
+            busy={busy}
+            run={run}
+            commentsRevision={revisions.comments}
+            onPreview={(preview) => {
+                shownPreview.current = preview;
+            }}
+        />
+    );
+    const panels: Record<PanelId, React.ReactNode> = {
+        agents: agentsPane,
+        library: libraryPane,
+        services: servicesPane,
+        prs: prsPane,
+        previews: previewsPane,
+    };
+    const prsHidden = view !== undefined && opensOnChanges(view) && !panelActive(dock.tree, "prs");
     const needs = { sessions: needsCount(sessions, seen) };
     // A collapsed panel keeps its column out of the grid; the last view stands in for none,
     // so the cell is never empty while the fold catches up.
@@ -642,52 +662,59 @@ export function App() {
     const sidePanel = (
         <Sidebar
             view={sideView}
-            level={inRoute ? "full" : widthLevel(layout.fitted.panes.sessions.width)}
+            level={inRoute ? "full" : widthLevel(layout.fitted.width)}
             facts={sideViews[sideView].facts}
         >
             {sideViews[sideView].pane}
         </Sidebar>
     );
     const archiveEntry = archived.find((entry) => entry.view.summary.dir === archiveDir);
-    let middlePane = agentsPane;
-    if (middle === "starting" && app.pending !== null) {
-        middlePane = (
-            <ComposerPane
-                label="Starting session"
-                form={<SessionStarting title={app.pending.title} text={app.pending.text} />}
-            />
-        );
-    } else if (composing) {
-        middlePane = composerPane;
-    } else if (middle === "archive" && archiveEntry !== undefined) {
-        middlePane = (
-            <SessionArchivePage
-                entry={archiveEntry}
-                error={archiveError}
-                onReveal={() => {
-                    revealArchive(archiveEntry.view.summary.dir).catch((failure: unknown) => {
-                        setArchiveError(daemonSentence(failure));
-                    });
-                }}
-                onRestore={() => {
-                    const dir = archiveEntry.view.summary.dir;
-                    restoreArchive(dir).then(() => {
-                        setArchiveDir(undefined);
-                        app.setMiddle("agents");
-                        reloadArchive();
-                    }, (failure: unknown) => setArchiveError(daemonSentence(failure)));
-                }}
-                onDelete={() => setDeleting(archiveEntry.view.summary.dir)}
-            />
-        );
-    }
-    const panes = { sessions: sidePanel, agents: middlePane, previews: previewsPane };
+    const archivePage = archiveEntry === undefined ? null : (
+        <SessionArchivePage
+            entry={archiveEntry}
+            error={archiveError}
+            onReveal={() => {
+                revealArchive(archiveEntry.view.summary.dir).catch((failure: unknown) => {
+                    setArchiveError(daemonSentence(failure));
+                });
+            }}
+            onRestore={() => {
+                const dir = archiveEntry.view.summary.dir;
+                restoreArchive(dir).then(() => {
+                    setArchiveDir(undefined);
+                    app.setMiddle("agents");
+                    reloadArchive();
+                }, (failure: unknown) => setArchiveError(daemonSentence(failure)));
+            }}
+            onDelete={() => setDeleting(archiveEntry.view.summary.dir)}
+        />
+    );
+    const coverPane = cover === "projects"
+        ? hub
+        : cover === "settings"
+            ? settingsPage
+        : cover === "starting" && app.pending !== null
+            ? (
+                <ComposerPane
+                    label="Starting session"
+                    form={<SessionStarting title={app.pending.title} text={app.pending.text} />}
+                />
+            )
+            : cover === "archive"
+                ? archivePage
+                : cover === "new-session"
+                    ? composerPane
+                    : null;
+    const routePane = route?.pane === "previews"
+        ? previewsPane
+        : route?.pane === "agents"
+            ? agentsPane
+            : sidePanel;
     const machine = state.usage?.machine;
     const hot = machine !== undefined && memoryPastWarn(
         machine.mem_total_bytes - machine.mem_free_bytes,
         machine.mem_total_bytes,
     );
-    const pagePane = page === "projects" ? hub : settingsPage;
     const status = (
         <footer className="status" data-connection={state.connection}>
             <span>daemon: {state.connection}</span>
@@ -708,42 +735,18 @@ export function App() {
     if (route !== undefined) {
         return (
             <div className="layout layout-single" data-pane={route.pane}>
-                {panes[route.pane]}
+                {routePane}
                 {status}
             </div>
         );
     }
 
-    // The fitted layout draws: a narrow window shows strips the stored layout does not have.
-    const slot = (pane: PaneName) =>
-        isStrip(layout.fitted.panes[pane]) ? (
-            <PaneRail
-                name={pane}
-                views={viewTabs(view)}
-                popped={layout.fitted.panes[pane].popped}
-                onRestore={(tab) => {
-                    setRightAsk((old) => ({ tab, seq: (old?.seq ?? 0) + 1 }));
-                    restore(pane);
-                }}
-            />
-        ) : (
-            panes[pane]
-        );
-    // One cell per visible pane, a divider between two neighbours.
-    const cells = layout.visible.flatMap((pane, index) => {
-        const before = layout.visible[index - 1];
-        const cell = <Fragment key={pane}>{slot(pane)}</Fragment>;
-        if (before === undefined) {
-            return [cell];
-        }
-        const props = layout.handle(before, pane);
-        return [<div key={`${before}|${pane}`} className="handle" {...props} />, cell];
-    });
     const deletingEntry = deleting === undefined
         ? undefined
         : archiveEntryOf(archived, deleting);
+    const sideOpen = columnShown && sidebar.view !== null;
     return (
-        <div className={expanded ? "shell shell-expanded" : "shell"}>
+        <div className="shell">
             <ContextBar
                 view={view}
                 toolbar={
@@ -754,6 +757,14 @@ export function App() {
                         run={run}
                         onArchive={app.archive}
                         view={view}
+                        layout={
+                            <LayoutButton
+                                settings={state.settings}
+                                tree={dock.tree}
+                                onApply={dock.apply}
+                                onReset={dock.reset}
+                            />
+                        }
                     />
                 }
             />
@@ -761,36 +772,44 @@ export function App() {
                 <ActivityBar
                     shown={
                         page === "session"
-                            ? (columnShown && sidebar.view !== null ? sidebar.view : undefined)
+                            ? (sideOpen ? sidebar.view ?? undefined : undefined)
                             : page
                     }
-                    popped={sessionsState.popped}
+                    popped={false}
                     onPick={pickRail}
                     needs={needs}
                 />
-                {page === "session" ? (
-                    <div
-                        ref={layout.container}
-                        className={layout.dragging ? "layout layout-dragging" : "layout"}
-                        style={{ gridTemplateColumns: layout.columns }}
-                        data-armed={layout.armed ?? undefined}
-                    >
-                        {cells}
-                        {status}
+                <div
+                    ref={layout.container}
+                    className={layout.dragging ? "layout layout-dragging" : "layout"}
+                    style={{ gridTemplateColumns: sideOpen ? layout.columns : "minmax(0, 1fr)" }}
+                >
+                    {sideOpen && sidePanel}
+                    {sideOpen && <div className="handle" {...layout.handle} />}
+                    <div className="dock-cell">
+                        <DockArea
+                            tree={dock.tree}
+                            maximized={dock.maximized}
+                            focused={focusedGroup}
+                            covered={cover !== null}
+                            marks={prsHidden ? { prs: true } : undefined}
+                            notice={notice === undefined ? undefined : (
+                                <div className="dock-notice">{notice}</div>
+                            )}
+                            panels={panels}
+                            onActivate={dock.activate}
+                            onMove={dock.move}
+                            onResize={dock.resizeSplit}
+                            onToggleMax={dock.toggleMax}
+                            onFocus={setFocusedGroup}
+                            onPopOut={popOut}
+                        />
+                        {coverPane !== null && (
+                            <div className="dock-cover">{coverPane}</div>
+                        )}
                     </div>
-                ) : (
-                    <div
-                        className="layout hub-shell"
-                        style={{
-                            gridTemplateColumns:
-                                `${layout.fitted.panes.sessions.width}px minmax(0, 1fr)`,
-                        }}
-                    >
-                        {sidePanel}
-                        <div className="hub-main">{pagePane}</div>
-                        {status}
-                    </div>
-                )}
+                    {status}
+                </div>
             </div>
             {deletingEntry !== undefined && (
                 <DeleteArchiveDialog
@@ -814,6 +833,14 @@ export function App() {
             )}
         </div>
     );
+}
+
+function panelActive(tree: DockTree, panel: PanelId): boolean {
+    const id = groupOf(tree, panel);
+    if (id === undefined) {
+        return false;
+    }
+    return groupNode(tree, id)?.active === panel;
 }
 
 function archiveEntryOf(entries: ArchiveEntry[], dir: string): ArchiveEntry | undefined {

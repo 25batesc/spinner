@@ -1,6 +1,6 @@
 // The session's actions, at the right end of the title bar: one stack control, and behind a
 // `⋯` menu `archive`. On a narrow window the stack control moves into the menu.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import type { SessionView, StackStateName } from "@spinner/protocol";
 
@@ -22,6 +22,8 @@ export interface SessionToolbarProps {
     onArchive: (dir: string) => void;
     /** The open session, so the limit dialog can name Raise. */
     view?: SessionView | undefined;
+    /** The window's layout button, beside the session menu. */
+    layout?: ReactNode | undefined;
 }
 
 /** Under this window width the whole toolbar is the menu. */
@@ -158,6 +160,7 @@ export function SessionToolbar(props: SessionToolbarProps) {
             aria-label="Session actions"
         >
             {!compact && <StackControl state={stack} off={off} onUp={up} onDown={down} />}
+            {props.layout}
             <span className="toolbar-group toolbar-menu" ref={menu.ref}>
                 <IconButton
                     icon="more"

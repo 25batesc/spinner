@@ -11,6 +11,8 @@ import { join } from "node:path";
 import { parse, stringify } from "yaml";
 import type {
     InvalidTheme,
+    LayoutJson,
+    LayoutSetting,
     Settings,
     SettingsResponse,
     ThemeEntry,
@@ -40,7 +42,7 @@ const THEME_FILE_BYTES_MAX = 256 * 1024;
  */
 const SETTINGS_KEYS = [
     "theme", "default_model", "default_thinking", "default_project",
-    "agents", "operator", "review", "integrations", "sessions",
+    "agents", "operator", "review", "integrations", "sessions", "layouts",
 ];
 const AGENTS_KEYS = ["harness", "github"];
 const INTEGRATION_KEYS = ["linear"];
@@ -148,7 +150,73 @@ export function validate_settings(input: unknown, home: SpinnerHome): Settings |
             settings.agents.github = github;
         }
     }
+    const layouts = read_layouts(record["layouts"]);
+    if (typeof layouts === "string") {
+        return layouts;
+    }
+    if (layouts !== undefined) {
+        settings.layouts = layouts;
+    }
     return settings;
+}
+
+const LAYOUTS_MAX = 20;
+const LAYOUT_NAME_MAX = 40;
+const LAYOUT_DEPTH_MAX = 8;
+
+/** A list, or the reason it is not. A bad entry is dropped; the rest are kept. */
+function read_layouts(input: unknown): LayoutSetting[] | undefined | string {
+    if (input === undefined) {
+        return undefined;
+    }
+    if (!Array.isArray(input)) {
+        return "`layouts` must be a list";
+    }
+    const kept: LayoutSetting[] = [];
+    const names = new Set<string>();
+    for (const entry of input) {
+        if (kept.length >= LAYOUTS_MAX) {
+            break;
+        }
+        if (!is_record(entry)) {
+            continue;
+        }
+        const name = entry["name"];
+        const tree = entry["tree"];
+        if (typeof name !== "string" || name.length === 0 || name.length > LAYOUT_NAME_MAX) {
+            continue;
+        }
+        const key = name.toLowerCase();
+        if (names.has(key) || !is_record(tree) || !json_bounded(tree, 0)) {
+            continue;
+        }
+        names.add(key);
+        // SAFETY: json_bounded accepted this value as JSON of bounded depth.
+        kept.push({ name, tree: tree as LayoutJson });
+    }
+    return kept.length === 0 ? undefined : kept;
+}
+
+function json_bounded(value: unknown, depth: number): boolean {
+    if (depth > LAYOUT_DEPTH_MAX) {
+        return false;
+    }
+    if (value === null || typeof value === "boolean") {
+        return true;
+    }
+    if (typeof value === "string") {
+        return value.length <= 200;
+    }
+    if (typeof value === "number") {
+        return Number.isFinite(value);
+    }
+    if (Array.isArray(value)) {
+        return value.length <= 32 && value.every((item) => json_bounded(item, depth + 1));
+    }
+    if (!is_record(value) || Object.keys(value).length > 16) {
+        return false;
+    }
+    return Object.values(value).every((item) => json_bounded(item, depth + 1));
 }
 
 /** Copies only keys this build knows, so a file with a stranger's key still loads. */
