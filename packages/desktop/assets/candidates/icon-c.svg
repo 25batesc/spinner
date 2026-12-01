@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#141414"/>
+  <g transform="translate(512 512)">
+    <g id="body-c"><path fill="#d7d7db" fill-rule="evenodd" d="M -7.81 -111.73 L 90.96 -317.22 A 330.00 330.00 0 0 1 245.24 -220.81 L 45.55 -102.32 A 112.00 112.00 0 0 0 -7.81 -111.73 Z M 78.59 -185.42 a 20 20 0 1 0 40 0 a 20 20 0 1 0 -40 0"/></g>
+    <use href="#body-c" xlink:href="#body-c" transform="rotate(72)"/>
+    <use href="#body-c" xlink:href="#body-c" transform="rotate(144)"/>
+    <use href="#body-c" xlink:href="#body-c" transform="rotate(216)"/>
+    <use href="#body-c" xlink:href="#body-c" transform="rotate(288)"/>
+    <g id="edge-c"><path d="M 219.60 -235.50 L 245.24 -220.81 L 45.55 -102.32 L 39.72 -115.35 Z" fill="#3794ff"/></g>
+    <use href="#edge-c" xlink:href="#edge-c" transform="rotate(72)"/>
+    <use href="#edge-c" xlink:href="#edge-c" transform="rotate(144)"/>
+    <use href="#edge-c" xlink:href="#edge-c" transform="rotate(216)"/>
+    <use href="#edge-c" xlink:href="#edge-c" transform="rotate(288)"/>
+    <circle r="74" fill="#141414" stroke="#ececef" stroke-width="8"/>
+    <circle cx="26.00" cy="-45.03" r="8" fill="#d7d7db"/>
+    <circle cx="52.00" cy="-0.00" r="8" fill="#d7d7db"/>
+    <circle cx="26.00" cy="45.03" r="8" fill="#d7d7db"/>
+    <circle cx="-26.00" cy="45.03" r="8" fill="#d7d7db"/>
+    <circle cx="-52.00" cy="0.00" r="8" fill="#d7d7db"/>
+    <circle cx="-26.00" cy="-45.03" r="8" fill="#d7d7db"/>
+    <circle r="20" fill="none" stroke="#ececef" stroke-width="6"/>
+  </g>
+</svg>

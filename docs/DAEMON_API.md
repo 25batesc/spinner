@@ -103,13 +103,22 @@ only.
 
 The desktop app's main process opens its socket as `GET /events?client=desktop`. The daemon
 counts the open sockets that carry this query; the UI's socket does not carry it. Every local
-notification (a pipeline transition from the poller, a PR merged by `land`) is a `notify`
-event: `{ type: "notify", ts, session, title, message }`. `session` is the session directory,
-or null when the notification names no session. `message` is at most 200 characters. While
-the count is 0, the daemon also shows the banner itself through `osascript`. While the count
-is 1 or more, it sends the event only, and the app posts the banner under Spinner's name; a
-click on it opens the session in the app. With `SPINNER_NOTIFY=off`, the daemon sends no
-`notify` event and shows no banner.
+notification is a `notify` event: `{ type: "notify", ts, session, title, message }`.
+`session` is the session directory, or null when the notification names no session. `title`
+is the session's title. `message` is at most 200 characters, in plain words.
+
+A notification is raised when a session needs the operator: a pipeline transition, a PR
+merged by `land`, an agent question (`ui_prompt_start`), a `needs_human` line that did not
+arrive with a stage change, a failed job, or a lead turn that ran at least 2 minutes.
+At most one banner per session per 60 seconds; a newer one replaces one still waiting.
+The app drops a banner for a session the focused window is already showing.
+
+While the desktop count is 0, the daemon also shows the banner through `osascript`. That
+banner is always attributed to Script Editor. Its title is `Spinner: <session title>`, or
+`Spinner` when the notification names no session. While the count is 1 or more, the daemon
+sends the event only, and the app posts it: title is the session title, body is the message,
+and a click opens that session. With `SPINNER_NOTIFY=off`, the daemon sends no `notify`
+event and shows no banner.
 
 ## Stack jobs: `stack.last_job` and the notice to the agent
 

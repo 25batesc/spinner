@@ -11,7 +11,9 @@
         "start": "electron .",
         "typecheck": "tsc -p tsconfig.json --noEmit",
         "test": "vitest run",
-        "package": "node scripts/package.ts"
+        "icon": "node scripts/icon.ts",
+        "package": "node scripts/package.ts",
+        "install-app": "node scripts/install-app.ts"
     },
     "dependencies": {
         "@spinner/protocol": "workspace:*"

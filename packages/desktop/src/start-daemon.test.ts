@@ -5,7 +5,13 @@ import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { find_node_on_path, repo_root, start_command } from "./start-daemon.js";
+import {
+    NodeMissingError,
+    daemon_path,
+    find_node_on_path,
+    repo_root,
+    start_command,
+} from "./start-daemon.js";
 
 function scratch_checkout(): string {
     const root = mkdtempSync(join(tmpdir(), "spinner-desktop-"));
@@ -33,6 +39,9 @@ describe("start_command", () => {
         expect(command.args).toEqual([join(root, "packages/cli/dist/main.js"), "daemon", "start"]);
         expect(command.cwd).toBe(root);
         expect(command.env["ELECTRON_RUN_AS_NODE"]).toBeUndefined();
+        expect(command.env["PATH"]).toContain(join(bin, ""));
+        expect(command.env["PATH"]).toContain("/opt/homebrew/bin");
+        expect(command.env["PATH"]).toContain("/.local/bin");
         // The tray's "Restart daemon" asks the same CLI to restart.
         const restart = start_command(root, { PATH: bin }, "/Electron", "restart");
         expect(restart.args.slice(1)).toEqual(["daemon", "restart"]);
@@ -56,6 +65,43 @@ describe("find_node_on_path", () => {
     it("is null for an empty or absent PATH", () => {
         expect(find_node_on_path({})).toBeNull();
         expect(find_node_on_path({ PATH: "" })).toBeNull();
+    });
+});
+
+describe("recorded node", () => {
+    it("uses the packaged Node and refuses when that binary is gone", () => {
+        const root = scratch_checkout();
+        const node_file = join(root, "node.json");
+        const node = join(root, "node");
+        writeFileSync(node, "#!/bin/sh\n");
+        chmodSync(node, 0o755);
+        writeFileSync(node_file, JSON.stringify({ node }));
+        const command = start_command(
+            root,
+            { PATH: "", HOME: "/Users/me" },
+            "/Electron",
+            "start",
+            node_file,
+        );
+        expect(command.command).toBe(node);
+        expect(command.env["ELECTRON_RUN_AS_NODE"]).toBeUndefined();
+        expect(command.env["PATH"]).toContain("/Users/me/.local/bin");
+        writeFileSync(node_file, JSON.stringify({ node: "/missing/node" }));
+        expect(() => start_command(root, { PATH: "" }, "/Electron", "start", node_file)).toThrow(
+            NodeMissingError,
+        );
+        expect(() => start_command(root, { PATH: "" }, "/Electron", "start", node_file)).toThrow(
+            /install-app/,
+        );
+    });
+});
+
+describe("daemon_path", () => {
+    it("puts Node and the usual bins before an empty Finder PATH", () => {
+        const path = daemon_path("/Users/me/.fnm/node/bin", "/Users/me", undefined);
+        expect(path.startsWith("/Users/me/.fnm/node/bin:")).toBe(true);
+        expect(path).toContain("/Users/me/.local/bin");
+        expect(path).toContain("/usr/bin");
     });
 });
 

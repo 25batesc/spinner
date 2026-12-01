@@ -1,6 +1,7 @@
-// The tray icon, drawn at runtime so the package ships no binary asset: a ring in black with
-// alpha, which macOS tints as a template image. The daemon state is text next to it, set by
-// `tray.ts`. The PNG encoder is the minimum: one IDAT with zlib, filter type 0 per row.
+// The tray icon, drawn at runtime so the package ships no binary asset: the app mark as a
+// silhouette in black with alpha, which macOS tints as a template image. Six blades and a hub,
+// the same count as assets/icon.svg, simplified so 16 px still reads. The daemon state is text
+// next to it, set by `tray.ts`. The PNG encoder is the minimum: one IDAT with zlib, filter 0.
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 
@@ -9,21 +10,21 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const COLOUR_TYPE_RGBA = 6;
 const BIT_DEPTH = 8;
 
-/** An RGBA ring of `size` pixels on a side. `size` is 16 for 1x and 32 for 2x. */
+/** Six blades, matching the app icon, so the menu-bar mark is the same spinner. */
+const TRAY_BLADES = 6;
+
+/** An RGBA silhouette of `size` pixels on a side. `size` is 16 for 1x and 32 for 2x. */
 export function tray_icon_png(size: number): Buffer {
     assert.ok(Number.isInteger(size));
     assert.ok(size >= 8);
     assert.ok(size <= 64);
     const rows = Buffer.alloc(size * (1 + size * 4));
     const centre = (size - 1) / 2;
-    const outer = size * 0.44;
-    const inner = size * 0.26;
     for (let y = 0; y < size; y += 1) {
         const row_start = y * (1 + size * 4);
         rows[row_start] = 0;
         for (let x = 0; x < size; x += 1) {
-            const distance = Math.hypot(x - centre, y - centre);
-            const alpha = ring_alpha(distance, inner, outer);
+            const alpha = blade_alpha(x - centre, y - centre, size);
             const pixel = row_start + 1 + x * 4;
             rows[pixel] = 0;
             rows[pixel + 1] = 0;
@@ -49,11 +50,27 @@ export function tray_icon_png(size: number): Buffer {
     return png;
 }
 
-/** Opaque inside the ring, with a 1 px soft edge on both sides so the shape is not jagged. */
-function ring_alpha(distance: number, inner: number, outer: number): number {
-    const edge_outer = Math.min(1, Math.max(0, outer - distance + 0.5));
-    const edge_inner = Math.min(1, Math.max(0, distance - inner + 0.5));
-    return Math.round(255 * edge_outer * edge_inner);
+/** Opaque on the hub and on each swept blade. A corner stays clear. */
+function blade_alpha(dx: number, dy: number, size: number): number {
+    const radius = Math.hypot(dx, dy);
+    const outer = size * 0.46;
+    const hub = size * 0.14;
+    if (radius > outer) {
+        return 0;
+    }
+    if (radius <= hub) {
+        return 255;
+    }
+    let angle = Math.atan2(dx, -dy);
+    if (angle < 0) {
+        angle += Math.PI * 2;
+    }
+    const sector = (Math.PI * 2) / TRAY_BLADES;
+    const local = angle % sector;
+    const along = (radius - hub) / (outer - hub);
+    const start = sector * (0.06 + along * 0.22);
+    const end = start + sector * 0.4;
+    return local >= start && local <= end ? 255 : 0;
 }
 
 function chunk(type: string, data: Buffer): Buffer {

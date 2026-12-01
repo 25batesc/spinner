@@ -4,6 +4,7 @@
 // (`daemon.ts`), the pane windows (`pane-windows.ts`), its own events socket (`events.ts`)
 // and the tray (`tray.ts`). The renderer never touches an Electron API.
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from "electron";
@@ -17,6 +18,7 @@ import {
     type PreviewRect,
     type ZoomDirection,
 } from "@spinner/protocol";
+import { about_panel_text, app_menu_labels, icon_png_path } from "./app-identity.js";
 import {
     DaemonLink,
     HEALTH_TIMEOUT_MS,
@@ -36,7 +38,12 @@ import { NotificationPoster } from "./notifications.js";
 import { down_page, starting_page } from "./pages.js";
 import { PaneWindows, type PaneWindowHost } from "./pane-windows.js";
 import { PreviewRegistry, window_rect } from "./previews.js";
-import { repo_root, run_start_command, start_command } from "./start-daemon.js";
+import {
+    NodeMissingError,
+    repo_root,
+    run_start_command,
+    start_command,
+} from "./start-daemon.js";
 import { create_tray, type TrayWindow } from "./tray.js";
 import { window_geometry } from "./window-geometry.js";
 
@@ -53,15 +60,28 @@ const debug = (line: string): void => {
     }
 };
 
+function start_daemon_verb(verb: "start" | "restart" = "start") {
+    try {
+        const command = start_command(repo_root(), process.env, process.execPath, verb);
+        return run_start_command(command, log);
+    } catch (error) {
+        if (error instanceof NodeMissingError) {
+            void dialog.showMessageBox({
+                type: "error",
+                message: "Spinner cannot find Node",
+                detail: error.message,
+                buttons: ["OK"],
+            });
+        }
+        return Promise.reject(error);
+    }
+}
+
 const link = new DaemonLink({
     url: daemon_url,
     probe: () => probe_health(daemon_url),
-    start: () => run_start_command(start_command(repo_root(), process.env, process.execPath), log),
-    restart: () =>
-        run_start_command(
-            start_command(repo_root(), process.env, process.execPath, "restart"),
-            log,
-        ),
+    start: () => start_daemon_verb("start"),
+    restart: () => start_daemon_verb("restart"),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 });
 
@@ -273,11 +293,34 @@ function focus_session(session: string | null): void {
     }
 }
 
+/**
+ * The session the focused window is showing. A preview on screen, or a pane window whose
+ * title starts with the session directory. The main window's selected session is not known
+ * here: the page does not report it, so a focused main window with no preview still notifies.
+ */
+function looking_at(session: string | null): boolean {
+    if (session === null || session === "") {
+        return false;
+    }
+    const focused = BrowserWindow.getFocusedWindow();
+    if (focused === null) {
+        return false;
+    }
+    if (window !== null && focused === window) {
+        const key = registry?.visible_key();
+        return key !== undefined && preview_key_session(key) === session;
+    }
+    const title = focused.getTitle();
+    return title.startsWith(`${session} `) || title.startsWith(`${session}\u2014`);
+}
+
 // The daemon's `notify` events, posted as the app's own banners. Electron's `Notification`
 // needs the app ready; the events socket opens only after `whenReady`, so every post is.
+// A session the focused window is showing is skipped: the operator is already looking at it.
 const notifications = new NotificationPoster(
     (options) => new Notification({ ...options, silent: false }),
     focus_session,
+    looking_at,
 );
 
 /** The events socket is open while connected; its loss moves the link to `down` and polls. */
@@ -536,13 +579,46 @@ app.on("before-quit", () => {
     registry?.close_all();
 });
 
-// In a dev run the binary is Electron's, and the app menu would take that name.
+// In a dev run the binary is Electron's. setName changes the menu item labels; the bold
+// menu-bar title stays Electron's, because macOS takes that from the bundle.
 app.setName("Spinner");
 
+function recorded_commit(): string | null {
+    const file = join(dist, "build.json");
+    if (!existsSync(file)) {
+        return null;
+    }
+    const parsed = JSON.parse(readFileSync(file, "utf8")) as { commit?: unknown };
+    return typeof parsed.commit === "string" && parsed.commit !== "" ? parsed.commit : null;
+}
+
 void app.whenReady().then(async () => {
+    const labels = app_menu_labels();
+    const about = about_panel_text(app.getVersion(), recorded_commit());
+    const icon = icon_png_path(dist, existsSync);
+    app.setAboutPanelOptions({
+        ...about,
+        ...(icon === null ? {} : { iconPath: icon }),
+    });
+    if (process.platform === "darwin" && icon !== null && app.dock !== undefined) {
+        app.dock.setIcon(icon);
+    }
     Menu.setApplicationMenu(
         Menu.buildFromTemplate([
-            { role: "appMenu" },
+            {
+                label: "Spinner",
+                submenu: [
+                    { label: labels.about, role: "about" },
+                    { type: "separator" },
+                    { role: "services" },
+                    { type: "separator" },
+                    { label: labels.hide, role: "hide" },
+                    { role: "hideOthers" },
+                    { role: "unhide" },
+                    { type: "separator" },
+                    { label: labels.quit, role: "quit" },
+                ],
+            },
             { role: "editMenu" },
             { role: "viewMenu" },
             { role: "windowMenu" },

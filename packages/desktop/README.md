@@ -7,6 +7,36 @@ one app hold two logins, and a pop-out keeps the view and with it the login. The
 connects to the daemon on `localhost:7777` and starts one with `spinner daemon start` when
 none answers. The web UI in a browser keeps working unchanged.
 
+## Run in dev
+
+```
+pnpm -r build
+pnpm --filter @spinner/desktop start
+```
+
+A dev run is Electron's bundle. The Dock icon and the About panel say Spinner. The bold name
+in the menu bar stays Electron: macOS takes that from the bundle, and the process cannot
+change it. About, Hide and Quit say Spinner.
+
+## Build and install
+
+```
+pnpm --filter @spinner/desktop package
+pnpm --filter @spinner/desktop install-app
+```
+
+`package` writes an unsigned `Spinner.app` under `dist-app/`, with the icon and this
+checkout's path baked in. `install-app` builds that bundle when it is missing or older than
+`dist`, then copies it to `~/Applications/Spinner.app` (no admin right). It refuses while
+that copy is running. Open it with `open -a Spinner`, from Spotlight, or from the Dock.
+A friend cannot use that app as-is: see `DISTRIBUTION.md`.
+
+## What a friend would need
+
+Today the app is a shell over this checkout. A friend needs Node, pnpm, this repo, a logged-in
+`pi`, `gh`, and Docker for stacks. The build is unsigned, so Gatekeeper blocks it. The
+smallest path to a download is in `DISTRIBUTION.md`.
+
 ## Run
 
 ```
@@ -35,11 +65,21 @@ A session's windows close with it.
 ## Notifications
 
 The app opens its events socket with `?client=desktop`. While that socket is open, the
-daemon does not run its `osascript` banner: it sends a `notify` event, and the app posts it
-as an Electron `Notification`. macOS shows the banner under Spinner's name and bundle icon
-(`Electron` in a dev run). A click shows the main window and sends the session directory to
-the page through `spinnerDesktop.sessions.subscribeFocus`; the page selects that session.
-Without the app, the daemon shows the `osascript` banner as before.
+daemon does not run its own banner: it sends a `notify` event, and the app posts it.
+Title is the session's title. Body is what it needs, in plain words. A click shows the main
+window and sends the session directory to the page through
+`spinnerDesktop.sessions.subscribeFocus`; the page selects that session. The app does not
+post for a session the focused window is already showing. At most one banner per session
+per 60 seconds; a newer one replaces one still waiting.
+
+Without the app, the daemon shows an `osascript` banner. macOS attributes that banner to
+Script Editor. Its title is `Spinner: <session title>`. A packaged Spinner.app posts under
+the name Spinner and the app icon. A dev run posts as Electron, which is a different bundle,
+so macOS asks permission for Electron, not for Spinner.app.
+
+A banner is raised when a session needs the operator: a pipeline transition, a landed pull
+request, an agent question, a `needs_human` line, a failed job, or a lead turn that ran at
+least 2 minutes.
 
 ## How it fits
 

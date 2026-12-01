@@ -334,7 +334,7 @@ async function poll_session(
     }
     if (refreshed.transition !== null) {
         const message = transition_message(refreshed.session, refreshed.transition);
-        await options.notify("Spinner", message, entry.dir);
+        await options.notify(entry.session.title, message, entry.dir);
     }
     return { transition: refreshed.transition, autopilot };
 }
@@ -371,7 +371,11 @@ async function run_autopilot(
     const step = autopilot_step(session, views, pipeline.autopilot);
     for (const line of step.stopped) {
         (options.log ?? (() => {}))(`autopilot ${entry.dir}: stopped: ${line}`);
-        await options.notify("Spinner", `${session.id} autopilot stopped: ${line}`, entry.dir);
+        await options.notify(
+            session.title,
+            `${session.id} autopilot stopped: ${line}`,
+            entry.dir,
+        );
     }
     if (step.message === null) {
         pipeline.autopilot = step.state;

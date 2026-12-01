@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#141414"/>
+  <g transform="translate(512 512)">
+    <path d="M 187.36 -288.50 A 344.00 344.00 0 0 1 331.37 -92.34" fill="none" stroke="#7a7a7e" stroke-width="16"/>
+    <path d="M 342.37 -33.40 A 344.00 344.00 0 0 1 278.81 201.50" fill="none" stroke="#7a7a7e" stroke-width="16"/>
+    <path d="M 239.58 246.86 A 344.00 344.00 0 0 1 16.29 343.61" fill="none" stroke="#7a7a7e" stroke-width="16"/>
+    <path d="M -43.63 341.22 A 344.00 344.00 0 0 1 -258.49 226.98" fill="none" stroke="#7a7a7e" stroke-width="16"/>
+    <path d="M -293.98 178.64 A 344.00 344.00 0 0 1 -338.62 -60.58" fill="none" stroke="#7a7a7e" stroke-width="16"/>
+    <path d="M -322.96 -118.46 A 344.00 344.00 0 0 1 -163.77 -302.52" fill="none" stroke="#7a7a7e" stroke-width="16"/>
+    <path d="M -108.75 -326.36 A 344.00 344.00 0 0 1 134.41 -316.65" fill="none" stroke="#7a7a7e" stroke-width="16"/>
+    <g id="body-b"><path d="M -3.35 -95.94 L 49.66 -281.66 A 286.00 286.00 0 0 1 134.27 -252.52 L 19.96 -93.90 A 96.00 96.00 0 0 0 -3.35 -95.94 Z" fill="#d7d7db"/></g>
+    <use href="#body-b" xlink:href="#body-b" transform="rotate(51.4286)"/>
+    <use href="#body-b" xlink:href="#body-b" transform="rotate(102.8571)"/>
+    <use href="#body-b" xlink:href="#body-b" transform="rotate(154.2857)"/>
+    <use href="#body-b" xlink:href="#body-b" transform="rotate(205.7143)"/>
+    <use href="#body-b" xlink:href="#body-b" transform="rotate(257.1429)"/>
+    <use href="#body-b" xlink:href="#body-b" transform="rotate(308.5714)"/>
+    <g id="edge-b"><path d="M 110.85 -254.94 L 134.27 -252.52 L 19.96 -93.90 L 13.84 -105.09 Z" fill="#3794ff"/></g>
+    <use href="#edge-b" xlink:href="#edge-b" transform="rotate(51.4286)"/>
+    <use href="#edge-b" xlink:href="#edge-b" transform="rotate(102.8571)"/>
+    <use href="#edge-b" xlink:href="#edge-b" transform="rotate(154.2857)"/>
+    <use href="#edge-b" xlink:href="#edge-b" transform="rotate(205.7143)"/>
+    <use href="#edge-b" xlink:href="#edge-b" transform="rotate(257.1429)"/>
+    <use href="#edge-b" xlink:href="#edge-b" transform="rotate(308.5714)"/>
+    <circle r="62" fill="none" stroke="#ececef" stroke-width="12"/>
+    <circle r="22" fill="#d7d7db"/>
+  </g>
+</svg>

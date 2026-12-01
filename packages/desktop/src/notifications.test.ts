@@ -6,8 +6,10 @@ import { describe, expect, it } from "vitest";
 import type { NotifyEvent } from "@spinner/protocol";
 import {
     NOTIFICATIONS_HELD_MAX,
+    NOTIFY_GAP_MS,
     NotificationPoster,
     type NotificationLike,
+    type PosterClock,
 } from "./notifications.js";
 
 interface FakeBanner extends NotificationLike {
@@ -81,6 +83,38 @@ describe("NotificationPoster", () => {
         expect(focused).toEqual([null]);
     });
 
+    it("skips a session the focused window is showing", () => {
+        const { banners, create } = fake_factory();
+        const looking = (session: string | null) => session === "s1";
+        const poster = new NotificationPoster(create, () => undefined, looking);
+        poster.post(notify_event("s1", "needs you"));
+        poster.post(notify_event("s2", "needs you"));
+        expect(banners.map((banner) => banner.options.body)).toEqual(["needs you"]);
+        expect(banners[0]?.options.title).toBe("Spinner");
+    });
+
+    it("shows at most one banner per session per minute, and the newest wins", () => {
+        const { banners, create } = fake_factory();
+        let now = 1_000;
+        const due: { at: number; run: () => void }[] = [];
+        const clock: PosterClock = {
+            now: () => now,
+            later(ms, run) {
+                due.push({ at: now + ms, run });
+            },
+        };
+        const poster = new NotificationPoster(create, () => undefined, () => false, clock);
+        poster.post(notify_event("s1", "first"));
+        poster.post(notify_event("s1", "second"));
+        poster.post(notify_event("s1", "third"));
+        expect(banners.map((banner) => banner.options.body)).toEqual(["first"]);
+        expect(due).toHaveLength(1);
+        expect(due[0]?.at).toBe(1_000 + NOTIFY_GAP_MS);
+        now = due[0]?.at ?? now;
+        due[0]?.run();
+        expect(banners.map((banner) => banner.options.body)).toEqual(["first", "third"]);
+    });
+
     it("lets a closed banner go and holds at most the bound", () => {
         const { banners, create } = fake_factory();
         const poster = new NotificationPoster(create, () => undefined);
@@ -88,7 +122,7 @@ describe("NotificationPoster", () => {
         banners[0]?.fire("close");
         expect(poster.size).toBe(0);
         for (let index = 0; index < NOTIFICATIONS_HELD_MAX + 5; index += 1) {
-            poster.post(notify_event("s1", `message ${index}`));
+            poster.post(notify_event(`s${index}`, `message ${index}`));
         }
         expect(poster.size).toBe(NOTIFICATIONS_HELD_MAX);
     });

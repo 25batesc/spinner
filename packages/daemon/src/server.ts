@@ -88,7 +88,13 @@ import {
 } from "./agents/subagents.js";
 import { gh_runner, type GhRunner } from "./pipeline/github.js";
 import { git_runner, type GithubWriter, type GitRunner } from "./pipeline/github-write.js";
-import { event_notifier, macos_notifier, type Notifier } from "./pipeline/notify.js";
+import { watch_operator_notices } from "./pipeline/operator-notices.js";
+import {
+    bound_notifier,
+    event_notifier,
+    macos_notifier,
+    type Notifier,
+} from "./pipeline/notify.js";
 import { new_found_state } from "./pipeline/found-prs.js";
 import type { LinearApi } from "./pipeline/linear.js";
 import {
@@ -216,8 +222,9 @@ export interface Daemon {
     agents: AgentManager;
     watcher: SessionWatcher;
     /**
-     * The notifier the poller and `land` call: the `notify` event, and the fallback banner
-     * while no desktop app is connected. Exposed so a test can drive the choice.
+     * The unbounded notifier: the `notify` event, and the fallback banner while no desktop
+     * app is connected. Exposed so a test can drive that choice. The poller, `land` and the
+     * operator notices use the same path with a per-session bound.
      */
     notify: Notifier;
     close(): Promise<void>;
@@ -1078,11 +1085,15 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const jobs = new JobRunner(bus);
     // The open `/events` sockets of the desktop app; the notifier asks it on every call.
     const desktop: DesktopClients = { count: 0 };
-    const notify = event_notifier({
+    const raw_notify = event_notifier({
         publish: (event) => bus.publish(event),
         desktop_clients: () => desktop.count,
         fallback: options.notify ?? macos_notifier,
     });
+    // One banner per session per minute for the poller, land and the operator notices.
+    // `notify` on the returned daemon stays unbounded so a test can drive the banner choice.
+    const notify = bound_notifier(raw_notify);
+    const stop_notices = watch_operator_notices(bus, notify);
     const ctx: ActionContext = {
         home,
         cwd,
@@ -1300,8 +1311,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         jobs,
         agents,
         watcher,
-        notify,
+        notify: raw_notify,
         close: async () => {
+            stop_notices();
             unwatch_stack_jobs();
             goldfish.close();
             await agents.stop_all();

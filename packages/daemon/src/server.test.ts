@@ -421,7 +421,7 @@ describe("WebSocket /events", () => {
         const app = await connect("http://localhost", "?client=desktop");
         const to_page = next_event(page);
         const to_app = next_event(app);
-        await daemon.notify("Spinner", "s7: merged", "s007-pay");
+        await daemon.notify("Pay", "s7: merged", "s007-pay");
         const expected = { type: "notify", session: "s007-pay", message: "s7: merged" };
         expect(await to_page).toMatchObject(expected);
         expect(await to_app).toMatchObject(expected);
@@ -431,11 +431,42 @@ describe("WebSocket /events", () => {
         app.close();
         // The daemon counts the close when its socket sees it; notify until the banner runs.
         await until(() => {
-            void daemon.notify("Spinner", "s7: merged", "s007-pay");
+            void daemon.notify("Pay", "s7: merged", "s007-pay");
             return banners.length > 0;
         });
-        expect(banners[0]).toEqual(["Spinner", "s7: merged", "s007-pay"]);
+        expect(banners[0]).toEqual(["Spinner: Pay", "s7: merged", "s007-pay"]);
         page.close();
+    });
+
+    it("raises notify when a job fails", async () => {
+        const client = await connect("http://localhost");
+        const pending = next_event(client);
+        const finished = "2026-11-30T12:00:01.000Z";
+        daemon.bus.publish({
+            type: "job.finished",
+            ts: finished,
+            session: "s9-pay",
+            job: "j-9",
+            ok: false,
+            error: "port 3000 is taken",
+            data: {
+                id: "j-9",
+                action: "up",
+                session: "s9-pay",
+                state: "failed",
+                started: "2026-11-30T12:00:00.000Z",
+                finished,
+                log: [],
+                error: "port 3000 is taken",
+            },
+        });
+        const event = await pending;
+        expect(event).toMatchObject({
+            type: "notify",
+            session: "s9-pay",
+            message: "up failed: port 3000 is taken",
+        });
+        client.close();
     });
 
     it("rejects an upgrade on any other path", async () => {

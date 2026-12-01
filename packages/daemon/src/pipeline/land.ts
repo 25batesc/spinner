@@ -165,7 +165,7 @@ async function land_one(
         if (facts.state === "merged") {
             deps.log?.(`${label}: merged`);
             const text = `${summary.session.id}: ${label} merged`;
-            await deps.notify?.("Spinner", text, summary.dir);
+            await deps.notify?.(summary.session.title, text, summary.dir);
             log_line(summary, deps, `land: ${label} merged`);
             return current;
         }

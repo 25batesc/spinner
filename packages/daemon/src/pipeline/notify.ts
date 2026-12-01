@@ -63,8 +63,68 @@ export function event_notifier(deps: EventNotifierDeps): Notifier {
         const clients = deps.desktop_clients();
         assert.ok(clients >= 0, "desktop client count must not be negative");
         if (clients === 0) {
-            await deps.fallback(title, text, session);
+            // osascript always attributes the banner to Script Editor. The title names Spinner
+            // so the operator can tell it from a script. A session title is what the app posts.
+            await deps.fallback(banner_title(title, session), text, session);
         }
+    };
+}
+
+/** The fallback banner's title. The app posts `title` itself; this one must say Spinner. */
+export function banner_title(title: string, session: string | null): string {
+    if (session === null) {
+        return "Spinner";
+    }
+    return `Spinner: ${title}`;
+}
+
+/** At most one banner per session per minute. A newer one replaces one still waiting. */
+export const NOTIFY_SESSION_GAP_MS = 60_000;
+
+export interface BoundClock {
+    now(): number;
+    later(ms: number, run: () => void): void;
+}
+
+const real_bound_clock: BoundClock = {
+    now: () => Date.now(),
+    later: (ms, run) => {
+        setTimeout(run, ms);
+    },
+};
+
+/**
+ * Wraps a notifier so one session does not stack banners. The newest call in the quiet
+ * minute is the one that runs when the minute ends.
+ */
+export function bound_notifier(inner: Notifier, clock: BoundClock = real_bound_clock): Notifier {
+    const shown_at = new Map<string, number>();
+    const pending = new Map<string, { title: string; message: string; session: string | null }>();
+    const waiting = new Set<string>();
+    return async (title, message, session) => {
+        const key = session ?? "";
+        const last = shown_at.get(key);
+        const elapsed = last === undefined ? NOTIFY_SESSION_GAP_MS : clock.now() - last;
+        if (elapsed >= NOTIFY_SESSION_GAP_MS) {
+            shown_at.set(key, clock.now());
+            await inner(title, message, session);
+            return;
+        }
+        pending.set(key, { title, message, session });
+        if (waiting.has(key)) {
+            return;
+        }
+        waiting.add(key);
+        clock.later(NOTIFY_SESSION_GAP_MS - elapsed, () => {
+            waiting.delete(key);
+            const next = pending.get(key);
+            pending.delete(key);
+            if (next === undefined) {
+                return;
+            }
+            shown_at.set(key, clock.now());
+            void inner(next.title, next.message, next.session);
+        });
     };
 }
 

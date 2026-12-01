@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -17,6 +18,26 @@ const CLI_MAIN = join("packages", "cli", "dist", "main.js");
  * CLI that hangs for another reason.
  */
 const START_COMMAND_TIMEOUT_MS = 40_000;
+
+/**
+ * Directories a Finder launch does not have. `~/.local/bin` is where `pi` lives on this
+ * machine; Homebrew and the system dirs cover `git`, `gh` and `docker`.
+ */
+const DAEMON_PATH_TAIL = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"];
+
+/** The packaged app recorded a Node that is no longer there. The operator can act on this. */
+export class NodeMissingError extends Error {
+    readonly node_path: string;
+
+    constructor(node_path: string) {
+        super(
+            `Spinner cannot find Node at ${node_path}. ` +
+                "Run `pnpm --filter @spinner/desktop install-app` again.",
+        );
+        this.name = "NodeMissingError";
+        this.node_path = node_path;
+    }
+}
 
 /** What the app asks the CLI to do with the daemon. */
 export type DaemonVerb = "start" | "restart";
@@ -61,22 +82,58 @@ export function find_node_on_path(env: NodeJS.ProcessEnv): string | null {
     return null;
 }
 
+/** `{ node }` written by `scripts/package.ts` beside `repo.json`. Null in a dev run. */
+export function recorded_node(path: string): string | null {
+    if (!existsSync(path)) {
+        return null;
+    }
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as { node?: unknown };
+    assert.equal(typeof parsed.node, "string", "node.json must hold { node }");
+    return parsed.node as string;
+}
+
+/** Node's directory, `~/.local/bin`, then the usual bins, then whatever PATH already had. */
+export function daemon_path(node_dir: string, home: string, existing: string | undefined): string {
+    const head = [node_dir, join(home, ".local", "bin"), ...DAEMON_PATH_TAIL];
+    const rest = (existing ?? "")
+        .split(delimiter)
+        .filter((part) => part !== "" && !head.includes(part));
+    return [...head, ...rest].join(delimiter);
+}
+
 export function start_command(
     root: string,
     env: NodeJS.ProcessEnv,
     electron_exec_path: string,
     verb: DaemonVerb = "start",
+    node_file?: string,
 ): StartCommand {
     const main = join(root, CLI_MAIN);
     assert.ok(existsSync(main), `${main} is missing: run pnpm -r build first`);
-    const node = find_node_on_path(env);
-    if (node !== null) {
-        return { command: node, args: [main, "daemon", verb], env, cwd: root };
+    const recorded = recorded_node(
+        node_file ?? join(dirname(fileURLToPath(import.meta.url)), "node.json"),
+    );
+    let command: string;
+    let child_env = env;
+    if (recorded !== null) {
+        if (!existsSync(recorded)) {
+            throw new NodeMissingError(recorded);
+        }
+        command = recorded;
+    } else {
+        const node = find_node_on_path(env);
+        if (node !== null) {
+            command = node;
+        } else {
+            command = electron_exec_path;
+            child_env = { ...env, ELECTRON_RUN_AS_NODE: "1" };
+        }
     }
+    const home = child_env["HOME"] ?? homedir();
     return {
-        command: electron_exec_path,
+        command,
         args: [main, "daemon", verb],
-        env: { ...env, ELECTRON_RUN_AS_NODE: "1" },
+        env: { ...child_env, PATH: daemon_path(dirname(command), home, child_env["PATH"]) },
         cwd: root,
     };
 }
