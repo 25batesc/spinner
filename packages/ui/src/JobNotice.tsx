@@ -1,9 +1,14 @@
 // What the operator sees of a job or an action he started (the operator's ruling of
 // 2026-11-30: the activity tab and its feed of events were not useful). A job that runs
-// shows one quiet line with its last log line, so a click has an answer. A job or an action
-// that fails shows a red strip with the error, the log under a fold, and a close. A job that
+// shows one quiet line. A job or an action that fails shows a red strip with the error,
+// the log under a fold, and a close. A setup that failed also offers retry. A job that
 // ends well shows nothing: the page itself changes.
+import { useState } from "react";
+
 import type { Job } from "@spinner/protocol";
+
+import { cleanCommand } from "./command-text.ts";
+import { retrySetup } from "./remote.ts";
 
 /** What the strip says; null when there is nothing to say. */
 export interface JobNoticeView {
@@ -12,26 +17,169 @@ export interface JobNoticeView {
     title: string;
     /** The error of a failure; the last log line of a running job; null for neither. */
     detail: string | null;
-    /** The job's log, for the fold of a failure. */
+    /** The job's log, for the fold. */
     log: readonly string[];
+    /** A failed setup can be run again. */
+    retry: boolean;
+    /** Session directory for `retry`, when the job has one. */
+    session: string | null;
 }
 
-export function jobNotice(job: Job | undefined, error: string | null): JobNoticeView | null {
+const STEP_LINE = /^step (\d+) of (\d+): ([^:]+): running (.*?)(?: since (\S+))?$/u;
+
+export function jobNotice(
+    job: Job | undefined,
+    error: string | null,
+    now: Date = new Date(),
+): JobNoticeView | null {
     if (job === undefined) {
         if (error === null) {
             return null;
         }
-        return { tone: "failed", title: "action failed", detail: error, log: [] };
+        return { tone: "failed", title: "action failed", detail: error, log: [], retry: false,
+            session: null };
     }
     if (job.state === "failed") {
-        const title = `${job.action} · failed`;
-        return { tone: "failed", title, detail: job.error ?? error, log: job.log };
+        return failedNotice(job, error);
     }
     if (job.state === "running") {
-        const title = `${job.action} · running`;
-        return { tone: "running", title, detail: job.log.at(-1) ?? null, log: [] };
+        return runningNotice(job, now);
     }
     return null;
+}
+
+function runningNotice(job: Job, now: Date): JobNoticeView {
+    if (job.action === "new") {
+        return {
+            tone: "running", title: "Creating the session…", detail: null, log: [],
+            retry: false, session: job.session,
+        };
+    }
+    if (job.action === "setup") {
+        return setupRunning(job, now);
+    }
+    const last = job.log.at(-1);
+    return {
+        tone: "running",
+        title: `${job.action} · running`,
+        detail: last === undefined ? null : cleanCommand(last),
+        log: [],
+        retry: false,
+        session: job.session,
+    };
+}
+
+function setupRunning(job: Job, now: Date): JobNoticeView {
+    const parsed = lastStep(job.log);
+    if (parsed === null) {
+        const last = job.log.at(-1);
+        return {
+            tone: "running",
+            title: "Setting up…",
+            detail: last === undefined ? null : cleanCommand(last),
+            log: job.log,
+            retry: false,
+            session: job.session,
+        };
+    }
+    const command = cleanCommand(parsed.command);
+    const elapsed = elapsedText(parsed.since, now);
+    const time = elapsed === null ? "" : ` · ${elapsed}`;
+    return {
+        tone: "running",
+        title: `Setting up: ${parsed.repo} · ${command}${time}`,
+        detail: `step ${parsed.step} of ${parsed.total}`,
+        log: job.log,
+        retry: false,
+        session: job.session,
+    };
+}
+
+function failedNotice(job: Job, error: string | null): JobNoticeView {
+    const detail = job.error ?? error;
+    if (job.action !== "setup") {
+        return {
+            tone: "failed", title: `${job.action} · failed`, detail, log: job.log,
+            retry: false, session: job.session,
+        };
+    }
+    const repo = repoOf(job);
+    const title = repo === null ? "setup failed" : `setup failed: ${repo}`;
+    return {
+        tone: "failed", title, detail: setupDetail(detail, repo), log: job.log, retry: true,
+        session: job.session,
+    };
+}
+
+function setupDetail(error: string | null, repo: string | null): string | null {
+    const line = lastError(error);
+    if (line === null) {
+        return null;
+    }
+    const prefix = repo === null ? "Setup failed: " : `Setup failed: ${repo}: `;
+    if (!line.startsWith(prefix)) {
+        return line;
+    }
+    const rest = line.slice(prefix.length);
+    return rest.endsWith(".") ? rest.slice(0, -1) : rest;
+}
+
+function repoOf(job: Job): string | null {
+    const parsed = lastStep(job.log);
+    if (parsed !== null) {
+        return parsed.repo;
+    }
+    const error = job.error;
+    if (error === null) {
+        return null;
+    }
+    const match = /^Setup failed: ([^:]+):/u.exec(error);
+    return match?.[1] ?? null;
+}
+
+function lastError(error: string | null): string | null {
+    if (error === null) {
+        return null;
+    }
+    const lines = error.split("\n").map((line) => line.trim()).filter((line) => line.length > 0);
+    return lines[lines.length - 1] ?? error;
+}
+
+interface ParsedStep {
+    step: string;
+    total: string;
+    repo: string;
+    command: string;
+    since: string | undefined;
+}
+
+function lastStep(log: readonly string[]): ParsedStep | null {
+    for (let index = log.length - 1; index >= 0; index -= 1) {
+        const line = log[index] ?? "";
+        const match = STEP_LINE.exec(line);
+        if (match === null) {
+            continue;
+        }
+        return {
+            step: match[1] ?? "",
+            total: match[2] ?? "",
+            repo: match[3] ?? "",
+            command: match[4] ?? "",
+            since: match[5],
+        };
+    }
+    return null;
+}
+
+function elapsedText(iso: string | undefined, now: Date): string | null {
+    if (iso === undefined) {
+        return null;
+    }
+    const ms = now.getTime() - Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < 60_000) {
+        return null;
+    }
+    return `${Math.floor(ms / 60_000)} min`;
 }
 
 /** What the failure rule reads, once per render of the main layout. */
@@ -64,24 +212,48 @@ export interface JobNoticeProps {
 
 export function JobNotice({ job, error, onDismiss }: JobNoticeProps) {
     const notice = jobNotice(job, error);
+    const [retryError, setRetryError] = useState<string | null>(null);
     if (notice === null) {
         return null;
     }
     if (notice.tone === "running") {
         return (
-            <p className="ui-notice ui-notice-quiet job-notice" role="status">
+            <div className="ui-notice ui-notice-quiet job-notice" role="status">
                 <strong>{notice.title}</strong>
-                {notice.detail !== null && <span className="job-notice-line">{notice.detail}</span>}
-            </p>
+                {notice.detail !== null && (
+                    <span className="job-notice-line">{notice.detail}</span>
+                )}
+                {notice.log.length > 0 && (
+                    <details>
+                        <summary>log, {notice.log.length} lines</summary>
+                        <pre className="job-notice-log">{notice.log.join("\n")}</pre>
+                    </details>
+                )}
+            </div>
         );
     }
+    const retry = () => {
+        const dir = notice.session;
+        if (dir === null) {
+            return;
+        }
+        setRetryError(null);
+        void retrySetup(dir).then(
+            () => undefined,
+            (failure: unknown) => setRetryError(String(failure)),
+        );
+    };
     return (
         <div className="ui-notice ui-notice-fail job-notice" role="alert">
             <div className="job-notice-head">
                 <strong>{notice.title}</strong>
+                {notice.retry && notice.session !== null && (
+                    <button type="button" className="ui-btn" onClick={retry}>retry</button>
+                )}
                 <button type="button" className="ui-btn" onClick={onDismiss}>close</button>
             </div>
             {notice.detail !== null && <p className="job-notice-error">{notice.detail}</p>}
+            {retryError !== null && <p className="job-notice-error">{retryError}</p>}
             {notice.log.length > 0 && (
                 <details>
                     <summary>log, {notice.log.length} lines</summary>

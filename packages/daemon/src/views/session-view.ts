@@ -19,6 +19,7 @@ import type {
     StackSpec,
     StackView,
 } from "@spinner/protocol";
+import { setup_or_done } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { derive_stage } from "../pipeline/derive-stage.js";
 import { config_for } from "../pipeline/poller.js";
@@ -99,6 +100,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         // A hand-written file may lack `repos`; it then has no change to show.
         changes: shown.session.repos === undefined ? [] : changes_view(shown.session),
         ...(shown.session.groups === undefined ? {} : { groups: shown.session.groups }),
+        setup: setup_or_done(shown.session.setup, shown.session.created),
     };
 }
 

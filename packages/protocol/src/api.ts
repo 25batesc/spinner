@@ -14,6 +14,7 @@ import type {
     PrApprovals,
     PrDiff,
     ChangeGroup,
+    SessionSetup,
     PrState,
     PrThreads,
     QueueState,
@@ -97,6 +98,11 @@ export const ROUTES = {
     "POST /sessions/adopt": "JobResponse",
     /** Attach a project to an adopted session: worktrees on the PR branches. Body: AttachRequest */
     "POST /sessions/:dir/attach": "JobResponse",
+    /**
+     * Run the failed and skipped setup steps again. 409 when a setup job already runs, or
+     * when nothing failed. One setup job per session.
+     */
+    "POST /sessions/:dir/setup/retry": "JobResponse",
     /** Bring the stack up. Body: UpRequest (optional). */
     "POST /sessions/:dir/up": "JobResponse",
     /** Stop the stack; volumes and the database stay. */
@@ -671,6 +677,11 @@ export interface SessionView {
     changes?: ChangeView[];
     /** The groups of the changes (`ChangeView.group`), oldest first; absent means none. */
     groups?: ChangeGroup[];
+    /**
+     * Installs beside the lead. The daemon always sets it; absent on an older fixture means
+     * the setup is done.
+     */
+    setup?: SessionSetup;
 }
 
 /** What an in-turn agent is waiting on, or that the watchdog gave up. */
@@ -826,7 +837,8 @@ export type JobAction =
     | "post"
     | "approve"
     | "land"
-    | "change";
+    | "change"
+    | "setup";
 
 export const JOB_ACTIONS: readonly JobAction[] = [
     "new",
@@ -840,6 +852,7 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "approve",
     "land",
     "change",
+    "setup",
 ];
 
 export type JobState = "running" | "ok" | "failed";

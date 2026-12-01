@@ -72,7 +72,8 @@
                 "post",
                 "approve",
                 "land",
-                "change"
+                "change",
+                "setup"
             ],
             "description": "The actions the daemon runs as jobs."
         },

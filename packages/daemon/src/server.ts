@@ -34,6 +34,7 @@ import type {
     ExtractResponse,
     HealthResponse,
     IntegrationsResponse,
+    Job,
     JobAction,
     JobResponse,
     JobsResponse,
@@ -112,6 +113,7 @@ import {
 import { start_syncer, SYNC_SECONDS_DEFAULT, type Syncer } from "./pipeline/sync.js";
 import { mount_pipeline_routes } from "./pipeline/routes.js";
 import { watch_stack_jobs } from "./stack/job-record.js";
+import { interrupt_setups, SetupHost } from "./stack/setup.js";
 import { service_log_lines, StackLogsError } from "./stack/logs.js";
 import { start_usage_sampler, type UsageSampler } from "./stack/usage.js";
 import { start_cost_ledger, session_cost_of, type LedgerLoop } from "./costs/ledger.js";
@@ -272,6 +274,8 @@ export interface AppDeps {
     /** The snapshot's name under `<home>/ui`, for `GET /health`; null without a UI. */
     ui_commit: string | null;
     agents: AgentManager;
+    /** Retries a failed setup. The daemon always sets it. */
+    retry_setup?: (dir: string) => Job;
     /** `GET /usage`; a route test passes a stub. */
     usage?: () => UsageResponse;
     /** `GET /costs`: the ledger's rows; a route test passes a stub. 503 when absent. */
@@ -977,6 +981,23 @@ export function create_app(deps: AppDeps): Hono {
         ...(deps.ctx.env === undefined ? {} : { env: deps.ctx.env }),
     });
     mount_file_routes(app, { home: deps.home, log: deps.log, files: deps.files });
+    app.post("/sessions/:dir/setup/retry", (c) => {
+        const dir = c.req.param("dir");
+        if (find_session(deps.home, dir) === null) {
+            return c.json(error_body(`no session ${dir}`), 404);
+        }
+        const retry = deps.retry_setup;
+        if (retry === undefined) {
+            return c.json(error_body("setup retry is not available"), 500);
+        }
+        try {
+            const body: JobResponse = { job: retry(dir) };
+            return c.json(body, 202);
+        } catch (error) {
+            return c.json(error_body(describe_error(error)), 409);
+        }
+    });
+
     mount_ui(app, deps.ui_dir);
     return app;
 }
@@ -1428,6 +1449,17 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     });
     const ui_source = options.ui_dir === undefined ? default_ui_dir() : options.ui_dir;
     const ui = ui_source === null ? null : snapshot_ui(home, ui_source, build.commit, log);
+    const setup_host = new SetupHost({
+        home,
+        jobs,
+        agents,
+        now: clock,
+        log,
+        publish: publish_view,
+    });
+    ctx.begin_setup = (summary) => setup_host.begin(summary);
+    // A crash leaves `setup.state: running` with no process. Mark it before anyone reads.
+    const interrupted = interrupt_setups(home, clock());
     const app = create_app({
         home,
         started,
@@ -1440,6 +1472,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ui_dir: ui === null ? ui_source : ui.dir,
         ui_commit: ui === null ? null : ui.commit,
         agents,
+        retry_setup: (dir) => setup_host.retry(dir),
         usage: () => sampler.response(),
         cost_rows: () => costs?.ledger.rows() ?? [],
         refold_costs: () => {
@@ -1492,6 +1525,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     for (const resumed of await agents.adopt_all()) {
         log(`adopt: resumed agent ${resumed} on its transcript`);
     }
+    await setup_host.note_interrupted(interrupted);
     const dirs = list_sessions(home).sessions.map((summary) => summary.dir);
     await deliverer.adopt(dirs);
     await wakes?.adopt();
@@ -1508,6 +1542,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         watcher,
         notify: raw_notify,
         close: async () => {
+            setup_host.close();
             stop_notices();
             agents.close_watch();
             wakes?.close();

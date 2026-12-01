@@ -293,6 +293,17 @@ export function needsHuman(view: SessionView): string | null {
     return own ?? otherChangeNeeds(view);
 }
 
+/** A failed setup needs the operator: retry, or install by hand. Absent setup is done. */
+export function setupFailed(view: SessionView): boolean {
+    const setup = view.setup ?? view.summary.session.setup;
+    return setup?.state === "failed";
+}
+
+/** The Needs you filter: a human line, or a setup that failed. */
+export function needsOperator(view: SessionView): boolean {
+    return needsHuman(view) !== null || setupFailed(view);
+}
+
 /** Sessions waiting on the operator first, then newest first. Returns `[dir, view]` pairs. */
 /**
  * The session the operator spoke to last first (a prompt, a steer); a session he never

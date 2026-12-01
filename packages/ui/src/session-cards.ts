@@ -1,14 +1,15 @@
 // What a session card says, and which cards the list shows. The PR words come from
 // `changeStatus`, the same function the PR view uses, counted per change. Pure, so the
 // pane only draws.
-import type { ChangeView, SessionView } from "@spinner/protocol";
+import type { ChangeView, SessionSetup, SessionView, SetupStep } from "@spinner/protocol";
 
 import { changeStatus } from "./changes.ts";
-import { formatUsd } from "./costs.ts";
-import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
-import type { SidebarStorage } from "./sidebar.ts";
 import { agentSentence, lineOf, wakeSentence, type ActivityLine } from "./chat.ts";
-import { agentWorking, agoText, needsHuman } from "./state.ts";
+import { commandBrief } from "./command-text.ts";
+import { formatUsd } from "./costs.ts";
+import type { SidebarStorage } from "./sidebar.ts";
+import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
+import { agentWorking, agoText, needsHuman, needsOperator } from "./state.ts";
 
 export type CardSort = "worked" | "name" | "cost" | "needs";
 export type CardFilter = "active" | "up" | "needs" | "archived";
@@ -116,9 +117,10 @@ export function cardActivityLine(view: SessionView, now: Date): ActivityLine | n
         && lead?.kind !== "waiting";
     if (leadTurn && lead !== undefined && (lead.kind === "tool" || lead.kind === "model")) {
         const full = agentSentence(lead, "", at);
+        const suffix = setupSuffix(view);
         const warn = full.startsWith("waiting on the model")
             || (lead.kind === "tool" && at - Date.parse(lead.since) >= 15 * 60_000);
-        return lineOf(full, warn, false);
+        return lineOf(suffix === null ? full : `${full}${suffix}`, warn, false);
     }
     const waiting = view.waiting_on_operator;
     if (waiting !== undefined && waiting !== null && waiting.excerpt.length > 0) {
@@ -132,8 +134,73 @@ export function cardActivityLine(view: SessionView, now: Date): ActivityLine | n
     if (wake?.wake_note !== undefined && wake.wake_at !== undefined) {
         return lineOf(wakeSentence(wake.wake_note, wake.wake_at, at), false, false);
     }
+    const setup = setupLine(view, now);
+    if (setup !== null) {
+        return setup;
+    }
     const workers = workerLine(view);
     return workers === null ? null : lineOf(workers, false, false);
+}
+
+function setupOf(view: SessionView): SessionSetup | undefined {
+    return view.setup ?? view.summary.session.setup;
+}
+
+/** The install the card names: the one running, else the first still waiting. */
+function currentInstall(setup: SessionSetup): SetupStep | undefined {
+    const installs = setup.steps.filter((step) => step.what === "install");
+    return installs.find((step) => step.state === "running")
+        ?? installs.find((step) => step.state === "waiting")
+        ?? installs.find((step) => step.state === "failed");
+}
+
+function setupSuffix(view: SessionView): string | null {
+    const setup = setupOf(view);
+    if (setup?.state !== "running") {
+        return null;
+    }
+    const repos = [...new Set(
+        setup.steps
+            .filter((step) => step.what === "install"
+                && (step.state === "running" || step.state === "waiting"))
+            .map((step) => step.repo),
+    )];
+    if (repos.length === 0) {
+        return " · setting up";
+    }
+    return ` · setting up ${repos.join(", ")}`;
+}
+
+function setupLine(view: SessionView, now: Date): ActivityLine | null {
+    const setup = setupOf(view);
+    if (setup === undefined || setup.state === "done") {
+        return null;
+    }
+    const step = currentInstall(setup);
+    const repo = step?.repo ?? setup.steps.find((item) => item.state === "failed")?.repo;
+    const command = step?.command === undefined ? "" : commandBrief(step.command);
+    const parts = [repo, command].filter((part) => part !== undefined && part.length > 0);
+    const what = parts.join(" · ");
+    if (setup.state === "failed") {
+        const text = what.length === 0 ? "setup failed" : `setup failed: ${what}`;
+        return lineOf(text, true, true);
+    }
+    const elapsed = elapsedAfterMinute(step?.started, now);
+    const text = elapsed === null
+        ? `setting up: ${what}`
+        : `setting up: ${what} · ${elapsed}`;
+    return lineOf(text, false, false);
+}
+
+function elapsedAfterMinute(iso: string | undefined, now: Date): string | null {
+    if (iso === undefined) {
+        return null;
+    }
+    const ms = now.getTime() - Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < 60_000) {
+        return null;
+    }
+    return `${Math.floor(ms / 60_000)} min`;
 }
 
 function workerLine(view: SessionView): string | null {
@@ -252,7 +319,7 @@ function passesFilter(item: ListedSession, filter: CardFilter): boolean {
         return item.view.stack.state === "up";
     }
     if (filter === "needs") {
-        return needsHuman(item.view) !== null;
+        return needsOperator(item.view);
     }
     return true;
 }
@@ -286,8 +353,8 @@ export function visibleSessions(
     }
     if (sort === "needs") {
         copy.sort((a, b) => {
-            const aNeeds = needsHuman(a.view) !== null ? 0 : 1;
-            const bNeeds = needsHuman(b.view) !== null ? 0 : 1;
+            const aNeeds = needsOperator(a.view) ? 0 : 1;
+            const bNeeds = needsOperator(b.view) ? 0 : 1;
             return aNeeds - bNeeds || compareWorked(a, b);
         });
         return copy;

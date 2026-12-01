@@ -29,6 +29,7 @@ import type {
     ExtractRequest,
     ExtractResponse,
     HealthResponse,
+    JobResponse,
     IntegrationsResponse,
     InboxMessageRequest,
     InboxMessageResponse,
@@ -76,6 +77,11 @@ async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Pro
  * The PRs of a paste, resolved against a project. Synchronous on the daemon. The compose box
  * calls it after a pause in the typing and aborts it when the text moves again.
  */
+/** Runs the failed and skipped setup steps again. 409 when one already runs. */
+export function retrySetup(dir: string): Promise<JobResponse> {
+    return send("POST", `/sessions/${dir}/setup/retry`, {});
+}
+
 export async function extractPrs(
     body: ExtractRequest,
     signal: AbortSignal,

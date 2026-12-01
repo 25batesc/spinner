@@ -31,7 +31,7 @@ services:
 
 Rules:
 
-1. `seed_links` links the primary checkout's install into the worktree, as the team's own worktree tools do. It is right only when the worktree's lockfile hash equals the primary's; otherwise the link lacks packages the branch added. Spinner compares the hashes and runs `install:` instead when they differ.
+1. `seed_links` links the primary checkout's install into the worktree, as the team's own worktree tools do. It is right only when the worktree's lockfile hash equals the primary's; otherwise the link lacks packages the branch added. Spinner compares the hashes and runs `install:` instead when they differ. That install is a `setup` job beside the lead: the lead starts once the worktrees exist and is told, in one line, not to run that repo's commands until `log/setup.done` exists.
 2. The primary checkout's install can itself drift from its lockfile. The team usually has a check (`make venv-check`, `npm ls`); run its fix before a session, and let `preflight` catch what remains (`import api`, `test -d node_modules/<package>`).
 3. Install from the files the team installs from. One project kept a `uv.lock` nobody used; the real pins were a `requirements-ci.txt`. A venv built from the stale lock failed at import with a confusing version mismatch.
 4. The file watcher of a dev server restarts on every file an install writes. Install before the service starts, never under it.

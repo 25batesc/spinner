@@ -6,6 +6,7 @@
 export const PROTOCOL_VERSION = 1 as const;
 
 export * from "./session.js";
+export * from "./setup.js";
 export * from "./stack-spec.js";
 export * from "./events.js";
 export * from "./api.js";

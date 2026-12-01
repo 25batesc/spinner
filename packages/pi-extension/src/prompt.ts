@@ -11,6 +11,8 @@ import { join } from "node:path";
 import {
     ASSISTANT_NAME,
     SESSION_VERSION,
+    setup_prompt_installs,
+    setup_prompt_line,
     type SessionView,
 } from "@spinner/protocol";
 import type { SpinnerEnv } from "./env.js";
@@ -39,6 +41,8 @@ export interface SessionFiles {
         /** The reason the change's group is on hold, or null. */
         hold: string | null;
     }[];
+    /** One line while installs still run; null when setup is done or unknown. */
+    setup_line: string | null;
 }
 
 /** The states of a change the prompt leaves out, unless the change is the current one. */
@@ -98,7 +102,19 @@ export function load_session_files(env: SpinnerEnv, view: SessionView | null): S
                     hold: group?.hold?.reason ?? null,
                 };
             }),
+        setup_line: setup_line_of(view),
     };
+}
+
+function setup_line_of(view: SessionView | null): string | null {
+    // A test view may name only the fields that test reads. A missing summary is no setup.
+    const summary = view?.summary;
+    const recorded = summary === undefined ? undefined : summary.session.setup;
+    const setup = view?.setup ?? recorded;
+    if (setup?.state !== "running") {
+        return null;
+    }
+    return setup_prompt_line(setup_prompt_installs(setup));
 }
 
 /** Pure: the section text. A newer `session.yaml` than this extension knows is refused. */
@@ -133,11 +149,16 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
     const lines = [
         `You are agent \`${env.agent}\` (role ${env.role}) in Spinner session ${files.id}` +
             (files.title.length > 0 ? ` · ${files.title}.` : "."),
+    ];
+    if (files.setup_line !== null) {
+        lines.push(files.setup_line);
+    }
+    lines.push(
         `Session directory: ${env.session_dir} (also \`.spinner/\` from a worktree).`,
         "Write to MISSION.md through the tools `mission_roster`, `mission_log` and",
         "`mission_contract`; send a message with `message`.",
         "The daemon stamps the time and your name. Do not edit MISSION.md with `edit`.",
-    ];
+    );
     if (env.role === "lead") {
         lines.push(
             `The operator calls you ${ASSISTANT_NAME}. Answer to that name and speak as`,

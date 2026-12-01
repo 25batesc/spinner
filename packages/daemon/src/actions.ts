@@ -61,6 +61,7 @@ import {
 import {
     attach_project,
     read_session_spec,
+    type AttachOptions,
     stack_close,
     stack_down,
     stack_up,
@@ -70,6 +71,7 @@ import {
 } from "./stack/runner.js";
 import { list_projects } from "./projects.js";
 import { find_spec, load_spec } from "./stack/spec.js";
+import { ensure_setup_done } from "./stack/setup.js";
 import { create_session, read_session, write_session } from "./store/session-store.js";
 
 export interface ActionContext {
@@ -86,9 +88,18 @@ export interface ActionContext {
     notify?: Notifier;
     /** `land`'s wait between looks at the queue, for tests. */
     land_poll_ms?: number;
+    /**
+     * Starts the `setup` job after worktrees exist. The daemon sets it. The CLI leaves it
+     * unset, so installs run in the attach call.
+     */
+    begin_setup?: (summary: SessionSummary) => void;
 }
 
 /** The Slack client for a session: real with `SLACK_USER_TOKEN`, else the fixture. */
+function attach_hook(ctx: ActionContext): AttachOptions {
+    return ctx.begin_setup === undefined ? {} : { begin_setup: ctx.begin_setup };
+}
+
 export function slack_of(ctx: ActionContext, summary: SessionSummary): SlackClient {
     const record_dir = join(summary.path, "artifacts");
     return slack_client_from_env(ctx.env ?? process.env, record_dir);
@@ -192,7 +203,9 @@ export async function adopt_refs(
         throw new Error("no adoptable pull request among the references; see the log");
     }
     const names = Object.fromEntries(repos.map((repo) => [repo.key, repo.name]));
-    await adopt_into_session(ctx.home, summary, { urls, loaded, names, gh: ctx.gh, log });
+    await adopt_into_session(ctx.home, summary, {
+        urls, loaded, names, gh: ctx.gh, log, ...attach_hook(ctx),
+    });
     return urls;
 }
 
@@ -278,10 +291,11 @@ export async function attach_new_session(
 ): Promise<SessionSummary> {
     log(`created ${summary.path}`);
     if (project === undefined) {
+        ensure_setup_done(summary, new Date());
         return summary;
     }
     const loaded = load_spec(resolve_project(ctx, project));
-    const attached = await attach_project(summary, loaded, log);
+    const attached = await attach_project(summary, loaded, log, attach_hook(ctx));
     log(`project ${loaded.spec.name} attached; next: spinner up ${summary.session.id}`);
     return attached;
 }
@@ -299,6 +313,7 @@ export async function adopt(
         cwd: ctx.cwd,
         gh: ctx.gh,
         log,
+        ...attach_hook(ctx),
     });
     log(`adopted ${summary.path}`);
     log(`stage: ${summary.session.stage}; needs_human: ${summary.session.needs_human ?? "-"}`);

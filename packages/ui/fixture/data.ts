@@ -12,6 +12,7 @@ import {
     type ServiceUsage,
     type ServiceView,
     type Session,
+    type SessionSetup,
     type SessionView,
     type StackUsage,
     type StackView,
@@ -1069,4 +1070,90 @@ function seededView(): SessionView {
     // The three bands past the quiet one: lead hides its figure, engine amber, ui red.
     const plain = withContext(hosted, { lead: 30, engine: 52, ui: 81 });
     return { ...plain, subagents: fixtureGoldfish() };
+}
+
+function demoService(
+    id: string,
+    name: string,
+    status: ServiceStatus,
+): ServiceView {
+    return {
+        name, where: "host", status, host: `${name}.${id}.localhost`,
+        url: `http://${name}.${id}.localhost`, process: null, preview: "frame",
+    };
+}
+
+/** Sessions that show setup and a stack starting, without a daemon. */
+export function setupDemoSessions(now = Date.now()): SessionView[] {
+    const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString();
+    const install: SessionSetup = {
+        state: "running",
+        started: ago(90),
+        steps: [
+            { repo: "api", what: "install", command: "uv sync", state: "done", seconds: 4 },
+            {
+                repo: "web", what: "install", command: "npm install --legacy-peer-deps",
+                state: "running", started: ago(70),
+            },
+            { repo: "worker", what: "install", command: "npm install", state: "waiting" },
+        ],
+    };
+    const failed: SessionSetup = {
+        state: "failed",
+        started: ago(400),
+        finished: ago(20),
+        steps: [{
+            repo: "web", what: "install", command: "npm install --legacy-peer-deps",
+            state: "failed", error: "npm ERR! peer dep",
+        }],
+    };
+    const setupSession = (id: string, slug: string, title: string, setup: SessionSetup) => {
+        const base = session({
+            id, slug, title, project: "webshop",
+            last_interaction: ago(5),
+            created: ago(120),
+            stack: { state: "down" },
+            setup,
+            repos: {
+                web: { path: "~/web", worktree: "worktrees/web", changed: false },
+                api: { path: "~/api", worktree: "worktrees/api", changed: false },
+            },
+        });
+        return {
+            ...view(`${id}-${slug}`, base, stackView(id, "down")),
+            setup,
+        };
+    };
+    const working = setupSession("s250", "setting-up", "Setting up web", install);
+    const busy = setupSession("s251", "setup-lead", "Setting up, lead working", install);
+    busy.summary.session.agents = {
+        lead: { harness: "rpc", model: "fixture", process: "running" },
+    };
+    busy.activity = {
+        lead: { kind: "tool", since: ago(70), tool: "read", summary: "src/app.ts" },
+    };
+    busy.agents_running = ["lead"];
+    const broken = setupSession("s252", "setup-failed", "Setup failed", failed);
+    const started = ago(40);
+    const stackBase = session({
+        id: "s253", slug: "stack-starting", title: "Stack starting",
+        project: "webshop", last_interaction: ago(5), created: ago(80),
+        stack: { state: "starting", started },
+    });
+    const services = [
+        demoService("s253", "web", "healthy"),
+        demoService("s253", "api", "starting"),
+        demoService("s253", "worker", "stopped"),
+        demoService("s253", "db", "unhealthy"),
+        demoService("s253", "proxy", "healthy"),
+    ];
+    const starting = view("s253-stack-starting", stackBase, {
+        state: "starting",
+        project: "spinner-s253",
+        database: "spinner_s253",
+        services,
+        observed: new Date(now).toISOString(),
+        last_job: null,
+    });
+    return [working, busy, broken, starting];
 }

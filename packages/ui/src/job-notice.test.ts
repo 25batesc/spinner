@@ -3,7 +3,11 @@
 import type { Job } from "@spinner/protocol";
 import { describe, expect, it } from "vitest";
 
+import { cleanCommand } from "./command-text.ts";
 import { failureAppeared, jobNotice, type JobWatch } from "./JobNotice.tsx";
+
+const NOW = new Date("2026-12-01T12:02:00Z");
+const quiet = { retry: false, session: "s1-a" };
 
 const job = (state: Job["state"], extra: Partial<Job> = {}): Job => ({
     id: "j-1", action: "up", session: "s1-a", state, started: "t", finished: null,
@@ -18,25 +22,57 @@ describe("what the strip says", () => {
         expect(jobNotice(job("ok"), "stale")).toBeNull();
     });
 
-    it("shows a running job as one quiet line with its last log line", () => {
-        const running = job("running", { log: ["cloning the database", "starting web"] });
+    it("shows a running job as one quiet line with its command cleaned", () => {
+        const raw = "running PATH=/usr/bin:$PATH npm install --legacy-peer-deps";
+        const running = job("running", { log: ["cloning the database", raw] });
         expect(jobNotice(running, null)).toEqual({
-            tone: "running", title: "up · running", detail: "starting web", log: [],
+            tone: "running", title: "up · running",
+            detail: "npm install --legacy-peer-deps", log: [], ...quiet,
         });
         expect(jobNotice(job("running"), null)?.detail).toBeNull();
+        expect(cleanCommand(raw)).toBe("npm install --legacy-peer-deps");
     });
 
     it("shows a failed job with its error and its whole log", () => {
         const failed = job("failed", { error: "web did not turn healthy", log: ["a", "b"] });
         expect(jobNotice(failed, null)).toEqual({
             tone: "failed", title: "up · failed", detail: "web did not turn healthy",
-            log: ["a", "b"],
+            log: ["a", "b"], ...quiet,
         });
     });
 
     it("shows an action that failed before it became a job", () => {
         expect(jobNotice(undefined, "POST /up failed (409)")).toEqual({
             tone: "failed", title: "action failed", detail: "POST /up failed (409)", log: [],
+            retry: false, session: null,
+        });
+    });
+
+    it("names a running new job and a running setup with its step", () => {
+        const created = job("running", { action: "new", log: ["worktree worktrees/web"] });
+        expect(jobNotice(created, null)?.title).toBe("Creating the session…");
+        const line = "step 2 of 5: web: running npm install --legacy-peer-deps "
+            + "since 2026-12-01T12:00:00.000Z";
+        const setup = job("running", { action: "setup", log: ["linked", line] });
+        const notice = jobNotice(setup, null, NOW);
+        expect(notice?.title).toBe("Setting up: web · npm install --legacy-peer-deps · 2 min");
+        expect(notice?.detail).toBe("step 2 of 5");
+        expect(notice?.log).toEqual(["linked", line]);
+    });
+
+    it("shows a failed setup with the repo, the last error line and retry", () => {
+        const failed = job("failed", {
+            action: "setup",
+            error: "Setup failed: web: npm ERR! peer dep.",
+            log: ["step 1 of 1: web: running npm install since 2026-12-01T12:00:00.000Z"],
+        });
+        expect(jobNotice(failed, null)).toEqual({
+            tone: "failed",
+            title: "setup failed: web",
+            detail: "npm ERR! peer dep",
+            log: failed.log,
+            retry: true,
+            session: "s1-a",
         });
     });
 });

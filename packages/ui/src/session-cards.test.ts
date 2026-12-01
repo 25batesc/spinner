@@ -2,7 +2,7 @@
 // "stack down" would fail these.
 import { describe, expect, it } from "vitest";
 
-import type { ChangePr, ChangeView, SessionView } from "@spinner/protocol";
+import type { ChangePr, ChangeView, SessionSetup, SessionView } from "@spinner/protocol";
 
 import { session, stackView, view } from "../fixture/data.ts";
 import {
@@ -284,6 +284,80 @@ describe("card activity", () => {
             },
         });
         expect(visibleSessions([item], "needs", "", "needs")).toHaveLength(1);
+    });
+});
+
+function withSetup(item: ListedSession, setup: SessionSetup): SessionView {
+    return {
+        ...item.view,
+        setup,
+        summary: {
+            ...item.view.summary,
+            session: { ...item.view.summary.session, setup },
+        },
+    };
+}
+
+describe("setup on the card", () => {
+    const started = "2026-11-30T11:58:00Z";
+    const running: SessionSetup = {
+        state: "running",
+        started,
+        steps: [{
+            repo: "web", what: "install", command: "npm install --legacy-peer-deps",
+            state: "running", started,
+        }],
+    };
+
+    it("names the install while the lead is idle, and suffixes it while the lead works", () => {
+        const idle = cardFace(withSetup(listed("s240", "Setup"), running), NOW);
+        expect(idle.activity?.text).toBe("setting up: web · npm install · 2 min");
+        expect(idle.activity?.warn).toBe(false);
+        const working = withSetup(listed("s241", "Working"), running);
+        working.summary.session.agents = {
+            lead: { harness: "rpc", model: "m", process: "running" },
+        };
+        working.activity = {
+            lead: {
+                kind: "tool", since: "2026-11-30T11:59:00Z", tool: "read", summary: "src/app.ts",
+            },
+        };
+        const text = cardFace(working, NOW).activity?.text;
+        expect(text).toBe("reading src/app.ts · 1 min · setting up web");
+    });
+
+    it("hides the elapsed time before a minute and yields to waiting on you", () => {
+        const fresh: SessionSetup = {
+            ...running,
+            steps: [{ ...running.steps[0], started: "2026-11-30T11:59:30Z", repo: "web",
+                what: "install", command: "npm install", state: "running" }],
+        };
+        expect(cardFace(withSetup(listed("s242", "Fresh"), fresh), NOW).activity?.text)
+            .toBe("setting up: web · npm install");
+        const ask = withSetup(listed("s243", "Ask"), running);
+        ask.waiting_on_operator = {
+            since: started, agent: "lead", excerpt: "which copy?",
+        };
+        expect(cardFace(ask, NOW).activity?.text).toBe("waiting on you: which copy?");
+    });
+
+    it("warns on a failed setup and counts it for Needs you", () => {
+        const failed: SessionSetup = {
+            state: "failed", started, finished: NOW.toISOString(),
+            steps: [{
+                repo: "web", what: "install", command: "npm install --legacy-peer-deps",
+                state: "failed", error: "exit code 1",
+            }],
+        };
+        const face = cardFace(withSetup(listed("s244", "Failed"), failed), NOW);
+        expect(face.activity?.text).toBe("setup failed: web · npm install");
+        expect(face.activity?.warn).toBe(true);
+        expect(face.activity?.needsYou).toBe(true);
+        const item = listed("s244", "Failed");
+        item.view = withSetup(item, failed);
+        expect(visibleSessions([item], "needs", "", "needs")).toHaveLength(1);
+        const done: SessionSetup = { state: "done", started, steps: [] };
+        expect(cardFace(withSetup(listed("s245", "Done"), done), NOW).activity).toBeNull();
     });
 });
 

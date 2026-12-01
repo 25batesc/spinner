@@ -1,9 +1,9 @@
 // The `new` job of a session started from a paste (MISSION.md s014, Contracts "new session"):
 // after `actions.new_session` made the directory, this attaches the project, adopts the PRs
 // the operator ticked (worktrees on their head branches), starts the agent `lead` with the
-// lead brief, and sends it the paste as its first message with the adopted and the mentioned
-// PRs. Every step is one job log line, so the UI's job panel tells the story. A session
-// created with a `title` alone still takes the old path (`actions.attach_new_session`).
+// lead brief, and sends it the paste as its first message. Installs are not in this job:
+// `begin_setup` starts them beside the lead. A session created with a `title` alone still
+// takes `actions.attach_new_session`, which uses the same split.
 import assert from "node:assert/strict";
 import type { NewSessionRequest, SessionSummary, StackSpec } from "@spinner/protocol";
 import * as actions from "../actions.js";
@@ -11,7 +11,8 @@ import type { ActionContext } from "../actions.js";
 import type { SpinnerHome } from "../home.js";
 import { adopt_into_session } from "../pipeline/adopt.js";
 import { extract_prs } from "../pipeline/extract.js";
-import { attach_project, INSTALL_FAILED, type Log } from "../stack/runner.js";
+import { attach_project, type AttachOptions, type Log } from "../stack/runner.js";
+import { ensure_setup_done } from "../stack/setup.js";
 import { load_spec } from "../stack/spec.js";
 import { read_session } from "../store/session-store.js";
 import type { AgentManager } from "./manager.js";
@@ -38,14 +39,7 @@ export async function start_lead_session(
     log(`created ${summary.path}`);
     const adopt = request.adopt ?? [];
     let current = summary;
-    // A dependency install that failed does not stop the session; the lead hears of it.
-    const failed_installs: string[] = [];
-    const attach_log: Log = (line) => {
-        if (line.includes(INSTALL_FAILED)) {
-            failed_installs.push(line.trim());
-        }
-        log(line);
-    };
+    const hook = attach_hook(deps);
     if (request.project !== undefined) {
         const loaded = load_spec(actions.resolve_project(deps.ctx, request.project));
         if (adopt.length > 0) {
@@ -56,12 +50,15 @@ export async function start_lead_session(
                 loaded,
                 names,
                 gh: deps.ctx.gh,
-                log: attach_log,
+                log,
+                ...hook,
             });
         } else {
-            current = await attach_project(current, loaded, attach_log);
+            current = await attach_project(current, loaded, log, hook);
         }
         log(`project ${loaded.spec.name} attached`);
+    } else {
+        ensure_setup_done(current, new Date());
     }
     current = upgrade_title(deps, current);
     const repo = single_repo(current);
@@ -72,13 +69,12 @@ export async function start_lead_session(
     });
     log(`${LEAD_NAME} started (pid ${handle.pid}); sending the first message`);
     const first = await first_message(deps, current, request.text, adopt);
-    const message = with_install_note(first, failed_installs);
     try {
-        const disposition = await handle.prompt(message);
+        const disposition = await handle.prompt(first);
         log(`first message delivered: ${disposition}`);
     } catch (error) {
         const reason = error instanceof Error ? error.message : String(error);
-        deps.agents.queue_for_next_prompt(current.dir, LEAD_NAME, message);
+        deps.agents.queue_for_next_prompt(current.dir, LEAD_NAME, first);
         log(`first message not delivered (${reason}); it goes with the next prompt`);
     }
     const check = read_session(deps.home, current.dir);
@@ -117,19 +113,9 @@ function single_repo(summary: SessionSummary): string | undefined {
  * the references the paste named but the session did not adopt. The mentioned ones come from
  * a second extract against the session's repos; a GitHub failure there only drops the line.
  */
-/** The first message with what Spinner could not install, so the lead does it itself. */
-export function with_install_note(message: string, failed: readonly string[]): string {
-    if (failed.length === 0) {
-        return message;
-    }
-    return [
-        message,
-        "",
-        "Note from Spinner: a dependency install failed while the worktrees were made:",
-        ...failed.map((line) => `- ${line}`),
-        "The worktree lacks those dependencies. Run the install yourself (read its error",
-        "first) before you build or test there; say so in the Log if you cannot.",
-    ].join("\n");
+function attach_hook(deps: LeadStartDeps): AttachOptions {
+    const begin = deps.ctx.begin_setup;
+    return begin === undefined ? {} : { begin_setup: begin };
 }
 
 async function first_message(

@@ -2,7 +2,7 @@
 // `⋯` menu `archive`. On a narrow window the stack control moves into the menu.
 import { useEffect, useState, type ReactNode } from "react";
 
-import type { SessionView, StackStateName } from "@spinner/protocol";
+import type { ServiceView, SessionView, StackStateName } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import { IconButton } from "./PaneHead.tsx";
@@ -32,6 +32,33 @@ export const TOOLBAR_COMPACT_PX = 1200;
 const ARCHIVE_TIP =
     "Archive the session: the stack and worktrees go, and the directory moves to the archive.";
 
+function startingLabel(view: SessionView | undefined): string {
+    const services = view?.stack.services ?? [];
+    if (services.length === 0) {
+        return "starting…";
+    }
+    const up = services.filter((service) => serviceUp(service)).length;
+    const current = services.find((service) => service.status === "starting")
+        ?? services.find((service) => !serviceUp(service));
+    const count = `${up} of ${services.length}`;
+    return current === undefined ? `starting… (${count})` : `starting… ${current.name} (${count})`;
+}
+
+function serviceUp(service: ServiceView): boolean {
+    return service.status === "healthy" || service.status === "unknown";
+}
+
+function runLocalTitle(view: SessionView | undefined, setupRunning: boolean): string {
+    if (!setupRunning) {
+        return "Start this session's stack on this machine.";
+    }
+    const setup = view?.setup ?? view?.summary.session.setup;
+    const step = setup?.steps.find((item) => item.state === "running")
+        ?? setup?.steps.find((item) => item.state === "waiting");
+    const repo = step?.repo ?? "a repo";
+    return `Setup still runs for ${repo}: the stack may fail until it ends.`;
+}
+
 /** True under `TOOLBAR_COMPACT_PX`; the toolbar folds on it. */
 export function useCompact(): boolean {
     const [compact, setCompact] = useState(window.innerWidth < TOOLBAR_COMPACT_PX);
@@ -46,10 +73,13 @@ export function useCompact(): boolean {
 function StackControl(props: {
     state: StackStateName | undefined;
     off: boolean;
+    view: SessionView | undefined;
     onUp: () => void;
     onDown: () => void;
 }) {
-    const { state, off, onUp, onDown } = props;
+    const { state, off, view, onUp, onDown } = props;
+    const setupRunning = (view?.setup ?? view?.summary.session.setup)?.state === "running";
+    const upOff = off && !setupRunning;
     if (state === "up") {
         return (
             <span className="toolbar-group">
@@ -66,7 +96,7 @@ function StackControl(props: {
     if (state === "starting") {
         return (
             <span className="toolbar-group">
-                <button type="button" disabled>starting…</button>
+                <button type="button" disabled>{startingLabel(view)}</button>
             </span>
         );
     }
@@ -82,8 +112,8 @@ function StackControl(props: {
         <span className="toolbar-group">
             <button
                 type="button"
-                disabled={off}
-                title="Start this session's stack on this machine."
+                disabled={upOff}
+                title={runLocalTitle(view, setupRunning)}
                 onClick={onUp}
             >
                 run local
@@ -159,7 +189,9 @@ export function SessionToolbar(props: SessionToolbarProps) {
             role="toolbar"
             aria-label="Session actions"
         >
-            {!compact && <StackControl state={stack} off={off} onUp={up} onDown={down} />}
+            {!compact && (
+                <StackControl state={stack} off={off} view={props.view} onUp={up} onDown={down} />
+            )}
             {props.layout}
             <span className="toolbar-group toolbar-menu" ref={menu.ref}>
                 <IconButton
@@ -171,7 +203,13 @@ export function SessionToolbar(props: SessionToolbarProps) {
                 {menu.open && (
                     <div className="menu" role="menu" aria-label="Session actions">
                         {compact && (
-                            <StackControl state={stack} off={off} onUp={up} onDown={down} />
+                            <StackControl
+                                state={stack}
+                                off={off}
+                                view={props.view}
+                                onUp={up}
+                                onDown={down}
+                            />
                         )}
                         {end}
                     </div>

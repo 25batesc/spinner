@@ -17,7 +17,9 @@ import {
 import { afterEach, expect, it } from "vitest";
 import { WebSocket } from "ws";
 
-import { chromeSessions, initialSessions, initialWorkSessions } from "./data.ts";
+import {
+    chromeSessions, initialSessions, initialWorkSessions, setupDemoSessions,
+} from "./data.ts";
 import { COMPACTED_PCT, startFixture } from "./server.ts";
 
 const servers: ReturnType<typeof startFixture>[] = [];
@@ -41,7 +43,12 @@ it("serves GET /sessions as SessionViews", async () => {
     const response = await fetch(`http://127.0.0.1:${port}/sessions`);
     const body = (await response.json()) as SessionsResponse;
     expect(body.sessions.map((s) => s.summary.dir)).toEqual(
-        [...initialSessions(), ...initialWorkSessions(), ...chromeSessions()]
+        [
+            ...setupDemoSessions(),
+            ...initialSessions(),
+            ...initialWorkSessions(),
+            ...chromeSessions(),
+        ]
             .map((s) => s.summary.dir),
     );
 });

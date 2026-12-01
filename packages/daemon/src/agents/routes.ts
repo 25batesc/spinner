@@ -187,9 +187,14 @@ export function mount_agent_routes(app: Hono, deps: AgentRouteDeps): void {
             // A session that tracks pull requests gets their head branches (an adopted
             // session); any other session gets worktrees on its own branch, as a new
             // session with a project does.
+            const hook = deps.ctx.begin_setup === undefined
+                ? {}
+                : { begin_setup: deps.ctx.begin_setup };
             const attached = tracks_pr(summary)
-                ? await attach_adopted(deps.home, summary, { spec_path, gh: deps.ctx.gh, log })
-                : await attach_project(summary, load_spec(spec_path), log);
+                ? await attach_adopted(deps.home, summary, {
+                    spec_path, gh: deps.ctx.gh, log, ...hook,
+                })
+                : await attach_project(summary, load_spec(spec_path), log, hook);
             log(`project attached; next: spinner up ${attached.session.id}`);
         });
     });

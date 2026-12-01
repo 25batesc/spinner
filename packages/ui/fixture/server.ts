@@ -40,7 +40,7 @@ import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import {
-    chromeSessions, FIXTURE_PORT, initialWorkSessions,
+    chromeSessions, FIXTURE_PORT, initialWorkSessions, setupDemoSessions,
     initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
     fixtureProject, pr, session, stackView, view, withContext, type FixtureProject,
 } from "./data.ts";
@@ -187,6 +187,7 @@ class FixtureDaemon {
 
     constructor() {
         for (const item of [
+            ...setupDemoSessions(),
             ...initialSessions(), ...initialWorkSessions(), ...chromeSessions(),
         ]) {
             this.sessions.set(item.summary.dir, item);
@@ -249,6 +250,43 @@ class FixtureDaemon {
         const ts = new Date().toISOString();
         this.emit({ type: "usage", ts, session: null, machine, sessions });
         this.rotateLive();
+        this.advanceDemos();
+    }
+
+    /** Moves the setup and stack-starting demos so a browser can see progress. */
+    advanceDemos(): void {
+        const setup = this.sessions.get("s250-setting-up");
+        if (setup?.setup?.state === "running" && this.ticks % 10 === 0) {
+            const steps = setup.setup.steps.map((step) => ({ ...step }));
+            const running = steps.findIndex((step) => step.state === "running");
+            const next = steps.findIndex((step) => step.state === "waiting");
+            if (running >= 0 && next >= 0) {
+                const done = steps[running];
+                const waiting = steps[next];
+                if (done !== undefined && waiting !== undefined) {
+                    done.state = "done";
+                    waiting.state = "running";
+                    waiting.started = new Date().toISOString();
+                }
+            }
+            this.update({
+                ...setup,
+                setup: { ...setup.setup, steps },
+                summary: {
+                    ...setup.summary,
+                    session: { ...setup.summary.session, setup: { ...setup.setup, steps } },
+                },
+            });
+        }
+        const stack = this.sessions.get("s253-stack-starting");
+        if (stack !== undefined && this.ticks % 2 === 0) {
+            const order = ["stopped", "starting", "healthy", "unhealthy"] as const;
+            const services = stack.stack.services.map((service, index) => {
+                const status = order[(index + this.ticks) % order.length] ?? "starting";
+                return { ...service, status };
+            });
+            this.update({ ...stack, stack: { ...stack.stack, services } });
+        }
     }
 
     /** The live card's lead activity changes every tick, so a reload is not required. */
@@ -410,12 +448,23 @@ class FixtureDaemon {
             job.log.push(line);
             this.emit({ type: "job.log", ...event(), line });
         };
-        void work(log).then((created) => {
-            job.session = created ?? job.session;
-            job.state = "ok";
-            job.finished = new Date().toISOString();
-            this.emit({ type: "job.finished", ...event(), ok: true, data: { ...job } });
-        });
+        void work(log).then(
+            (created) => {
+                job.session = created ?? job.session;
+                job.state = "ok";
+                job.finished = new Date().toISOString();
+                this.emit({ type: "job.finished", ...event(), ok: true, data: { ...job } });
+            },
+            (error: unknown) => {
+                job.state = "failed";
+                job.error = error instanceof Error ? error.message : String(error);
+                job.finished = new Date().toISOString();
+                this.emit({
+                    type: "job.finished", ...event(), ok: false, error: job.error,
+                    data: { ...job },
+                });
+            },
+        );
         return job;
     }
 
@@ -485,13 +534,44 @@ class FixtureDaemon {
         if (await this.agentRoute(response, path, body)) {
             return true;
         }
+        const setupRetry = /^\/sessions\/([^/]+)\/setup\/retry$/.exec(path);
+        if (setupRetry !== null) {
+            const dir = setupRetry[1] ?? "";
+            const current = this.sessions.get(dir);
+            if (current === undefined) {
+                sendJson(response, { error: `no session ${dir}` }, 404);
+                return true;
+            }
+            return this.accepted(response, this.setupJob(current, true));
+        }
         const match = /^\/sessions\/([^/]+)\/(up|down|close)$/.exec(path);
         const current = match === null ? undefined : this.sessions.get(match[1] ?? "");
         if (match === null || current === undefined) {
             return false;
         }
         const action = match[2] as "up" | "down" | "close";
+        if (action === "up" && current.summary.dir.startsWith("s250")) {
+            return this.accepted(response, this.setupJob(current, false));
+        }
+        if (action === "up" && current.summary.dir.startsWith("s252")) {
+            return this.accepted(response, this.setupJob(current, true));
+        }
         return this.accepted(response, this.act(action, current));
+    }
+
+    /** A setup job the notice can show. `fail` ends it at once so the red strip is visible. */
+    setupJob(current: SessionView, fail: boolean): Job {
+        const dir = current.summary.dir;
+        const line = "step 2 of 5: web: running npm install --legacy-peer-deps "
+            + "since 2026-12-01T12:00:00.000Z";
+        return this.start("setup", dir, async (log) => {
+            log(line);
+            if (fail) {
+                throw new Error("Setup failed: web: npm ERR! peer dep.");
+            }
+            await new Promise((resolve) => setTimeout(resolve, 60_000));
+            return null;
+        });
     }
 
     /**

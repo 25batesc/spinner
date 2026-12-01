@@ -179,6 +179,8 @@ export interface StackState {
     /** Docker compose project name, for example `spinner-s17`. */
     project?: string;
     state: StackStateName;
+    /** ISO 8601 time `state` became `starting`, so the UI can say how long the start has run. */
+    started?: string;
     /** Service name to hostname, for example `admin` to `admin.s17.localhost`. */
     hosts?: Record<string, string>;
     /** Database name cloned from the seed template. */
@@ -279,6 +281,43 @@ export interface AgentEnded {
     at: string;
 }
 
+/** `running` while installs still go; `done` when none remain; `failed` after a bad step. */
+export type SetupState = "running" | "done" | "failed";
+
+/** One seed or install of one repo. `waiting` has not started; `skipped` follows a failure. */
+export type SetupStepState = "waiting" | "running" | "done" | "failed" | "skipped";
+
+/** `seed` is a file copy or a link; `install` is the repo's install command. */
+export type SetupStepWhat = "seed" | "install";
+
+/** One step of `session.setup`. `dir` is the worktree-relative directory an install runs in. */
+export interface SetupStep {
+    repo: string;
+    what: SetupStepWhat;
+    command?: string;
+    /** Worktree-relative directory the command runs in. Absent means the worktree root. */
+    dir?: string;
+    state: SetupStepState;
+    /** ISO 8601, set when the step starts. */
+    started?: string;
+    /** Whole seconds the step ran, set when it ends. */
+    seconds?: number;
+    error?: string;
+}
+
+/**
+ * Installs that run beside the lead. Absent in a file from before 2026-12-01, which means
+ * the setup is done. `steps` is bounded by `SETUP_STEPS_MAX`.
+ */
+export interface SessionSetup {
+    state: SetupState;
+    /** ISO 8601. */
+    started: string;
+    /** ISO 8601, set when `state` leaves `running`. */
+    finished?: string;
+    steps: SetupStep[];
+}
+
 /** Why a session's agents are not allowed to spend, and what was true at the pause. */
 export interface SpendPause {
     reason: "spend";
@@ -365,6 +404,10 @@ export interface Session {
      * unit, and tickets linked by hand or found by id. Absent before one.
      */
     linear?: SessionLinear;
+    /**
+     * Dependency installs that run beside the lead. Absent before 2026-12-01: setup is done.
+     */
+    setup?: SessionSetup;
     /**
      * This session's spending limit in USD. A positive number wins over the settings
      * default. `none` means no limit for this session. Absent: the default applies, and

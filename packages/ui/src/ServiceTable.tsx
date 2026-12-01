@@ -2,7 +2,9 @@
 // memory, i/o, process), under a line with the machine totals and this session's share. The
 // cells read the latest sample (the `usage` event) on every render, so it updates them in
 // place without a `session.updated`.
-import type { ServiceUsage, SessionView } from "@spinner/protocol";
+import type { ServiceStatus, ServiceUsage, ServiceView, SessionView } from "@spinner/protocol";
+
+import { commandBrief } from "./command-text.ts";
 
 import {
     formatPercent,
@@ -45,8 +47,14 @@ export function ServiceTable({ view, usage }: {
         return <p className="ui-empty">No services: this session has no stack.</p>;
     }
     const stack = stackUsageOf(view, usage);
+    const starting = view.stack.state === "starting";
+    const setupLine = setupQuietLine(view);
     return (
         <>
+            {starting && (
+                <p className="usage-share">{stackStartLine(view)}</p>
+            )}
+            {setupLine !== null && <p className="usage-share">{setupLine}</p>}
             {usage !== null && stack !== null && (
                 <p className="usage-share" aria-label="Usage">
                     {shareLine(usage.machine, stack)}
@@ -73,7 +81,7 @@ export function ServiceTable({ view, usage }: {
                                 )}
                             </td>
                             <td>
-                                <span className={`ui-dot dot-${service.status}`} /> {service.status}
+                                <ServiceState service={service} starting={starting} />
                             </td>
                             <UsageCells usage={serviceUsageOf(view, service, usage)} />
                         </tr>
@@ -82,4 +90,80 @@ export function ServiceTable({ view, usage }: {
             </table>
         </>
     );
+}
+
+function ServiceState({ service, starting }: { service: ServiceView; starting: boolean }) {
+    const shown = shownStatus(service.status, starting);
+    const dot = shown === "waiting" ? "ui-dot" : `ui-dot dot-${shown}`;
+    return (
+        <>
+            <span className={dot} /> {shown}
+        </>
+    );
+}
+
+function shownStatus(status: ServiceStatus, starting: boolean): string {
+    if (!starting) {
+        return status;
+    }
+    if (status === "stopped") {
+        return "waiting";
+    }
+    if (status === "unhealthy") {
+        return "failed";
+    }
+    return status;
+}
+
+/** `Starting the stack: 2 of 5 services up · 40 s` while an up is in progress. */
+export function stackStartLine(view: SessionView, now: Date = new Date()): string {
+    const services = view.stack.services;
+    const up = services.filter(
+        (service) => service.status === "healthy" || service.status === "unknown",
+    ).length;
+    const elapsed = elapsedText(view.summary.session.stack.started, now);
+    const time = elapsed === null ? "" : ` · ${elapsed}`;
+    return `Starting the stack: ${up} of ${services.length} services up${time}`;
+}
+
+/** One quiet line while installs still run. Null when setup is done or failed. */
+export function setupQuietLine(view: SessionView, now: Date = new Date()): string | null {
+    const setup = view.setup ?? view.summary.session.setup;
+    if (setup?.state !== "running") {
+        return null;
+    }
+    const step = setup.steps.find((item) => item.state === "running")
+        ?? setup.steps.find((item) => item.state === "waiting");
+    if (step === undefined) {
+        return "Setup still runs.";
+    }
+    const command = step.command === undefined ? "" : ` · ${commandBrief(step.command)}`;
+    const elapsed = elapsedAfterMinute(step.started, now);
+    const time = elapsed === null ? "" : ` · ${elapsed}`;
+    return `Setup still runs: ${step.repo}${command}${time}`;
+}
+
+function elapsedText(iso: string | undefined, now: Date): string | null {
+    if (iso === undefined) {
+        return null;
+    }
+    const ms = now.getTime() - Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < 0) {
+        return null;
+    }
+    if (ms < 60_000) {
+        return `${Math.max(1, Math.round(ms / 1000))} s`;
+    }
+    return `${Math.floor(ms / 60_000)} min`;
+}
+
+function elapsedAfterMinute(iso: string | undefined, now: Date): string | null {
+    if (iso === undefined) {
+        return null;
+    }
+    const ms = now.getTime() - Date.parse(iso);
+    if (!Number.isFinite(ms) || ms < 60_000) {
+        return null;
+    }
+    return `${Math.floor(ms / 60_000)} min`;
 }

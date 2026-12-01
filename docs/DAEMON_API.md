@@ -25,13 +25,14 @@ WebSockets below.
 | `DELETE /archive/:dir` | | `OkResponse` | Deletes one archived session. The name must match `s<digits>-<slug>`, the path must stay under `archive`, and a symlink is refused. Registered worktrees are removed first. There is no delete route for a live session. |
 | `GET /sessions/:dir` | | `SessionResponse` | 404 without the session. |
 | `GET /sessions/:dir/mission` | | `text/markdown` | The raw `MISSION.md`. |
-| `POST /sessions` | `NewSessionRequest` | `JobResponse` | With `title`: the job attaches the project. With `text` (chat first, below): the job attaches, adopts, starts the lead and sends it the text. `track: design` asks for the EGM design track; absent means `direct`, the fast path. `design` falls back to `direct` when EGM is not ready or a pull request is adopted. |
+| `POST /sessions` | `NewSessionRequest` | `JobResponse` | With `title`: the job attaches the project. With `text` (chat first, below): the job creates the worktrees, starts the lead and sends it the text. Installs, when a lockfile differs, run in a `setup` job beside the lead, not before it. |
 | `POST /sessions/extract` | `ExtractRequest` | `ExtractResponse` | The PR references in a paste, resolved against the project and looked up. Synchronous; below. |
 | `POST /sessions/adopt` | `AdoptRequest` | `JobResponse` | PRs opened outside Spinner. |
 | `POST /sessions/:dir/adopt` | `SessionAdoptRequest` | `JobResponse` | PR references into an existing session; the lead's `adopt` tool. 409 without a project. |
 | `PUT /sessions/:dir/title` | `SessionTitleRequest` | `SessionResponse` | `session.yaml` and the mission heading. Query `author`, default `operator`. The operator's `title` pins it (`title_pinned`), `{ pinned: false }` unpins; an agent's write is a 409 while pinned and a 400 with `pinned`. A changed title writes the Log line `title: <new> (was <old>)` by its author. |
 | `GET /sessions/:dir/mission/view` | | `MissionViewResponse` | The structured mission; below. |
-| `POST /sessions/:dir/attach` | `AttachRequest` | `JobResponse` | Worktrees on the PR branches. |
+| `POST /sessions/:dir/attach` | `AttachRequest` | `JobResponse` | Worktrees on the PR branches. Installs, when needed, start a `setup` job and do not hold the attach job. |
+| `POST /sessions/:dir/setup/retry` | | `JobResponse` | Runs the failed and skipped setup steps again. 409 when a setup job already runs, or when setup did not fail. One setup job per session. |
 | `POST /sessions/:dir/up` | `UpRequest`, optional | `JobResponse` | `build: true` rebuilds the dev images. |
 | `POST /sessions/:dir/down` | | `JobResponse` | Volumes and the database stay. |
 | `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. It does not refuse on a running agent, an open pull request, or uncommitted work. |
@@ -122,6 +123,29 @@ banner is always attributed to Script Editor. Its title is `Spinner: <session ti
 sends the event only, and the app posts it: title is the session title, body is the message,
 and a click opens that session. With `SPINNER_NOTIFY=off`, the daemon sends no `notify`
 event and shows no banner.
+
+## Setup job and `session.setup`
+
+A new session's `new` job creates the worktrees and starts the lead. Seed links and seed
+file copies stay in that job: they do not spawn a process. Each `install:` that must run
+(the lockfile next to a `seed_links` directory differs from the primary checkout) is a step
+of a `setup` job, action `setup`, which starts as soon as the worktrees exist and does not
+hold the session's other jobs. `attach` and `adopt` use the same split. `change` does not
+install.
+
+`session.yaml` and `SessionView` carry `setup`: `state` is `running`, `done` or `failed`;
+`started` and optional `finished` are ISO 8601; `steps` lists `{ repo, what, command?, dir?,
+state, started?, seconds?, error? }`. `what` is `seed` or `install`. A step's `state` is
+`waiting`, `running`, `done`, `failed` or `skipped`. A file without `setup` loads as done.
+A failed step skips later steps of that repo; other repos continue. One step may run 30
+minutes (`SETUP_STEP_TIMEOUT_MIN`), then its process group is killed.
+
+While setup runs, the prompt section has one line naming the repos whose install is still
+waiting or running, and `log/setup.done`. That file is written when setup ends well and
+removed when a setup starts. `log/setup.failed` is written when it ends badly. A failure
+tells an idle lead one line with the repo and the last error line, through the spend-pause
+gate. A success sends no message. A daemon start that finds `setup.state: running` marks
+the running step failed with `interrupted by a daemon restart` and does not re-run it.
 
 ## Stack jobs: `stack.last_job` and the notice to the agent
 

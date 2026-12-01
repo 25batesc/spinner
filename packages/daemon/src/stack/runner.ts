@@ -27,9 +27,11 @@ import type {
     HostProcess,
     Session,
     SessionSummary,
+    SetupStep,
     StackService,
     StackSpec,
 } from "@spinner/protocol";
+import { SETUP_STEPS_MAX } from "@spinner/protocol";
 import { add_worktree, fetch_base, remove_worktree } from "../git/worktree.js";
 import type { SpinnerHome } from "../home.js";
 import { write_session, write_session_field } from "../store/session-store.js";
@@ -154,6 +156,12 @@ export interface AttachOptions {
     branches?: Record<string, string>;
     /** The branch the adopted PRs target, kept instead of the spec's base. */
     base?: string;
+    /**
+     * When set, install commands are not run here. They are recorded as `session.setup`
+     * and this is called after the worktrees exist, so a `setup` job can run them beside
+     * the lead. Absent (the CLI): installs run in this call, as they always have.
+     */
+    begin_setup?: (summary: SessionSummary) => void;
 }
 
 /**
@@ -196,10 +204,12 @@ export async function attach_project(
         });
         return { name, repo, worktree, branch, outcome };
     }));
+    // Install commands spawn a process and can take minutes. With `begin_setup` they
+    // wait for the `setup` job, which runs beside the lead. Links and file copies stay
+    // here: they do not spawn, and a copy into `node_modules` must not precede the link.
+    const planned: SetupStep[] = [];
     for (const { name, repo, worktree, branch, outcome } of outcomes) {
         log(`worktree ${worktree} ${outcome} (${repo.path} on ${branch})`);
-        // Links and installs come before the file copies: a copy into `node_modules/...`
-        // would create that directory and block the link.
         const links = repo.seed_links ?? [];
         const links_done = link_seed_dirs(repo.path, join(summary.path, worktree), links);
         if (links_done.linked.length > 0) {
@@ -215,12 +225,15 @@ export async function attach_project(
                 log(`    no install: command for it; install by hand in the worktree`);
                 continue;
             }
+            if (options.begin_setup !== undefined) {
+                planned.push(planned_install(name, skipped.dir, install));
+                continue;
+            }
             log(`    running ${install} in ${skipped.cwd}`);
             const code = await run_attached("sh", ["-c", install], skipped.cwd);
             if (code !== 0) {
-                // Not fatal: the session and its lead start without the dependencies, and
-                // the lead is told (`INSTALL_FAILED`), so the operator's request is not
-                // lost to a broken lockfile. `up` fails on its own when it needs them.
+                // Not fatal: the CLI still finishes the session. The daemon path does not
+                // reach here; its `setup` job records the failure and tells the lead.
                 log(`    ${INSTALL_FAILED} for ${name}/${skipped.dir} (exit code ${code})`);
             }
         }
@@ -248,8 +261,29 @@ export async function attach_project(
         hosts: spec_hosts(spec, session.id),
         db: session_db(session.id),
     };
+    if (options.begin_setup !== undefined) {
+        const stamp = new Date().toISOString();
+        assert.ok(planned.length <= SETUP_STEPS_MAX, `more than ${SETUP_STEPS_MAX} setup steps`);
+        session.setup = planned.length === 0
+            ? { state: "done", started: stamp, finished: stamp, steps: [] }
+            : { state: "running", started: stamp, steps: planned };
+    }
     write_session(summary);
+    if (session.setup?.state === "running") {
+        options.begin_setup?.(summary);
+    }
     return summary;
+}
+
+function planned_install(repo: string, dir: string, command: string): SetupStep {
+    const parent = dirname(dir);
+    return {
+        repo,
+        what: "install",
+        command,
+        ...(parent === "." ? {} : { dir: parent }),
+        state: "waiting",
+    };
 }
 
 /**
@@ -1270,7 +1304,12 @@ export function compose_target(summary: SessionSummary): ComposeTarget {
 }
 
 function set_stack_state(summary: SessionSummary, state: Session["stack"]["state"]): void {
-    summary.session.stack = { ...summary.session.stack, state };
+    const started = state === "starting" ? new Date().toISOString() : undefined;
+    summary.session.stack = {
+        ...summary.session.stack,
+        state,
+        ...(started === undefined ? {} : { started }),
+    };
     write_session_field(summary, "stack");
 }
 

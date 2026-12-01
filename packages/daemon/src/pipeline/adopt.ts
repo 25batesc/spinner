@@ -34,6 +34,8 @@ export interface AdoptInput {
     gh: GhRunner;
     now?: () => Date;
     log?: (line: string) => void;
+    /** When set, installs run in a `setup` job instead of inside this call. */
+    begin_setup?: (summary: SessionSummary) => void;
 }
 
 /** Upper bound on PRs adopted into one session: one per repo of a project, with margin. */
@@ -82,7 +84,13 @@ export async function adopt_prs(home: SpinnerHome, input: AdoptInput): Promise<S
     const refreshed = refresh_session(created.session, session, config, now());
     write_session({ ...created, session: refreshed.session });
     if (loaded !== null) {
-        await attach_worktrees({ ...created, session: refreshed.session }, loaded, heads, log);
+        await attach_worktrees(
+            { ...created, session: refreshed.session },
+            loaded,
+            heads,
+            log,
+            input.begin_setup,
+        );
     }
     const check = read_session(home, created.dir);
     assert.ok(check.ok, "an adopted session must read back");
@@ -98,6 +106,8 @@ export interface AdoptIntoInput {
     gh: GhRunner;
     now?: () => Date;
     log?: (line: string) => void;
+    /** When set, installs run in a `setup` job instead of inside this call. */
+    begin_setup?: (summary: SessionSummary) => void;
 }
 
 /**
@@ -153,6 +163,7 @@ export async function adopt_into_session(
         input.loaded,
         heads,
         log,
+        input.begin_setup,
     );
     for (const [key, head] of Object.entries(heads)) {
         const worktree = attached.session.repos[key]?.worktree;
@@ -173,6 +184,8 @@ export interface AttachInput {
     spec_path: string;
     gh: GhRunner;
     log?: (line: string) => void;
+    /** When set, installs run in a `setup` job instead of inside this call. */
+    begin_setup?: (summary: SessionSummary) => void;
 }
 
 /**
@@ -202,7 +215,7 @@ export async function attach_adopted(
         heads[key] = response.data.repository.pullRequest.headRefName;
     }
     summary.session.branch = session_branch(responses);
-    const attached = await attach_worktrees(summary, loaded, heads, log);
+    const attached = await attach_worktrees(summary, loaded, heads, log, input.begin_setup);
     const check = read_session(home, attached.dir);
     assert.ok(check.ok, "an attached session must read back");
     return check.summary;
@@ -218,6 +231,7 @@ async function attach_worktrees(
     loaded: LoadedSpec,
     heads: Record<string, string>,
     log: (line: string) => void,
+    begin_setup?: (summary: SessionSummary) => void,
 ): Promise<SessionSummary> {
     const branches: Record<string, string> = {};
     for (const [key, head] of Object.entries(heads)) {
@@ -231,7 +245,11 @@ async function attach_worktrees(
         branches[key] = head;
     }
     const base = summary.session.base;
-    return attach_project(summary, loaded, log, { branches, base });
+    return attach_project(summary, loaded, log, {
+        branches,
+        base,
+        ...(begin_setup === undefined ? {} : { begin_setup }),
+    });
 }
 
 /**
