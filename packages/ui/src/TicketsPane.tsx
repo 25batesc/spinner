@@ -5,7 +5,9 @@
 // its session; the ticket id links to Linear and the pull request to GitHub.
 import type { MouseEvent } from "react";
 
-import type { LinearTicket, SessionView } from "@spinner/protocol";
+import type { SessionView } from "@spinner/protocol";
+
+import type { TicketFace } from "./session-tickets.ts";
 
 import { ticketUnits, type TicketRow, type TicketUnit } from "./changes.ts";
 
@@ -22,7 +24,7 @@ function stay(event: MouseEvent): void {
     event.stopPropagation();
 }
 
-function TicketLink({ ticket }: { ticket: LinearTicket }) {
+function TicketLink({ ticket }: { ticket: TicketFace }) {
     return (
         <a
             className="ticket-id ui-link"
@@ -45,6 +47,7 @@ function Ticket({ row }: { row: TicketRow }) {
             <span className="ticket-title" title={ticket.title}>{ticket.title}</span>
             <span className="muted ticket-facts">
                 {ticket.state}
+                {row.tie !== undefined && ` · ${row.tie}`}
                 {pr !== null && (
                     <>
                         {" · "}

@@ -706,6 +706,7 @@ export function initialSessions(): SessionView[] {
         project: "webshop",
         stage: "peer-review",
         needs_human: "Approve the refund copy in PR #412",
+        branch: "feat/gka-2688-refund",
         pipeline: { slack_post: "https://slack.example/archives/C0FIXTURE/p1" },
         linear: {
             prs: {
@@ -714,8 +715,28 @@ export function initialSessions(): SessionView[] {
                     url: "https://linear.app/knit/issue/GKA-9", state: "In Review",
                     parent: null, synced: "",
                 },
+                "https://github.com/example/api/pull/87": {
+                    id: "lin-87", identifier: "GKA-10", title: "POST /refunds",
+                    url: "https://linear.app/knit/issue/GKA-10", state: "In Progress",
+                    parent: null, synced: "",
+                },
             },
             parents: {},
+            linked: [
+                {
+                    id: "lin-2688", identifier: "GKA-2688",
+                    title: "Admin UX fixes for weighting schemes",
+                    url: "https://linear.app/knit/issue/GKA-2688",
+                    state: "In Progress", state_type: "started", assignee: "Sam",
+                    linked_by: "operator", at: "2026-12-01T10:00:00Z",
+                },
+                {
+                    id: "lin-12", identifier: "GKA-12", title: "Refund copy on the ticket",
+                    url: "https://linear.app/knit/issue/GKA-12",
+                    state: "Done", state_type: "completed", assignee: null,
+                    linked_by: "found", found_in: "title", at: "2026-12-01T10:05:00Z",
+                },
+            ],
         },
         repos: {
             web: { path: "~/code/web", worktree: "repos/web", changed: true },

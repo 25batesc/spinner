@@ -52,7 +52,7 @@ import {
 import { autopilot_step, autopilot_text, baseline_autopilot } from "./autopilot.js";
 import { hold_of_current } from "./groups.js";
 import { linear_enabled, read_settings } from "../settings.js";
-import { sync_linear, type LinearApi } from "./linear.js";
+import { may_link, sync_linear, sync_linked, type LinearApi } from "./linear.js";
 import { current_change, has_change, open_change_ids } from "./changes.js";
 import {
     new_found_state,
@@ -203,12 +203,19 @@ async function sync_tickets(
                 continue;
             }
             const session = read.summary.session;
-            if (session.linear === undefined && open_change_ids(session).length === 0) {
+            const open = open_change_ids(session).length > 0;
+            // A title like `(GKA-2688)` has no pull request yet. It is still searched.
+            if (session.linear === undefined && !open && !may_link(session)) {
                 continue;
             }
             const linear = config_for_session(read.summary, home, options.cwd, log).linear;
+            const deps = { home, api, log };
             if (linear !== undefined) {
-                await sync_linear({ home, api, log }, entry.dir, linear);
+                await sync_linear(deps, entry.dir, linear);
+            }
+            // After the pull-request tickets. A linked ticket is read here and never written.
+            if (linear !== undefined || (session.linear?.linked?.length ?? 0) > 0) {
+                await sync_linked(deps, entry.dir, linear?.team ?? null);
             }
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);

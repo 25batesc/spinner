@@ -41,6 +41,7 @@ export interface PrsPanelProps {
     run: RunAction;
     pipelineRevision?: number | undefined;
     focus?: { change: string; seq: number } | undefined;
+    linearOff?: boolean | undefined;
 }
 
 export function PrsPanel(props: PrsPanelProps) {
@@ -60,6 +61,7 @@ export function PrsPanel(props: PrsPanelProps) {
                 run={run}
                 revision={props.pipelineRevision ?? 0}
                 focus={props.focus}
+                linearOff={props.linearOff}
             />
         </section>
     );

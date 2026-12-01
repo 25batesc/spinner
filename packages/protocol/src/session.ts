@@ -360,7 +360,10 @@ export interface Session {
     diff?: unknown;
     /** The record of the review swarm, removed on 2026-11-30. Nothing reads it. */
     review?: unknown;
-    /** The Linear tickets of the session's pull requests (`linear.ts`). Absent before one. */
+    /**
+     * The Linear tickets of the session (`linear.ts`): one per pull request, a parent per
+     * unit, and tickets linked by hand or found by id. Absent before one.
+     */
     linear?: SessionLinear;
     /**
      * This session's spending limit in USD. A positive number wins over the settings

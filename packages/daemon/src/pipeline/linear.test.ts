@@ -4,7 +4,7 @@
 // temporary home; `sync_linear` against an in-memory Linear that counts every call; the
 // checks read the fake's issues and `session.yaml`. The client is checked against a
 // transport that records the request, never against Linear itself.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -22,8 +22,13 @@ import { pipeline_config_from_spec } from "./config.js";
 import { assign_group, hold_group } from "./groups.js";
 import { linear_client, LINEAR_URL } from "./linear-client.js";
 import {
+    LINEAR_READS_PER_ROUND_MAX,
     linear_work,
+    link_ticket,
     sync_linear,
+    sync_linked,
+    ticket_mentions,
+    unlink_ticket,
     wanted_tickets,
     type LinearApi,
     type LinearIssue,
@@ -51,6 +56,8 @@ class FakeLinear implements LinearApi {
     issues = new Map<string, LinearIssue & { input: LinearIssueInput }>();
     links: [string, string][] = [];
     calls: string[] = [];
+    /** Write calls, with the issue id they named. A linked ticket must never appear. */
+    writes: { method: string; id: string }[] = [];
     labels = [{ id: "l-backend", name: "Backend" }];
     /** Tickets Linear links to a pull request on its own, by URL. */
     linked = new Map<string, string>();
@@ -73,9 +80,16 @@ class FakeLinear implements LinearApi {
         return Promise.resolve(this.issues.get(this.linked.get(url) ?? "") ?? null);
     }
 
+    reads: string[] = [];
+
     issue(id: string): Promise<LinearIssue | null> {
         this.calls.push("issue");
-        return Promise.resolve(this.issues.get(id) ?? null);
+        this.reads.push(id);
+        const by_id = this.issues.get(id);
+        if (by_id !== undefined) {
+            return Promise.resolve(by_id);
+        }
+        return Promise.resolve(this.issue_named(id) ?? null);
     }
 
     create_issue(input: LinearIssueInput): Promise<LinearIssue> {
@@ -92,11 +106,33 @@ class FakeLinear implements LinearApi {
             input,
         };
         this.issues.set(issue.id, issue);
+        this.writes.push({ method: "create_issue", id: issue.id });
         return Promise.resolve(issue);
+    }
+
+    /** An issue somebody else made, so a link or a find can read it. */
+    seed(identifier: string, title: string, state = "In Progress", type = "started"): LinearIssue {
+        const number = this.issues.size + 1;
+        const issue = {
+            id: `i${number}`,
+            identifier,
+            url: `https://linear.app/knit/issue/${identifier}`,
+            title,
+            state: { name: state, type },
+            parent: null,
+            assignee: "Sam",
+            input: {
+                team_id: "team-1", title, description: "", state_id: "s-progress",
+                assignee_id: "user-1", label_ids: [], parent_id: null,
+            },
+        };
+        this.issues.set(issue.id, issue);
+        return issue;
     }
 
     update_issue(id: string, change: Parameters<LinearApi["update_issue"]>[1]): Promise<void> {
         this.calls.push("update_issue");
+        this.writes.push({ method: "update_issue", id });
         const issue = this.issues.get(id);
         if (issue === undefined) {
             return Promise.reject(new Error("Entity not found: Issue"));
@@ -112,6 +148,7 @@ class FakeLinear implements LinearApi {
 
     link_pr(issue_id: string, url: string): Promise<void> {
         this.calls.push("link_pr");
+        this.writes.push({ method: "link_pr", id: issue_id });
         if (this.link_failures > 0) {
             this.link_failures -= 1;
             return Promise.reject(new Error("Linear: rate limited"));
@@ -122,6 +159,7 @@ class FakeLinear implements LinearApi {
 
     create_label(_team: string, name: string): Promise<string> {
         this.calls.push("create_label");
+        this.writes.push({ method: "create_label", id: "" });
         return Promise.resolve(`l-${name.toLowerCase()}`);
     }
 
@@ -201,6 +239,13 @@ function set_pr(repo: string, pr: PullRequest): void {
 
 function sync(): Promise<number> {
     return sync_linear({ home, api: linear, log: () => undefined }, dir, CONFIG);
+}
+
+/** The poller's Linear step: pull-request tickets, then linked tickets. */
+function round(): Promise<void> {
+    return sync().then(() =>
+        sync_linked({ home, api: linear, log: () => undefined }, dir, CONFIG.team),
+    );
 }
 
 describe("the tickets a session wants", () => {
@@ -487,5 +532,176 @@ describe("the configuration and the client", () => {
         }));
         expect(await failing.issue("gone")).toBeNull();
         await expect(failing.team("GKA")).rejects.toThrow("Linear: Entity not found: Issue");
+    });
+});
+
+const WRITE = ["create_issue", "update_issue", "link_pr", "create_label"];
+
+describe("tickets linked to the session", () => {
+    function linked_ids(): string[] {
+        return (session().linear?.linked ?? []).map((ticket) => ticket.identifier);
+    }
+
+    it("finds the project's ids in the title, the brief, a branch and a pull request title", () => {
+        edit((current) => {
+            current.title = "fix(weighting): admin UX (GKA-2688)";
+            current.branch = "feat/gka-12-weights";
+            current.repos["backend"] = {
+                path: "~/backend", changed: true,
+                pr: pull("backend", 7, "open", "Also WEB-3, see https://linear.app/knit/issue/GKA-7"),
+            };
+        });
+        const path = read_session(home, dir);
+        if (!path.ok) {
+            throw new Error(path.error);
+        }
+        mkdirSync(join(path.summary.path, "agents", "lead"), { recursive: true });
+        writeFileSync(
+            join(path.summary.path, "agents", "lead", "BRIEF.md"),
+            "Look at GKA-4 in the first message, and ignore ENG-1.\n",
+        );
+        const opening = "Look at GKA-4 in the first message, and ignore ENG-1.\n";
+        expect(ticket_mentions(session(), "GKA", opening).map((item) => item.found_in))
+            .toEqual([
+                "title", "first message", "branch feat/gka-12-weights", "PR #7 title",
+            ]);
+        expect(ticket_mentions(session(), "WEB", "")).toEqual([
+            { identifier: "WEB-3", found_in: "PR #7 title" },
+        ]);
+    });
+
+    it("stores a found ticket once, and does not ask again for a missing id", async () => {
+        linear.seed("GKA-2688", "Weighting schemes");
+        edit((current) => {
+            current.title = "fix(weighting): admin UX (GKA-2688)";
+            current.branch = "feat/missing-gka-404";
+        });
+        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
+        expect(linked_ids()).toEqual(["GKA-2688"]);
+        expect(session().linear?.linked?.[0]).toMatchObject({
+            linked_by: "found", found_in: "title", assignee: "Sam", state: "In Progress",
+        });
+        expect(session().linear?.skipped).toEqual([{ identifier: "GKA-404", why: "missing" }]);
+        linear.calls = [];
+        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
+        // The missing id is not asked again. The stored ticket is only read.
+        expect(linear.calls.filter((call) => call === "issue").length).toBe(1);
+        expect(linear.calls.filter((call) => WRITE.includes(call))).toEqual([]);
+    });
+
+    it("links by id, refuses a ticket the session already has, and unlinks only a linked one",
+        async () => {
+            linear.seed("GKA-2688", "Weighting schemes");
+            const deps = { home, api: linear, log: () => undefined };
+            const linked = await link_ticket(deps, dir, "gka-2688", true);
+            expect("ticket" in linked && linked.ticket.identifier).toBe("GKA-2688");
+            expect(linear.calls.filter((call) => WRITE.includes(call))).toEqual([]);
+            const again = await link_ticket(deps, dir, "GKA-2688", true);
+            expect(again).toEqual({ error: "GKA-2688 is already a ticket of this session." });
+            const off = await link_ticket(deps, dir, "GKA-1", false);
+            expect(off).toEqual({
+                error: "Linear is off. Turn it on in Settings \u203a Integrations.",
+            });
+            const junk = await link_ticket(deps, dir, "not a ticket", true);
+            expect("error" in junk && junk.error.startsWith("Give a ticket")).toBe(true);
+            set_pr("backend", pull("backend", 7, "open", "feat: the rule"));
+            await sync();
+            const pr = session().linear?.prs[url_of("backend", 7)]?.identifier ?? "";
+            expect(await link_ticket(deps, dir, pr, true)).toEqual({
+                error: `${pr} is already a ticket of this session.`,
+            });
+            expect(unlink_ticket(home, dir, pr)).toBe(
+                `${pr} follows a pull request. It is not removed here.`,
+            );
+            expect(unlink_ticket(home, dir, "GKA-2688")).toBeNull();
+            expect(linked_ids()).toEqual([]);
+            // An operator link is not remembered as unlinked: the finder may store it later.
+            expect(session().linear?.skipped ?? []).toEqual([]);
+        },
+    );
+
+    it("does not find again a ticket the operator unlinked", async () => {
+        linear.seed("GKA-2688", "Weighting schemes");
+        edit((current) => {
+            current.title = "fix(weighting) (GKA-2688)";
+        });
+        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
+        expect(unlink_ticket(home, dir, "GKA-2688")).toBeNull();
+        linear.calls = [];
+        await sync_linked({ home, api: linear, log: () => undefined }, dir, "GKA");
+        expect(linear.calls).toEqual([]);
+        expect(linked_ids()).toEqual([]);
+        expect(session().linear?.skipped).toEqual([{ identifier: "GKA-2688", why: "unlinked" }]);
+    });
+
+    it("never writes a linked ticket, including when pull requests merge, close or hold",
+        async () => {
+            const linked = linear.seed("GKA-50", "Already filed");
+            edit((current) => {
+                current.linear = {
+                    prs: {}, parents: {},
+                    linked: [{
+                        id: linked.id, identifier: linked.identifier, url: linked.url,
+                        title: linked.title, state: linked.state.name,
+                        state_type: linked.state.type, assignee: "Sam",
+                        linked_by: "operator", at: "2026-12-01T00:00:00Z",
+                    }],
+                };
+            });
+            await round();
+            expect(linear.writes).toEqual([]);
+            set_pr("backend", pull("backend", 7, "open", "feat: the rule"));
+            set_pr("admin", pull("admin", 3, "open", "feat: show it"));
+            edit((current) => assign_group(current, "c1", { name: "Rule", purpose: "One rule" }));
+            await round();
+            const hold = { by: "operator", reason: "later", at: "2026-12-01T01:00:00Z" };
+            edit((current) => hold_group(current, "g1", hold));
+            await round();
+            edit((current) => hold_group(current, "g1", null));
+            set_pr("backend", pull("backend", 7, "merged", "feat: the rule"));
+            set_pr("admin", pull("admin", 3, "closed", "feat: show it"));
+            await round();
+            expect(linear.writes.every((write) => write.id !== linked.id)).toBe(true);
+            expect(linear.writes.length).toBeGreaterThan(0);
+            expect(session().linear?.linked?.[0]?.identifier).toBe("GKA-50");
+            // A rename in Linear is read back. Nothing is sent.
+            linear.named("GKA-50").title = "Renamed in Linear";
+            linear.named("GKA-50").state = { name: "Done", type: "completed" };
+            linear.writes = [];
+            linear.calls = [];
+            await round();
+            expect(linear.writes).toEqual([]);
+            expect(linear.calls.filter((call) => WRITE.includes(call))).toEqual([]);
+            expect(session().linear?.linked?.[0]).toMatchObject({
+                title: "Renamed in Linear", state: "Done", state_type: "completed",
+            });
+        },
+    );
+
+    it("refreshes a slice each round, so fifty tickets are not fifty calls", async () => {
+        const linked = [];
+        for (let number = 1; number <= LINEAR_READS_PER_ROUND_MAX + 5; number += 1) {
+            const issue = linear.seed(`GKA-${number}`, `Ticket ${number}`);
+            linked.push({
+                id: issue.id, identifier: issue.identifier, url: issue.url, title: issue.title,
+                state: issue.state.name, state_type: issue.state.type, assignee: null,
+                linked_by: "operator" as const, at: "2026-12-01T00:00:00Z",
+            });
+        }
+        edit((current) => {
+            current.linear = { prs: {}, parents: {}, linked };
+        });
+        await sync_linked({ home, api: linear, log: () => undefined }, dir, null);
+        expect(linear.reads).toHaveLength(LINEAR_READS_PER_ROUND_MAX);
+        expect(session().linear?.refresh_from).toBe(LINEAR_READS_PER_ROUND_MAX);
+        const first = [...linear.reads];
+        linear.reads = [];
+        linear.calls = [];
+        await sync_linked({ home, api: linear, log: () => undefined }, dir, null);
+        // The five not read in the first round are read now, and the round still stops at 20.
+        const fresh = linear.reads.filter((id) => !first.includes(id));
+        expect(fresh).toHaveLength(5);
+        expect(linear.reads).toHaveLength(LINEAR_READS_PER_ROUND_MAX);
+        expect(linear.calls.filter((call) => WRITE.includes(call))).toEqual([]);
     });
 });

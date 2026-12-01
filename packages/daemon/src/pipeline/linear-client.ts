@@ -23,7 +23,8 @@ export type LinearTransport = (
     init: { method: "POST"; headers: Record<string, string>; body: string; signal: AbortSignal },
 ) => Promise<{ ok: boolean; status: number; text(): Promise<string> }>;
 
-const ISSUE = "id identifier url title state { name type } parent { identifier }";
+// `assignee { name }` is Linear's Issue.assignee. A linked ticket shows it when present.
+const ISSUE = "id identifier url title state { name type } assignee { name } parent { identifier }";
 
 interface IssueNode {
     id: string;
@@ -31,6 +32,7 @@ interface IssueNode {
     url: string;
     title: string;
     state: { name: string; type: string };
+    assignee?: { name: string } | null;
     parent: { identifier: string } | null;
 }
 
@@ -41,6 +43,7 @@ function issue_of(node: IssueNode): LinearIssue {
         url: node.url,
         title: node.title,
         state: node.state,
+        assignee: node.assignee?.name ?? null,
         parent: node.parent?.identifier ?? null,
     };
 }

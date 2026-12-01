@@ -15,8 +15,10 @@ import {
     SESSION_TITLE_MAX,
     SETTINGS_DEFAULT,
     THEME_SYSTEM,
+    parse_linear_ref,
     validate_palette,
     type Job,
+    type LinearLinked,
     type JobAction,
     type PiAssistantMessage,
     type PiEvent,
@@ -134,6 +136,32 @@ async function parseBody(request: IncomingMessage): Promise<Record<string, unkno
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Issues the link box can attach. The session's own tickets are refused as already linked. */
+const FIXTURE_LINKABLE: Record<string, Omit<LinearLinked, "identifier" | "linked_by" | "at">> = {
+    "GKA-100": {
+        id: "lin-100", title: "A ticket linked from the box",
+        url: "https://linear.app/knit/issue/GKA-100",
+        state: "In Review", state_type: "started", assignee: "Sam",
+    },
+    "GKA-77": {
+        id: "lin-77", title: "Linked from a Linear URL",
+        url: "https://linear.app/knit/issue/GKA-77",
+        state: "Canceled", state_type: "canceled", assignee: null,
+    },
+};
+
+function withLinked(view: SessionView, linked: LinearLinked[] | undefined): SessionView {
+    const session = { ...view.summary.session };
+    const linear = session.linear ?? { prs: {}, parents: {} };
+    if (linked === undefined) {
+        delete linear.linked;
+    } else {
+        linear.linked = linked;
+    }
+    session.linear = linear;
+    return { ...view, summary: { ...view.summary, session } };
+}
 
 class FixtureDaemon {
     sessions = new Map<string, SessionView>();
@@ -749,9 +777,89 @@ class FixtureDaemon {
         return this.pipeline.handle(method, path, body, response);
     }
 
+    /**
+     * `POST` and `DELETE …/linear/link`. In memory: no Linear call. A known extra id can be
+     * linked; one the session already has is refused in a sentence.
+     */
+    async linearRoute(
+        request: IncomingMessage, response: ServerResponse, method: string, path: string,
+    ): Promise<boolean> {
+        const link = /^\/sessions\/([^/]+)\/linear\/link$/.exec(path);
+        const unlink = /^\/sessions\/([^/]+)\/linear\/link\/([^/]+)$/.exec(path);
+        const dir = link?.[1] ?? unlink?.[1];
+        if (dir === undefined || (method !== "POST" && method !== "DELETE")) {
+            return false;
+        }
+        const view = this.sessions.get(dir);
+        if (view === undefined) {
+            sendJson(response, { error: `no session ${dir}` }, 404);
+            return true;
+        }
+        if (this.settings.integrations?.linear?.enabled === false) {
+            sendJson(response, {
+                error: "Linear is off. Turn it on in Settings \u203a Integrations.",
+            }, 409);
+            return true;
+        }
+        const session = view.summary.session;
+        const linear = session.linear ?? { prs: {}, parents: {} };
+        if (method === "DELETE" && unlink !== null) {
+            const identifier = decodeURIComponent(unlink[2] ?? "");
+            const linked = linear.linked ?? [];
+            const hit = linked.find((ticket) => ticket.identifier === identifier);
+            if (hit === undefined) {
+                const owned = Object.values(linear.prs).some((ticket) =>
+                    ticket.identifier === identifier,
+                );
+                const error = owned
+                    ? `${identifier} follows a pull request. It is not removed here.`
+                    : `${identifier} is not a linked ticket of this session.`;
+                sendJson(response, { error }, 409);
+                return true;
+            }
+            const next = linked.filter((ticket) => ticket.identifier !== identifier);
+            this.update(withLinked(view, next.length === 0 ? undefined : next));
+            sendJson(response, { ok: true });
+            return true;
+        }
+        if (link === null) {
+            return false;
+        }
+        const body = await readBody(request);
+        const raw = body["ticket"];
+        const ref = typeof raw === "string" ? parse_linear_ref(raw) : null;
+        if (ref === null) {
+            sendJson(response, { error: "Give a ticket id like GKA-2688, or a Linear URL." }, 400);
+            return true;
+        }
+        const have = [
+            ...Object.values(linear.prs),
+            ...Object.values(linear.parents),
+            ...(linear.linked ?? []),
+        ];
+        if (have.some((ticket) => ticket.identifier === ref)) {
+            sendJson(response, { error: `${ref} is already a ticket of this session.` }, 409);
+            return true;
+        }
+        const known = FIXTURE_LINKABLE[ref];
+        if (known === undefined) {
+            sendJson(response, { error: `Linear has no ticket ${ref}.` }, 404);
+            return true;
+        }
+        const ticket: LinearLinked = {
+            ...known, identifier: ref, linked_by: "operator", at: new Date().toISOString(),
+        };
+        this.update(withLinked(view, [...(linear.linked ?? []), ticket]));
+        sendJson(response, { ok: true });
+        return true;
+    }
+
     async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
         const [path = "/", search = ""] = (request.url ?? "/").split("?");
         const method = request.method ?? "GET";
+        if (await this.linearRoute(request, response, method, path)) {
+            return;
+        }
         if (FILES_ROUTE.test(path)) {
             const body = method === "PUT" || method === "POST" ? await readBody(request) : {};
             if (this.files.handle(method, path, search, body, response)) {

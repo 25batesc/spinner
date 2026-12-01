@@ -183,4 +183,21 @@ describe("pipeline routes", () => {
         const land = (await (await post(`/sessions/${dir}/land`, {})).json()) as { job: Job };
         expect((await finished(land.job.id)).error).toBe("no open PR to land");
     });
+
+    it("refuses a Linear link when the daemon has no key, and an unlink of a pull request ticket",
+        async () => {
+            const dir = session_dir();
+            const link = await post(`/sessions/${dir}/linear/link`, { ticket: "GKA-2688" });
+            expect(link.status).toBe(409);
+            expect(((await link.json()) as { error: string }).error).toContain("LINEAR_API_KEY");
+            const junk = await post(`/sessions/${dir}/linear/link`, { ticket: "hello" });
+            // No key is checked before the id, so the sentence is the same.
+            expect(junk.status).toBe(409);
+            const gone = await fetch(`${base}/sessions/${dir}/linear/link/GKA-9`, {
+                method: "DELETE",
+            });
+            expect(gone.status).toBe(409);
+            expect(((await gone.json()) as { error: string }).error).toContain("not a linked");
+        },
+    );
 });

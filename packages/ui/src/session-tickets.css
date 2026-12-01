@@ -1,0 +1,48 @@
+/* The tickets of one session, above its pull requests. One quiet row. The title gives way
+   so the identifier and the state stay at a narrow panel. */
+.session-tickets {
+    display: flex; flex-direction: column; gap: 2px; min-width: 0;
+    margin-bottom: var(--space-2);
+}
+.session-tickets-head {
+    display: flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: 28px;
+}
+.session-tickets-fold {
+    border: 0; padding: 0; background: none; color: var(--text-2); font: inherit;
+    font-size: var(--text-meta); cursor: pointer; height: auto;
+}
+.session-tickets-note { margin: 0; color: var(--text-2); font-size: var(--text-meta); }
+.session-tickets-link {
+    margin-left: auto; border: 0; padding: 0; background: none; color: var(--text-2);
+    font: inherit; font-size: var(--text-meta); cursor: pointer; height: auto;
+}
+.session-tickets-link:hover { color: var(--text); }
+.session-tickets-empty { margin-left: 0; text-align: left; }
+.session-tickets-form { display: flex; gap: var(--space-1); min-width: 0; flex: 1; }
+.session-tickets-form .ui-input { flex: 1; min-width: 0; height: 24px; }
+.session-tickets-error {
+    margin: 0; color: var(--text-2); font-size: var(--text-meta);
+}
+.session-ticket {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 12ch) auto;
+    align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; min-height: 28px;
+    padding: 0 var(--space-1);
+}
+.session-ticket:hover { background: var(--bg-raised); }
+.session-ticket-id { font-size: var(--text-meta); white-space: nowrap; }
+.session-ticket-title {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+    font-size: var(--text-body);
+}
+.session-ticket-tie {
+    color: var(--text-3); font-size: var(--text-meta);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
+}
+.session-ticket-state[data-tone="muted"] { color: var(--text-3); }
+.session-ticket-unlink {
+    display: none; border: 0; padding: 0; background: none; color: var(--text-3);
+    font: inherit; cursor: pointer; height: auto; width: 16px;
+}
+.session-ticket:hover .session-ticket-unlink,
+.session-ticket:focus-within .session-ticket-unlink { display: inline-flex; }
+.session-ticket-unlink:disabled { cursor: default; }

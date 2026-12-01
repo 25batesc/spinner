@@ -175,6 +175,37 @@ describe("the Linear tickets of the pull requests", () => {
         });
         expect(done).toEqual([[null, "In Dev Env", "merged"]]);
     });
+
+    it("shows a linked ticket on a row whose branch names it, and lists it with the session",
+        () => {
+            const linked = {
+                id: "i2688", identifier: "GKA-2688", title: "Weighting schemes",
+                url: "https://linear.app/knit/issue/GKA-2688", state: "In Progress",
+                state_type: "started", assignee: "Sam", linked_by: "operator" as const,
+                at: "2026-12-01T00:00:00Z",
+            };
+            const named = change({
+                id: "c9", branch: "feat/gka-2688-admin", prs: [OPEN_PR],
+            });
+            const withLinked = {
+                ...view_with([named]),
+                summary: {
+                    ...view_with([named]).summary,
+                    session: {
+                        ...view_with([named]).summary.session,
+                        linear: { prs: {}, parents: {}, linked: [linked] },
+                    },
+                },
+            };
+            const row = prTableRows(withLinked, new Date()).open[0];
+            expect(row?.named?.identifier).toBe("GKA-2688");
+            expect(row?.ticket).toBeNull();
+            const units = ticketUnits([["s9-exports", withLinked]]);
+            expect(units.open[0]?.rows[0]).toMatchObject({
+                ticket: { identifier: "GKA-2688" }, tie: "linked",
+            });
+        },
+    );
 });
 
 describe("the Changes rail", () => {

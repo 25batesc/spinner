@@ -29,6 +29,7 @@ import { postAgent, sendJson } from "./events-client.ts";
 import { Icon } from "./PaneHead.tsx";
 import { agoText } from "./state.ts";
 import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
+import { SessionTickets } from "./SessionTickets.tsx";
 import type { RunAction } from "./SessionsPane.tsx";
 
 /** The window event the PR chip sends to open the PR view on a change. */
@@ -96,6 +97,8 @@ export interface ChangesRailProps {
     revision: number;
     /** The change the PR chip asked for; its row opens and scrolls into view. `seq` moves. */
     focus?: { change: string; seq: number } | undefined;
+    /** Settings turned Linear off. The tickets section is one line. */
+    linearOff?: boolean | undefined;
 }
 
 const ACTION_LABELS: Record<PrActionName, string> = {
@@ -204,7 +207,9 @@ function ignoresToggle(event: MouseEvent): boolean {
 }
 
 /** The Linear ticket of a pull request or of a group: its id, a link to Linear. */
-function TicketBadge({ ticket }: { ticket: LinearTicket }) {
+function TicketBadge({ ticket }: {
+    ticket: Pick<LinearTicket, "identifier" | "url" | "title" | "state">;
+}) {
     return (
         <a
             className="ui-badge pr-ticket"
@@ -336,6 +341,7 @@ function OpenRow({ row, open, onToggle, ...actions }: RowProps) {
                     {row.line.map((item) => (
                         <LineItem key={item.kind} item={item} ticket={row.ticket} />
                     ))}
+                    {row.named !== null && <TicketBadge ticket={row.named} />}
                 </div>
                 {row.needsYou !== null && (
                     <div className="pr-needs">
@@ -379,6 +385,7 @@ function FinishedRow({ row, open, onToggle, ...actions }: RowProps) {
                     </a>
                 )}
                 <span className="pr-finished-title" title={row.title}>{row.title}</span>
+                {row.named !== null && <TicketBadge ticket={row.named} />}
                 {row.age !== null && <span className="pr-age">{row.age}</span>}
             </div>
             {open && <Detail row={row} actions={shared} />}
@@ -582,7 +589,9 @@ function RefreshLine({ summary }: { summary: StatusCount[] }) {
     );
 }
 
-export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailProps) {
+export function ChangesRail({
+    view, busy, run, revision, focus, linearOff,
+}: ChangesRailProps) {
     const [dialog, setDialog] = useState<Dialog | null>(null);
     const [showFinished, setShowFinished] = useState(false);
     const [showAllFinished, setShowAllFinished] = useState(false);
@@ -639,6 +648,7 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
     const close = () => setDialog(null);
     return (
         <div className="changes-rail" aria-label="Pull requests" ref={list}>
+            <SessionTickets view={view} linearOff={linearOff} />
             {rows.open.length === 0 && rows.finished.length === 0 && (
                 <p className="ui-empty">No change yet. Tell the agent what to build.</p>
             )}

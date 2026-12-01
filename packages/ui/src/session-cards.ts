@@ -221,6 +221,17 @@ function haystack(item: ListedSession): string {
             parts.push(pr.repo, String(pr.number), `${pr.repo}#${pr.number}`);
         }
     }
+    const linear = session.linear;
+    if (linear !== undefined) {
+        const tickets = [
+            ...Object.values(linear.prs),
+            ...Object.values(linear.parents),
+            ...(linear.linked ?? []),
+        ];
+        for (const ticket of tickets) {
+            parts.push(ticket.identifier, ticket.title);
+        }
+    }
     return parts.join("\n").toLowerCase();
 }
 

@@ -197,6 +197,29 @@ describe("visibleSessions", () => {
         expect(matchesQuery(live, "6198")).toBe(false);
     });
 
+    it("finds a session by a linked ticket's id and title", () => {
+        const base = listed("s17-refund", "Refund flow");
+        const session = {
+            ...base.view.summary.session,
+            linear: {
+                prs: {},
+                parents: {},
+                linked: [{
+                    id: "i1", identifier: "GKA-2688", title: "Weighting schemes",
+                    url: "https://linear.app/x", state: "In Progress", state_type: "started",
+                    assignee: null, linked_by: "operator" as const, at: "2026-12-01T00:00:00Z",
+                }],
+            },
+        };
+        const item = {
+            ...base,
+            view: { ...base.view, summary: { ...base.view.summary, session } },
+        };
+        expect(matchesQuery(item, "GKA-2688")).toBe(true);
+        expect(matchesQuery(item, "weighting schemes")).toBe(true);
+        expect(matchesQuery(base, "GKA-2688")).toBe(false);
+    });
+
     it("sorts by last worked, name, cost and needs you first", () => {
         expect(visibleSessions(all, "active", "", "worked").map((item) => item.dir))
             .toEqual(["s010-live", "s011-needs", "s012-cost"]);

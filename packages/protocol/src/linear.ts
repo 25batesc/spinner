@@ -84,12 +84,63 @@ export interface LinearTicket {
     unlinked?: boolean;
 }
 
+/** Who attached a ticket that is not one of the pull requests'. */
+export type LinearLinkedBy = "operator" | "found";
+
+/**
+ * A ticket linked to the session, not made for one of its pull requests. The daemon reads it
+ * and never writes it: no state, comment, attachment, label or rename.
+ */
+export interface LinearLinked {
+    /** Linear's own id of the issue, for the API. */
+    id: string;
+    /** `GKA-123`. */
+    identifier: string;
+    url: string;
+    title: string;
+    /** The name of its workflow state when the daemon last read it. */
+    state: string;
+    /** Linear's state type (`started`, `completed`, `canceled`, …). */
+    state_type: string;
+    /** The assignee's name, or null when the issue has none. */
+    assignee: string | null;
+    linked_by: LinearLinkedBy;
+    /**
+     * Where a found id was seen (`title`, `first message`, `branch feat/gka-1-…`,
+     * `PR #412 title`). Absent when the operator linked the ticket.
+     */
+    found_in?: string;
+    /** ISO 8601, when the ticket was linked or found. */
+    at: string;
+}
+
+/** An identifier the daemon will not ask Linear for again during this session. */
+export interface LinearSkipped {
+    identifier: string;
+    /** `missing`: Linear had no such issue. `unlinked`: the operator removed a found ticket. */
+    why: "missing" | "unlinked";
+}
+
 /** `session.yaml` `linear`: the tickets of the session. Absent before the first one. */
 export interface SessionLinear {
     /** The ticket of each pull request, by the pull request's URL. */
     prs: Record<string, LinearTicket>;
     /** The parent ticket of each unit that has one, by the unit: a group id or a change id. */
     parents: Record<string, LinearTicket>;
+    /**
+     * Tickets linked by hand or found by their id. Absent in a file written before linking.
+     * At most `LINEAR_LINKED_MAX`.
+     */
+    linked?: LinearLinked[];
+    /**
+     * Identifiers not to fetch again: Linear had none, or the operator unlinked a found
+     * ticket. Absent until the first. At most `LINEAR_SKIPPED_MAX`.
+     */
+    skipped?: LinearSkipped[];
+    /**
+     * The next `linked` index to refresh, so a round reads a slice. Absent means the start.
+     */
+    refresh_from?: number;
 }
 
 /** A ticket the daemon wants to exist, before any id: a pull request's or a unit's parent. */
@@ -117,6 +168,12 @@ export interface LinearWanted {
 export const LINEAR_TICKETS_MAX = 500;
 /** A ticket's title is cut at this many characters. */
 export const LINEAR_TITLE_CHARS_MAX = 200;
+/** Linked tickets a session holds. Past it a link is refused and a find is not stored. */
+export const LINEAR_LINKED_MAX = 50;
+/** Identifiers remembered as not found, or unlinked after a find. Past it the oldest drops. */
+export const LINEAR_SKIPPED_MAX = 100;
+/** Identifiers one text is asked for. A paste that names more is not a ticket list. */
+export const LINEAR_MENTIONS_MAX = 20;
 
 /**
  * What the daemon compares to know a ticket is as wanted: the title, the state name, the
@@ -128,4 +185,71 @@ export function linear_signature(
     parent: string | null,
 ): string {
     return JSON.stringify([wanted.title, state, wanted.description, parent]);
+}
+
+const TICKET_ID = /^([A-Za-z]+)-(\d+)$/;
+
+/** `GKA-2688` from an id, upper-casing the team key. */
+function canonical_id(team: string, number: string): string {
+    return `${team.toUpperCase()}-${number}`;
+}
+
+/**
+ * The identifier in an id or a Linear issue URL, or null for anything else. The link box
+ * pastes one or the other; a sentence that merely mentions an id is not a link.
+ */
+export function parse_linear_ref(text: string): string | null {
+    const trimmed = text.trim();
+    const plain = TICKET_ID.exec(trimmed);
+    if (plain !== null) {
+        return canonical_id(plain[1] ?? "", plain[2] ?? "");
+    }
+    let url: URL;
+    try {
+        url = new URL(trimmed);
+    } catch {
+        return null;
+    }
+    if (url.protocol !== "https:" || url.hostname !== "linear.app") {
+        return null;
+    }
+    const parts = url.pathname.split("/").filter((part) => part.length > 0);
+    // /<workspace>/issue/<identifier>/…
+    if (parts[1] !== "issue") {
+        return null;
+    }
+    const from_url = TICKET_ID.exec(parts[2] ?? "");
+    if (from_url === null) {
+        return null;
+    }
+    return canonical_id(from_url[1] ?? "", from_url[2] ?? "");
+}
+
+/**
+ * Identifiers of `team` in `text`, in order, each once. The key is case-insensitive and
+ * word-bounded, so `feat/gka-2688-admin` counts and `XGKA-1` does not. A longer number is
+ * its own id: `GKA-1234` is not `GKA-123`.
+ */
+export function linear_ids_in(text: string, team: string): string[] {
+    if (!/^[A-Za-z]+$/.test(team)) {
+        return [];
+    }
+    const pattern = new RegExp(`(?:^|[^A-Za-z0-9])(${team})-([0-9]+)(?![0-9])`, "gi");
+    const found: string[] = [];
+    for (const match of text.matchAll(pattern)) {
+        const id = canonical_id(team, match[2] ?? "");
+        if (!found.includes(id)) {
+            found.push(id);
+        }
+        if (found.length >= LINEAR_MENTIONS_MAX) {
+            break;
+        }
+    }
+    return found;
+}
+
+/** True when `text` names `identifier` the way `linear_ids_in` would. */
+export function text_names_ticket(text: string, identifier: string): boolean {
+    const team = identifier.split("-")[0] ?? "";
+    return linear_ids_in(text, team).includes(identifier.toUpperCase());
 }

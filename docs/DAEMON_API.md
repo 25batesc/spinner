@@ -669,9 +669,35 @@ writes per session. A failure is logged as `linear <session>: …` and tried aga
 round; it never fails the poll. A ticket whose attach call failed is recorded as `unlinked`
 and attached at the next round, so it is never made twice.
 
-In the UI, each row of the PR view carries its ticket id, a link to Linear, and a group's
-headline carries the parent's. The sidebar's `Linear tickets` view lists every ticket across
-sessions by unit of work, each with its Linear state and where its pull request stands.
+A session can also hold tickets that are not one of its pull requests'. `session.linear.linked`
+is that list, at most 50. Each entry is the issue's id, identifier, url, title, state name and
+type, assignee name when Linear sent one, `linked_by` (`operator` or `found`), `found_in` for a
+found ticket (where the id was seen: `title`, `first message`, `branch feat/gka-2688-…`,
+`PR #412 title`) and `at`. An old `session.yaml` without `linked` loads as before.
+
+`POST /sessions/:dir/linear/link` with `{ "ticket": "GKA-2688" }` or a `https://linear.app/…/issue/GKA-2688/…`
+URL reads the issue and stores it. It writes nothing to Linear. It refuses, in one sentence,
+when Linear is off, the daemon has no `LINEAR_API_KEY`, the text is not an id or a Linear URL,
+the issue is not found, or the session already has that ticket (linked, or a pull request's).
+`DELETE /sessions/:dir/linear/link/:identifier` removes a linked ticket only. A pull request's
+ticket is refused: it follows the pull request. Unlinking a found ticket is remembered
+(`linear.skipped`, `why: unlinked`), so the finder does not store it again. An identifier Linear
+does not know is remembered the same way (`why: missing`) for the life of the session record.
+
+The poller's Linear step, after the pull-request tickets, searches the session's title, the
+lead's brief (not the transcript; the paste itself is not stored), the branch names and the
+pull-request titles for identifiers of the project's team key only. Each new one is fetched
+once and stored as `linked_by: found`. The same step refreshes linked tickets' title, state
+and url, at most 20 reads a round, round-robin, so 50 linked tickets take three rounds. A
+linked ticket is read and never written: no state change, no comment, no attachment, no label,
+no rename. That is stricter than an adopted ticket, which the daemon may still move.
+
+In the UI, the PR view has a Tickets section above the pull requests: linked tickets, then
+each pull request's own. Each row of the PR view still carries its ticket id, a link to Linear,
+and a group's headline carries the parent's. A row whose title or branch names a linked ticket
+shows that ticket's badge too. The sidebar's `Linear tickets` view lists every ticket across
+sessions, including linked ones, each with its session. The session card's search matches a
+ticket's identifier and title.
 
 ## The chat
 

@@ -7,11 +7,13 @@ import type {
     ChangeHold,
     ChangePr,
     ChangeView,
+    LinearLinked,
     LinearTicket,
     SessionLinear,
     SessionView,
 } from "@spinner/protocol";
 
+import { foundTie, namedLinked, type TicketFace } from "./session-tickets.ts";
 import { agoText } from "./state.ts";
 
 /** A change whose work is over: every pull request merged or closed. */
@@ -485,6 +487,8 @@ export interface PrTableRow {
     detail: DetailFact[];
     /** The pull request's Linear ticket, or null before one. */
     ticket: LinearTicket | null;
+    /** A linked ticket named by this row's title or branch, besides its own. */
+    named: LinearLinked | null;
 }
 
 function withHref(href: string | undefined): { href: string } | Record<string, never> {
@@ -720,6 +724,9 @@ function prRow(
         detail.push({ label: "on", text: change.on, tone: "plain" });
     }
     const ticket = linear?.prs[pr?.url ?? ""] ?? null;
+    const named = namedLinked(
+        linear, pr?.title ?? change.title, change.branch, ticket?.identifier ?? null,
+    );
     const stamp = pr?.last_activity ?? change.ended ?? change.started ?? undefined;
     const line = pr === null
         ? [
@@ -748,6 +755,7 @@ function prRow(
         ended: endedOf(change, pr),
         detail,
         ticket,
+        named,
     };
 }
 
@@ -824,9 +832,11 @@ export function prTableRows(
 
 /** One Linear ticket with the pull request it follows, for the Tickets view. */
 export interface TicketRow {
-    ticket: LinearTicket;
-    /** `backend #7`, and the pull request's place in plain words; null for a parent. */
+    ticket: TicketFace;
+    /** `backend #7`, and the pull request's place in plain words; null for a parent or a link. */
     pr: { name: string; url: string; status: ChangeStatus } | null;
+    /** `linked` or `found in the title`, for a ticket that is not a pull request's. */
+    tie?: string;
 }
 
 /** The tickets of one unit of work: a parent when it has one, and its pull requests'. */
@@ -880,6 +890,24 @@ export function ticketUnits(sessions: readonly [string, SessionView][]): {
                 entry.done = entry.done && !open;
                 found.set(unit, entry);
             }
+        }
+        const linked = linear.linked ?? [];
+        if (linked.length > 0) {
+            const done = linked.every((ticket) =>
+                ticket.state_type === "completed" || ticket.state_type === "canceled",
+            );
+            found.set(`${dir}#linked`, {
+                key: `${dir}#linked`,
+                dir,
+                session: view.summary.session.title,
+                parent: null,
+                done,
+                rows: linked.map((ticket) => ({
+                    ticket,
+                    pr: null,
+                    tie: foundTie(ticket),
+                })),
+            });
         }
         units.push(...[...found.values()].reverse());
     }

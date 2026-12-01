@@ -572,6 +572,7 @@ export function App() {
             <ServiceTable view={view} usage={state.usage} />
         </section>
     );
+    const linearOff = state.settings !== null && !linearSwitchOn(state.settings);
     const prsPane = (
         <PrsPanel
             view={view}
@@ -579,6 +580,7 @@ export function App() {
             run={run}
             pipelineRevision={revisions.pipeline}
             focus={prFocus}
+            linearOff={linearOff}
         />
     );
     const previewsPane = (
@@ -604,7 +606,6 @@ export function App() {
     // A collapsed panel keeps its column out of the grid; the last view stands in for none,
     // so the cell is never empty while the fold catches up.
     const sideView = sidebar.view ?? "sessions";
-    const linearOff = state.settings !== null && !linearSwitchOn(state.settings);
     const ticketsPane = (
         <TicketsPane
             sessions={sessions}

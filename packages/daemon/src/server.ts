@@ -295,6 +295,8 @@ export interface AppDeps {
     archive_walk_max?: number;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
+    /** Linear, when `LINEAR_API_KEY` is set. Linking is refused without it. */
+    linear?: LinearApi;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -1455,6 +1457,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ...(options.archive_walk_max === undefined
             ? {}
             : { archive_walk_max: options.archive_walk_max }),
+        ...(options.linear === undefined ? {} : { linear: options.linear }),
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             costs?.refold();
