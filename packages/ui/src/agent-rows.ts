@@ -13,9 +13,7 @@ import {
     agentLabel, agentState, contextLabel, contextTitle, contextTone, type ContextTone,
 } from "./agent-view.ts";
 import { toolSummary } from "./chat.ts";
-import { formatUsd } from "./costs.ts";
 import { chipLabel } from "./goldfish.ts";
-import { agoText } from "./state.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
 export type RowState = "working" | "idle" | "stopped" | "done" | "failed" | "queued";
@@ -74,8 +72,6 @@ const NONE = "—";
 const FINISHED: readonly RowState[] = ["stopped", "done", "failed"];
 /** A dropdown's second line stays one line, the same cut as a tool summary. */
 const SAID_MAX = 140;
-/** The head's strip of the other agents. Past this, the strip ends in `+n`. */
-export const STRIP_MAX = 5;
 
 const STATE_WORDS: Record<RowState, string> = {
     working: "working", idle: "idle", queued: "queued", stopped: "stopped", done: "done",
@@ -97,29 +93,6 @@ const STATE_RANK: Record<RowState, number> = {
 /** The lead first, then by activity. `sort` is stable: equal rows keep the record's order. */
 function byActivity(a: AgentRow, b: AgentRow): number {
     return ROLE_RANK[a.role] - ROLE_RANK[b.role] || STATE_RANK[a.state] - STATE_RANK[b.state];
-}
-
-/**
- * The strip's order. State before role, so a working subagent is not hidden behind a finished
- * worker: the operator wants to see who is busy without opening the list (2026-11-30).
- */
-function byBusy(a: AgentRow, b: AgentRow): number {
-    return STATE_RANK[a.state] - STATE_RANK[b.state] || ROLE_RANK[a.role] - ROLE_RANK[b.role];
-}
-
-export interface OtherStrip {
-    shown: AgentRow[];
-    /** Agents not drawn on the strip. Zero hides `+n`. */
-    more: number;
-}
-
-/** The other agents, busy first, at most `STRIP_MAX`, and how many the `+n` stands for. */
-export function otherStrip(groups: readonly RowGroup[], focusKey: string | null): OtherStrip {
-    const others = groups
-        .flatMap((group) => [...group.rows, ...group.finished])
-        .filter((row) => row.key !== focusKey)
-        .sort(byBusy);
-    return { shown: others.slice(0, STRIP_MAX), more: Math.max(0, others.length - STRIP_MAX) };
 }
 
 function clipLine(text: string): string {
@@ -145,32 +118,6 @@ export function latestSaid(entries: readonly Entry[], doing: string): string | n
         }
     }
     return null;
-}
-
-export interface Peek {
-    name: string;
-    state: string;
-    /** The full `doing` text; null when the row has none. The card clamps it to three lines. */
-    doing: string | null;
-    model: string;
-    context: string | null;
-    cost: string | null;
-    /** How long ago it changed, or the Roster cell as written when that is not a timestamp. */
-    changed: string | null;
-}
-
-/** The peek card's text. `changed` is omitted when the row has no stamp. */
-export function peekOf(row: AgentRow, now: Date): Peek {
-    const changed = row.changed === null || row.changed.trim() === "" ? null : row.changed.trim();
-    return {
-        name: agentLabel(row.name),
-        state: stateWord(row.state),
-        doing: row.doing === NONE ? null : row.doing,
-        model: row.model,
-        context: row.context?.label ?? null,
-        cost: row.usd === null ? null : formatUsd(row.usd),
-        changed: changed === null ? null : (agoText(changed, now) ?? changed),
-    };
 }
 
 /** One line of the agent menu: a profile, the finished fold, or `+ add agent`. */

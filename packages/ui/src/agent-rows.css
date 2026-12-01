@@ -10,7 +10,7 @@
 
 /* Size only. The face is `.ui-avatar`; the lead uses `.ui-avatar-lead`. */
 .av { position: relative; }
-.av-strip, .av-small { width: 20px; height: 20px; font-size: 10px; }
+.av-small { width: 20px; height: 20px; font-size: 10px; }
 .av-medium { width: 22px; height: 22px; font-size: 11px; }
 .av-large { width: 24px; height: 24px; font-size: 12px; }
 .av-dot {
@@ -138,27 +138,6 @@
 .sw-fold-mark, .sw-add-mark { width: 22px; flex: none; text-align: center; }
 .sw-add { margin-top: 4px; border: 1px dashed var(--line); }
 
-.sw-others { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-.sw-other, .sw-more {
-    position: relative; display: inline-flex; align-items: center; justify-content: center;
-    padding: 0; border: 0; background: none; color: var(--text-2); cursor: pointer;
-}
-.sw-other { width: 22px; height: 22px; }
-.sw-more {
-    height: 20px; padding: 0 4px; border-radius: var(--radius-control);
-    font: inherit; font-size: var(--text-meta);
-}
-.sw-more:hover, .sw-other:hover { background: var(--bg-raised); color: var(--text); }
-.sw-peek {
-    position: absolute; z-index: 31; top: calc(100% + 4px); left: 0; width: 240px;
-    display: flex; flex-direction: column; gap: 2px; text-align: left; white-space: normal;
-}
-.sw-peek-name { font-size: var(--text-dense); font-weight: 600; }
-.sw-peek-state, .sw-peek-facts { font-size: var(--text-meta); color: var(--text-2); }
-.sw-peek-doing {
-    font-size: var(--text-dense);
-    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-}
 
 /* The model leaves first. Context and cost stay; they also live in the menu and the peek. */
 @container agents (width < 760px) {

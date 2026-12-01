@@ -1,8 +1,9 @@
 // The Agents view as profiles (the operator's ask of 2026-11-30: "more like swapping
 // profiles"). The chat takes the whole pane. The list of agents drops from the avatar and
 // the name in the head, instead of a column beside the chat: "I would prefer if the agents
-// list dropped down when clicking the Spinner icon." A strip of the others, and a peek on
-// each, is how he sees what they are doing without switching to them.
+// list dropped down when clicking the Spinner icon." A strip of the other agents' faces with
+// a hover card stood beside the name for a day; he found it "super hard to use and small and
+// overlapping other stuff" (2026-12-01), so the menu is the one way to see and pick them.
 import {
     useLayoutEffect, useRef, useState,
     type KeyboardEvent, type ReactNode,
@@ -10,8 +11,6 @@ import {
 
 import {
     nextSwitchIndex,
-    otherStrip,
-    peekOf,
     stateWord,
     switchItems,
     avatarOf,
@@ -54,7 +53,7 @@ function contextBadge(tone: string): string {
 /** A square face: the initial, neutral unless this is the lead, and a state dot. */
 export function Avatar(props: {
     row: AgentRow;
-    size: "strip" | "small" | "medium" | "large";
+    size: "small" | "medium" | "large";
 }) {
     const { row, size } = props;
     const avatar = avatarOf(row.name, row.role);
@@ -98,65 +97,6 @@ function ProfileActions(props: {
                     {action}
                 </button>
             ))}
-        </span>
-    );
-}
-
-/** The small card on a strip avatar: who, what they do now, and the figures the head hides. */
-function PeekCard({ row }: { row: AgentRow }) {
-    const peek = peekOf(row, new Date());
-    return (
-        <span className="sw-peek" role="tooltip">
-            <span className="sw-peek-name">{peek.name}</span>
-            <span className="sw-peek-state">{peek.state}</span>
-            {peek.doing !== null && <span className="sw-peek-doing">{peek.doing}</span>}
-            <span className="sw-peek-facts">
-                {[peek.model, peek.context, peek.cost, peek.changed].filter((part) => part !== null)
-                    .join(" · ")}
-            </span>
-        </span>
-    );
-}
-
-function OthersStrip(props: {
-    groups: RowGroup[];
-    focusKey: string;
-    onPick: (target: RowTarget) => void;
-    onMore: () => void;
-}) {
-    const strip = otherStrip(props.groups, props.focusKey);
-    const [peek, setPeek] = useState<string | null>(null);
-    if (strip.shown.length === 0) {
-        return null;
-    }
-    return (
-        <span className="sw-others" aria-label="Other agents">
-            {strip.shown.map((row) => (
-                <button
-                    key={row.key}
-                    type="button"
-                    className="sw-other"
-                    aria-label={`${agentLabel(row.name)}, ${stateWord(row.state)}`}
-                    onMouseEnter={() => setPeek(row.key)}
-                    onMouseLeave={() => setPeek(null)}
-                    onFocus={() => setPeek(row.key)}
-                    onBlur={() => setPeek(null)}
-                    onClick={() => props.onPick(row.target)}
-                >
-                    <Avatar row={row} size="strip" />
-                    {peek === row.key && <PeekCard row={row} />}
-                </button>
-            ))}
-            {strip.more > 0 && (
-                <button
-                    type="button"
-                    className="sw-more"
-                    aria-label={`${strip.more} more agents`}
-                    onClick={props.onMore}
-                >
-                    {`+${strip.more}`}
-                </button>
-            )}
         </span>
     );
 }
@@ -412,11 +352,6 @@ function AgentSwitch(props: {
     const { row, groups, onPick, onAdd } = props;
     const switcher = useSwitchMenu(row, groups, onPick, onAdd);
     const { menu } = switcher;
-    const openMenu = () => {
-        if (!menu.open) {
-            menu.toggle();
-        }
-    };
     return (
         <div
             className="sw"
@@ -464,15 +399,6 @@ function AgentSwitch(props: {
                     <Icon name="chevron" />
                 </span>
             </button>
-            <OthersStrip
-                groups={groups}
-                focusKey={row.key}
-                onPick={(target) => {
-                    menu.close();
-                    onPick(target);
-                }}
-                onMore={openMenu}
-            />
             {menu.open && (
                 <SwitchMenu
                     groups={groups}

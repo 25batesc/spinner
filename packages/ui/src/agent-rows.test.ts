@@ -1,8 +1,6 @@
 import type { AgentSpec, RosterRow, SessionView } from "@spinner/protocol";
 import { describe, expect, it } from "vitest";
 
-import { formatUsd } from "./costs.ts";
-
 import { initialWorkSessions, SEEDED_DIR } from "../fixture/data.ts";
 import {
     agentRows,
@@ -10,8 +8,6 @@ import {
     hostedState,
     latestSaid,
     nextSwitchIndex,
-    otherStrip,
-    peekOf,
     rowCount,
     rowOf,
     shortModel,
@@ -226,44 +222,11 @@ describe("the agent menu and the strip", () => {
         expect(open).not.toContain("fish:a1b2c3d4/0");
     });
 
-    it("puts the other agents who are busy on the strip, five of them, then +n", () => {
-        const strip = otherStrip(groups(), "agent:lead");
-        expect(strip.shown.map((row) => row.name)).toEqual([
-            "engine", "critic", "design", "readiness", "ui",
-        ]);
-        expect(strip.more).toBe(6);
-        const alone = agentRows(
-            withoutFish(withAgents(seeded(), { lead: spec() }, ["lead"])), {}, [],
-        );
-        expect(otherStrip(alone, "agent:lead")).toEqual({ shown: [], more: 0 });
-    });
-
     it("moves the arrow to the next line and stays at the ends", () => {
         expect(nextSwitchIndex(4, 1, "ArrowDown")).toBe(2);
         expect(nextSwitchIndex(4, 0, "ArrowUp")).toBe(0);
         expect(nextSwitchIndex(4, 3, "ArrowDown")).toBe(3);
         expect(nextSwitchIndex(4, -1, "ArrowUp")).toBe(3);
         expect(nextSwitchIndex(0, 0, "ArrowDown")).toBe(-1);
-    });
-
-    it("fills the peek from the row, and keeps a Roster time that is not a timestamp", () => {
-        const lead = agentRows(seeded(), {}, [
-            { agent: "lead", owns: "", doing: "coordinating the export", blocked: "no",
-                updated: "10:00" },
-        ])[0]?.rows[0];
-        if (lead === undefined) {
-            throw new Error("no lead row");
-        }
-        const now = new Date("2026-11-30T12:00:00Z");
-        expect(peekOf(lead, now)).toEqual({
-            name: "Spinner", state: "working", doing: "coordinating the export",
-            model: lead.model,
-            context: lead.context?.label ?? null,
-            cost: lead.usd === null ? null : formatUsd(lead.usd),
-            changed: "10:00",
-        });
-        expect(lead.usd).not.toBeNull();
-        expect(peekOf({ ...lead, changed: null, doing: "—", usd: null, context: null }, now))
-            .toMatchObject({ doing: null, cost: null, context: null, changed: null });
     });
 });
