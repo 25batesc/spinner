@@ -253,6 +253,12 @@ export const ROUTES = {
     "GET /usage": "UsageResponse",
     /** Costs over a span of days by period, session, model and agent. Query: from, to, group. */
     "GET /costs": "CostsResponse",
+    /**
+     * Set this session's spending limit. Body: SpendLimitRequest. Null removes the limit.
+     * A number at or below the current cost is 400. Above the cost, or null, also lifts a
+     * pause at the limit. 409 is not used: the pause ends only by changing the limit.
+     */
+    "POST /sessions/:dir/spend-limit": "SessionResponse",
     /** The operator's settings from `~/.spinner/settings.yaml`, defaults when absent. */
     "GET /settings": "SettingsResponse",
     /**
@@ -628,6 +634,11 @@ export interface SessionView {
      */
     cost?: SessionCost;
     /**
+     * The spending limit in force for this session, in USD. Null when the session has
+     * none. Absent on a fixture written before the limit existed.
+     */
+    spend_limit_usd?: number | null;
+    /**
      * The subagents the lead started with pi-subagents (the Goldfish of an EGM skill, or any
      * other), newest run first. The daemon always sets it; optional for older fixtures.
      */
@@ -870,6 +881,15 @@ export interface SessionAdoptRequest {
  * and pins (`pinned` defaults to true); `{ pinned: false }` alone unpins and keeps the title.
  * An agent sends `title` only; a changed title writes the Log line `title: <new> (was <old>)`.
  */
+/**
+ * `POST /sessions/:dir/spend-limit`. `null` means no limit for this session. A number must
+ * be above the session's current cost; the pause ends in the same request when it is, or
+ * when the limit is removed. There is no resume that leaves the limit where it was.
+ */
+export interface SpendLimitRequest {
+    limit_usd: number | null;
+}
+
 export interface SessionTitleRequest {
     title?: string;
     pinned?: boolean;

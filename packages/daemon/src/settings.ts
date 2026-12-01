@@ -40,11 +40,12 @@ const THEME_FILE_BYTES_MAX = 256 * 1024;
  */
 const SETTINGS_KEYS = [
     "theme", "default_model", "default_thinking", "default_project",
-    "agents", "operator", "review", "integrations",
+    "agents", "operator", "review", "integrations", "sessions",
 ];
 const AGENTS_KEYS = ["harness", "github"];
 const INTEGRATION_KEYS = ["linear"];
 const LINEAR_KEYS = ["enabled"];
+const SESSIONS_KEYS = ["spend_limit_usd"];
 
 export function settings_path(home: SpinnerHome): string {
     return join(home.root, "settings.yaml");
@@ -120,6 +121,13 @@ export function validate_settings(input: unknown, home: SpinnerHome): Settings |
     if (integrations !== undefined) {
         settings.integrations = integrations;
     }
+    const sessions = read_sessions(record["sessions"]);
+    if (typeof sessions === "string") {
+        return sessions;
+    }
+    if (sessions !== undefined) {
+        settings.sessions = sessions;
+    }
     const agents = record["agents"];
     if (agents !== undefined) {
         if (typeof agents !== "object" || agents === null || Array.isArray(agents)) {
@@ -157,6 +165,14 @@ function known_keys(input: unknown): unknown {
     }
     if ("agents" in kept) {
         kept["agents"] = known_block(kept["agents"], AGENTS_KEYS);
+    }
+    if ("sessions" in kept) {
+        const sessions = known_block(kept["sessions"], SESSIONS_KEYS);
+        if (is_record(sessions) && Object.keys(sessions).length === 0) {
+            delete kept["sessions"];
+        } else {
+            kept["sessions"] = sessions;
+        }
     }
     if ("integrations" in kept) {
         const integrations = known_block(kept["integrations"], INTEGRATION_KEYS);
@@ -251,6 +267,36 @@ function read_integrations(
         return "`integrations.linear.enabled` must be a boolean when given";
     }
     return { linear: enabled === undefined ? {} : { enabled } };
+}
+
+/**
+ * `sessions`, or undefined when the block is absent or only names a zero limit (no limit).
+ * A negative or non-number is refused, as a bad `default_model` is.
+ */
+function read_sessions(input: unknown): Settings["sessions"] | undefined | string {
+    if (input === undefined) {
+        return undefined;
+    }
+    if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        return "`sessions` must be a mapping";
+    }
+    const record = input as Record<string, unknown>;
+    for (const key of Object.keys(record)) {
+        if (!SESSIONS_KEYS.includes(key)) {
+            return `unknown key "sessions.${key}" (known: ${SESSIONS_KEYS.join(", ")})`;
+        }
+    }
+    const limit = record["spend_limit_usd"];
+    if (limit === undefined || limit === 0) {
+        return undefined;
+    }
+    if (typeof limit !== "number" || !Number.isFinite(limit)) {
+        return "`sessions.spend_limit_usd` must be a number when given";
+    }
+    if (limit < 0) {
+        return "`sessions.spend_limit_usd` must not be negative";
+    }
+    return { spend_limit_usd: limit };
 }
 
 /** Absent means on, so a settings file without the key keeps syncing Linear. */

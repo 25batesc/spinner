@@ -746,6 +746,7 @@ export function App() {
                         busy={busy}
                         run={run}
                         onArchive={app.archive}
+                        view={view}
                     />
                 }
             />

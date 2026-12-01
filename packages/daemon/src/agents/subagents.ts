@@ -14,7 +14,15 @@
 //
 // `read_runs` is pure over the files. `GoldfishWatcher` polls the runs of each session that
 // may have live subagents and tells the daemon when their rows changed.
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    statSync,
+    writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import type { Hono } from "hono";
@@ -132,6 +140,17 @@ export interface GoldfishRun {
 
 /** pi-subagents' directory of async runs under `PI_SUBAGENTS_TEMP_ROOT`. */
 const ASYNC_RUNS_DIR = "async-subagent-runs";
+
+/** Step words that mean the child is still spending. */
+const LIVE_STEP = new Set(["queued", "pending", "running"]);
+
+/**
+ * An abort of the lead stops a foreground child: it is a session inside the lead's pi, and
+ * pi-subagents aborts that session on interrupt. An async child is a detached runner. The
+ * parent's abort does not stop it (pi-subagents keeps background runs going). The runner
+ * watches `<run>/control/stop-requests/*.json` and stops on `{ type: "stop" }`.
+ */
+const STOP_SOURCE = "spend-limit";
 /** pi-subagents' debug artifacts, under the lead's pi session directory. */
 const ARTIFACTS_DIR = "subagent-artifacts";
 /** A foreground transcript: `<runId>_<agent>_<step>_transcript.jsonl`. */
@@ -587,6 +606,67 @@ function string_or_null(value: unknown): string | null {
 
 function number_or_null(value: unknown): number | null {
     return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** True when an async run is still spending. A foreground run is the lead's turn. */
+export function subagents_running(session_path: string): boolean {
+    return live_async_dirs(session_path).length > 0;
+}
+
+/**
+ * Asks each live async run to stop, the way pi-subagents' own stop does. Returns the run
+ * directories written. A foreground child is not here: aborting the lead stops that one.
+ */
+export function request_subagent_stops(session_path: string, now: Date): string[] {
+    const written: string[] = [];
+    const stamp = String(now.getTime()).padStart(13, "0");
+    for (const dir of live_async_dirs(session_path)) {
+        const folder = join(dir, "control", "stop-requests");
+        mkdirSync(folder, { recursive: true });
+        const file = join(folder, `${stamp}-spend.json`);
+        const body = { type: "stop", ts: now.getTime(), source: STOP_SOURCE, reason: "spend" };
+        writeFileSync(file, JSON.stringify(body));
+        written.push(dir);
+    }
+    return written;
+}
+
+/** Async run directories whose status still says the child is spending, bounded. */
+function live_async_dirs(session_path: string): string[] {
+    const root = join(session_path, SUBAGENT_RUNS_DIR, ASYNC_RUNS_DIR);
+    if (!existsSync(root)) {
+        return [];
+    }
+    const names = readdirSync(root).sort().slice(0, GOLDFISH_RUNS_MAX);
+    const live: string[] = [];
+    for (const name of names) {
+        const dir = join(root, name);
+        if (async_run_live(join(dir, "status.json"))) {
+            live.push(dir);
+        }
+    }
+    return live;
+}
+
+function async_run_live(file: string): boolean {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+        return false;
+    }
+    const record = as_record(parsed);
+    if (record === null) {
+        return false;
+    }
+    if (record["state"] === "running") {
+        return true;
+    }
+    const steps = record["steps"];
+    if (!Array.isArray(steps)) {
+        return false;
+    }
+    return steps.some((step) => LIVE_STEP.has(string_or_null(as_record(step)?.["status"]) ?? ""));
 }
 
 /**

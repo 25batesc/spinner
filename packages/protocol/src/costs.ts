@@ -122,3 +122,17 @@ export const COSTS_DAYS_DEFAULT = 30;
 
 /** How often the ledger refolds on its own, besides on `agent.settled`. */
 export const COSTS_REFOLD_INTERVAL_MS = 60_000;
+
+/**
+ * How often a session's cost is read again while one of its agents is in a turn, or a
+ * subagent run is still spending. The ledger's own timer is a minute, which is too long
+ * once a limit can pause the session. The worst overshoot is one of these intervals of
+ * spending that has already reached a transcript.
+ */
+export const SPEND_REFRESH_MS = 30_000;
+
+/** One quiet notice at this share of the limit, once per session per limit value. */
+export const SPEND_WARN_RATIO = 0.8;
+
+/** Texts held while a session is paused, then delivered in order on resume. */
+export const SPEND_HELD_MAX = 50;

@@ -65,11 +65,31 @@ function listed(
 }
 
 describe("cardFace", () => {
+    it("replaces the cost with the pause line, and shows the limit from 80%", () => {
+        const paused = listed("s215-paused-spend", "Paused spend");
+        paused.view.summary.session.paused = {
+            reason: "spend",
+            at: "2026-11-30T11:00:00Z",
+            cost_usd: 12.4,
+            limit_usd: 10,
+        };
+        const face = cardFace(paused.view, NOW);
+        expect(face.cost).toBe("paused · $12.40 / $10.00");
+        expect(face.costWarn).toBe(true);
+        const warm = listed("s216-near-spend", "Near spend", {
+            cost: { usd: 8.5, tokens_in: 1, tokens_out: 1, agents: {} },
+            spend_limit_usd: 10,
+        });
+        expect(cardFace(warm.view, NOW).cost).toBe("$8.50 / $10.00");
+        expect(cardFace(warm.view, NOW).costWarn).toBe(false);
+    });
+
     it("shows the title, the cost and the last worked time, and no stack word when down", () => {
         const face = cardFace(listed("s001-a", "Maze robot").view, NOW);
         expect(face.title).toBe("Maze robot");
         expect(face.stack).toBeNull();
         expect(face.cost).toBe("$0.00");
+        expect(face.costWarn).toBe(false);
         expect(face.ago).toBe("1 h ago");
         expect(face.working).toBe(false);
         expect(JSON.stringify(face)).not.toContain("planned");

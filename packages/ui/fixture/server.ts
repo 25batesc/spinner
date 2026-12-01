@@ -147,7 +147,7 @@ class FixtureDaemon {
     /** How many samples went out; each one moves the numbers a little. */
     ticks = 0;
     /** The operator's settings, as `~/.spinner/settings.yaml` would hold them. */
-    settings: Settings = { ...SETTINGS_DEFAULT };
+    settings: Settings = { ...SETTINGS_DEFAULT, sessions: { spend_limit_usd: 25 } };
 
     pipeline = new PipelineFixture(this);
     /** The Files view's routes: the tree, a file, a save, and the comment threads. */
@@ -368,6 +368,44 @@ class FixtureDaemon {
 
     async run(request: IncomingMessage, response: ServerResponse, path: string): Promise<boolean> {
         const body = await readBody(request);
+        const spend = /^\/sessions\/([^/]+)\/spend-limit$/.exec(path);
+        if (spend !== null) {
+            const current = this.sessions.get(decodeURIComponent(spend[1] ?? ""));
+            if (current === undefined) {
+                sendJson(response, { error: `no session ${spend[1] ?? ""}` }, 404);
+                return true;
+            }
+            const limit = body["limit_usd"];
+            const paused_cost = current.summary.session.paused?.cost_usd;
+            const cost = current.cost?.usd ?? paused_cost ?? 0;
+            if (typeof limit === "number" && limit <= cost) {
+                const shown = cost.toFixed(2);
+                const message = `The limit must be above this session's current cost of $${shown}.`;
+                sendJson(response, { error: message }, 400);
+                return true;
+            }
+            if (limit !== null && typeof limit !== "number") {
+                sendJson(response, {
+                    error: "`limit_usd` must be a positive number, or null",
+                }, 400);
+                return true;
+            }
+            const session = { ...current.summary.session };
+            if (limit === null) {
+                session.spend_limit_usd = "none";
+            } else {
+                session.spend_limit_usd = limit;
+            }
+            delete session.paused;
+            const next = {
+                ...current,
+                summary: { ...current.summary, session },
+                spend_limit_usd: limit,
+            };
+            this.update(next);
+            sendJson(response, { session: next });
+            return true;
+        }
         if (path === "/sessions/extract") {
             // Synchronous, as the daemon: the PRs of the paste against the project's repos.
             const repos = this.projectRepos(body["project"]);
@@ -448,7 +486,18 @@ class FixtureDaemon {
         } else if (!current.agents_running.includes(name)) {
             const process = current.summary.session.agents[name]?.process ?? "exited";
             sendJson(response, { error: `agent ${name} is not running`, process }, 409);
-        } else if (match[3] === "prompt") {
+        } else if (match[3] === "prompt" || match[3] === "steer") {
+            const paused = current.summary.session.paused?.reason === "spend";
+            if (paused && body["source"] === "operator") {
+                const message = "This session is paused at its spending limit. "
+                    + "Raise or remove the limit to lift the pause.";
+                sendJson(response, { error: message }, 409);
+                return true;
+            }
+            if (match[3] === "steer") {
+                sendJson(response, { ok: true });
+                return true;
+            }
             const script = replyScript(String(body["text"]));
             script.forEach((event, index) => setTimeout(() => emit(event), index * STEP_DELAY_MS));
             sendJson(response, { ok: true, disposition: "started" });

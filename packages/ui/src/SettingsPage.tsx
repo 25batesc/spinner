@@ -1,5 +1,5 @@
 // Settings, as a page: a section list and the section. Every control saves at once.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
     THEME_SYSTEM,
@@ -25,6 +25,7 @@ import {
     withDefaultThinking,
     withGithub,
     withLinearEnabled,
+    withSpendLimit,
     withTheme,
     type SettingsSectionId,
 } from "./settings-page.ts";
@@ -82,6 +83,9 @@ export function SettingsPage(props: SettingsPageProps) {
                 {section === "usage" && (
                     <section className="set-section" aria-label="Usage and costs">
                         <h3>Usage and costs</h3>
+                        {props.settings !== null && (
+                            <SpendLimitRow settings={props.settings} save={save} />
+                        )}
                         <UsageSection live={props.costs} />
                     </section>
                 )}
@@ -229,6 +233,48 @@ function NewSessions({ settings, save }: {
                 The lead starts with these. Workers use the same defaults when they name none.
             </p>
         </section>
+    );
+}
+
+function SpendLimitRow({ settings, save }: {
+    settings: Settings;
+    save: (next: Settings) => void;
+}) {
+    const saved = settings.sessions?.spend_limit_usd;
+    const [text, setText] = useState(saved === undefined ? "" : String(saved));
+    useEffect(() => {
+        setText(saved === undefined ? "" : String(saved));
+    }, [saved]);
+    const commit = () => {
+        const trimmed = text.trim();
+        if (trimmed === "") {
+            save(withSpendLimit(settings, null));
+            return;
+        }
+        const value = Number(trimmed);
+        if (Number.isFinite(value) && value >= 0) {
+            save(withSpendLimit(settings, value));
+        }
+    };
+    return (
+        <div className="set-row">
+            <h4>Spending limit per session</h4>
+            <input
+                aria-label="Spending limit per session"
+                inputMode="decimal"
+                value={text}
+                onChange={(event) => setText(event.target.value)}
+                onBlur={commit}
+                onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                        commit();
+                    }
+                }}
+            />
+            <p className="muted">
+                Agents pause when a session reaches it. Empty means no limit.
+            </p>
+        </div>
     );
 }
 

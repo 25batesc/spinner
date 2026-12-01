@@ -837,8 +837,11 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         const since = quietText(quiet);
         status = `${who} has written nothing for ${since} (${what}). Stop to end the turn.`;
     }
+    const spendPaused = view.summary.session.paused?.reason === "spend";
     let placeholder = `Ask ${who} to build features, fix bugs, or work on your code`;
-    if (working) {
+    if (spendPaused) {
+        placeholder = "Paused at the spending limit";
+    } else if (working) {
         placeholder = `Tell ${who} something now (it interrupts the turn)`;
     } else if (!hosted) {
         placeholder = `Send a message to wake ${who} up`;
@@ -946,6 +949,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         onPaste={onPaste}
                         placeholder={placeholder}
                         aria-label="Message"
+                        disabled={spendPaused}
                     />
                     <div className="chat-tools">
                         <input
@@ -1035,7 +1039,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                                 className="chat-send"
                                 title={working ? "Steer (Enter)" : "Send (Enter)"}
                                 aria-label={working ? "Steer" : "Send"}
-                                disabled={uploading > 0}
+                                disabled={uploading > 0 || spendPaused}
                             >
                                 ↑
                             </button>

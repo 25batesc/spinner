@@ -824,7 +824,51 @@ export function initialWorkSessions(): SessionView[] {
         seededView(),
         soloView(),
         crowdView(),
+        pausedSpendView(),
+        warmSpendView(),
     ];
+}
+
+/** Over the limit and paused, so the card, the notice and the composer can be seen. */
+function pausedSpendView(): SessionView {
+    const base = session({
+        id: "s215", slug: "paused-spend", title: "Paused spend",
+        created: "2026-11-30T10:00:00Z", stage: "building",
+        agents: {
+            lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
+        },
+        spend_limit_usd: 10,
+        paused: {
+            reason: "spend",
+            at: "2026-11-30T11:00:00Z",
+            cost_usd: 12.4,
+            limit_usd: 10,
+        },
+    });
+    const built = view("s215-paused-spend", base, stackView("s215", "none"), [], ["lead"]);
+    return {
+        ...built,
+        spend_limit_usd: 10,
+        cost: { usd: 12.4, tokens_in: 1, tokens_out: 1, agents: {} },
+    };
+}
+
+/** At 85% of its limit: the card shows the limit, and nothing else is paused. */
+function warmSpendView(): SessionView {
+    const base = session({
+        id: "s216", slug: "near-spend", title: "Near the limit",
+        created: "2026-11-30T10:30:00Z", stage: "building",
+        agents: {
+            lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
+        },
+        spend_limit_usd: 10,
+    });
+    const built = view("s216-near-spend", base, stackView("s216", "none"), [], ["lead"]);
+    return {
+        ...built,
+        spend_limit_usd: 10,
+        cost: { usd: 8.5, tokens_in: 1, tokens_out: 1, agents: {} },
+    };
 }
 
 /** One agent, the common case: the menu is that line and `+ add agent`, and there is no strip. */

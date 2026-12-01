@@ -5,6 +5,7 @@ import type { ChangeView, SessionView } from "@spinner/protocol";
 
 import { changeStatus } from "./changes.ts";
 import { formatUsd } from "./costs.ts";
+import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
 import type { SidebarStorage } from "./sidebar.ts";
 import { agentWorking, agoText, needsHuman } from "./state.ts";
 
@@ -39,6 +40,8 @@ export interface CardFace {
     /** The checked-out branch, or null when the session has none. */
     branch: string | null;
     cost: string | null;
+    /** True when line 3 is the pause sentence, drawn in the warn tone. */
+    costWarn: boolean;
     ago: string | null;
     /** The needs-you sentence, for the card's tooltip. Empty when there is none. */
     tooltip: string;
@@ -110,17 +113,33 @@ function tooltipOf(view: SessionView): string {
     return "";
 }
 
+/** Line 3's cost: the pause sentence, the 80% ` / $limit`, or the plain cost. */
+function costLine(view: SessionView): { cost: string | null; costWarn: boolean } {
+    const paused = view.summary.session.paused;
+    if (spendPaused(view.summary.session) && paused !== undefined) {
+        return { cost: pausedCost(paused.cost_usd, paused.limit_usd), costWarn: true };
+    }
+    const usd = view.cost?.usd;
+    if (usd === undefined) {
+        return { cost: null, costWarn: false };
+    }
+    const limit = view.spend_limit_usd;
+    if (atSpendWarn(usd, limit)) {
+        return { cost: `${formatUsd(usd)} / ${formatUsd(limit ?? 0)}`, costWarn: false };
+    }
+    return { cost: formatUsd(usd), costWarn: false };
+}
+
 /** The three lines of one card, and nothing the list used to shout. */
 export function cardFace(view: SessionView, now: Date): CardFace {
     const stack = view.stack.state;
-    const cost = view.cost;
     return {
         title: view.summary.session.title,
         working: agentWorking(view),
         stack: stack === "up" || stack === "failed" ? stack : null,
         prs: cardPrBits(view.changes ?? []),
         branch: branchOf(view),
-        cost: cost === undefined ? null : formatUsd(cost.usd),
+        ...costLine(view),
         ago: agoText(view.summary.session.last_interaction, now),
         tooltip: tooltipOf(view),
     };

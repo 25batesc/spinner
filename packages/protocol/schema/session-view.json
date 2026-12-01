@@ -33,6 +33,13 @@
                     "$ref": "#/definitions/SessionCost",
                     "description": "What the session's agents have spent (s013), from their transcripts. The daemon always sets it; optional so a fixture written before s013 still type-checks."
                 },
+                "spend_limit_usd": {
+                    "type": [
+                        "number",
+                        "null"
+                    ],
+                    "description": "The spending limit in force for this session, in USD. Null when the session has none. Absent on a fixture written before the limit existed."
+                },
                 "subagents": {
                     "type": "array",
                     "items": {
@@ -193,6 +200,26 @@
                 "linear": {
                     "$ref": "#/definitions/SessionLinear",
                     "description": "The Linear tickets of the session's pull requests (`linear.ts`). Absent before one."
+                },
+                "spend_limit_usd": {
+                    "anyOf": [
+                        {
+                            "type": "number"
+                        },
+                        {
+                            "type": "string",
+                            "const": "none"
+                        }
+                    ],
+                    "description": "This session's spending limit in USD. A positive number wins over the settings default. `none` means no limit for this session. Absent: the default applies, and absent or 0 there means no limit."
+                },
+                "paused": {
+                    "$ref": "#/definitions/SpendPause",
+                    "description": "Set while the agents are paused at the spending limit. Absent means not paused."
+                },
+                "spend_warned_limit_usd": {
+                    "type": "number",
+                    "description": "The limit value the 80% notice was already sent for. A different limit may notify again. Absent until the first notice."
                 },
                 "design": {
                     "description": "The state of the EGM lifecycle, removed on 2026-11-23. A file written before that keeps the block; nothing reads it."
@@ -1124,6 +1151,64 @@
             ],
             "additionalProperties": false,
             "description": "One Linear ticket as `session.yaml` keeps it."
+        },
+        "SpendPause": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "type": "string",
+                    "const": "spend"
+                },
+                "at": {
+                    "type": "string",
+                    "description": "ISO 8601."
+                },
+                "cost_usd": {
+                    "type": "number"
+                },
+                "limit_usd": {
+                    "type": "number"
+                },
+                "interrupted": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Agents whose turn was interrupted. Each hears the resume notice once."
+                },
+                "held": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/SpendHeld"
+                    },
+                    "description": "Agent messages kept in order until the operator lifts the pause."
+                }
+            },
+            "required": [
+                "reason",
+                "at",
+                "cost_usd",
+                "limit_usd"
+            ],
+            "additionalProperties": false,
+            "description": "Why a session's agents are not allowed to spend, and what was true at the pause."
+        },
+        "SpendHeld": {
+            "type": "object",
+            "properties": {
+                "agent": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "agent",
+                "text"
+            ],
+            "additionalProperties": false,
+            "description": "One message that did not start a turn because the session was paused."
         },
         "CommentWaiting": {
             "type": "object",

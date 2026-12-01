@@ -156,6 +156,55 @@ describe("settings", () => {
         expect(bad.status).toBe(400);
     });
 
+    it("loads a spending limit, treats absence as no limit, and refuses a bad number", async () => {
+        const absent = await call("GET", "/settings");
+        expect(((await absent.json()) as SettingsResponse).settings.sessions).toBeUndefined();
+        const written = await call("PUT", "/settings", {
+            theme: "system",
+            sessions: { spend_limit_usd: 25 },
+        });
+        expect(written.status).toBe(200);
+        expect(((await written.json()) as SettingsResponse).settings.sessions).toEqual({
+            spend_limit_usd: 25,
+        });
+        const negative = await call("PUT", "/settings", {
+            theme: "system",
+            sessions: { spend_limit_usd: -1 },
+        });
+        expect(negative.status).toBe(400);
+        const text = await call("PUT", "/settings", {
+            theme: "system",
+            sessions: { spend_limit_usd: "lots" },
+        });
+        expect(text.status).toBe(400);
+        const zero = await call("PUT", "/settings", {
+            theme: "system",
+            sessions: { spend_limit_usd: 0 },
+        });
+        expect(zero.status).toBe(200);
+        expect(((await zero.json()) as SettingsResponse).settings.sessions).toBeUndefined();
+        writeFileSync(join(home.root, "settings.yaml"), [
+            "theme: dark",
+            "sessions:",
+            "  spend_limit_usd: 40",
+            "  colour: blue",
+            "",
+        ].join("\n"));
+        const loaded = await call("GET", "/settings");
+        expect(loaded.status).toBe(200);
+        expect(((await loaded.json()) as SettingsResponse).settings).toEqual({
+            theme: "dark",
+            sessions: { spend_limit_usd: 40 },
+        });
+        writeFileSync(join(home.root, "settings.yaml"), [
+            "theme: dark",
+            "sessions:",
+            "  spend_limit_usd: -5",
+            "",
+        ].join("\n"));
+        expect((await call("GET", "/settings")).status).toBe(500);
+    });
+
     it("accepts a custom theme once its file validates", async () => {
         mkdirSync(join(home.root, "themes"), { recursive: true });
         writeFileSync(join(home.root, "themes", "ocean.json"), JSON.stringify(custom_palette()));

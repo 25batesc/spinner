@@ -2,11 +2,13 @@
 // `⋯` menu `archive`. On a narrow window the stack control moves into the menu.
 import { useEffect, useState } from "react";
 
-import type { StackStateName } from "@spinner/protocol";
+import type { SessionView, StackStateName } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import { IconButton } from "./PaneHead.tsx";
+import { setSpendLimit } from "./remote.ts";
 import type { RunAction } from "./SessionForms.tsx";
+import { SpendChoices } from "./SpendPause.tsx";
 import { useMenu } from "./useMenu.ts";
 
 export interface SessionToolbarProps {
@@ -18,6 +20,8 @@ export interface SessionToolbarProps {
     run: RunAction;
     /** The confirmed `archive`: the caller runs `close` and moves the selection. */
     onArchive: (dir: string) => void;
+    /** The open session, so the limit dialog can name Raise. */
+    view?: SessionView | undefined;
 }
 
 /** Under this window width the whole toolbar is the menu. */
@@ -90,6 +94,7 @@ export function SessionToolbar(props: SessionToolbarProps) {
     const { dir, busy, run, stack } = props;
     const compact = useCompact();
     const [asking, setAsking] = useState(false);
+    const [limitOpen, setLimitOpen] = useState(false);
     const menu = useMenu<HTMLSpanElement>(() => setAsking(false));
     const off = dir === undefined || busy;
     const up = () => {
@@ -106,8 +111,21 @@ export function SessionToolbar(props: SessionToolbarProps) {
             props.onArchive(dir);
         }
     };
+    const own = props.view?.summary.session.spend_limit_usd;
+    const limitUsd = props.view?.spend_limit_usd
+        ?? (typeof own === "number" ? own : null);
     const end = (
         <span className="toolbar-group">
+            <button
+                type="button"
+                disabled={dir === undefined}
+                onClick={() => {
+                    menu.close();
+                    setLimitOpen(true);
+                }}
+            >
+                Spending limit…
+            </button>
             {asking ? (
                 <span className="menu-confirm" role="group" aria-label="Confirm archive">
                     <span className="menu-confirm-text">{ARCHIVE_QUESTION}</span>
@@ -133,6 +151,7 @@ export function SessionToolbar(props: SessionToolbarProps) {
         </span>
     );
     return (
+        <>
         <div
             className={compact ? "actions toolbar toolbar-compact" : "actions toolbar"}
             role="toolbar"
@@ -156,5 +175,24 @@ export function SessionToolbar(props: SessionToolbarProps) {
                 )}
             </span>
         </div>
+        {limitOpen && props.view !== undefined && (
+            <div className="confirm" role="dialog" aria-label="Spending limit">
+                <h3>Spending limit</h3>
+                <SpendChoices
+                    limitUsd={limitUsd}
+                    onSet={(limit) => {
+                        const session = props.view;
+                        if (session === undefined) {
+                            return;
+                        }
+                        void setSpendLimit(session.summary.dir, limit).then(
+                            () => setLimitOpen(false),
+                        );
+                    }}
+                />
+                <button type="button" onClick={() => setLimitOpen(false)}>cancel</button>
+            </div>
+        )}
+        </>
     );
 }

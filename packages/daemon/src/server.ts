@@ -63,6 +63,7 @@ import {
     STACK_LOGS_LINES_MAX,
     USAGE_INTERVAL_MS,
     COSTS_REFOLD_INTERVAL_MS,
+    SPEND_REFRESH_MS,
     UPLOAD_BYTES_MAX,
 } from "@spinner/protocol";
 import * as actions from "./actions.js";
@@ -111,6 +112,7 @@ import { service_log_lines, StackLogsError } from "./stack/logs.js";
 import { start_usage_sampler, type UsageSampler } from "./stack/usage.js";
 import { start_cost_ledger, session_cost_of, type LedgerLoop } from "./costs/ledger.js";
 import { parse_span, report } from "./costs/periods.js";
+import { parse_spend_limit, SpendGate } from "./costs/spend.js";
 import { integration_rows } from "./integrations.js";
 import { linear_enabled, list_themes, read_settings, write_settings } from "./settings.js";
 import { snapshot_ui } from "./ui-snapshot.js";
@@ -197,6 +199,8 @@ export interface DaemonOptions {
     usage_interval_ms?: number;
     /** The cost ledger's refold timer; tests shorten it. */
     costs_refold_ms?: number;
+    /** How often a running session's cost is read for the spending limit. Tests shorten it. */
+    spend_refresh_ms?: number;
     /** The pi executable; `SPINNER_PI` or `pi` on PATH when absent. Tests pass a fake. */
     pi?: string;
     /** The Spinner pi extension entry; the checkout's `packages/pi-extension` when absent. */
@@ -260,6 +264,8 @@ export interface AppDeps {
     poll?: () => Promise<void>;
     /** After a settings write, so views drop or restore tickets without waiting for a poll. */
     on_settings?: () => void;
+    /** The spending-limit rule. Absent in a route test that does not start the ledger. */
+    spend?: SpendGate;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
 }
@@ -573,6 +579,10 @@ export function create_app(deps: AppDeps): Hono {
         // operator types (dogfood row 37).
         const resumed = summary.session.agents?.[request.name] !== undefined;
         const text = request.message ?? (resumed ? null : FIRST_TURN);
+        const paused = deps.spend?.refusal(summary.dir);
+        if (paused != null) {
+            return c.json(error_body(paused), 409);
+        }
         try {
             const handle = await deps.agents.add(summary, request);
             const first_turn =
@@ -609,6 +619,18 @@ export function create_app(deps: AppDeps): Hono {
             const images = message_images(summary.path, request.images ?? []);
             if (typeof images === "string") {
                 return c.json(error_body(images), 400);
+            }
+            // An operator message must not spend past the limit, and must not be queued
+            // silently. Another agent's steer is held and delivered on resume.
+            if (request.source === "operator") {
+                const paused = deps.spend?.refusal(summary.dir);
+                if (paused != null) {
+                    return c.json(error_body(paused), 409);
+                }
+            } else if (deps.spend?.blocks_wake(summary.dir)) {
+                deps.spend.hold(summary.dir, name, request.text);
+                const body: AgentCommandResponse = { ok: true, disposition: "queued" };
+                return c.json(body);
             }
             let handle = deps.agents.get(summary.dir, name);
             let resumed = false;
@@ -651,6 +673,8 @@ export function create_app(deps: AppDeps): Hono {
             }
         });
     }
+
+    app.post("/sessions/:dir/spend-limit", (c) => spend_limit(c, deps));
 
     app.post("/sessions/:dir/agents/:name/abort", async (c) => {
         const handle = running_agent(deps, c.req.param("dir"), c.req.param("name"));
@@ -1130,6 +1154,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     let observer: StackObserver | null = null;
     let usage: UsageSampler | null = null;
     let costs: LedgerLoop | null = null;
+    let spend: SpendGate | null = null;
+    let spend_timer: ReturnType<typeof setInterval> | null = null;
+    let unspend: (() => void) | null = null;
     // The model list gives each agent's context window (#45); once it loads, every session
     // republishes so the chips show the figure without waiting for the next event.
     const catalog = new ModelCatalog(() => fetch_models(pi(), home.root), {
@@ -1153,6 +1180,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
                 agents: {},
             },
         agents_running: (dir) => agents.running(dir),
+        spend_limit: (summary) => spend?.limit_of(summary.session) ?? null,
         subagents: (summary) =>
             subagent_views(
                 summary.path,
@@ -1208,6 +1236,39 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         { home, bus, log, on_session_changed: (dir) => publish_view(dir) },
         options.costs_refold_ms ?? COSTS_REFOLD_INTERVAL_MS,
     );
+    spend = new SpendGate({
+        home,
+        ledger: costs.ledger,
+        agents,
+        notify,
+        log,
+        publish: publish_view,
+        settings: () => {
+            try {
+                return read_settings(home).settings;
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                log(`settings: ${message}; spending limit stays off`);
+                return { theme: "system" };
+            }
+        },
+    });
+    agents.set_turn_gate((dir, name, text) => spend?.hold_prompt(dir, name, text) ?? null);
+    unspend = costs.ledger.on_change((changed) => {
+        for (const key of changed) {
+            if (key !== null) {
+                spend?.on_cost(key);
+            }
+        }
+    });
+    // The ledger's own timer is a minute. While someone is spending, read again at
+    // SPEND_REFRESH_MS so the pause is at most one interval late.
+    const spend_gate = spend;
+    spend_timer = setInterval(() => {
+        if (spend_gate.should_refresh()) {
+            costs?.refold();
+        }
+    }, options.spend_refresh_ms ?? SPEND_REFRESH_MS);
     const refresh = async (dir: string): Promise<void> => {
         await observer?.round();
         sampler.wake();
@@ -1235,7 +1296,13 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ...(options.linear === undefined ? {} : { linear: options.linear }),
         autopilot: {
             enabled: () => github_access_of(home) === "full",
-            tell: (dir, text) => tell_lead(agents, dir, text, log),
+            tell: (dir, text) => {
+                // False leaves the facts untold, so the next round delivers them in order.
+                if (spend?.blocks_wake(dir)) {
+                    return Promise.resolve(false);
+                }
+                return tell_lead(agents, dir, text, log);
+            },
         },
     };
     const poll = async (): Promise<void> => {
@@ -1270,7 +1337,10 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         deliverer,
         poll,
         files: options.files,
+        spend: spend ?? undefined,
         on_settings: () => {
+            // A new default can put a running session over the limit. Idle ones wait.
+            costs?.refold();
             for (const summary of list_sessions(home).sessions) {
                 publish_view(summary.dir);
             }
@@ -1321,6 +1391,10 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             syncer?.stop();
             observer?.stop();
             sampler.stop();
+            if (spend_timer !== null) {
+                clearInterval(spend_timer);
+            }
+            unspend?.();
             costs?.stop();
             deliverer.close();
             await files.close();
@@ -1594,6 +1668,28 @@ function parse_json_text(text: string): unknown {
     } catch {
         return null;
     }
+}
+
+/** Sets the session's own limit and, when that lifts a pause, resumes deliveries. */
+async function spend_limit(c: Context, deps: AppDeps): Promise<Response> {
+    if (deps.spend === undefined) {
+        return c.json(error_body("the spending limit is not available"), 503);
+    }
+    const parsed = parse_spend_limit(await json_body(c));
+    if (typeof parsed === "string") {
+        return c.json(error_body(parsed), 400);
+    }
+    const dir = c.req.param("dir");
+    if (dir === undefined || dir.length === 0) {
+        return c.json(error_body("missing session"), 400);
+    }
+    const result = deps.spend.set_limit(dir, parsed.limit_usd);
+    if (typeof result === "string") {
+        const status = result.startsWith("no session") ? 404 : 400;
+        return c.json(error_body(result), status);
+    }
+    const body: SessionResponse = { session: deps.view(result) };
+    return c.json(body);
 }
 
 function error_body(error: string): ErrorResponse {

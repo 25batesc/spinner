@@ -276,6 +276,13 @@ export interface Settings {
     integrations?: {
         linear?: IntegrationSetting;
     };
+    /**
+     * Defaults for sessions. `spend_limit_usd` is the spending limit a session uses when
+     * it names none of its own. Absent or 0 means no limit.
+     */
+    sessions?: {
+        spend_limit_usd?: number;
+    };
 }
 
 export const SETTINGS_DEFAULT: Settings = { theme: THEME_SYSTEM };

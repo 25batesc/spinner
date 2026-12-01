@@ -44,6 +44,8 @@ export interface ViewContext {
     agents_running: (dir: string) => string[];
     /** The session's spend from the cost ledger (s013); absent when not given. */
     cost?: (dir: string) => SessionCost;
+    /** The spending limit in force, or null when the session has none. */
+    spend_limit?: (summary: SessionSummary) => number | null;
     /** The lead's subagents (`agents/subagents.ts`); the view lists none when not given. */
     subagents?: (summary: SessionSummary) => GoldfishView[];
     now: () => Date;
@@ -83,6 +85,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ),
         agents_running: ctx.agents_running(shown.dir),
         ...(cost === undefined ? {} : { cost }),
+        ...(ctx.spend_limit === undefined ? {} : { spend_limit_usd: ctx.spend_limit(shown) }),
         subagents: ctx.subagents?.(shown) ?? [],
         // A hand-written file may lack `repos`; it then has no change to show.
         changes: shown.session.repos === undefined ? [] : changes_view(shown.session),

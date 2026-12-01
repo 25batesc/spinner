@@ -30,6 +30,7 @@ import type {
     IntegrationsResponse,
     InboxMessageRequest,
     InboxMessageResponse,
+    SessionResponse,
     MissionView,
     MissionViewResponse,
     PiEvent,
@@ -103,6 +104,14 @@ export async function fetchMission(dir: string, signal: AbortSignal): Promise<st
 export async function fetchMissionView(dir: string, signal: AbortSignal): Promise<MissionView> {
     const response = await getJson<MissionViewResponse>(`/sessions/${dir}/mission/view`, signal);
     return response.view;
+}
+
+/** `POST /sessions/:dir/spend-limit`. Null removes the limit and lifts a pause. */
+export async function setSpendLimit(
+    dir: string,
+    limitUsd: number | null,
+): Promise<SessionResponse> {
+    return send("POST", `/sessions/${dir}/spend-limit`, { limit_usd: limitUsd });
 }
 
 /** Writes an `inbox/` message; the daemon delivers it and sends `inbox.message`. */

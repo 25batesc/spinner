@@ -23,6 +23,8 @@ import { Tabs } from "./Tabs.tsx";
 import type { ChatState } from "./transcript-sync.ts";
 import type { Transcript } from "./transcript.ts";
 import type { UsageSample } from "./usage.ts";
+import { setSpendLimit } from "./remote.ts";
+import { SpendPause } from "./SpendPause.tsx";
 import { ViewTabs } from "./ViewTabs.tsx";
 import type { AgentTranscriptResponse, MissionView, SessionView } from "@spinner/protocol";
 
@@ -153,6 +155,16 @@ export function AgentsPane(props: AgentsPaneProps) {
                 controls={controls}
                 leading={leading}
             />
+            {view !== undefined && (
+                <SpendPause
+                    view={view}
+                    onSet={(limit) => {
+                        void setSpendLimit(view.summary.dir, limit).catch((error: Error) => {
+                            props.onError(error.message);
+                        });
+                    }}
+                />
+            )}
             <div className="chat" ref={chat}>
                 {/* Hidden, not unmounted, while another view shows: the open file, its place
                     and a half-written comment stay. */}

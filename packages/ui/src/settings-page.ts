@@ -57,6 +57,20 @@ export function withDefaultThinking(settings: Settings, level: ThinkingLevel | "
     return next;
 }
 
+/** Empty or 0 drops the key: absent means no limit, which is today's behaviour. */
+export function withSpendLimit(settings: Settings, usd: number | null): Settings {
+    const next: Settings = { ...settings, sessions: { ...settings.sessions } };
+    if (usd === null || usd <= 0) {
+        delete next.sessions?.spend_limit_usd;
+        if (next.sessions !== undefined && Object.keys(next.sessions).length === 0) {
+            delete next.sessions;
+        }
+        return next;
+    }
+    next.sessions = { ...next.sessions, spend_limit_usd: usd };
+    return next;
+}
+
 export function withLinearEnabled(settings: Settings, enabled: boolean): Settings {
     return {
         ...settings,

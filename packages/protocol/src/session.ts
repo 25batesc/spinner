@@ -279,6 +279,25 @@ export interface AgentEnded {
     at: string;
 }
 
+/** Why a session's agents are not allowed to spend, and what was true at the pause. */
+export interface SpendPause {
+    reason: "spend";
+    /** ISO 8601. */
+    at: string;
+    cost_usd: number;
+    limit_usd: number;
+    /** Agents whose turn was interrupted. Each hears the resume notice once. */
+    interrupted?: string[];
+    /** Agent messages kept in order until the operator lifts the pause. */
+    held?: SpendHeld[];
+}
+
+/** One message that did not start a turn because the session was paused. */
+export interface SpendHeld {
+    agent: string;
+    text: string;
+}
+
 /** The whole of `session.yaml`. */
 export interface Session {
     version: typeof SESSION_VERSION;
@@ -343,6 +362,19 @@ export interface Session {
     review?: unknown;
     /** The Linear tickets of the session's pull requests (`linear.ts`). Absent before one. */
     linear?: SessionLinear;
+    /**
+     * This session's spending limit in USD. A positive number wins over the settings
+     * default. `none` means no limit for this session. Absent: the default applies, and
+     * absent or 0 there means no limit.
+     */
+    spend_limit_usd?: number | "none";
+    /** Set while the agents are paused at the spending limit. Absent means not paused. */
+    paused?: SpendPause;
+    /**
+     * The limit value the 80% notice was already sent for. A different limit may notify
+     * again. Absent until the first notice.
+     */
+    spend_warned_limit_usd?: number;
     /**
      * The state of the EGM lifecycle, removed on 2026-11-23. A file written before
      * that keeps the block; nothing reads it.

@@ -400,6 +400,12 @@ async function tell_autopilot(
     if (pending.length === 0) {
         return;
     }
+    // A paused session must not be woken. The facts stay untold, so the next round, after
+    // the operator lifts the pause, tells them.
+    const current = read_session(home, dir);
+    if (current.ok && current.summary.session.paused?.reason === "spend") {
+        return;
+    }
     assert.ok(options.autopilot !== undefined, "pending autopilot bodies without an autopilot");
     const text = autopilot_text(pending.map((item) => item.body));
     const delivered = await options.autopilot.tell(dir, text);

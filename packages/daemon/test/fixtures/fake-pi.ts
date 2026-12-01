@@ -17,7 +17,7 @@
 // argv in FAKE_PI_ARGS_FILE
 // when that is set, so a test can check the flags the daemon passed. Exits when stdin closes.
 // Plain TypeScript that Node 24 runs directly, like the UI's fixture server.
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 
 interface Command {
     id?: string;
@@ -55,6 +55,9 @@ const refuse = (command: Command, error: string): void =>
     out({ id: command.id, type: "response", command: command.type, success: false, error });
 
 let running = false;
+/** Bumps when a run is aborted, so a `slow` timer does not finish a run that already ended. */
+let generation = 0;
+const aborts_file = process.env["FAKE_PI_ABORTS_FILE"];
 /** True between `compaction_start` and `compaction_end`. */
 let compacting = false;
 /** Runs finished; a compaction needs one, as pi needs something to summarise. */
@@ -170,6 +173,14 @@ function handle(command: Command): void {
                 return;
             }
             respond(command, { disposition: "started" });
+            if (command.message === "hold") {
+                // Stays in a turn until abort, with no dialog, so a test can interrupt it.
+                running = true;
+                generation += 1;
+                out({ type: "agent_start" });
+                said("hold");
+                return;
+            }
             if (command.message?.startsWith("ask ") === true) {
                 if (ask(command.message.slice(4), command.message)) {
                     return;
@@ -195,6 +206,16 @@ function handle(command: Command): void {
             return;
         case "abort":
             respond(command, undefined);
+            if (aborts_file !== undefined && aborts_file !== "") {
+                appendFileSync(aborts_file, "abort\n");
+            }
+            if (running) {
+                generation += 1;
+                running = false;
+                asked.clear();
+                out({ type: "agent_end", messages: [], willRetry: false });
+                out({ type: "agent_settled", aborted: true });
+            }
             return;
         case "set_model": {
             const model = `${command.provider ?? ""}/${command.modelId ?? ""}`;
@@ -264,11 +285,16 @@ function images_suffix(command: Command): string {
  * test can steer a busy agent; every other prompt settles at once.
  */
 function run(text: string): void {
+    const gen = ++generation;
     running = true;
     out({ type: "agent_start" });
     said(text);
     if (text.startsWith("slow")) {
-        setTimeout(() => finish(text), 400);
+        setTimeout(() => {
+            if (gen === generation) {
+                finish(text);
+            }
+        }, 400);
         return;
     }
     finish(text);

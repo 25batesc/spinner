@@ -174,6 +174,38 @@ export class AgentManager {
         return this.hosted.get(key_of(dir, name))?.busy ?? false;
     }
 
+    /** True when any hosted agent is in a turn. The spend refresh runs only then. */
+    any_busy(): boolean {
+        for (const entry of this.hosted.values()) {
+            if (entry.busy) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Agents of `dir` whose turn is in progress, sorted. */
+    busy_in(dir: string): string[] {
+        const names: string[] = [];
+        for (const entry of this.hosted.values()) {
+            if (entry.dir === dir && entry.busy) {
+                names.push(entry.name);
+            }
+        }
+        return names.sort();
+    }
+
+    /**
+     * Called before a prompt, steer or notice is sent. A string means the text was held and
+     * must not be sent; null means the turn may start. Set after construction: the gate
+     * needs this manager.
+     */
+    set_turn_gate(gate: (dir: string, name: string, text: string) => string | null): void {
+        this.turn_gate = gate;
+    }
+
+    private turn_gate: ((dir: string, name: string, text: string) => string | null) | null = null;
+
     /**
      * A page of the hosted agent's chat transcript after `since`, or null when the daemon
      * does not host the agent (the route then reads the transcript file).
@@ -350,7 +382,7 @@ export class AgentManager {
             ...(skills === undefined ? {} : { skills }),
             ...(subagent_runs === null ? {} : { subagent_runs }),
         });
-        const handle = this.with_pending(key, spawned);
+        const handle = this.with_pending(summary.dir, request.name, spawned);
         const started = process_start_time(handle.pid);
         // Every agent runs on `pi --mode rpc`. A record from before that (`tty`, `pi`) is
         // rewritten here: the resume reopened the same transcript by its session id.
@@ -545,25 +577,33 @@ export class AgentManager {
     }
 
     /** A handle whose `prompt` prepends the queued texts, each under its own heading. */
-    private with_pending(key: string, handle: AgentHandle): AgentHandle {
+    private with_pending(dir: string, name: string, handle: AgentHandle): AgentHandle {
+        const key = key_of(dir, name);
         // The handle is a class instance; its methods live on the prototype, so each one is
         // forwarded by name rather than spread.
         const answer = handle.answer?.bind(handle);
+        // A paused session holds the text and sends nothing. Checked before the pending
+        // queue is taken, so a refused prompt does not drop what was already waiting.
+        const blocked = (text: string): boolean => this.turn_gate?.(dir, name, text) != null;
         return {
             pid: handle.pid,
             pi_session_id: handle.pi_session_id,
             exited: handle.exited,
-            steer: (text, images) => handle.steer(text, images),
+            steer: (text, images) =>
+                blocked(text) ? Promise.resolve("queued") : handle.steer(text, images),
             abort: () => handle.abort(),
             compact: () => handle.compact(),
             set_model: (model) => handle.set_model(model),
             set_thinking: (level) => handle.set_thinking(level),
-            notify: (text) => handle.notify(text),
+            notify: (text) => (blocked(text) ? Promise.resolve("queued") : handle.notify(text)),
             ...(answer === undefined ? {} : { answer }),
             commands: () => handle.commands(),
             on_event: (listener) => handle.on_event(listener),
             stop: () => handle.stop(),
             prompt: (text: string, images?: readonly string[]) => {
+                if (blocked(text)) {
+                    return Promise.resolve("queued");
+                }
                 const queued = this.pending.get(key) ?? [];
                 this.pending.delete(key);
                 if (queued.length === 0) {

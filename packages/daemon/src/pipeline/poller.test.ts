@@ -454,6 +454,34 @@ describe("poll_once", () => {
         expect(told).toHaveLength(1);
     });
 
+    it("does not wake the lead of a session paused at its spending limit", async () => {
+        const dir = await adopt();
+        const told: string[] = [];
+        const autopilot = {
+            enabled: () => true,
+            tell: async (_session_dir: string, text: string): Promise<boolean> => {
+                told.push(text);
+                return true;
+            },
+        };
+        const options = { gh: gh.runner, notify, cwd: root, autopilot };
+        await poll_once(home, options);
+        const read = read_session(home, dir);
+        assert.ok(read.ok);
+        read.summary.session.paused = {
+            reason: "spend",
+            at: "2026-11-30T12:00:00.000Z",
+            cost_usd: 3,
+            limit_usd: 1,
+        };
+        write_session(read.summary);
+        gh.responses.set(4812, load("pr-fixing"));
+        gh.responses.set(4825, load("pr-fixing"));
+        await poll_once(home, options);
+        expect(told).toEqual([]);
+        expect(read_yaml(dir).pipeline?.autopilot?.threads ?? []).toEqual([]);
+    });
+
     it("polls a change that is not checked out and tells the lead how to get to it", async () => {
         const dir = await adopt();
         const told: string[] = [];

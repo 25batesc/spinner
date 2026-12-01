@@ -170,7 +170,9 @@ function SessionCard(props: {
                     </span>
                 )}
                 <span className="sc-line sc-quiet sc-line3">
-                    <span>{face.cost ?? ""}</span>
+                    <span className={face.costWarn ? "needs-human" : undefined}>
+                        {face.cost ?? ""}
+                    </span>
                     {face.ago !== null && <span className="sc-ago">{face.ago}</span>}
                 </span>
             </button>
