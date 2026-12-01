@@ -197,7 +197,7 @@ function updatedFact(pr: ChangePr, now: Date): PrFact | null {
 }
 
 /** The actions of a change's block, in the order they show. */
-export type PrActionName = "test" | "create" | "post" | "merge";
+export type PrActionName = "test" | "create" | "post" | "approve" | "merge";
 
 /** An action that applies to the change; `reason` says why it is disabled right now. */
 export interface PrAction {
@@ -230,12 +230,58 @@ export function prActions(change: ChangeView, hasStack: boolean, busy: boolean):
     }
     actions.push(
         { name: "post", reason: job },
+        { name: "approve", reason: job ?? approveReason(change) },
         {
             name: "merge",
             reason: change.state === "in merge queue" ? "It is in the merge queue." : null,
         },
     );
     return actions;
+}
+
+/**
+ * Why this pull request cannot be approved, or null. The same refusals as the daemon's
+ * `approve_blocker`. `you` is the operator's GitHub login, when the caller knows it.
+ * An approval already on this head says `You approved this head`.
+ */
+export function prApproveReason(
+    pr: ChangePr,
+    approved: boolean,
+    you: string | null,
+): string | null {
+    if (pr.state !== "open") {
+        return `PR is ${pr.state}`;
+    }
+    if (you !== null && pr.author === you) {
+        return "you are the author; GitHub does not accept an author's approval";
+    }
+    if (approved || pr.approvals?.owner === true) {
+        return "You approved this head";
+    }
+    const threads = (pr.threads?.bots_open ?? 0) + (pr.threads?.humans_open ?? 0);
+    if (threads > 0) {
+        return `${threads} open thread${threads === 1 ? "" : "s"}`;
+    }
+    if (pr.checks === "red") {
+        return "checks are red";
+    }
+    return null;
+}
+
+/**
+ * Why `approve` cannot run on the change, or null when one open pull request can. A running
+ * job is the caller's concern: this is only the GitHub refusals.
+ */
+export function approveReason(change: ChangeView, you: string | null = null): string | null {
+    const open = change.prs.filter(isOpenPr);
+    if (open.length === 0) {
+        return null;
+    }
+    const reasons = open.map((pr) => prApproveReason(pr, change.approved === true, you));
+    if (reasons.some((reason) => reason === null)) {
+        return null;
+    }
+    return [...new Set(reasons)].join("; ");
 }
 
 /** An open pull request's tone: red on a failed gate, amber while one waits. */
@@ -558,6 +604,7 @@ export function answeringAction(
     const raw = change.needs_human?.trim() ?? "";
     const verbs: { verb: RegExp; name: PrActionName }[] = [
         { verb: /^(?:land|merge)\b/i, name: "merge" },
+        { verb: /^approve\b/i, name: "approve" },
         { verb: /^post\b/i, name: "post" },
         { verb: /^(?:verify|test)\b/i, name: "test" },
     ];

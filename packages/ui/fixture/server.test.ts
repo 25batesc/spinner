@@ -108,6 +108,21 @@ it("refuses post without confirm and runs it with it", async () => {
     expect(preview.post.text).toContain("web#412");
 });
 
+it("refuses approve without confirm and previews the head", async () => {
+    const port = await start();
+    const base = `http://127.0.0.1:${port}/sessions/s17-refund-flow`;
+    const send = (body: unknown) =>
+        fetch(`${base}/approve`, { method: "POST", body: JSON.stringify(body) });
+    expect((await send({})).status).toBe(400);
+    const preview = (await (await fetch(`${base}/approve`)).json()) as {
+        approve: { as: string; prs: { repo: string; blocked: string | null }[] };
+    };
+    expect(preview.approve.as).toBe("operator");
+    const web = preview.approve.prs.find((pr) => pr.repo === "web");
+    expect(web?.blocked).toBeNull();
+    expect((await send({ confirm: true })).status).toBe(202);
+});
+
 it("rewrites one mission section and keeps the rest", async () => {
     const port = await start();
     const base = `http://127.0.0.1:${port}/sessions/s17-refund-flow/mission`;

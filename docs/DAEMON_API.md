@@ -58,6 +58,8 @@ WebSockets below.
 | `GET /sessions/:dir/files/site/<path>` | | bytes | A listed file, so an HTML page can load the files beside it. Sandboxed. Below. |
 | `GET /sessions/:dir/post` | | `PostResponse` | The composed Slack message. |
 | `POST /sessions/:dir/post` | `PostRequest` | `JobResponse` | `confirm: true` or 400. |
+| `GET /sessions/:dir/approve` | | `ApproveResponse` | Head, diff stat and open threads per PR. |
+| `POST /sessions/:dir/approve` | `ApproveRequest` | `JobResponse` | `confirm: true` or 400. |
 | `POST /sessions/:dir/land` | `LandRequest`, optional | `JobResponse` | Enqueue, watch, rebase and re-enqueue on a pop-out. |
 | `POST /sessions/:dir/changes` | `ChangeStartRequest` | `JobResponse` | Start a change: a new branch in every worktree. |
 | `POST /sessions/:dir/changes/:id/switch` | none | `JobResponse` | Check out the branch of change `:id` in every worktree. |

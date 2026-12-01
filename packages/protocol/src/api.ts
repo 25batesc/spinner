@@ -149,6 +149,10 @@ export const ROUTES = {
     "GET /sessions/:dir/post": "PostResponse",
     /** Post the composed message. Body: PostRequest with `confirm: true`; 400 otherwise. */
     "POST /sessions/:dir/post": "JobResponse",
+    /** What `approve` would submit: head, diff stat and open threads per PR. */
+    "GET /sessions/:dir/approve": "ApproveResponse",
+    /** Submit the operator's approving review. Body: ApproveRequest with `confirm: true`. */
+    "POST /sessions/:dir/approve": "JobResponse",
     /** Enqueue every PR with its head, watch, rebase and re-enqueue on a pop-out. */
     "POST /sessions/:dir/land": "JobResponse",
     /**
@@ -642,6 +646,8 @@ export interface ChangeView {
     group?: string | null;
     /** The Slack permalink of the change's review request, or null before `post`. */
     posted?: string | null;
+    /** True when the operator approved the head of every open pull request of the change. */
+    approved?: boolean;
     started: string | null;
     /** When every pull request was merged or closed; null while the change is open. */
     ended: string | null;
@@ -686,6 +692,7 @@ export type JobAction =
     | "close"
     | "pr"
     | "post"
+    | "approve"
     | "land"
     | "change";
 
@@ -698,6 +705,7 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "close",
     "pr",
     "post",
+    "approve",
     "land",
     "change",
 ];
@@ -896,6 +904,41 @@ export interface PostRequest {
     confirm: true;
     /** Reviewer to tag, as a Slack user id or `@name`. */
     to?: string;
+}
+
+/** Lines changed by one PR, from `gh pr view --json`. */
+export interface DiffStat {
+    files: number;
+    additions: number;
+    deletions: number;
+}
+
+/** What the operator approves for one PR; `blocked` says why not, or null. */
+export interface ApprovePrView extends PrLink {
+    head: string;
+    diff: DiffStat;
+    open_threads: number;
+    /** True when the operator already approved this head, so a second review is refused. */
+    approved: boolean;
+    /** Null when `approve` may submit; else why not (open threads, author is you, done). */
+    blocked: string | null;
+}
+
+export interface ApproveView {
+    /** The GitHub login the review is submitted as. */
+    as: string;
+    prs: ApprovePrView[];
+}
+
+export interface ApproveResponse {
+    approve: ApproveView;
+}
+
+export interface ApproveRequest {
+    /** The operator saw head, diff stat and open-thread count and said yes. */
+    confirm: true;
+    /** Repo key of one PR. Every approvable PR when absent. */
+    pr?: string;
 }
 
 export interface LandRequest {

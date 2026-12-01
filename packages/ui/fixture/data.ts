@@ -540,13 +540,16 @@ export function initialSessions(): SessionView[] {
         created: "2026-10-27T09:00:00Z",
         project: "blockcraft",
     });
-    // Open threads on web#412, both approvals on api#87: the PR view's in-depth facts.
+    // web#412 waits on the operator's approval; api#87 already has both. The open-thread
+    // and red-CI rows live on the other changes of this session.
     const refundPrs = [
         pr(412, "web", {
-            title: "Refund button and form", review: "changes_requested",
-            approvals: { required: ["peer", "owner"], peer: ["sam"], owner: false },
-            threads: { bots_open: 1, humans_open: 2, resolved: 1, flagged: 1 },
+            title: "Refund button and form", author: "sam", review: "none",
+            approvals: { required: ["owner"], peer: [], owner: false },
+            threads: { bots_open: 0, humans_open: 0, resolved: 1 },
+            checks: "green",
             diff: { files: 7, additions: 184, deletions: 31 },
+            head: "a1b2c3d4e5f67890",
         }),
         pr(87, "api", {
             title: "POST /refunds", review: "approved", approval_check: "pass",

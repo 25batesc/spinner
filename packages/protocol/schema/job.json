@@ -70,6 +70,7 @@
                 "close",
                 "pr",
                 "post",
+                "approve",
                 "land",
                 "change"
             ],

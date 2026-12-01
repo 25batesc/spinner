@@ -1,10 +1,11 @@
-// The M2 routes of the fixture daemon: mission, threads, the post preview, the
+// The M2 routes of the fixture daemon: mission, threads, the post and approve previews, the
 // pipeline jobs and the agent context files. It keeps its state in memory and emits the same
 // events the daemon does, so the UI tests see the real flow without GitHub or Slack.
 import type { ServerResponse } from "node:http";
 
 import type {
     ContextFileView,
+    ApprovePrView,
     Job,
     JobAction,
     MissionItemRequest,
@@ -13,6 +14,7 @@ import type {
     ThreadView,
 } from "@spinner/protocol";
 
+import { prApproveReason } from "../src/changes.ts";
 import { SESSION_MISSIONS } from "./data.ts";
 import { applyItem, missionView } from "./mission-view.ts";
 
@@ -89,6 +91,8 @@ export class PipelineFixture {
     /** The notes `POST /sessions/:dir/inbox` wrote, for the tests. */
     inbox: { file: string; to: string; subject: string; text: string }[] = [];
     posted: string | null = null;
+    /** Repo key to head the fixture recorded as approved. */
+    approvedHeads: Record<string, string> = {};
 
     private readonly host: Host;
 
@@ -292,6 +296,9 @@ export class PipelineFixture {
         if (method === "GET" && rest === "post") {
             return sendJson(response, { post: this.postView() });
         }
+        if (method === "GET" && rest === "approve") {
+            return sendJson(response, { approve: this.approveView(dir) });
+        }
         if (method === "GET" && rest.endsWith("/context")) {
             return this.contextGet(dir, rest, response);
         }
@@ -312,27 +319,87 @@ export class PipelineFixture {
         };
     }
 
+    /** The current change's pull requests, with the same refusals as the button. */
+    private approveView(dir: string): { as: string; prs: ApprovePrView[] } {
+        const session = this.host.sessions.get(dir);
+        const current = session?.changes?.find((change) => change.current);
+        const prs: ApprovePrView[] = [];
+        for (const pr of current?.prs ?? []) {
+            const head = pr.head ?? "";
+            const recorded = this.approvedHeads[pr.repo] === head;
+            const open = (pr.threads?.bots_open ?? 0) + (pr.threads?.humans_open ?? 0);
+            prs.push({
+                repo: pr.repo,
+                number: pr.number,
+                url: pr.url ?? `https://github.com/example/${pr.repo}/pull/${pr.number}`,
+                title: pr.title ?? `${pr.repo}#${pr.number}`,
+                state: pr.state,
+                head,
+                diff: pr.diff ?? { files: 0, additions: 0, deletions: 0 },
+                open_threads: open,
+                approved: recorded || pr.approvals?.owner === true,
+                blocked: prApproveReason(pr, recorded || current?.approved === true, null),
+            });
+        }
+        return { as: "operator", prs };
+    }
+
+    /** Records the approval on the current change so the row can say so. */
+    private markApproved(dir: string): void {
+        const current = this.host.sessions.get(dir);
+        if (current === undefined) {
+            return;
+        }
+        const changes = (current.changes ?? []).map((change) => {
+            if (!change.current) {
+                return change;
+            }
+            const prs = change.prs.map((pr) => {
+                if (pr.state !== "open") {
+                    return pr;
+                }
+                const blocked = prApproveReason(pr, false, null);
+                if (blocked !== null && pr.approvals?.owner !== true) {
+                    return pr;
+                }
+                const head = pr.head ?? "";
+                this.approvedHeads[pr.repo] = head;
+                const approvals = pr.approvals ?? { required: [], peer: [], owner: false };
+                return {
+                    ...pr,
+                    review: "approved" as const,
+                    approvals: { ...approvals, owner: true },
+                };
+            });
+            const open = prs.filter((pr) => pr.state === "open" || pr.state === "draft");
+            const approved = open.length > 0 && open.every((pr) => pr.approvals?.owner === true);
+            return { ...change, approved, prs };
+        });
+        this.host.update({ ...current, changes });
+    }
+
     private pipelineJob(
         dir: string, rest: string, body: Record<string, unknown>, response: ServerResponse,
         accepted: (job: Job) => true,
     ): boolean {
-        const pipeline = /^(pr|post|land)$/.exec(rest);
+        const pipeline = /^(pr|post|approve|land)$/.exec(rest);
         if (pipeline === null) {
             return false;
         }
-        const action = pipeline[1] as
-            "pr" | "post" | "land";
-        if (action === "post" && body["confirm"] !== true) {
+        const action = pipeline[1] as "pr" | "post" | "approve" | "land";
+        if ((action === "post" || action === "approve") && body["confirm"] !== true) {
             return sendJson(response, { error: `${action} needs confirm: true` }, 400);
         }
         const lines: Record<typeof action, string[]> = {
             pr: ["pushing web", "opened web#412"],
             post: ["posting through the fixture"],
+            approve: ["submitting the approving review"],
             land: ["enqueued web#412"],
         };
         const after = () => {
             if (action === "pr") this.stage(dir, "bot-review");
             if (action === "post") this.posted = "https://slack.example/archives/C0FIXTURE/p1";
+            if (action === "approve") this.markApproved(dir);
             if (action === "land") this.stage(dir, "merged");
         };
         return accepted(this.job(action, dir, lines[action], after));

@@ -16,6 +16,7 @@ import {
     opensOnChanges,
     otherChangeNeeds,
     otherOpenChanges,
+    approveReason,
     prActions,
     prChip,
     prFacts,
@@ -238,15 +239,28 @@ describe("the Changes rail", () => {
         const names = (actions: { name: string; reason: string | null }[]) =>
             actions.map((action) => [action.name, action.reason]);
         expect(names(prActions(change({ prs: [OPEN_PR], current: true }), true, false))).toEqual([
-            ["test", null], ["post", null], ["merge", null],
+            ["test", null], ["post", null], ["approve", "2 open threads"], ["merge", null],
         ]);
         // Not checked out, a job running: merge waits on nothing but the queue.
-        expect(names(prActions(FIRST, false, true))).toEqual([["post", BUSY], ["merge", null]]);
+        expect(names(prActions(FIRST, false, true))).toEqual([
+            ["post", BUSY], ["approve", BUSY], ["merge", null],
+        ]);
         const quiet = { ...OPEN_PR, threads: { bots_open: 0, humans_open: 0, resolved: 3 } };
         const done = change({ current: true, prs: [quiet], state: "in merge queue" });
         expect(names(prActions(done, false, false))).toEqual([
-            ["post", null], ["merge", "It is in the merge queue."],
+            ["post", null], ["approve", null], ["merge", "It is in the merge queue."],
         ]);
+        const yours = change({ prs: [{ ...quiet, author: "ada" }], approved: true });
+        expect(approveReason(yours)).toBe("You approved this head");
+        expect(approveReason(change({ prs: [{ ...quiet, author: "ada" }] }), "ada")).toBe(
+            "you are the author; GitHub does not accept an author's approval",
+        );
+        expect(approveReason(change({
+            prs: [{ ...quiet, state: "draft", checks: "red" }],
+        }))).toBe("PR is draft");
+        expect(approveReason(change({ prs: [{ ...quiet, checks: "red" }] }))).toBe(
+            "checks are red",
+        );
         const building = change({ current: true, state: "building" });
         expect(names(prActions(building, true, false))).toEqual([["test", null], ["create", null]]);
         expect(names(prActions({ ...building, current: false }, false, false))).toEqual([
@@ -385,7 +399,12 @@ describe("the Changes rail", () => {
         expect(answeringAction(verify, true, false)?.name).toBe("test");
         expect(answeringAction(verify, false, false)).toBeNull();
         const approve = change({ needs_human: "approve backend#412", prs: [OPEN_PR] });
-        expect(answeringAction(approve, true, false)).toBeNull();
+        expect(answeringAction(approve, true, false)?.name).toBe("approve");
+        const quiet = { ...OPEN_PR, threads: { bots_open: 0, humans_open: 0, resolved: 0 } };
+        const copy = change({
+            needs_human: "Approve the refund copy in PR #412", prs: [quiet],
+        });
+        expect(answeringAction(copy, false, false)).toEqual({ name: "approve", reason: null });
         const post = change({ needs_human: "post the review", prs: [OPEN_PR] });
         expect(answeringAction(post, false, true)).toEqual({ name: "post", reason: BUSY });
     });

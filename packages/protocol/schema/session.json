@@ -497,7 +497,11 @@
                     "description": "When `spinner post` sent the message. Absent until then."
                 },
                 "approved_heads": {
-                    "description": "A record of `spinner approve`, removed on 2026-11-30. Nothing reads it."
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Repo name to the head SHA the operator approved in the PR view."
                 },
                 "slack_activity": {
                     "$ref": "#/definitions/SlackActivity",

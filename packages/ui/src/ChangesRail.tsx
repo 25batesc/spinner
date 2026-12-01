@@ -1,8 +1,8 @@
 // The PR view (the operator's ask of 2026-11-30): a two-line row per pull request, the status
 // first and CI on the quiet second line, which wraps instead of dropping columns. A click
-// opens the detail under the row. `merge` and `post` act on that change, checked out or not
-// (`?change=<id>`); `create PR` and `test locally` on the current one. Finished changes fold
-// under a count.
+// opens the detail under the row. `merge`, `post` and `approve` act on that change, checked
+// out or not (`?change=<id>`); `create PR` and `test locally` on the current one. Finished
+// changes fold under a count.
 import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 
 import type { ChangeView, LinearTicket, SessionView } from "@spinner/protocol";
@@ -28,7 +28,7 @@ import {
 import { postAgent, sendJson } from "./events-client.ts";
 import { Icon } from "./PaneHead.tsx";
 import { agoText } from "./state.ts";
-import { PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
+import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
 import type { RunAction } from "./SessionsPane.tsx";
 
 /** The window event the PR chip sends to open the PR view on a change. */
@@ -76,6 +76,7 @@ const ACTION_LABELS: Record<PrActionName, string> = {
     test: "test locally",
     create: "create PR",
     post: "post",
+    approve: "approve",
     merge: "merge",
 };
 
@@ -95,7 +96,7 @@ function actionTip(name: PrActionName, change: ChangeView): string {
 }
 
 interface Dialog {
-    kind: "post";
+    kind: "post" | "approve";
     change: string;
 }
 
@@ -126,6 +127,7 @@ function ChangeActions({
         test: () => void run(`/sessions/${dir}/up`, { change: change.id }),
         create: () => void run(`/sessions/${dir}/pr`),
         post: () => onDialog({ kind: "post", change: change.id }),
+        approve: () => onDialog({ kind: "approve", change: change.id }),
     };
     const button = ({ name, reason }: PrAction) => {
         if (name !== "merge") {
@@ -646,6 +648,15 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
             )}
             {dialog?.kind === "post" && (
                 <PostDialog
+                    dir={dir}
+                    change={dialog.change}
+                    revision={revision}
+                    run={run}
+                    close={close}
+                />
+            )}
+            {dialog?.kind === "approve" && (
+                <ApproveDialog
                     dir={dir}
                     change={dialog.change}
                     revision={revision}

@@ -6,6 +6,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type {
     AdoptRequest,
+    ApproveRequest,
+    ApproveView,
     ExtractRequest,
     ExtractResponse,
     LandRequest,
@@ -39,6 +41,7 @@ import {
     type GithubWriter,
 } from "./pipeline/github-write.js";
 import { config_for_session } from "./pipeline/poller.js";
+import { approve_prs, approve_view } from "./pipeline/approve.js";
 import { land_prs } from "./pipeline/land.js";
 import { macos_notifier, type Notifier } from "./pipeline/notify.js";
 import { post_message, post_view } from "./pipeline/post.js";
@@ -416,6 +419,34 @@ export async function post(
     const needs = result.summary.session.needs_human ?? "-";
     log(`stage: ${result.summary.session.stage}; needs_human: ${needs}`);
     return result.view;
+}
+
+/** `GET .../approve`: head, diff stat and open threads per PR; no write. */
+export async function approve_preview(
+    ctx: ActionContext,
+    summary: SessionSummary,
+): Promise<ApproveView> {
+    const config = config_for_session(summary, ctx.home, ctx.cwd, () => {});
+    return approve_view(summary, { gh: ctx.gh, config });
+}
+
+/** `POST .../approve {confirm: true}`: submit the operator's approving review. */
+export async function approve(
+    ctx: ActionContext,
+    summary: SessionSummary,
+    input: ApproveRequest,
+    log: Log,
+): Promise<string[]> {
+    const config = config_for_session(summary, ctx.home, ctx.cwd, log);
+    const result = await approve_prs(ctx.home, summary, input, {
+        gh: ctx.gh,
+        writer: writer_of(ctx),
+        config,
+        log,
+    });
+    const needs = result.summary.session.needs_human ?? "-";
+    log(`stage: ${result.summary.session.stage}; needs_human: ${needs}`);
+    return result.approved;
 }
 
 /** `spinner land`: enqueue with `expectedHeadOid`, watch, rebase and re-enqueue on pop-out. */

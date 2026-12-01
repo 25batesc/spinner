@@ -1,5 +1,5 @@
 // Goal: prove the pipeline routes on a live daemon: `pr` runs as a job and the allow-list
-// refusal is the job's error; `post` refuses a body without `confirm: true`
+// refusal is the job's error; `post` and `approve` refuse a body without `confirm: true`
 // before any job starts; `GET threads` answers from the files; a thread write answers 409
 // with the rule's reason. Method: `start_daemon` on a temporary SPINNER_HOME with a fake
 // `gh` and a fake writer, plain `fetch` against the bound port.
@@ -144,17 +144,25 @@ describe("pipeline routes", () => {
         expect((await post(`/sessions/nope/pr`, {})).status).toBe(404);
     });
 
-    it("refuses post without confirm: true, before any job", async () => {
+    it("refuses post and approve without confirm: true, before any job", async () => {
         const dir = session_dir();
         const no_post = await post(`/sessions/${dir}/post`, { to: "@sam" });
         expect(no_post.status).toBe(400);
         expect(((await no_post.json()) as { error: string }).error).toMatch(/confirm: true/);
+        const no_approve = await post(`/sessions/${dir}/approve`, {});
+        expect(no_approve.status).toBe(400);
+        expect(((await no_approve.json()) as { error: string }).error).toMatch(/confirm: true/);
         const jobs = (await (await fetch(`${base}/jobs`)).json()) as { jobs: Job[] };
         expect(jobs.jobs).toEqual([]);
         const preview = await fetch(`${base}/sessions/${dir}/post`);
         expect(preview.status).toBe(200);
         const body = (await preview.json()) as { post: { blocked: string | null } };
         expect(body.post.blocked).toBe("no pipeline.slack.channel configured");
+        const approve = await fetch(`${base}/sessions/${dir}/approve`);
+        expect(approve.status).toBe(200);
+        const seen = (await approve.json()) as { approve: { as: string; prs: unknown[] } };
+        expect(seen.approve.as).toBe("owner-1");
+        expect(seen.approve.prs).toEqual([]);
     });
 
     it("serves threads from the files and answers 409 for a thread it does not know", async () => {

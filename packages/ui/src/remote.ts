@@ -1,5 +1,5 @@
 // Reads and writes the routes that return data rather than a job: mission, threads, the post
-// preview and the context files. The UI keeps what these
+// and approve previews and the context files. The UI keeps what these
 // return in component state only until the next event for the session moves a revision counter.
 import { useEffect, useState } from "react";
 
@@ -30,6 +30,8 @@ import type {
     MissionView,
     MissionViewResponse,
     PiEvent,
+    ApproveResponse,
+    ApproveView,
     PostResponse,
     PostView,
     ProjectCreateRequest,
@@ -279,6 +281,16 @@ export async function fetchPost(
 ): Promise<PostView> {
     const query = change === undefined ? "" : `?change=${encodeURIComponent(change)}`;
     return (await getJson<PostResponse>(`/sessions/${dir}/post${query}`, signal)).post;
+}
+
+/** What `approve` would submit for the current change, or for change `change`. */
+export async function fetchApprove(
+    dir: string,
+    signal: AbortSignal,
+    change?: string,
+): Promise<ApproveView> {
+    const query = change === undefined ? "" : `?change=${encodeURIComponent(change)}`;
+    return (await getJson<ApproveResponse>(`/sessions/${dir}/approve${query}`, signal)).approve;
 }
 
 export async function fetchContext(path: string, signal: AbortSignal): Promise<ContextResponse> {

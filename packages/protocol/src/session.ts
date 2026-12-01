@@ -134,8 +134,8 @@ export interface Pipeline {
     reviewer?: string | null;
     /** When `spinner post` sent the message. Absent until then. */
     posted_at?: string;
-    /** A record of `spinner approve`, removed on 2026-11-30. Nothing reads it. */
-    approved_heads?: unknown;
+    /** Repo name to the head SHA the operator approved in the PR view. */
+    approved_heads?: Record<string, string>;
     /** Replies and reactions under the Slack post, as the daemon last polled them. */
     slack_activity?: SlackActivity;
     /**

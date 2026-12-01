@@ -443,9 +443,17 @@ function view_of_record(record: ChangeRecord, current: boolean): ChangeView {
         on: record.on ?? null,
         group: record.group ?? null,
         posted: record.pipeline?.slack_post ?? null,
+        approved: is_approved(record, prs),
         started: record.started,
         ended: record.ended ?? null,
     };
+}
+
+/** True when the operator's approval stands at the head of every open pull request. */
+function is_approved(record: ChangeRecord, prs: readonly PrFacts[]): boolean {
+    const approved = record.pipeline?.approved_heads ?? {};
+    const open = prs.filter((pr) => pr.state === "open" || pr.state === "draft");
+    return open.length > 0 && open.every((pr) => approved[pr.repo] === pr.head);
 }
 
 

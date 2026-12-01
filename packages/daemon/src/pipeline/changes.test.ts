@@ -212,8 +212,20 @@ describe("a session's changes", () => {
             last_activity: "2026-11-12T10:00:00Z",
         });
         expect(first?.posted).toBe("p1");
+        expect(first?.approved).toBe(false);
         const empty = changes_view(session_with(null))[0];
         expect(empty?.posted).toBe("p1");
+        expect(empty?.approved).toBe(false);
+    });
+
+    it("reads approved_heads: true only when every open head was approved", () => {
+        const head = "a".repeat(40);
+        const session = session_with(pr_with({ head }));
+        session.pipeline = { slack_post: "p1", approved_heads: { app: head } };
+        expect(changes_view(session)[0]?.approved).toBe(true);
+        const moved = session_with(pr_with({ head: "b".repeat(40) }));
+        moved.pipeline = { slack_post: "p1", approved_heads: { app: head } };
+        expect(changes_view(moved)[0]?.approved).toBe(false);
     });
 });
 

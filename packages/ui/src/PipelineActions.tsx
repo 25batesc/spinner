@@ -1,8 +1,8 @@
-// The confirm dialog of the PR view's `post` (ChangesRail.tsx), which shows what it will
-// send, and one sentence per pipeline action as its tooltip.
-import type { PostView } from "@spinner/protocol";
+// The confirm dialogs of the PR view's `post` and `approve` (ChangesRail.tsx), which show
+// what they will send, and one sentence per pipeline action as its tooltip.
+import type { ApproveView, PostView } from "@spinner/protocol";
 
-import { fetchPost, useLoaded } from "./remote.ts";
+import { fetchApprove, fetchPost, useLoaded } from "./remote.ts";
 import type { RunAction } from "./SessionsPane.tsx";
 
 interface DialogProps {
@@ -50,9 +50,48 @@ export function PostDialog(props: DialogProps) {
     );
 }
 
+export function ApproveDialog(props: DialogProps) {
+    const query = props.change === undefined ? "" : `?change=${encodeURIComponent(props.change)}`;
+    const key = `${props.dir}#${props.change ?? ""}#${props.revision}`;
+    const loaded = useLoaded(key, (s) => fetchApprove(props.dir, s, props.change));
+    const approve: ApproveView | undefined = loaded.value;
+    const ready = approve?.prs.some((pr) => pr.blocked === null) === true;
+    const send = () =>
+        props.run(`/sessions/${props.dir}/approve${query}`, { confirm: true }).then(props.close);
+    const lines = approve?.prs.map((pr) => approveLine(pr)).join("\n\n") ?? "";
+    return (
+        <div className="confirm" role="dialog" aria-label="Confirm approval">
+            <h3>Approve as you?</h3>
+            {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
+            {approve !== undefined && (
+                <>
+                    <p className="muted">as {approve.as} · on GitHub</p>
+                    <pre className="confirm-text" aria-label="What will be approved">{lines}</pre>
+                </>
+            )}
+            <span className="confirm-actions">
+                <button className="primary" disabled={!ready} onClick={() => void send()}>
+                    approve
+                </button>
+                <button onClick={props.close}>cancel</button>
+            </span>
+        </div>
+    );
+}
+
+function approveLine(pr: ApproveView["prs"][number]): string {
+    const threads = pr.open_threads === 1 ? "1 open thread" : `${pr.open_threads} open threads`;
+    const stat = `${pr.diff.files} files, +${pr.diff.additions} −${pr.diff.deletions}`;
+    const blocked = pr.blocked === null ? "" : `\n${pr.blocked}`;
+    const head = pr.head.slice(0, 7);
+    const title = `${pr.repo}#${pr.number} ${pr.title}`;
+    return `${title}\nhead ${head} · ${stat} · ${threads}${blocked}`;
+}
+
 /** One sentence per button, as its tooltip. */
 export const PIPELINE_TIPS = {
     pr: "Open a pull request from this change, one per changed repo.",
     post: "Post the review request to Slack as you, after a preview.",
+    approve: "Approve the pull request as you, after a preview.",
     land: "Enqueue the PR in the merge queue and watch it to the merge.",
 } as const;
