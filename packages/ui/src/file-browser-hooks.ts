@@ -86,7 +86,7 @@ export interface DraftEdit {
     editRef: RefObject<HTMLInputElement | null>;
     setDraft: (next: "" | "folder" | string) => void;
     setDraftValue: (next: string) => void;
-    beginRename: () => void;
+    beginRename: (path?: string) => void;
     beginFolder: () => void;
     commitDraft: () => void;
 }
@@ -115,12 +115,14 @@ export function useDraftEdit(
         input.focus();
         input.setSelectionRange(0, end);
     }, [draft]);
-    const beginRename = () => {
-        if (actionRefusal(selected, kinds, "rename") !== null || one === null) {
+    const beginRename = (path?: string) => {
+        const target = path ?? one;
+        const paths = path === undefined ? selected : [path];
+        if (target === null || actionRefusal(paths, kinds, "rename") !== null) {
             return;
         }
-        setDraft(one);
-        setDraftValue(one.slice(one.lastIndexOf("/") + 1));
+        setDraft(target);
+        setDraftValue(target.slice(target.lastIndexOf("/") + 1));
         closeMenu();
     };
     const beginFolder = () => {
@@ -241,6 +243,9 @@ export function useBrowserKeys(args: {
     rows: readonly BrowserRow[];
     onSelection: (selected: string[], anchor: string | null) => void;
     onTrash: (paths: string[]) => void;
+    confirmOpen: boolean;
+    onCancelConfirm: () => void;
+    onUndo: (() => void) | undefined;
     beginRename: () => void;
     setDraft: (next: "") => void;
     menuOpen: boolean;
@@ -250,11 +255,29 @@ export function useBrowserKeys(args: {
 }): void {
     const {
         selected, order, kinds, one, rows, onSelection, onTrash,
+        confirmOpen, onCancelConfirm, onUndo,
         beginRename, setDraft, menuOpen, setMenu, cursor, openRow,
     } = args;
     useEffect(() => {
         const keys = (event: globalThis.KeyboardEvent) => {
             if (typingTarget(event.target)) {
+                return;
+            }
+            if (confirmOpen) {
+                if (event.key === "Escape") {
+                    event.preventDefault();
+                    onCancelConfirm();
+                }
+                return;
+            }
+            const undo = (event.metaKey || event.ctrlKey)
+                && event.key.toLowerCase() === "z"
+                && !event.shiftKey;
+            if (undo) {
+                if (onUndo !== undefined) {
+                    event.preventDefault();
+                    onUndo();
+                }
                 return;
             }
             if (event.key === "Escape") {

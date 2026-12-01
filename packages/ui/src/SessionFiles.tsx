@@ -70,7 +70,7 @@ export interface SessionFilesProps {
 
 /** Room kept for the `Comment` button at the right edge of the view. */
 const OFFER_WIDTH_PX = 110;
-/** How long `path copied` and `saved to …` stay in the header. */
+/** How long `path copied` and `saved to …` stay in the header. A trash undo is longer. */
 const NOTE_SHOWN_MS = 4000;
 /** Under this width the file list closes once a file is picked, and comments sit under the head. */
 const NARROW_PX = 900;
@@ -79,6 +79,8 @@ const NARROW_PX = 900;
 interface Note {
     text: string;
     bad: boolean;
+    /** How long a quiet note stays. Absent uses `NOTE_SHOWN_MS`. */
+    shownMs?: number;
 }
 
 /** The operator's unsaved text and the modification time of the version he started from. */
@@ -250,7 +252,7 @@ export function SessionFiles(props: SessionFilesProps) {
         if (note === null || note.bad) {
             return;
         }
-        const timer = window.setTimeout(() => setNote(null), NOTE_SHOWN_MS);
+        const timer = window.setTimeout(() => setNote(null), note.shownMs ?? NOTE_SHOWN_MS);
         return () => window.clearTimeout(timer);
     }, [note]);
     // A selection that ends anywhere (a click in the tree, a key) takes the offer with it.
@@ -394,7 +396,9 @@ export function SessionFiles(props: SessionFilesProps) {
         setAnchor,
         setNote,
         setNoteReveal,
+        bumpScroll: () => setScrollToken((token) => token + 1),
     });
+    const { forgetUndo, onUndo, ...fileOps } = ops;
     const home = (
         <FileBrowser
             entries={entries}
@@ -409,6 +413,9 @@ export function SessionFiles(props: SessionFilesProps) {
                 setSelected([]);
                 setAnchor(null);
                 setQuery("");
+                forgetUndo();
+                setNote(null);
+                setNoteReveal(null);
             }}
             sort={sort}
             onSort={(next) => setSorts((old) => ({ ...old, [placeId(browserPlace)]: next }))}
@@ -419,7 +426,7 @@ export function SessionFiles(props: SessionFilesProps) {
                 setAnchor(nextAnchor);
             }}
             onOpenFile={pick}
-            {...ops}
+            {...fileOps}
             counts={counts}
             openComments={comments.filter((item) => item.state !== "resolved").length}
             now={now}
@@ -430,6 +437,7 @@ export function SessionFiles(props: SessionFilesProps) {
             onNoteReveal={noteReveal === null ? undefined : () => {
                 act(revealSessionFile(dir, noteReveal), () => "shown");
             }}
+            onUndo={onUndo}
             comments={
                 <AllComments dir={dir} comments={comments} onShow={show} />
             }

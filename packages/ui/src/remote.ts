@@ -18,6 +18,7 @@ import type {
     SessionFileSaveRequest,
     SessionFilesResponse,
     SessionFileTrashResponse,
+    SessionFileUntrashResponse,
     AgentEventsResponse,
     ContextFileResponse,
     ContextResponse,
@@ -263,6 +264,13 @@ export function trashSessionFiles(
     dir: string, paths: readonly string[],
 ): Promise<SessionFileTrashResponse> {
     return postFile(dir, "trash", { paths });
+}
+
+/** Moves a trash's pairs back. `items` are those pairs, reversed. Never overwrites. */
+export function untrashSessionFiles(
+    dir: string, items: readonly { from: string; to: string }[],
+): Promise<SessionFileUntrashResponse> {
+    return postFile(dir, "untrash", { items });
 }
 
 /** Writes a new file the operator dropped in. `data` is base64. Never overwrites. */

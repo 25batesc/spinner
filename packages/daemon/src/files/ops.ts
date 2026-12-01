@@ -9,9 +9,10 @@ import {
     mkdirSync,
     realpathSync,
     renameSync,
+    rmdirSync,
     writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
 import type { Context, Hono } from "hono";
 import {
     SESSION_FILE_BATCH_MAX,
@@ -21,12 +22,14 @@ import {
     session_file_listed,
     session_file_name_refusal,
     session_file_sealed,
+    session_file_trash_restore,
     type SessionFileMoved,
     type SessionFileMoveResponse,
     type SessionFilePutResponse,
     type SessionFileRenameResponse,
     type SessionFileFolderResponse,
     type SessionFileTrashResponse,
+    type SessionFileUntrashResponse,
     type SessionSummary,
 } from "@spinner/protocol";
 import { list_comments, rewrite_doc_paths, session_comments } from "../agents/comments.js";
@@ -89,6 +92,16 @@ function locate(root: string, path: string): { absolute: string; dir: boolean } 
 function parent_of(path: string): string {
     const slash = path.lastIndexOf("/");
     return slash < 0 ? "" : path.slice(0, slash);
+}
+
+/** True when anything is at `path`, including a symlink. Does not follow the link. */
+function path_exists(path: string): boolean {
+    try {
+        lstatSync(path);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 function join_rel(folder: string, name: string): string {
@@ -304,6 +317,146 @@ export function trash_session_files(
     return { ok: true, trashed: commit(summary, planned) };
 }
 
+/** `.trash` of this session, as a real directory, never a link out of the session. */
+function real_trash(root: string): string {
+    const trash = join(root, ".trash");
+    let stat;
+    try {
+        stat = lstatSync(trash);
+    } catch {
+        throw new FileRefusal("the trash of this session is not a folder", 404);
+    }
+    if (stat.isSymbolicLink() || !stat.isDirectory()) {
+        throw new FileRefusal("the trash of this session is not a folder", 409);
+    }
+    const real_root = realpathSync(root);
+    const real = realpathSync(trash);
+    if (real !== join(real_root, ".trash")) {
+        throw new FileRefusal("the trash of this session is not a folder", 409);
+    }
+    return real;
+}
+
+/** A real file or folder under this session's `.trash`. A symlink is refused, not followed. */
+function locate_trashed(root: string, from: string): string {
+    if (isAbsolute(from) || session_file_trash_restore(from) === null) {
+        throw new FileRefusal(`${from} is not in the trash of this session`, 400);
+    }
+    const trash = real_trash(root);
+    let cursor = "";
+    for (const part of from.split("/")) {
+        cursor = cursor === "" ? part : `${cursor}/${part}`;
+        let stat;
+        try {
+            stat = lstatSync(join(root, cursor));
+        } catch {
+            throw new FileRefusal(`no file ${from}`, 404);
+        }
+        if (stat.isSymbolicLink()) {
+            throw new FileRefusal(`${from} is not a file of the session`, 400);
+        }
+    }
+    const absolute = join(root, from);
+    const stat = lstatSync(absolute);
+    if (!stat.isFile() && !stat.isDirectory()) {
+        throw new FileRefusal(`${from} is not a file of the session`, 400);
+    }
+    const real = realpathSync(absolute);
+    if (real !== trash && !real.startsWith(`${trash}${sep}`)) {
+        throw new FileRefusal(`${from} is not in the trash of this session`, 400);
+    }
+    return absolute;
+}
+
+/** The folder a restore lands in. A missing one was removed after the trash. */
+function require_restore_parent(root: string, folder: string, to: string): void {
+    let cursor = "";
+    for (const part of folder.split("/")) {
+        cursor = cursor === "" ? part : `${cursor}/${part}`;
+        let stat;
+        try {
+            stat = lstatSync(join(root, cursor));
+        } catch {
+            throw new FileRefusal(`${folder} is gone, so ${to} cannot be put back`, 409);
+        }
+        if (stat.isSymbolicLink() || !stat.isDirectory()) {
+            throw new FileRefusal(`${folder} is not a folder of the session`, 400);
+        }
+    }
+}
+
+function plan_one_untrash(root: string, item: SessionFileMoved, taken: Set<string>): Planned {
+    const encoded = session_file_trash_restore(item.from);
+    if (encoded === null) {
+        throw new FileRefusal(`${item.from} is not in the trash of this session`, 400);
+    }
+    if (item.to !== encoded) {
+        throw new FileRefusal(`${item.from} does not restore to ${item.to}`, 400);
+    }
+    if (!session_file_listed(item.to)) {
+        throw new FileRefusal(`${item.to} is not a file of the session`, 400);
+    }
+    if (session_file_fixed(item.to)) {
+        throw kept(item.to, "restored");
+    }
+    const source = locate_trashed(root, item.from);
+    const folder = parent_of(item.to);
+    if (folder !== "") {
+        require_restore_parent(root, folder, item.to);
+    }
+    if (taken.has(item.to) || path_exists(join(root, item.to))) {
+        throw new FileRefusal(`${item.to} already exists`, 409);
+    }
+    taken.add(item.to);
+    return { from: item.from, to: item.to, source, dest: join(root, item.to) };
+}
+
+function plan_untrash(root: string, items: readonly SessionFileMoved[]): Planned[] {
+    if (items.length === 0) {
+        throw new FileRefusal("name at least one file", 400);
+    }
+    if (items.length > SESSION_FILE_BATCH_MAX) {
+        throw new FileRefusal(`a request can move at most ${SESSION_FILE_BATCH_MAX} files`, 400);
+    }
+    const planned: Planned[] = [];
+    const taken = new Set<string>();
+    for (const item of items) {
+        planned.push(plan_one_untrash(root, item, taken));
+    }
+    const sources = planned.map((item) => item.from);
+    const dests = planned.map((item) => item.to);
+    if (overlaps(sources) || overlaps(dests)) {
+        throw new FileRefusal("a request cannot restore a folder and a file inside it", 400);
+    }
+    assert.ok(planned.length === items.length, "a planned restore dropped a path");
+    return planned;
+}
+
+/** An empty directory left under `.trash/<stamp>` goes. One that still holds a file stays. */
+function drop_empty_trash(root: string, from: string): void {
+    const parts = from.split("/");
+    for (let depth = parts.length - 1; depth >= 2; depth -= 1) {
+        try {
+            rmdirSync(join(root, ...parts.slice(0, depth)));
+        } catch {
+            return;
+        }
+    }
+}
+
+/** Moves each trash pair back. A refusal moves nothing. Nothing is deleted. */
+export function untrash_session_files(
+    summary: SessionSummary,
+    items: readonly SessionFileMoved[],
+): SessionFileUntrashResponse {
+    const planned = plan_untrash(summary.path, items);
+    const restored = commit(summary, planned);
+    for (const item of planned) {
+        drop_empty_trash(summary.path, item.from);
+    }
+    return { ok: true, restored };
+}
+
 /** Writes a new file the operator dropped in. 409 when the name is taken; never overwrites. */
 export function put_session_file(
     summary: SessionSummary,
@@ -368,7 +521,27 @@ function strings(body: Record<string, unknown>, key: string, label: string): str
     return paths;
 }
 
-/** The move, rename, folder, trash and put routes. The other file routes stay in `routes.ts`. */
+function moved_items(body: Record<string, unknown>): SessionFileMoved[] {
+    const value = body["items"];
+    if (!Array.isArray(value)) {
+        throw new FileRefusal("`items` must be a list of { from, to }", 400);
+    }
+    const items: SessionFileMoved[] = [];
+    for (const item of value) {
+        if (typeof item !== "object" || item === null || Array.isArray(item)) {
+            throw new FileRefusal("`items` must be a list of { from, to }", 400);
+        }
+        const from = Reflect.get(item, "from");
+        const to = Reflect.get(item, "to");
+        if (typeof from !== "string" || typeof to !== "string") {
+            throw new FileRefusal("`items` must be a list of { from, to }", 400);
+        }
+        items.push({ from, to });
+    }
+    return items;
+}
+
+/** Move, rename, folder, trash, untrash and put. The other file routes stay in `routes.ts`. */
 export function mount_file_ops(app: Hono, guard: FileGuard): void {
     app.post("/sessions/:dir/files/move", async (c) => {
         const text = await c.req.text();
@@ -415,6 +588,14 @@ export function mount_file_ops(app: Hono, guard: FileGuard): void {
         return guard(c, (_root, summary) => {
             const paths = strings(parse_object(text), "paths", "paths");
             return c.json(trash_session_files(summary, paths, new Date()));
+        });
+    });
+
+    app.post("/sessions/:dir/files/untrash", async (c) => {
+        const text = await c.req.text();
+        return guard(c, (_root, summary) => {
+            const items = moved_items(parse_object(text));
+            return c.json(untrash_session_files(summary, items));
         });
     });
 

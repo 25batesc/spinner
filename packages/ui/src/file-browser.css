@@ -59,10 +59,18 @@
     gap: var(--space-2); padding: var(--space-2);
 }
 .fb-tile {
+    position: relative;
     display: flex; flex-direction: column; align-items: center; gap: var(--space-1);
     width: 104px; padding: var(--space-1); border: 1px solid var(--bg-pane);
     border-radius: var(--radius-box); text-align: center; color: var(--text);
 }
+.fb-tile .fb-actions {
+    position: absolute; top: 2px; right: 2px; visibility: hidden;
+    background: var(--bg-raised); border-radius: var(--radius-control);
+}
+.fb-tile:hover .fb-actions,
+.fb-tile:focus-within .fb-actions,
+.fb-tile[aria-selected="true"] .fb-actions { visibility: visible; }
 .fb-tile:hover { background: var(--bg-raised); }
 /* Selected tile: raised, a hairline, and the accent edge. The name stays plain. */
 .fb-tile[aria-selected="true"] {
@@ -108,11 +116,11 @@
 .fb-table { min-width: 0; }
 .fb-head, .fb-row {
     display: grid; align-items: center; column-gap: var(--space-2);
-    grid-template-columns: minmax(160px, 1.7fr) 108px 64px 72px;
+    grid-template-columns: minmax(160px, 1.7fr) 108px 64px 72px 52px;
     padding: 0 var(--space-2);
 }
 .fb-flat .fb-head, .fb-flat .fb-row {
-    grid-template-columns: minmax(140px, 1.5fr) 96px 64px 72px minmax(88px, 1fr);
+    grid-template-columns: minmax(140px, 1.5fr) 96px 64px 72px minmax(88px, 1fr) 52px;
 }
 .fb-head {
     position: sticky; top: 0; z-index: 1; height: 28px;
@@ -133,7 +141,16 @@
 .fb-row.ui-row {
     display: grid; height: 28px; min-height: 28px; border-radius: 0;
     color: var(--text); font-size: var(--text-dense); cursor: default;
+    position: relative;
 }
+.fb-actions {
+    display: flex; align-items: center; justify-content: flex-end; gap: 0;
+}
+.fb-row .fb-actions { visibility: hidden; }
+.fb-row:hover .fb-actions,
+.fb-row:focus-within .fb-actions,
+.fb-row[aria-selected="true"] .fb-actions { visibility: visible; }
+.fb-actions .icon-button.fb-trash:hover:not(:disabled) { color: var(--fail); }
 .fb-row[data-dragging="true"], .fb-tile[data-dragging="true"] { opacity: 0.4; }
 .fb-name {
     display: flex; align-items: center; gap: var(--space-2); min-width: 0;
@@ -172,21 +189,24 @@
     .fb-folder-col { display: none; }
     .fb-flat .fb-sub { display: block; }
     .fb-flat .fb-head, .fb-flat .fb-row {
-        grid-template-columns: minmax(0, 1fr) 96px 64px 72px;
+        grid-template-columns: minmax(0, 1fr) 96px 64px 72px 52px;
     }
     .fb-flat .fb-row { height: auto; min-height: 28px; padding-block: 2px; }
 }
 @container fb (max-width: 560px) {
     .fb-head .fb-kind, .fb-row .fb-kind { display: none; }
     .fb-head, .fb-row, .fb-flat .fb-head, .fb-flat .fb-row {
-        grid-template-columns: minmax(0, 1fr) 64px 72px;
+        grid-template-columns: minmax(0, 1fr) 64px 72px 52px;
     }
 }
 @container fb (max-width: 420px) {
     .fb-head .fb-size, .fb-row .fb-size { display: none; }
     .fb-head, .fb-row, .fb-flat .fb-head, .fb-flat .fb-row {
-        grid-template-columns: minmax(0, 1fr) 72px;
+        grid-template-columns: minmax(0, 1fr) 72px 52px;
     }
+    /* The column stays, so Modified is not covered. The buttons show only on the selection. */
+    .fb-row:hover .fb-actions, .fb-row:focus-within .fb-actions { visibility: hidden; }
+    .fb-row[aria-selected="true"] .fb-actions { visibility: visible; }
 }
 
 @container sf (max-width: 620px) {

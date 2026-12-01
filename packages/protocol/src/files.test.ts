@@ -1,7 +1,24 @@
 // Goal: the Files view and the daemon agree on which session paths Spinner keeps by name.
 // Method: the pure rule, one path at a time, including a child and a neighbour of each.
 import { describe, expect, it } from "vitest";
-import { session_file_fixed, session_file_sealed } from "./files.js";
+import {
+    session_file_fixed,
+    session_file_sealed,
+    session_file_trash_restore,
+} from "./files.js";
+
+describe("session_file_trash_restore", () => {
+    it("reads the path a stamp recorded, and nothing else", () => {
+        expect(session_file_trash_restore(".trash/2026-12-01T000000.000Z/a.md")).toBe("a.md");
+        const nested = ".trash/2026-12-01T000000.000Z-2/artifacts/specs/note.txt";
+        expect(session_file_trash_restore(nested)).toBe("artifacts/specs/note.txt");
+        expect(session_file_trash_restore("artifacts/a.md")).toBeNull();
+        expect(session_file_trash_restore(".trash/stamp")).toBeNull();
+        expect(session_file_trash_restore(".trash/stamp/../a.md")).toBeNull();
+        expect(session_file_trash_restore(".trash/.hidden/a.md")).toBeNull();
+        expect(session_file_trash_restore(".trash/stamp/a.md\0")).toBeNull();
+    });
+});
 
 describe("session_file_fixed", () => {
     it("keeps the files and folders Spinner names, and not the documents beside them", () => {

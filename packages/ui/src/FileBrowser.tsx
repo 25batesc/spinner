@@ -7,7 +7,14 @@ import { useRef, useState, type MouseEvent, type ReactNode, type RefObject } fro
 import type { SessionFileEntry } from "@spinner/protocol";
 
 import {
-    emptyLine, rowAfterRemoval, type BrowserPlace, type BrowserRow, type Sort,
+    actionRefusal,
+    emptyLine,
+    rowAfterRemoval,
+    trashConfirmLine,
+    trashTarget,
+    type BrowserPlace,
+    type BrowserRow,
+    type Sort,
 } from "./file-browser.ts";
 import {
     choosePath,
@@ -61,6 +68,8 @@ export interface FileBrowserProps {
     note: string;
     noteBad: boolean;
     onNoteReveal?: (() => void) | undefined;
+    /** Puts the last trash back, while that note is showing. */
+    onUndo?: (() => void) | undefined;
     /** The session directory, for an image tile. */
     dir: string;
     comments: ReactNode;
@@ -74,6 +83,9 @@ function useBrowserActions(
     setMenu: (menu: { x: number; y: number } | null) => void,
     cursor: string | null,
     onTrash: () => void,
+    confirmOpen: boolean,
+    onCancelConfirm: () => void,
+    onUndo: (() => void) | undefined,
 ) {
     const openRow = (row: BrowserRow) => {
         if (row.entry.kind === "dir") {
@@ -91,6 +103,9 @@ function useBrowserActions(
         rows: rows.rows,
         onSelection: props.onSelection,
         onTrash: () => onTrash(),
+        confirmOpen,
+        onCancelConfirm,
+        onUndo,
         beginRename: draft.beginRename,
         setDraft: draft.setDraft,
         menuOpen: menu !== null,
@@ -131,6 +146,7 @@ export function FileBrowser(props: FileBrowserProps) {
     const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
     const [icons, setIcons] = useState(false);
     const [cursor, setCursor] = useState<string | null>(null);
+    const [pendingTrash, setPendingTrash] = useState<string[] | null>(null);
     const rows = useBrowserRows(
         props.entries, props.place, props.query, props.sort, props.selected,
     );
@@ -141,15 +157,33 @@ export function FileBrowser(props: FileBrowserProps) {
     );
     const present = rows.one !== null && rows.order.includes(rows.one);
     useScrollSelection(list, rows.one, props.scrollToken, present);
-    const trash = () => {
-        const below = rowAfterRemoval(rows.order, props.selected);
-        setCursor(below);
-        props.onSelection([], null);
-        props.onTrash([...props.selected]);
+    const askTrash = (paths: string[]) => {
+        if (paths.length === 0 || actionRefusal(paths, rows.kinds, "trash") !== null) {
+            return;
+        }
+        setMenu(null);
+        setPendingTrash(paths);
+    };
+    const confirmTrash = () => {
+        if (pendingTrash === null) {
+            return;
+        }
+        const paths = pendingTrash;
+        setPendingTrash(null);
+        const rest = props.selected.filter((path) => !paths.includes(path));
+        if (rest.length !== props.selected.length) {
+            setCursor(rowAfterRemoval(rows.order, paths));
+            props.onSelection(rest, rest[0] ?? null);
+        }
+        props.onTrash(paths);
         list.current?.focus();
     };
     const actions = useBrowserActions(
-        props, rows, draft, menu, setMenu, cursor, trash,
+        props, rows, draft, menu, setMenu, cursor,
+        () => askTrash([...props.selected]),
+        pendingTrash !== null,
+        () => setPendingTrash(null),
+        props.onUndo,
     );
     return (
         <div className="fb" ref={root}>
@@ -176,8 +210,25 @@ export function FileBrowser(props: FileBrowserProps) {
                 onContext={actions.onContext}
                 reveal={actions.reveal}
                 download={actions.download}
-                onTrash={trash}
+                onRowTrash={(path) => askTrash(trashTarget(props.selected, path))}
+                onRowRename={(path) => draft.beginRename(path)}
+                trashReason={(path) => actionRefusal(
+                    trashTarget(props.selected, path), rows.kinds, "trash",
+                )}
+                renameReason={(path) => actionRefusal(
+                    trashTarget(props.selected, path), rows.kinds, "rename",
+                )}
             />
+            {pendingTrash !== null && (
+                <TrashConfirm
+                    line={trashConfirmLine(pendingTrash, rows.kinds)}
+                    onCancel={() => {
+                        setPendingTrash(null);
+                        list.current?.focus();
+                    }}
+                    onConfirm={confirmTrash}
+                />
+            )}
             {menu !== null && (
                 <FileBrowserMenu
                     x={menu.x}
@@ -190,7 +241,7 @@ export function FileBrowser(props: FileBrowserProps) {
                     onClose={() => setMenu(null)}
                     onFolder={draft.beginFolder}
                     onRename={draft.beginRename}
-                    onTrash={trash}
+                    onTrash={() => askTrash([...props.selected])}
                     onReveal={actions.reveal}
                     onDownload={actions.download}
                     onCopy={() => props.onCopy(props.selected[0] ?? "")}
@@ -213,7 +264,10 @@ function BrowserMain(props: {
     onContext: (event: MouseEvent, path: string) => void;
     reveal: () => void;
     download: () => void;
-    onTrash: () => void;
+    onRowTrash: (path: string) => void;
+    onRowRename: (path: string) => void;
+    trashReason: (path: string) => string | null;
+    renameReason: (path: string) => string | null;
 }) {
     const { props: browser, rows, drag, draft } = props;
     return (
@@ -241,8 +295,6 @@ function BrowserMain(props: {
                 onDragOver={drag.overFolder}
                 onDrop={drag.dropOn}
                 onFolder={draft.beginFolder}
-                onRename={draft.beginRename}
-                onTrash={props.onTrash}
                 onReveal={props.reveal}
                 onDownload={props.download}
                 onCopy={() => browser.onCopy(browser.selected[0] ?? "")}
@@ -251,6 +303,7 @@ function BrowserMain(props: {
                 note={browser.note}
                 noteBad={browser.noteBad}
                 onReveal={browser.onNoteReveal}
+                onUndo={browser.onUndo}
             />
             {browser.truncated && (
                 <p className="fb-note">The list stopped at its limit. Some files are not shown.</p>
@@ -285,6 +338,10 @@ function BrowserBody(props: Parameters<typeof BrowserMain>[0]) {
                     onDragOver={drag.overFolder}
                     onDrop={drag.dropOn}
                     dragging={drag.draggingPaths}
+                    onRowTrash={props.onRowTrash}
+                    onRowRename={props.onRowRename}
+                    trashReason={props.trashReason}
+                    renameReason={props.renameReason}
                 />
             ) : (
                 <FileBrowserList
@@ -315,8 +372,35 @@ function BrowserBody(props: Parameters<typeof BrowserMain>[0]) {
                     onDrop={drag.dropOn}
                     onPlace={browser.onPlace}
                     dragging={drag.draggingPaths}
+                    onRowTrash={props.onRowTrash}
+                    onRowRename={props.onRowRename}
+                    trashReason={props.trashReason}
+                    renameReason={props.renameReason}
                 />
             )}
         </FileBrowserScroll>
+    );
+}
+
+function TrashConfirm(props: { line: string; onCancel: () => void; onConfirm: () => void }) {
+    return (
+        <div className="confirm ui-dialog" role="dialog" aria-label="Move to trash?">
+            <h3>Move to trash?</h3>
+            <p>{props.line}</p>
+            <p>It moves to this session's trash. You can undo.</p>
+            <span className="ui-dialog-actions">
+                <button type="button" className="ui-btn" onClick={props.onCancel}>
+                    Cancel
+                </button>
+                <button
+                    type="button"
+                    className="ui-btn ui-btn-fill"
+                    autoFocus
+                    onClick={props.onConfirm}
+                >
+                    Move to trash
+                </button>
+            </span>
+        </div>
     );
 }

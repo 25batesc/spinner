@@ -77,8 +77,6 @@ export function FileBrowserTools(props: {
     onDragOver: (event: DragEvent, folder: string) => void;
     onDrop: (event: DragEvent, folder: string) => void;
     onFolder: () => void;
-    onRename: () => void;
-    onTrash: () => void;
     onReveal: () => void;
     onDownload: () => void;
     onCopy: () => void;
@@ -101,20 +99,6 @@ export function FileBrowserTools(props: {
                     reason={folderReason(props.place)}
                     shown
                     onClick={props.onFolder}
-                />
-                <Action
-                    icon="edit"
-                    label="Rename"
-                    reason={actionRefusal(props.selected, props.kinds, "rename")}
-                    shown={chosen}
-                    onClick={props.onRename}
-                />
-                <Action
-                    icon="trash"
-                    label="Move to trash"
-                    reason={actionRefusal(props.selected, props.kinds, "trash")}
-                    shown={chosen}
-                    onClick={props.onTrash}
                 />
                 <Action
                     icon="folder"
@@ -204,6 +188,7 @@ export function FileBrowserNote(props: {
     note: string;
     noteBad: boolean;
     onReveal?: (() => void) | undefined;
+    onUndo?: (() => void) | undefined;
 }) {
     if (props.note === "") {
         return null;
@@ -211,6 +196,14 @@ export function FileBrowserNote(props: {
     return (
         <p className={props.noteBad ? "ui-notice ui-notice-fail fb-note" : "fb-note"}>
             {props.note}
+            {props.onUndo !== undefined && (
+                <>
+                    {" "}
+                    <button type="button" className="link" onClick={props.onUndo}>
+                        Undo
+                    </button>
+                </>
+            )}
             {props.onReveal !== undefined && (
                 <>
                     {" "}
@@ -220,6 +213,39 @@ export function FileBrowserNote(props: {
                 </>
             )}
         </p>
+    );
+}
+
+/** Rename and trash on the row. The click stays on the button, not the row. */
+export function FileRowActions(props: {
+    trashReason: string | null;
+    renameReason: string | null;
+    onTrash: () => void;
+    onRename: () => void;
+}) {
+    return (
+        <span
+            className="fb-actions"
+            onClick={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+        >
+            <IconButton
+                className="fb-rename"
+                icon="edit"
+                label="Rename"
+                title={props.renameReason ?? "Rename"}
+                disabled={props.renameReason !== null}
+                onClick={props.onRename}
+            />
+            <IconButton
+                className="fb-trash"
+                icon="trash"
+                label="Move to trash"
+                title={props.trashReason ?? "Move to trash"}
+                disabled={props.trashReason !== null}
+                onClick={props.onTrash}
+            />
+        </span>
     );
 }
 

@@ -10,6 +10,7 @@ import {
     type SortKey,
 } from "./file-browser.ts";
 import { iconFor } from "./FileBrowserIcons.tsx";
+import { FileRowActions } from "./FileBrowserToolbar.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { ageLabel } from "./session-files.ts";
 
@@ -79,6 +80,10 @@ export function FileBrowserList(props: {
     onDrop: (event: DragEvent, folder: string) => void;
     onPlace: (place: BrowserPlace) => void;
     dragging: readonly string[];
+    onRowTrash: (path: string) => void;
+    onRowRename: (path: string) => void;
+    trashReason: (path: string) => string | null;
+    renameReason: (path: string) => string | null;
 }) {
     const head = (key: SortKey, label: string, className: string) => (
         <button
@@ -104,6 +109,7 @@ export function FileBrowserList(props: {
                 {head("size", "Size", "fb-size")}
                 {head("modified", "Modified", "fb-mod")}
                 {props.flat && <span className="fb-folder-col">Folder</span>}
+                <span className="fb-actions-col" />
             </div>
             {props.rows.length === 0 && props.entriesReady && (
                 <p className="fb-empty">
@@ -233,6 +239,12 @@ function FileRow(props: { row: BrowserRow; head: Parameters<typeof FileBrowserLi
                 {ageLabel(row.entry.mtime, head.now)}
             </span>
             {head.flat && <FolderCell row={row} onPlace={head.onPlace} />}
+            <FileRowActions
+                trashReason={head.trashReason(row.entry.path)}
+                renameReason={head.renameReason(row.entry.path)}
+                onTrash={() => head.onRowTrash(row.entry.path)}
+                onRename={() => head.onRowRename(row.entry.path)}
+            />
         </div>
     );
 }

@@ -67,7 +67,7 @@ export const SESSION_FILES_DEPTH_MAX = 8;
 export const SESSION_FILE_TEXT_BYTES_MAX = 2 * 1024 * 1024;
 /** A relative path is at most this long. */
 export const SESSION_FILE_PATH_CHARS_MAX = 1024;
-/** One path of a move, a rename or a trash is at most this many paths. */
+/** One path of a move, a rename, a trash or an untrash is at most this many paths. */
 export const SESSION_FILE_BATCH_MAX = 200;
 /** A file or folder name is at most this many bytes (what `rename(2)` takes). */
 export const SESSION_FILE_NAME_BYTES_MAX = 255;
@@ -197,6 +197,43 @@ export interface SessionFileTrashRequest {
 export interface SessionFileTrashResponse {
     ok: true;
     trashed: SessionFileMoved[];
+}
+
+/**
+ * `POST …/files/untrash`. `from` is the path under `.trash` a trash returned as `to`,
+ * and `to` is the path that stamp recorded. The page sends those pairs back, reversed.
+ */
+export interface SessionFileUntrashRequest {
+    items: SessionFileMoved[];
+}
+
+/** `POST …/files/untrash`. `to` is the path the file was put back to. */
+export interface SessionFileUntrashResponse {
+    ok: true;
+    restored: SessionFileMoved[];
+}
+
+/**
+ * The path a trash location puts back: the part of `.trash/<stamp>/<path>` after the stamp.
+ * Null when `from` is not that shape, so a restore cannot be aimed somewhere else.
+ */
+export function session_file_trash_restore(from: string): string | null {
+    if (
+        from.length > SESSION_FILE_PATH_CHARS_MAX
+        || from.includes("\\")
+        || from.includes("\0")
+    ) {
+        return null;
+    }
+    const parts = from.split("/");
+    const stamp = parts[1] ?? "";
+    if (parts.length < 3 || parts[0] !== ".trash" || stamp === "" || stamp.startsWith(".")) {
+        return null;
+    }
+    if (parts.some((part) => part === "" || part === "." || part === "..")) {
+        return null;
+    }
+    return parts.slice(2).join("/");
 }
 
 /** `POST …/files/put`: a new file, `data` the bytes as base64. Never overwrites. */

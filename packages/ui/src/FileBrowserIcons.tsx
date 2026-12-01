@@ -2,6 +2,7 @@
 import type { DragEvent, MouseEvent } from "react";
 
 import type { BrowserRow } from "./file-browser.ts";
+import { FileRowActions } from "./FileBrowserToolbar.tsx";
 import { imageUrl } from "./file-viewers.ts";
 import { Icon, type IconName } from "./PaneHead.tsx";
 import { fileKind, viewerOf, type FileKind } from "./session-files.ts";
@@ -59,6 +60,10 @@ export function FileBrowserIcons(props: {
     onDragOver: (event: DragEvent, folder: string) => void;
     onDrop: (event: DragEvent, folder: string) => void;
     dragging: readonly string[];
+    onRowTrash: (path: string) => void;
+    onRowRename: (path: string) => void;
+    trashReason: (path: string) => string | null;
+    renameReason: (path: string) => string | null;
 }) {
     return (
         <div className="fb-icons">
@@ -81,6 +86,10 @@ function Tile(props: {
     onDragOver: (event: DragEvent, folder: string) => void;
     onDrop: (event: DragEvent, folder: string) => void;
     dragging: readonly string[];
+    onRowTrash: (path: string) => void;
+    onRowRename: (path: string) => void;
+    trashReason: (path: string) => string | null;
+    renameReason: (path: string) => string | null;
 }) {
     const { row } = props;
     const folder = row.entry.kind === "dir";
@@ -114,6 +123,12 @@ function Tile(props: {
                 </span>
             )}
             <span className="fb-tile-name">{row.name}</span>
+            <FileRowActions
+                trashReason={props.trashReason(row.entry.path)}
+                renameReason={props.renameReason(row.entry.path)}
+                onTrash={() => props.onRowTrash(row.entry.path)}
+                onRename={() => props.onRowRename(row.entry.path)}
+            />
         </div>
     );
 }

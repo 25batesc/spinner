@@ -12,6 +12,7 @@ import {
     session_file_fixed,
     session_file_name_refusal,
     session_file_sealed,
+    session_file_trash_restore,
     type Comment,
     type SessionFileEntry,
     type SessionFileResponse,
@@ -390,6 +391,9 @@ export class FilesFixture {
                 from: path, to: `.trash/${stamp}/${path}`,
             })), "trash", response);
         }
+        if (rest === "/untrash") {
+            return this.untrash(dir, body["items"], response);
+        }
         const from = stringList(body["from"]);
         const to = body["to"];
         if (from === null || typeof to !== "string") {
@@ -412,6 +416,51 @@ export class FilesFixture {
             }
         }
         return false;
+    }
+
+    private untrash(dir: string, value: unknown, response: ServerResponse): boolean {
+        if (!Array.isArray(value)) {
+            return sendJson(response, { error: "`items` must be a list of { from, to }" }, 400);
+        }
+        const pairs: { from: string; to: string }[] = [];
+        for (const item of value) {
+            if (typeof item !== "object" || item === null || Array.isArray(item)) {
+                return sendJson(response, { error: "`items` must be a list of { from, to }" }, 400);
+            }
+            const from = Reflect.get(item, "from");
+            const to = Reflect.get(item, "to");
+            if (typeof from !== "string" || typeof to !== "string") {
+                return sendJson(response, { error: "`items` must be a list of { from, to }" }, 400);
+            }
+            const encoded = session_file_trash_restore(from);
+            if (encoded === null) {
+                const error = `${from} is not in the trash of this session`;
+                return sendJson(response, { error }, 400);
+            }
+            if (to !== encoded) {
+                return sendJson(response, { error: `${from} does not restore to ${to}` }, 400);
+            }
+            if (!this.present(dir, from)) {
+                return sendJson(response, { error: `no file ${from}` }, 404);
+            }
+            if (session_file_fixed(to)) {
+                const error = `Spinner keeps ${to}; it cannot be restored`;
+                return sendJson(response, { error }, 409);
+            }
+            if (this.present(dir, to)) {
+                return sendJson(response, { error: `${to} already exists` }, 409);
+            }
+            pairs.push({ from, to });
+        }
+        if (pairs.length > SESSION_FILE_BATCH_MAX) {
+            const error = `a request can move at most ${SESSION_FILE_BATCH_MAX} files`;
+            return sendJson(response, { error }, 400);
+        }
+        for (const pair of pairs) {
+            this.relocate(dir, pair.from, pair.to);
+            this.followComments(dir, pair.from, pair.to);
+        }
+        return sendJson(response, { ok: true, restored: pairs });
     }
 
     private applyMoves(
@@ -632,7 +681,8 @@ export class FilesFixture {
             return sendJson(response, { ok: true });
         }
         if (method === "POST" && (rest === "/move" || rest === "/rename"
-            || rest === "/folder" || rest === "/trash" || rest === "/put")) {
+            || rest === "/folder" || rest === "/trash" || rest === "/untrash"
+            || rest === "/put")) {
             return this.operate(dir, rest, body, response);
         }
         if (method === "GET" && rest === "/raw") {

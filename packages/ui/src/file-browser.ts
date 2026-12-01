@@ -530,10 +530,53 @@ export function emptyLine(place: BrowserPlace, searching: boolean): EmptyPlace {
     return { title: "Nothing here.", hint: "" };
 }
 
-/** `Moved 1 item` or `Moved 3 items`, for the note after a trash. */
+/** How long the note keeps offering Undo after a trash. */
+export const UNDO_OFFER_MS = 2 * 60 * 1000;
+/** Names fit in the confirm up to this many items; past it, a count. */
+export const TRASH_CONFIRM_LIST_MAX = 4;
+
+/** The paths a row action applies to: the selection when the row is in it, else the row. */
+export function trashTarget(selected: readonly string[], path: string): string[] {
+    return selected.includes(path) ? [...selected] : [path];
+}
+
+function fileName(path: string): string {
+    const slash = path.lastIndexOf("/");
+    return slash < 0 ? path : path.slice(slash + 1);
+}
+
+/**
+ * What the confirm names. One file is its name; a few are listed; many are a count,
+ * with how many of them are folders.
+ */
+export function trashConfirmLine(
+    paths: readonly string[],
+    kinds: ReadonlyMap<string, "file" | "dir">,
+): string {
+    if (paths.length <= 1) {
+        return fileName(paths[0] ?? "");
+    }
+    if (paths.length <= TRASH_CONFIRM_LIST_MAX) {
+        return `${paths.length} items: ${paths.map(fileName).join(", ")}`;
+    }
+    const folders = paths.filter((path) => kinds.get(path) === "dir").length;
+    if (folders === 0) {
+        return `${paths.length} items`;
+    }
+    const noun = folders === 1 ? "folder" : "folders";
+    return `${paths.length} items, including ${folders} ${noun}`;
+}
+
+/** `Moved 1 item to the trash` or `Moved 3 items to the trash`, for the note after a trash. */
 export function trashNote(count: number): string {
     const noun = count === 1 ? "item" : "items";
-    return `Moved ${count} ${noun} to the trash of this session`;
+    return `Moved ${count} ${noun} to the trash`;
+}
+
+/** `Restored 1 item` or `Restored 3 items`, for the note after an undo. */
+export function restoreNote(count: number): string {
+    const noun = count === 1 ? "item" : "items";
+    return `Restored ${count} ${noun}`;
 }
 
 /**

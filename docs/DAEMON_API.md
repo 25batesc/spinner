@@ -58,6 +58,7 @@ WebSockets below.
 | `POST /sessions/:dir/files/rename` | `{ path, name }` | `{ ok, path }` | The same folder, a new name. 409 if the name is taken or the path is protected. |
 | `POST /sessions/:dir/files/folder` | `{ path }` | `{ ok, path }` | 201. One new folder. 409 if it exists. |
 | `POST /sessions/:dir/files/trash` | `{ paths }` | `{ ok, trashed }` | Moves each path into `.trash/<stamp>/`. Never deletes. |
+| `POST /sessions/:dir/files/untrash` | `{ items }` | `{ ok, restored }` | Moves each pair back. `from` is under `.trash`; `to` must be the path that stamp recorded. Never overwrites. |
 | `POST /sessions/:dir/files/put` | `{ folder, name, data }` | `{ ok, path }` | 201. A new file, base64, at most 10 MB. 409 if the name exists. |
 | `GET /sessions/:dir/files/site/<path>` | | bytes | A listed file, so an HTML page can load the files beside it. Sandboxed. Below. |
 | `GET /sessions/:dir/post` | | `PostResponse` | The composed Slack message. |
@@ -472,6 +473,7 @@ agent is not told.
 | `POST …/files/rename` | Body `{ path, name }`. The same folder, a new name. 200 `{ ok: true, path }`. |
 | `POST …/files/folder` | Body `{ path }`. 201 `{ ok: true, path }`. The parent must exist and be listed. |
 | `POST …/files/trash` | Body `{ paths: string[] }`. 200 `{ ok: true, trashed: [{ from, to }] }`. Each path moves to `.trash/<UTC stamp>/<path>`. Nothing is deleted. |
+| `POST …/files/untrash` | Body `{ items: [{ from, to }] }`. `from` is `.trash/<stamp>/<path>` and `to` is `<path>`, the pair a trash returned, reversed. 200 `{ ok: true, restored: [{ from, to }] }`. Every check runs before the first rename. A `to` that is not the path `from` encodes, a `from` outside this session's `.trash`, a symlink, or a `..` is refused. A missing parent is refused (the trash moved the item only, so a missing parent was removed since). A name that exists is 409 and nothing is overwritten. An empty stamp folder is removed with `rmdir`; a folder that still holds a file stays. A doc comment follows the file back. Nothing is deleted. |
 | `POST …/files/put` | Body `{ folder, name, data }` with `data` base64. 201 `{ ok: true, path }`. A new file, bounded like an upload (10 MB). |
 
 The site route answers a type from one table. HTML, JS, CSS, JSON, SVG and the image types, including AVIF, are in it. Audio, video, PDF, wasm, woff2 and plain text for txt and md are in it. The model types are glb, gltf, obj and fbx. Any other extension is `application/octet-stream`. Each response sets `nosniff` and `cache-control: no-store`.

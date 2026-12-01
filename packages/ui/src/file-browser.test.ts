@@ -24,7 +24,11 @@ import {
     selectRows,
     sortRows,
     spareName,
+    restoreNote,
+    trashConfirmLine,
     trashNote,
+    trashTarget,
+    UNDO_OFFER_MS,
     type BrowserRow,
     type Sort,
 } from "./file-browser.ts";
@@ -216,8 +220,33 @@ describe("file browser rows", () => {
     });
 
     it("counts a trash, collapses a long path, and keeps a menu in the pane", () => {
-        expect(trashNote(1)).toBe("Moved 1 item to the trash of this session");
-        expect(trashNote(2)).toBe("Moved 2 items to the trash of this session");
+        expect(trashNote(1)).toBe("Moved 1 item to the trash");
+        expect(trashNote(2)).toBe("Moved 2 items to the trash");
+        expect(restoreNote(1)).toBe("Restored 1 item");
+        expect(restoreNote(3)).toBe("Restored 3 items");
+        expect(UNDO_OFFER_MS).toBe(120_000);
+        expect(trashTarget(["a.md", "b.md"], "a.md")).toEqual(["a.md", "b.md"]);
+        expect(trashTarget(["a.md"], "b.md")).toEqual(["b.md"]);
+        const kinds = new Map<string, "file" | "dir">([
+            ["export-contract.md", "file"],
+            ["dir/a.md", "file"],
+            ["dir/b.md", "file"],
+            ["c.png", "file"],
+            ["shots", "dir"],
+            ["notes", "dir"],
+        ]);
+        expect(trashConfirmLine(["export-contract.md"], kinds)).toBe("export-contract.md");
+        expect(trashConfirmLine(["dir/a.md", "dir/b.md", "c.png"], kinds)).toBe(
+            "3 items: a.md, b.md, c.png",
+        );
+        const many = [
+            "a.md", "b.md", "c.png", "d.md", "e.md", "f.md",
+            "g.md", "h.md", "i.md", "j.md", "shots", "notes",
+        ];
+        expect(trashConfirmLine(many, kinds)).toBe("12 items, including 2 folders");
+        expect(trashConfirmLine(["a.md", "b.md", "c.md", "d.md", "e.md"], kinds)).toBe(
+            "5 items",
+        );
         const parts = ["a", "b", "c", "d"].map((label, index, all) => ({
             label,
             path: all.slice(0, index + 1).join("/"),
