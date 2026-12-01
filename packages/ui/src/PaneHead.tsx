@@ -172,7 +172,7 @@ export interface PaneHeadProps {
 
 export function PaneHead({ name, controls, leading }: PaneHeadProps) {
     return (
-        <header className="pane-head">
+        <header className="pane-head ui-pane-head">
             <span className="pane-title">
                 {leading !== undefined && <IconButton {...leading} />}
                 <h2>{name}</h2>
@@ -275,12 +275,10 @@ export function ActivityBar(props: ActivityBarProps) {
                         {button}
                         {count > 0 && (
                             <span
-                                className="bar-badge"
+                                className="bar-badge ui-dot ui-dot-warn"
                                 data-section={view.id}
                                 title={count === 1 ? "1 needs you" : `${count} need you`}
-                            >
-                                {count}
-                            </span>
+                            />
                         )}
                     </span>
                 );

@@ -31,9 +31,9 @@ const TITLES: Record<SidebarView, string> = {
 
 function TitleRow({ view, facts }: { view: SidebarView; facts: ViewFacts | undefined }) {
     return (
-        <header className="side-title" data-view={view}>
+        <header className="side-title ui-pane-head" data-view={view}>
             <h2 className="side-title-label">{TITLES[view]}</h2>
-            {facts !== undefined && (
+            {facts !== undefined && facts.count > 0 && (
                 <span className="muted side-title-count">{facts.count}</span>
             )}
         </header>
@@ -48,7 +48,7 @@ export function NewButton(props: { label: string; active: boolean; onClick: () =
     return (
         <button
             type="button"
-            className="side-add"
+            className="side-add ui-btn"
             onClick={props.onClick}
             aria-label={props.label}
             aria-pressed={props.active}

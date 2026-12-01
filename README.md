@@ -238,6 +238,7 @@ A local daemon (`spinnerd`) owns sessions, stacks, agent processes and the pipel
 - [docs/HANDOFF.md](docs/HANDOFF.md): how to pick the work up in a fresh session: what runs, where the state lives, the open decisions.
 - [docs/sessions/](docs/sessions/): the full mission record of each closed session, Log included.
 - [docs/WRITING.md](docs/WRITING.md): the house writing rules and the glossary. One word, one meaning.
+- [docs/DESIGN.md](docs/DESIGN.md): the design language, the tokens, the shared components and how to check a visual change.
 - [docs/audits/](docs/audits/): dated reviews of the docs against outside yardsticks.
 - [examples/sample-stack/](examples/sample-stack/): a tiny API + web + Postgres stack anyone can run; the test vehicle for the stack runner.
 - [examples/sessions/](examples/sessions/): the session templates, one per building session. Spinner builds Spinner.

@@ -1,17 +1,18 @@
 // Themes and operator settings (s011, Contracts "settings and themes"). A theme is one
-// `ThemePalette`: the ten UI colours and a `terminal` block with the 16 ANSI colours,
-// foreground, background and cursor, so the web UI and the desktop app share one
-// definition. The block keeps its name from the terminal tab it was made for; the mission
-// workspace takes the agents' hues from it. The built-ins `light` and `dark` are the JSON
-// files under `themes/`; the operator adds `~/.spinner/themes/<name>.json`.
-// `validate_palette` is the one check both
-// the daemon (`GET /themes`) and a UI preview run; a file with missing keys is reported with
-// the keys and not listed. `Settings` is `~/.spinner/settings.yaml`, the operator's
-// preferences, distinct from the daemon's `config.yaml`.
+// `ThemePalette`: the ten UI colours, an optional layer block (the design-language
+// tokens), and a `terminal` block with the 16 ANSI colours, foreground, background and
+// cursor. The web UI and the desktop app share that definition. A file that has only the
+// ten keys still validates; `derive_layers` fills the tokens it lacks. The built-ins are
+// the JSON files under `themes/`; the operator adds `~/.spinner/themes/<name>.json`.
+// `validate_palette` is the one check both the daemon (`GET /themes`) and a UI preview
+// run; a file with missing keys is reported with the keys and not listed. `Settings` is
+// `~/.spinner/settings.yaml`, the operator's preferences, distinct from `config.yaml`.
 import type { ThinkingLevel } from "./session.js";
 import dark from "./themes/dark.json" with { type: "json" };
+import ink from "./themes/ink.json" with { type: "json" };
 import light from "./themes/light.json" with { type: "json" };
 import rainbow from "./themes/rainbow.json" with { type: "json" };
+import workbench from "./themes/workbench.json" with { type: "json" };
 
 /** The 16 ANSI colours by their usual names, plus foreground, background and cursor. */
 export const TERMINAL_COLOR_KEYS = [
@@ -56,10 +57,39 @@ export type PaletteColorKey = (typeof PALETTE_COLOR_KEYS)[number];
 
 export type TerminalPalette = Record<TerminalColorKey, string>;
 
-export type ThemePalette = Record<PaletteColorKey, string> & { terminal: TerminalPalette };
+/**
+ * Design-language layers a theme may set. Absent keys are derived; see `derive_layers`.
+ * Names are snake_case here and dashed CSS variables in the UI (`bg_chrome` → `--bg-chrome`).
+ */
+export const LAYER_COLOR_KEYS = [
+    "bg_chrome",
+    "bg_pane",
+    "bg_raised",
+    "bg_well",
+    "line",
+    "line_soft",
+    "text_2",
+    "text_3",
+    "accent_fill",
+    "accent_select",
+    "focus",
+    "info",
+] as const;
 
-/** The names `settings.theme` takes besides a custom theme's file name. */
-export const THEME_BUILTIN_NAMES = ["light", "dark", "rainbow"] as const;
+export type LayerColorKey = (typeof LAYER_COLOR_KEYS)[number];
+
+export type ThemeLayers = Record<LayerColorKey, string>;
+
+export type ThemePalette = Record<PaletteColorKey, string> & {
+    terminal: TerminalPalette;
+} & Partial<Record<LayerColorKey, string>>;
+
+/**
+ * The names `settings.theme` takes besides a custom theme's file name. `light` and `dark`
+ * are direction A (Editor). `workbench` and `ink` are directions B and C, dark only: a
+ * theme is a named palette, not a light/dark pair. `system` still means A by the OS.
+ */
+export const THEME_BUILTIN_NAMES = ["light", "dark", "workbench", "ink", "rainbow"] as const;
 export type ThemeBuiltinName = (typeof THEME_BUILTIN_NAMES)[number];
 
 /** `system` follows the OS; the UI picks `light` or `dark` from `prefers-color-scheme`. */
@@ -68,6 +98,8 @@ export const THEME_SYSTEM = "system";
 export const BUILTIN_THEMES: Record<ThemeBuiltinName, ThemePalette> = {
     light: light as ThemePalette,
     dark: dark as ThemePalette,
+    workbench: workbench as ThemePalette,
+    ink: ink as ThemePalette,
     /** The silly one: the palette is static; the UI animates its accent and its titles. */
     rainbow: rainbow as ThemePalette,
 };
@@ -95,6 +127,11 @@ export function validate_palette(input: unknown): PaletteCheck {
             missing.push(key);
         }
     }
+    for (const key of LAYER_COLOR_KEYS) {
+        if (key in record && !is_color(record[key])) {
+            missing.push(key);
+        }
+    }
     const terminal = record["terminal"];
     if (typeof terminal !== "object" || terminal === null || Array.isArray(terminal)) {
         missing.push("terminal");
@@ -114,6 +151,70 @@ export function validate_palette(input: unknown): PaletteCheck {
 
 function is_color(value: unknown): value is string {
     return typeof value === "string" && value.trim().length > 0;
+}
+
+/**
+ * Fills layer tokens a theme did not set. A set key is kept as written.
+ *
+ * Direct: `bg_pane` = `bg`, `bg_raised` = `surface`, `line` = `border`,
+ * `text_2` = `muted`, `focus` = `accent`.
+ * Dark (`bg` luma under 0.5, or a non-hex `bg`): `bg_chrome` mixes `bg` 86% toward
+ * black, `bg_well` 70%, `line_soft` mixes `border` 55% into `bg`, `text_3` mixes
+ * `muted` 65% into `bg`, `accent_fill` mixes `accent` 55% toward black,
+ * `accent_select` mixes `accent` 22% into `bg`.
+ * Light: `bg_chrome` 92% toward black, `bg_well` 84%, `line_soft` mixes `border`
+ * 40% into `bg`, `text_3` mixes `muted` 72% into `bg`, `accent_fill` mixes `accent`
+ * 82% toward black, `accent_select` mixes `accent` 14% into `bg`.
+ * Either scheme: `info` mixes `accent` 40% into `ok`. State tints stay in CSS.
+ */
+export function derive_layers(palette: ThemePalette): ThemeLayers {
+    const bg = palette.bg;
+    const dark = is_dark_background(bg);
+    const pick = (key: LayerColorKey, derived: string): string => {
+        const given = palette[key];
+        return given !== undefined && given.trim().length > 0 ? given : derived;
+    };
+    return {
+        bg_chrome: pick("bg_chrome", mix(bg, dark ? 86 : 92, "black")),
+        bg_pane: pick("bg_pane", bg),
+        bg_raised: pick("bg_raised", palette.surface),
+        bg_well: pick("bg_well", mix(bg, dark ? 70 : 84, "black")),
+        line: pick("line", palette.border),
+        line_soft: pick("line_soft", mix(palette.border, dark ? 55 : 40, bg)),
+        text_2: pick("text_2", palette.muted),
+        text_3: pick("text_3", mix(palette.muted, dark ? 65 : 72, bg)),
+        accent_fill: pick("accent_fill", mix(palette.accent, dark ? 55 : 82, "black")),
+        accent_select: pick("accent_select", mix(palette.accent, dark ? 22 : 14, bg)),
+        focus: pick("focus", palette.accent),
+        info: pick("info", mix(palette.accent, 40, palette.ok)),
+    };
+}
+
+function mix(color: string, percent: number, into: string): string {
+    return `color-mix(in srgb, ${color} ${percent}%, ${into})`;
+}
+
+/** Hex only. A named or mixed `bg` is treated as dark, the built-in default. */
+function is_dark_background(bg: string): boolean {
+    const hex = bg.trim();
+    const match = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(hex);
+    if (match === null) {
+        return true;
+    }
+    const digits = match[1] ?? "";
+    const wide = digits.length === 3
+        ? digits.split("").map((char) => char + char).join("")
+        : digits;
+    const channels = [0, 2, 4].map((at) => parseInt(wide.slice(at, at + 2), 16) / 255);
+    const [red, green, blue] = channels;
+    const luma = 0.2126 * linear(red ?? 0)
+        + 0.7152 * linear(green ?? 0)
+        + 0.0722 * linear(blue ?? 0);
+    return luma < 0.5;
+}
+
+function linear(channel: number): number {
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
 }
 
 /** One theme `GET /themes` lists. */

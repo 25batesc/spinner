@@ -1,0 +1,237 @@
+/* One of each component. Views use these classes; the old globals listed on the same
+   rules share the declarations so an unconverted view does not keep a second look.
+   Selected rows and cards are raised with a 2 px accent edge, not a blue block.
+   The primary fill is --accent-fill with white text. */
+
+:root { --shadow: 0 8px 24px rgb(0 0 0 / 45%); }
+@media (prefers-color-scheme: light) {
+    :root { --shadow: 0 8px 24px rgb(0 0 0 / 16%); }
+}
+:root[data-scheme="dark"] { --shadow: 0 8px 24px rgb(0 0 0 / 45%); }
+:root[data-scheme="light"] { --shadow: 0 8px 24px rgb(0 0 0 / 16%); }
+
+.ui-pane-head {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+    height: 36px; flex: none; box-sizing: border-box; padding: 0 var(--space-1);
+    background: var(--bg-chrome); box-shadow: inset 0 -1px 0 var(--line);
+}
+.ui-pane-title {
+    padding: 0 var(--space-2); font-weight: 600; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+
+.ui-tabs, .tabs {
+    display: flex; align-items: stretch; height: 100%; min-width: 0; gap: 0;
+}
+.ui-tab, .tab, .tabs-sub .tab {
+    display: inline-flex; align-items: center; height: 100%; box-sizing: border-box;
+    padding: 0 var(--space-2); border: 0; border-bottom: 2px solid transparent;
+    border-radius: 0; background: transparent; color: var(--text-2);
+    font: inherit; font-size: var(--text-body); cursor: pointer;
+}
+.ui-tab:hover, .tab:hover { color: var(--text); }
+.ui-tab[aria-selected="true"], .tab[aria-selected="true"], .tab.tab-selected,
+.tabs-sub .tab.tab-selected {
+    color: var(--text); border-bottom-color: var(--accent); font-weight: 600;
+}
+
+.ui-toolbar {
+    display: flex; align-items: center; gap: var(--space-2); height: 32px; flex: none;
+    box-sizing: border-box; padding: 0 var(--space-2); box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.ui-row {
+    display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 28px;
+    box-sizing: border-box; padding: 0 var(--space-3); border: 0; border-radius: 0;
+    background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer;
+}
+.ui-row:hover { background: var(--bg-raised); }
+.ui-row[aria-selected="true"], .ui-row[data-selected],
+.ui-card[aria-selected="true"], .ui-card[data-selected] {
+    background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.ui-card {
+    display: flex; flex-direction: column; gap: var(--space-1); min-width: 0;
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-box);
+}
+.ui-card:hover { border-color: var(--text-3); }
+
+.ui-btn, :where(button:not([class]), button.side-add) {
+    display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+    height: var(--control-row); box-sizing: border-box; padding: 0 var(--space-2);
+    border: 1px solid var(--line); border-radius: var(--radius-control);
+    background: var(--bg-raised); color: var(--text); font: inherit; font-size: var(--text-dense);
+    font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.ui-btn:hover:not(:disabled), :where(button:not([class]), button.side-add):hover:not(:disabled) {
+    background: var(--bg-well);
+}
+.ui-btn-primary, :where(button.primary) {
+    background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600;
+}
+.ui-btn-primary:hover:not(:disabled), :where(button.primary):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--accent-fill) 88%, black);
+}
+.ui-btn-danger, :where(button.danger) {
+    background: var(--bg-raised); color: var(--fail); border-color: var(--line);
+}
+.ui-btn-danger:hover:not(:disabled), :where(button.danger):hover:not(:disabled) {
+    background: var(--bg-well); border-color: var(--line);
+}
+.ui-btn-fill {
+    background: var(--fail); border-color: transparent; color: var(--on-accent);
+}
+.ui-btn-fill:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fail) 88%, black);
+}
+.ui-btn-icon, .icon-button {
+    width: 24px; height: 24px; padding: 0; border-color: transparent; background: transparent;
+    color: var(--text-2); opacity: 1;
+}
+.ui-btn-icon:hover:not(:disabled), .icon-button:hover, .icon-button:focus-visible {
+    background: var(--bg-raised); color: var(--text); opacity: 1;
+}
+.ui-btn:disabled, .ui-btn-primary:disabled, .ui-btn-danger:disabled,
+:where(button:not([class]), button.primary, button.danger):disabled,
+.icon-button:disabled {
+    color: var(--text-3); background: var(--bg-raised); opacity: 1; cursor: default;
+}
+.icon-button:disabled:hover { background: var(--bg-raised); opacity: 1; }
+
+.ui-input, .ui-select, .ui-textarea,
+:where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    box-sizing: border-box; min-height: var(--control-row); padding: 0 var(--space-2);
+    border: 1px solid var(--line); border-radius: var(--radius-control);
+    background: var(--bg-raised); color: var(--text); font: inherit; font-size: var(--text-body);
+}
+.ui-textarea, :where(textarea) {
+    min-height: 64px; padding: var(--space-1) var(--space-2); resize: vertical; line-height: 1.4;
+}
+:where(input, select, textarea):focus {
+    outline: none; border-color: var(--accent);
+}
+:where(input, textarea)::placeholder { color: var(--text-3); opacity: 1; }
+.ui-check, :where(input[type="checkbox"]) {
+    accent-color: var(--accent); margin: 0; width: 16px; height: 16px;
+}
+
+.ui-toggle {
+    position: relative; width: 28px; height: 16px; flex: none; padding: 0;
+    border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--bg-well);
+}
+.ui-toggle::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px;
+    border-radius: 2px; background: var(--text-2);
+}
+.ui-toggle[aria-pressed="true"] {
+    background: var(--accent-fill); border-color: var(--accent-fill);
+}
+.ui-toggle[aria-pressed="true"]::after { transform: translateX(12px); background: var(--on-accent); }
+
+.ui-menu, .menu, .ui-dialog, .confirm {
+    background: var(--bg-raised); border: 1px solid var(--line); border-radius: var(--radius-box);
+    box-shadow: var(--shadow); color: var(--text);
+}
+.ui-menu, .menu { min-width: 200px; padding: var(--space-1); }
+.ui-menu-item, .menu button {
+    display: flex; align-items: center; width: 100%; min-height: 26px; box-sizing: border-box;
+    padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control);
+    background: transparent; color: inherit; text-align: left; font: inherit;
+    font-size: var(--text-dense); cursor: pointer;
+}
+.ui-menu-item:hover, .menu button:hover { background: var(--bg-well); }
+.menu button:disabled, .ui-menu-item:disabled { opacity: 0.4; cursor: default; }
+.menu button:disabled:hover, .ui-menu-item:disabled:hover { background: transparent; }
+.ui-dialog, .confirm {
+    width: 440px; max-width: calc(100% - 32px); box-sizing: border-box; padding: var(--space-4);
+}
+.ui-dialog h3, .confirm h3 {
+    margin: 0; font-size: var(--text-title); line-height: 20px; font-weight: 600;
+}
+.ui-dialog p, .confirm p { margin: var(--space-2) 0 0; color: var(--text-2); line-height: 20px; }
+.ui-dialog-actions, .confirm-actions {
+    display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4);
+}
+
+.ui-badge, .badge, .pr-badge, .pill {
+    display: inline-flex; align-items: center; gap: var(--space-1); height: 16px; flex: none;
+    box-sizing: border-box; padding: 0 var(--space-1); border: 1px solid var(--line);
+    border-radius: var(--radius-control); background: var(--bg-raised); color: var(--text-2);
+    font-size: var(--text-meta); font-weight: 500; line-height: 14px; white-space: nowrap;
+}
+.ui-badge-ok, .pill-ok, .pr-badge-green { color: var(--ok); background: var(--bg-raised); }
+.ui-badge-warn, .pill-warn, .needs-human { color: var(--warn); }
+.ui-badge-warn, .pill-warn { background: var(--bg-raised); }
+.ui-badge-fail, .pill-fail { color: var(--fail); background: var(--bg-raised); }
+.ui-badge-info { color: var(--info); background: var(--bg-raised); }
+.pill-accent { color: var(--accent); background: var(--bg-raised); }
+
+.ui-dot, .dot {
+    display: inline-block; flex: none; width: 8px; height: 8px; box-sizing: border-box;
+    border: 0; border-radius: 4px; background: transparent;
+    box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+.ui-dot-ok, .dot-up, .dot-healthy, .dot-running { background: var(--ok); box-shadow: none; }
+.ui-dot-warn, .dot-starting, .dot-unhealthy { background: var(--warn); box-shadow: none; }
+.ui-dot-fail, .dot-failed { background: var(--fail); box-shadow: none; }
+.ui-dot-info, .dot-unknown { background: var(--info); box-shadow: none; }
+
+.ui-notice {
+    display: flex; align-items: center; gap: var(--space-2); min-height: 28px;
+    padding: var(--space-1) var(--space-2); background: var(--info-tint);
+    box-shadow: inset 2px 0 0 var(--info); color: var(--text);
+}
+.ui-notice-ok { background: var(--ok-tint); box-shadow: inset 2px 0 0 var(--ok); }
+.ui-notice-warn { background: var(--warn-tint); box-shadow: inset 2px 0 0 var(--warn); }
+.ui-notice-fail { background: var(--fail-tint); box-shadow: inset 2px 0 0 var(--fail); }
+
+.ui-empty {
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: var(--space-2); min-height: 80px; padding: var(--space-4); color: var(--text-2);
+}
+.ui-avatar {
+    display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px;
+    flex: none; border: 1px solid var(--line); border-radius: var(--radius-control);
+    background: var(--bg-raised); color: var(--text);
+    font-size: var(--text-dense); font-weight: 600;
+}
+.ui-avatar-lead {
+    background: var(--accent-fill); border-color: transparent; color: var(--on-accent);
+}
+.ui-kbd {
+    display: inline-flex; align-items: center; height: 16px; padding: 0 var(--space-1);
+    border: 1px solid var(--line); border-radius: var(--radius-control);
+    background: var(--bg-raised); color: var(--text-2); font-family: var(--font-mono);
+    font-size: var(--text-meta);
+}
+.ui-label {
+    margin: 0; color: var(--text-2); font-size: var(--text-meta); font-weight: 600;
+    letter-spacing: 0.04em; text-transform: uppercase;
+}
+.ui-link, .link {
+    color: var(--accent); background: transparent; text-decoration: none; cursor: pointer;
+}
+.ui-link:hover, .link:hover { text-decoration: underline; background: transparent; }
+
+:where(button, a, input, select, textarea, [role="tab"], [tabindex]):focus-visible {
+    outline: 2px solid var(--focus); outline-offset: 1px;
+}
+
+.sg { min-height: 100%; padding: var(--space-4); background: var(--bg-pane); color: var(--text); }
+.sg h1 { margin: 0 0 var(--space-4); font-size: var(--text-heading); }
+.sg-layer {
+    margin: var(--space-3) 0; padding: var(--space-3); box-shadow: inset 0 0 0 1px var(--line);
+}
+.sg-samples { display: flex; flex-direction: column; gap: var(--space-2); }
+.sg-tokens {
+    border-collapse: collapse; font-size: var(--text-dense); margin-bottom: var(--space-4);
+}
+.sg-tokens th, .sg-tokens td {
+    text-align: left; padding: 2px var(--space-2); border-bottom: 1px solid var(--line-soft);
+}
+.sg-chip {
+    display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -1px;
+    box-shadow: inset 0 0 0 1px var(--line);
+}

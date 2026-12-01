@@ -23,20 +23,26 @@ export interface ViewTabsProps {
 export function ViewTabs(props: ViewTabsProps) {
     const { tabs, shown, onSelect, controls, leading, label = "Views" } = props;
     return (
-        <nav className="view-tabs" role="tablist" aria-label={label}>
+        <nav className="view-tabs ui-pane-head" aria-label={label}>
             {leading !== undefined && <IconButton {...leading} />}
-            {tabs.map((tab) => (
-                <button
-                    key={tab.id}
-                    role="tab"
-                    aria-selected={tab.id === shown}
-                    className={tab.id === shown ? "tab view-tab tab-selected" : "tab view-tab"}
-                    data-view={tab.id}
-                    onClick={() => onSelect(tab.id)}
-                >
-                    {tab.label}
-                </button>
-            ))}
+            <div className="ui-tabs" role="tablist">
+                {tabs.map((tab) => (
+                    <button
+                        key={tab.id}
+                        role="tab"
+                        aria-selected={tab.id === shown}
+                        className={
+                            tab.id === shown
+                                ? "tab ui-tab view-tab tab-selected"
+                                : "tab ui-tab view-tab"
+                        }
+                        data-view={tab.id}
+                        onClick={() => onSelect(tab.id)}
+                    >
+                        {tab.label}
+                    </button>
+                ))}
+            </div>
             {controls !== undefined && controls.length > 0 && (
                 <span className="pane-controls">
                     {controls.map((control) => (

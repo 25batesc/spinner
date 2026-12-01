@@ -1,21 +1,32 @@
-/* The palette: ten UI colours and the terminal block, as `ThemePalette` in the protocol
-   names them. The defaults below are the built-in `dark` and, under a light OS scheme,
-   `light`, which is what `theme: system` means; `theme.ts` sets the same variables on the
-   root element for a chosen theme. The derived tints are mixes of a palette colour and
-   transparent, so a theme needs only the base keys. */
+/* Design-language tokens, direction A (Editor). `theme: system` uses these, and A light
+   under a light OS scheme. `theme.ts` sets the same variables for a chosen theme. A theme
+   that only has the ten old keys still applies: the missing layers are derived there.
+   Tints are mixes, so a theme does not carry them. */
 :root {
-    --bg: #0f1216;
-    --surface: #171b21;
-    --border: #2a313b;
-    --text: #e6e9ee;
-    --muted: #8b95a3;
-    --accent: #6c9cff;
-    --ok: #3fb66f;
-    --warn: #e0a63a;
-    --fail: #f06565;
-    --link: #8ab4ff;
-    --terminal-foreground: #e6e9ee;
-    --terminal-background: #0f1216;
+    --bg-chrome: #181818;
+    --bg-pane: #1f1f1f;
+    --bg-raised: #2a2a2a;
+    --bg-well: #141414;
+    --line: #2f2f2f;
+    --line-soft: #272727;
+    --text: #cccccc;
+    --text-2: #9d9d9d;
+    --text-3: #6e6e6e;
+    --accent: #3794ff;
+    --accent-fill: #0e639c;
+    --on-accent: #ffffff;
+    --accent-select: #04395e;
+    --focus: #3794ff;
+    --ok: #3fb950;
+    --warn: #cca700;
+    --fail: #f14c4c;
+    --info: #2a9d8f;
+    --ok-tint: color-mix(in srgb, var(--ok) 16%, var(--bg-pane));
+    --warn-tint: color-mix(in srgb, var(--warn) 18%, var(--bg-pane));
+    --fail-tint: color-mix(in srgb, var(--fail) 16%, var(--bg-pane));
+    --info-tint: color-mix(in srgb, var(--info) 16%, var(--bg-pane));
+    --terminal-foreground: #cccccc;
+    --terminal-background: #141414;
     --terminal-cursor: #e6e9ee;
     --terminal-black: #0f1216;
     --terminal-red: #f06565;
@@ -36,18 +47,26 @@
 }
 @media (prefers-color-scheme: light) {
     :root {
-        --bg: #f6f7f9;
-        --surface: #ffffff;
-        --border: #d9dde3;
-        --text: #1b1f24;
-        --muted: #5f6b7a;
-        --accent: #2457d6;
-        --ok: #1f8a4c;
-        --warn: #b7791f;
-        --fail: #c53030;
-        --link: #1d4ed8;
-        --terminal-foreground: #1b1f24;
-        --terminal-background: #ffffff;
+        --bg-chrome: #e8e8e8;
+        --bg-pane: #ffffff;
+        --bg-raised: #f3f3f3;
+        --bg-well: #dedede;
+        --line: #d4d4d4;
+        --line-soft: #ebebeb;
+        --text: #1f1f1f;
+        --text-2: #616161;
+        --text-3: #6f6f6f;
+        --accent: #0078d4;
+        --accent-fill: #006cbd;
+        --on-accent: #ffffff;
+        --accent-select: #e4f2fc;
+        --focus: #0078d4;
+        --ok: #1a7f37;
+        --warn: #7a5b00;
+        --fail: #d1242f;
+        --info: #0f766e;
+        --terminal-foreground: #1f1f1f;
+        --terminal-background: #dedede;
         --terminal-cursor: #1b1f24;
         --terminal-black: #1b1f24;
         --terminal-red: #c53030;
@@ -68,17 +87,21 @@
     }
 }
 :root {
-    --line-soft: color-mix(in srgb, var(--border) 60%, transparent);
+    /* Old names, defined from the tokens above. Later stages delete these view by view.
+       Fills and the old accent wash are neutral mixes of --text, so decoration is not blue.
+       State fills stay mixes of the state colour. */
+    --bg: var(--bg-pane);
+    --surface: var(--bg-raised);
+    --border: var(--line);
+    --muted: var(--text-2);
+    --link: var(--accent);
     --fill: color-mix(in srgb, var(--text) 14%, transparent);
     --fill-soft: color-mix(in srgb, var(--text) 7%, transparent);
-    --accent-fill: color-mix(in srgb, var(--accent) 22%, transparent);
-    --accent-tint: color-mix(in srgb, var(--accent) 8%, transparent);
+    --accent-wash: color-mix(in srgb, var(--text) 10%, transparent);
+    --accent-tint: color-mix(in srgb, var(--text) 6%, transparent);
     --ok-fill: color-mix(in srgb, var(--ok) 22%, transparent);
     --warn-fill: color-mix(in srgb, var(--warn) 30%, transparent);
-    --warn-tint: color-mix(in srgb, var(--warn) 18%, transparent);
     --fail-fill: color-mix(in srgb, var(--fail) 15%, transparent);
-    --ok-tint: color-mix(in srgb, var(--ok) 14%, transparent);
-    --fail-tint: color-mix(in srgb, var(--fail) 10%, transparent);
     /* The spacing scale: paddings and gaps use these steps and 2 px, nothing else. */
     --space-1: 4px;
     --space-2: 8px;
@@ -101,56 +124,12 @@ html {
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     font-size: var(--text-body);
     line-height: 1.4;
-    background: var(--bg);
+    background: var(--bg-chrome);
     color: var(--text);
     -webkit-font-smoothing: antialiased;
 }
-/* The button kinds. `:where` keeps the base at zero specificity, so a button with a class of
-   its own (a tab, a chip, an icon, a card) keeps its own look. Secondary is the default;
-   `.primary` is the one filled action of a form or dialog; `.danger` is irreversible and says
-   so with its colour before the click. */
-:where(button:not([class]), button.primary, button.danger, button.side-add) {
-    display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
-    height: var(--control-row); padding: 0 10px; box-sizing: border-box;
-    font: inherit; font-size: var(--text-dense); font-weight: 500; white-space: nowrap;
-    color: var(--text); background: var(--fill-soft);
-    border: 1px solid var(--border); border-radius: var(--radius-control); cursor: pointer;
-    transition: background-color 0.1s, border-color 0.1s, color 0.1s;
-}
-:where(button:not([class]), button.side-add):hover:not(:disabled) { background: var(--fill); }
-:where(button.primary) {
-    background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600;
-}
-:where(button.primary):hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 85%, var(--text));
-}
-:where(button.danger) {
-    background: transparent; color: var(--fail);
-    border-color: color-mix(in srgb, var(--fail) 50%, transparent);
-}
-:where(button.danger):hover:not(:disabled) {
-    background: var(--fail-fill); border-color: var(--fail);
-}
-:where(button:not([class]), button.primary, button.danger):disabled {
-    opacity: 0.4; cursor: default;
-}
-/* Fields follow the palette, not the OS: the page's background, a hairline, an accent ring on
-   focus. The checkbox keeps its native look with the accent colour. */
-:where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
-    box-sizing: border-box; min-height: var(--control-form); padding: 4px var(--space-2);
-    font: inherit; font-size: var(--text-body); color: var(--text); background: var(--bg);
-    border: 1px solid var(--border); border-radius: var(--radius-control);
-}
-:where(input, select, textarea):focus {
-    outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-fill);
-}
-:where(input, textarea)::placeholder { color: var(--muted); opacity: 1; }
-:where(input[type="checkbox"]) { accent-color: var(--accent); margin: 0; }
-:where(textarea) { resize: vertical; line-height: 1.4; }
-/* One focus ring for the keyboard on every control. */
-:where(button, a, [role="tab"], [tabindex]):focus-visible {
-    outline: 2px solid var(--accent); outline-offset: 1px;
-}
+/* Buttons, fields, the focus ring, tabs, badges and menus live in ui.css, including the
+   old global selectors, so there is one look. */
 code, pre, kbd { font-family: var(--font-mono); }
 /* Native controls follow the theme, not the OS: `theme.ts` sets `data-scheme` on the root. */
 :root[data-scheme="light"] { color-scheme: light; }
@@ -164,6 +143,7 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .pane {
     overflow: auto; padding: var(--space-2) var(--space-3); min-width: 0; box-sizing: border-box;
+    background: var(--bg-pane);
 }
 .pane h2 { font-size: var(--text-title); font-weight: 600; margin: 0 0 var(--space-2); }
 /* The divider keeps its hit area from `layout.ts`; it draws one hairline in the middle, which
@@ -171,11 +151,9 @@ html, body, #root { height: 100%; margin: 0; }
 .handle { position: relative; cursor: col-resize; background: transparent; touch-action: none; }
 .handle::after {
     content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px;
-    background: var(--line-soft); transition: background-color 0.1s;
+    background: var(--line);
 }
-.handle:hover::after, .handle:focus-visible::after, .handle:active::after {
-    left: calc(50% - 1px); width: 2px; background: var(--accent);
-}
+.handle:focus-visible::after, .handle:active::after { background: var(--accent); }
 .handle:focus-visible { outline: none; }
 /* An iframe under the pointer would take the drag's events away from the captured divider. */
 .layout-dragging iframe { pointer-events: none; }
@@ -186,22 +164,14 @@ html, body, #root { height: 100%; margin: 0; }
     opacity: 0.35; transition: opacity 0.15s;
 }
 .layout[data-armed] .handle:active::after { background: var(--accent); }
-.pane-head {
-    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
-    min-height: 28px; margin-bottom: var(--space-2);
-}
+.pane-head { margin: 0; }
 .pane-head h2 { margin: 0; }
 .pane-controls { display: flex; gap: 2px; }
 /* Chrome shows muted monochrome icons with tooltips; they brighten on hover. */
 .icon-button {
-    display: inline-flex; align-items: center; justify-content: center;
-    width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-control);
-    background: transparent; color: inherit; opacity: 0.6; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
 }
-.icon-button:hover, .icon-button:focus-visible { opacity: 1; background: var(--fill-soft); }
-.icon-button.icon-on { opacity: 0.9; }
-.icon-button:disabled { opacity: 0.35; cursor: default; }
-.icon-button:disabled:hover { background: transparent; opacity: 0.35; }
+.icon-button.icon-on { color: var(--text); }
 .icon { display: block; }
 /* The window: the context bar above, then the activity bar beside the pane grid. */
 .shell { display: flex; flex-direction: column; height: 100%; }
@@ -211,8 +181,9 @@ html, body, #root { height: 100%; margin: 0; }
    the pills, then the usage as meta, and the needs-you pill alone at the right end. */
 .context-bar {
     display: flex; align-items: center; gap: var(--space-2); height: 36px; flex: none;
-    padding: 0 var(--space-3); box-sizing: border-box; font-size: var(--text-dense);
-    border-bottom: 1px solid var(--line-soft); background: var(--surface);
+    padding: 0 var(--space-2) 0 var(--space-3); box-sizing: border-box;
+    font-size: var(--text-dense); background: var(--bg-chrome);
+    box-shadow: inset 0 -1px 0 var(--line);
     white-space: nowrap; min-width: 0;
 }
 .context-bar .context-title {
@@ -223,20 +194,21 @@ html, body, #root { height: 100%; margin: 0; }
     font-size: var(--text-meta); font-variant-numeric: tabular-nums;
 }
 
-.menu button:disabled { opacity: 0.4; cursor: default; }
-.menu button:disabled:hover { background: transparent; }
+
 /* The round badge from round 2 on: accent, so a long-lived session stands out. */
 
 .activity-bar {
-    display: flex; flex-direction: column; align-items: center; gap: var(--space-1); width: 40px;
-    padding: var(--space-2) 0; border-right: 1px solid var(--line-soft); flex: none;
-    box-sizing: border-box; background: var(--surface);
+    display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); width: 40px;
+    padding: var(--space-1) 0; flex: none; box-sizing: border-box;
+    background: var(--bg-chrome); box-shadow: inset -1px 0 0 var(--line);
 }
-.activity-bar .icon-button { width: 32px; height: 32px; border-radius: var(--radius-box); }
+.activity-bar .icon-button {
+    width: 40px; height: 32px; border-radius: 0; color: var(--text-2);
+}
 .activity-bar .icon-on {
-    opacity: 1; background: var(--fill); box-shadow: inset 2px 0 0 var(--accent);
+    color: var(--text); background: transparent; box-shadow: inset 2px 0 0 var(--accent);
 }
-.activity-bar .bar-popped { color: var(--accent); opacity: 1; }
+.activity-bar .bar-popped { color: var(--text); }
 /* The side panel (s020, round 2): VS Code's shape. The rail stays at the far left; the panel
    beside it shows one view under a title row: the view's name, its count and needs pill. */
 .sidebar {
@@ -244,8 +216,7 @@ html, body, #root { height: 100%; margin: 0; }
     box-sizing: border-box;
 }
 .side-title {
-    display: flex; align-items: center; gap: var(--space-2); flex: none; height: 36px;
-    padding: 0 var(--space-3); box-sizing: border-box;
+    gap: var(--space-2); flex: none; padding: 0 var(--space-3); box-sizing: border-box;
 }
 .side-title-label {
     min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -268,18 +239,14 @@ html, body, #root { height: 100%; margin: 0; }
 .sidebar[data-view="settings"] .side-body > .pane > .pane-head { display: none; }
 /* The `+ New …` button reads as pressed while the composer it opens shows. */
 .side-add[aria-pressed="true"] {
-    background: var(--accent-tint); border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-    color: var(--accent);
+    background: var(--bg-well); box-shadow: inset 2px 0 0 var(--accent);
 }
 /* A narrow column drops the card's quieter lines (`widthLevel` sets `data-level`). */
 .sidebar[data-level="title"] .side-title-count { display: none; }
 /* The rail's needs-you count, always shown: a warn pill on the corner of the sessions icon. */
 .bar-item { position: relative; display: flex; }
 .bar-badge {
-    position: absolute; top: -2px; right: -4px; min-width: 16px; height: 16px; padding: 0 4px;
-    box-sizing: border-box; border-radius: 999px; background: var(--warn); color: var(--bg);
-    font-size: var(--text-meta); font-weight: 600; line-height: 16px; text-align: center;
-    font-variant-numeric: tabular-nums; pointer-events: none;
+    position: absolute; top: 4px; right: 6px; pointer-events: none;
 }
 .layout { flex: 1; min-width: 0; }
 /* A collapsed or popped-out pane: a 24 px strip, the name turned sideways. */
@@ -295,9 +262,9 @@ html, body, #root { height: 100%; margin: 0; }
 .drawer-row { grid-column: 1 / -1; padding: var(--space-2) var(--space-3); }
 /* The footer: one muted line with a dot for the events socket, green when it is open. */
 .status {
-    grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; height: 22px;
-    padding: 0 var(--space-3); font-size: var(--text-meta); color: var(--muted);
-    border-top: 1px solid var(--line-soft);
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; height: 24px;
+    padding: 0 var(--space-3); box-sizing: border-box; font-size: var(--text-meta);
+    color: var(--text-2); background: var(--bg-chrome); border-top: 1px solid var(--line);
 }
 .status::before {
     content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn);
@@ -378,17 +345,7 @@ html, body, #root { height: 100%; margin: 0; }
 .usage-line { font-size: 11px; }
 .machine-line { font-size: 11px; white-space: nowrap; }
 .usage-share { margin: 0; font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
-/* A pill: neutral by default; a state pill takes the tint and the colour of its state. */
-.badge, .pr-badge, .pill {
-    display: inline-flex; align-items: center; gap: 4px; height: 18px; padding: 0 7px;
-    box-sizing: border-box; font-size: var(--text-meta); font-weight: 500; line-height: 1;
-    white-space: nowrap; border-radius: 999px; background: var(--fill-soft); color: var(--muted);
-}
-.pill-ok, .pr-badge-green { background: var(--ok-tint); color: var(--ok); }
-.pill-warn { background: var(--warn-tint); color: var(--warn); }
-.pill-fail { background: var(--fail-tint); color: var(--fail); }
-.pill-accent { background: var(--accent-tint); color: var(--accent); }
-.needs-human { color: var(--warn); font-size: 12px; }
+.needs-human { font-size: var(--text-dense); }
 .agents-pane { display: flex; flex-direction: column; gap: var(--space-2); }
 .chat {
     flex: 1; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0;
@@ -398,9 +355,7 @@ html, body, #root { height: 100%; margin: 0; }
    the right. The agent chips under them read as a selection, not as a second tab row. In a
    narrow pane the row scrolls sideways instead of cutting a tab. */
 .view-tabs {
-    display: flex; align-items: stretch; gap: 2px; min-height: 36px; flex: none;
-    border-bottom: 1px solid var(--line-soft);
-    margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)) 0; padding: 0 var(--space-2);
+    margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)) 0;
     overflow-x: auto; scrollbar-width: none;
 }
 .view-tabs .view-tab {
@@ -423,7 +378,7 @@ html, body, #root { height: 100%; margin: 0; }
     gap: var(--space-2); margin-left: auto;
 }
 
-.toolbar-group { display: flex; flex-wrap: nowrap; }
+.toolbar-group { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-2); }
 .toolbar-menu { position: relative; display: flex; }
 .toolbar-menu .menu { top: 28px; min-width: 140px; gap: 2px; }
 .toolbar-menu .menu .danger { color: var(--fail); }
@@ -462,18 +417,7 @@ html, body, #root { height: 100%; margin: 0; }
 .toolbar-group > button:hover, .toolbar-group > button:focus-visible { z-index: 1; }
 .prompt { margin-top: auto; }
 .transcript { margin: 0; padding-left: 18px; font-size: 12px; overflow-wrap: anywhere; }
-.tabs { display: flex; gap: 2px; }
-.tab { padding: 2px 10px; border: 1px solid var(--border); background: transparent; color: inherit; }
-.tab-selected { border-color: var(--accent); font-weight: 600; }
-/* The small underlined tabs under the agent chips: chat and context. */
-.tabs-sub { gap: 2px; flex: none; border-bottom: 1px solid var(--line-soft); }
-.tabs-sub .tab {
-    height: 28px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent;
-    margin-bottom: -1px; background: transparent; color: var(--muted); font: inherit;
-    font-size: var(--text-dense); font-weight: 500; cursor: pointer;
-}
-.tabs-sub .tab:hover { color: var(--text); }
-.tabs-sub .tab.tab-selected { color: var(--text); border-bottom-color: var(--accent); }
+.tabs-sub { flex: none; border-bottom: 1px solid var(--line); }
 /* The agent chips: a dot for the state, the name, an × on the selected one that stops it, the
    round `+` at the end. The dot follows the dot rules: green while in a turn, a hollow ring
    while idle, a dotted ring and a muted name while the agent is not hosted. */
@@ -541,8 +485,8 @@ html, body, #root { height: 100%; margin: 0; }
 .preview-pane { display: flex; flex-direction: column; gap: var(--space-2); }
 /* The preview tabs in the underline style of the view tabs, `verified` at the row's right end. */
 .preview-tabs {
-    display: flex; align-items: stretch; gap: var(--space-3); flex: none; min-height: 32px;
-    border-bottom: 1px solid var(--line-soft);
+    display: flex; align-items: stretch; gap: var(--space-2); flex: none; height: 32px;
+    box-shadow: inset 0 -1px 0 var(--line);
 }
 .preview-tabs .tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .preview-tabs .tab {
@@ -568,17 +512,7 @@ html, body, #root { height: 100%; margin: 0; }
 }
 /* A dot: filled green for up or working, amber for starting or unhealthy, red for failed, a
    hollow ring for none or idle, a dashed ring for off. */
-.dot {
-    display: inline-block; flex: none; width: 8px; height: 8px; box-sizing: border-box;
-    border-radius: 50%; background: transparent; border: 1.5px solid var(--muted);
-}
-.dot-up, .dot-healthy { background: var(--ok); border-color: var(--ok); }
-.dot-starting { background: var(--warn); border-color: var(--warn); }
-.dot-failed { background: var(--fail); border-color: var(--fail); }
-.dot-unhealthy { background: var(--warn); border-color: var(--warn); }
-.tab-dot { width: 7px; height: 7px; margin-right: 6px; vertical-align: 0; }
-.dot-unknown { background: var(--accent); border-color: var(--accent); }
-.dot-running { background: var(--ok); border-color: var(--ok); }
+.tab-dot { margin-right: 6px; vertical-align: 0; }
 .pr-line { font-family: ui-monospace, monospace; font-size: 11px; opacity: 0.8; }
 .tab-grey { opacity: 0.4; }
 /* The tables (services, roster): muted small headers, hairlines between rows and no vertical
@@ -644,15 +578,9 @@ html, body, #root { height: 100%; margin: 0; }
 .url-field:focus { background: var(--bg); }
 .browser-menu { position: relative; }
 .menu {
-    position: absolute; right: 0; top: 26px; z-index: 5; min-width: 180px; padding: 4px;
-    display: flex; flex-direction: column; background: var(--surface); color: var(--text);
-    border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 2px 8px #0004;
+    position: absolute; right: 0; top: 26px; z-index: 5;
+    display: flex; flex-direction: column;
 }
-.menu button {
-    text-align: left; font: inherit; font-size: 12px; padding: 4px 8px; border: 0;
-    background: transparent; color: inherit; cursor: pointer; border-radius: 3px;
-}
-.menu button:hover { background: var(--fill); }
 /* Preview comments (s054): the frozen page, the marks over it, the comment box, the strip of
    open comments above the bar, and the thumbnails in a thread. */
 .comment-mode {
@@ -745,13 +673,10 @@ html, body, #root { height: 100%; margin: 0; }
     white-space: pre-wrap; margin: 0; font-family: inherit; font-size: var(--text-body);
     line-height: 1.5;
 }
-/* A text button: the link colour, a tint under the pointer. */
 .link {
-    height: 22px; padding: 0 6px; border: 0; border-radius: var(--radius-control);
-    background: transparent; color: var(--link); font: inherit; font-size: var(--text-dense);
-    font-weight: 500; cursor: pointer; margin-left: var(--space-1);
+    height: 22px; padding: 0 6px; border: 0; font: inherit; font-size: var(--text-dense);
+    font-weight: 500; margin-left: var(--space-1);
 }
-.link:hover { background: var(--accent-tint); }
 .section-edit { display: flex; flex-direction: column; gap: var(--space-2); }
 .section-edit-actions { display: flex; gap: var(--space-2); }
 .roster-row { background: transparent; }
@@ -823,13 +748,9 @@ html, body, #root { height: 100%; margin: 0; }
    action first. */
 .confirm {
     position: fixed; top: 80px; left: 50%; transform: translateX(-50%); z-index: 10;
-    width: 520px; max-height: 70vh; overflow: auto; padding: var(--space-4);
-    background: var(--surface); color: var(--text); border: 1px solid var(--border);
-    border-radius: 8px; box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+    max-height: 70vh; overflow: auto;
     display: flex; flex-direction: column; gap: var(--space-2);
 }
-.confirm h3 { margin: 0; font-size: var(--text-heading); font-weight: 600; }
-.confirm p { margin: 0; }
 .confirm-text {
     white-space: pre-wrap; margin: 0; padding: var(--space-2) var(--space-3);
     font-size: var(--text-dense); background: var(--bg); border: 1px solid var(--line-soft);

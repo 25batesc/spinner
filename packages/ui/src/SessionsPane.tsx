@@ -62,7 +62,7 @@ function CardMenu(props: {
 }) {
     return (
         <div
-            className="sc-menu"
+            className="sc-menu ui-menu"
             role="menu"
             style={{ left: props.x, top: props.y }}
             onMouseDown={(event) => event.stopPropagation()}
@@ -115,7 +115,7 @@ function SessionCard(props: {
     }
     const face = cardFace(item.view, props.now);
     const className = [
-        "sc-card",
+        "sc-card ui-card",
         props.selected ? "sc-selected" : "",
         item.archived ? "sc-archived" : "",
     ].filter((name) => name.length > 0).join(" ");
@@ -124,6 +124,7 @@ function SessionCard(props: {
             <button
                 type="button"
                 className={className}
+                data-selected={props.selected ? "true" : undefined}
                 onClick={props.onSelect}
                 onContextMenu={props.onContext}
                 title={face.tooltip.length > 0 ? face.tooltip : undefined}
@@ -220,12 +221,14 @@ export function SessionsPane(props: SessionsPaneProps) {
             </div>
             <div className="sc-tools">
                 <input
+                    className="ui-input"
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                     placeholder="Filter"
                     aria-label="Filter sessions"
                 />
                 <select
+                    className="ui-select"
                     aria-label="Sort"
                     value={choice.sort}
                     onChange={(event) => setSort(event.target.value as CardSort)}
@@ -236,6 +239,7 @@ export function SessionsPane(props: SessionsPaneProps) {
                     <option value="needs">Needs you first</option>
                 </select>
                 <select
+                    className="ui-select"
                     aria-label="Show"
                     value={choice.filter}
                     onChange={(event) => setFilter(event.target.value as CardFilter)}

@@ -1,14 +1,16 @@
-// The theme on the page. `styles.css` paints everything from the `--bg`, `--surface`, …
-// variables and the `--terminal-*` block, with the built-in `dark` (or `light` under a light
-// OS scheme) as the stylesheet's defaults. `applyPalette` sets the same variables on the root
-// element for a chosen palette and `clearPalette` removes them, which is `system`. The
-// `--terminal-*` block is the palette's ANSI colours; the mission workspace takes the
-// agents' hues from it.
+// The theme on the page. `styles.css` paints from the design-language tokens, with the
+// old names as aliases of those tokens. The stylesheet's defaults are direction A dark,
+// or A light under a light OS scheme (`theme: system`). `applyPalette` sets the layer
+// tokens on the root for a chosen palette; a theme that only has the ten keys gets the
+// rest from `derive_layers`. `clearPalette` removes them. The `--terminal-*` block is the
+// palette's ANSI colours; the mission workspace takes the agents' hues from it.
 import {
     BUILTIN_THEMES,
-    PALETTE_COLOR_KEYS,
+    LAYER_COLOR_KEYS,
     THEME_BUILTIN_NAMES,
     THEME_SYSTEM,
+    derive_layers,
+    type LayerColorKey,
     type TerminalColorKey,
     type ThemeBuiltinName,
     type ThemeEntry,
@@ -65,16 +67,42 @@ export function schemeOf(palette: ThemePalette): "light" | "dark" {
     return luma < 0.5 ? "dark" : "light";
 }
 
+/** `--bg-chrome` and the other tokens a palette sets. Aliases stay in the stylesheet. */
+export function paletteVariables(palette: ThemePalette): Record<string, string> {
+    const layers = derive_layers(palette);
+    const variables: Record<string, string> = {
+        "--text": palette.text,
+        "--accent": palette.accent,
+        "--ok": palette.ok,
+        "--warn": palette.warn,
+        "--fail": palette.fail,
+    };
+    for (const key of LAYER_COLOR_KEYS) {
+        variables[layerVariable(key)] = layers[key];
+    }
+    for (const key of TERMINAL_KEYS) {
+        variables[terminalVariable(key)] = palette.terminal[snake(key)];
+    }
+    return variables;
+}
+
+/** `bg_chrome` → `--bg-chrome`. */
+export function layerVariable(key: LayerColorKey): string {
+    return `--${key.replaceAll("_", "-")}`;
+}
+
 export function applyPalette(
     palette: ThemePalette,
     root: HTMLElement = document.documentElement,
     name?: string,
 ): void {
-    for (const key of PALETTE_COLOR_KEYS) {
-        root.style.setProperty(`--${key}`, palette[key]);
-    }
-    for (const key of TERMINAL_KEYS) {
-        root.style.setProperty(terminalVariable(key), palette.terminal[snake(key)]);
+    for (const [variable, value] of Object.entries(paletteVariables(palette))) {
+        // Rainbow's stylesheet owns `--accent` so the hue animation still runs.
+        if (variable === "--accent" && name === "rainbow") {
+            root.style.removeProperty(variable);
+            continue;
+        }
+        root.style.setProperty(variable, value);
     }
     root.dataset["scheme"] = schemeOf(palette);
     // The stylesheet keys its animations on the theme's name (`rainbow`).
@@ -87,11 +115,8 @@ export function applyPalette(
 
 /** Back to the stylesheet's defaults: `system`. */
 export function clearPalette(root: HTMLElement = document.documentElement): void {
-    for (const key of PALETTE_COLOR_KEYS) {
-        root.style.removeProperty(`--${key}`);
-    }
-    for (const key of TERMINAL_KEYS) {
-        root.style.removeProperty(terminalVariable(key));
+    for (const variable of Object.keys(paletteVariables(BUILTIN_THEMES.dark))) {
+        root.style.removeProperty(variable);
     }
     delete root.dataset["scheme"];
     delete root.dataset["theme"];

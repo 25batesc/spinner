@@ -114,7 +114,7 @@ describe("Sidebar title row", () => {
         const markup = renderToStaticMarkup(
             createElement(Sidebar, { view, level: "full", facts, children: null }),
         );
-        const header = /<header class="side-title"[^>]*>(.*?)<\/header>/.exec(markup);
+        const header = /<header class="[^"]*side-title[^"]*"[^>]*>(.*?)<\/header>/.exec(markup);
         if (header === null) {
             throw new Error(`no title row in ${markup}`);
         }

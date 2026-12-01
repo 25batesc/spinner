@@ -27,7 +27,9 @@ export function ProjectsHub(props: ProjectsHubProps) {
         <section className="hub-page" aria-label="Projects">
             <header className="hub-head">
                 <h2>Projects</h2>
-                <span className="muted hub-count">{props.projects.length}</span>
+                {props.projects.length > 0 && (
+                    <span className="muted hub-count">{props.projects.length}</span>
+                )}
                 <input
                     className="hub-search"
                     type="search"

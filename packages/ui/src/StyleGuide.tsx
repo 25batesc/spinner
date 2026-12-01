@@ -1,0 +1,202 @@
+// The style-guide page (`/#style`). Not in the rail. It is the check that each component
+// exists once, and that a theme's text still reads on each layer.
+import { useEffect, useState } from "react";
+
+import { contrastRatio } from "./contrast.ts";
+import { LAYER_TOKENS, STYLE_GUIDE_TOKENS } from "./style-guide.ts";
+
+export function StyleGuide() {
+    const values = useTokenValues(STYLE_GUIDE_TOKENS);
+    return (
+        <main className="sg">
+            <h1>Style guide</h1>
+            <TokenTable values={values} />
+            {LAYER_TOKENS.map((layer) => (
+                <section key={layer} className="sg-layer" style={{ background: `var(--${layer})` }}>
+                    <h2 className="ui-label">{layer}</h2>
+                    <Samples />
+                </section>
+            ))}
+        </main>
+    );
+}
+
+function TokenTable({ values }: { values: Record<string, string> }) {
+    return (
+        <table className="sg-tokens">
+            <thead>
+                <tr>
+                    <th>Token</th><th>Value</th>
+                    <th>On chrome</th><th>On pane</th><th>On raised</th><th>On well</th>
+                </tr>
+            </thead>
+            <tbody>
+                {STYLE_GUIDE_TOKENS.map((token) => (
+                    <tr key={token}>
+                        <td>
+                            <span className="sg-chip" style={{ background: `var(--${token})` }} />
+                            --{token}
+                        </td>
+                        <td>{values[token] ?? ""}</td>
+                        {isTextToken(token)
+                            ? LAYER_TOKENS.map((layer) => (
+                                <td key={layer}>{ratio(values[token], values[layer])}</td>
+                            ))
+                            : <td colSpan={4} />}
+                    </tr>
+                ))}
+            </tbody>
+        </table>
+    );
+}
+
+function ratio(foreground: string | undefined, background: string | undefined): string {
+    if (foreground === undefined || background === undefined) {
+        return "";
+    }
+    if (foreground === "" || background === "") {
+        return "";
+    }
+    return contrastRatio(foreground, background).toFixed(2);
+}
+
+function isTextToken(token: string): boolean {
+    return token === "text" || token === "text-2" || token === "text-3";
+}
+
+function Samples() {
+    return (
+        <div className="sg-samples">
+            <ChromeSamples />
+            <ControlSamples />
+            <FeedbackSamples />
+        </div>
+    );
+}
+
+function ChromeSamples() {
+    return (
+        <>
+            <div className="ui-pane-head">
+                <span className="ui-pane-title">Pane</span>
+                <div className="ui-tabs" role="tablist">
+                    <button type="button" className="ui-tab" role="tab" aria-selected="true">
+                        Selected
+                    </button>
+                    <button type="button" className="ui-tab" role="tab" aria-selected="false">
+                        Other
+                    </button>
+                </div>
+                <button type="button" className="ui-btn ui-btn-icon" aria-label="More">…</button>
+            </div>
+            <div className="ui-toolbar">
+                <span>Toolbar</span>
+                <button type="button" className="ui-btn">Filter</button>
+            </div>
+            <button type="button" className="ui-row">Row</button>
+            <button type="button" className="ui-row" aria-selected="true">Selected row</button>
+            <div className="ui-row" data-selected="true">Selected by data</div>
+            <article className="ui-card">Card</article>
+            <article className="ui-card" data-selected="true">Selected card</article>
+        </>
+    );
+}
+
+function ControlSamples() {
+    return (
+        <>
+            <p>
+                <button type="button" className="ui-btn">Default</button>{" "}
+                <button type="button" className="ui-btn ui-btn-primary">Primary</button>{" "}
+                <button type="button" className="ui-btn ui-btn-danger">Danger</button>{" "}
+                <button type="button" className="ui-btn ui-btn-fill">Confirm</button>{" "}
+                <button type="button" className="ui-btn" disabled>Disabled</button>{" "}
+                <button type="button" className="ui-btn ui-btn-icon" aria-label="Icon">+</button>
+            </p>
+            <p>
+                <input className="ui-input" aria-label="Text" placeholder="Input" />{" "}
+                <select className="ui-select" aria-label="Choice"><option>Select</option></select>
+            </p>
+            <p><textarea className="ui-textarea" aria-label="Note" defaultValue="Textarea" /></p>
+            <p>
+                <input className="ui-check" type="checkbox" aria-label="Check" defaultChecked />
+                {" "}
+                <button type="button" className="ui-toggle" aria-pressed="false" aria-label="Off" />
+                {" "}
+                <button type="button" className="ui-toggle" aria-pressed="true" aria-label="On" />
+                {" "}
+                <a className="ui-link" href="#style">Link</a> <kbd className="ui-kbd">⌘K</kbd>
+            </p>
+            <div className="ui-menu" role="menu">
+                <button type="button" className="ui-menu-item" role="menuitem">Item</button>
+                <button type="button" className="ui-menu-item" role="menuitem" disabled>
+                    Disabled
+                </button>
+            </div>
+            <div className="ui-dialog" role="dialog" aria-label="Example">
+                <h3>Dialog</h3>
+                <p>A short explanation.</p>
+                <div className="ui-dialog-actions">
+                    <button type="button" className="ui-btn">Cancel</button>
+                    <button type="button" className="ui-btn ui-btn-primary">Send</button>
+                </div>
+            </div>
+        </>
+    );
+}
+
+function FeedbackSamples() {
+    return (
+        <>
+            <p>
+                <span className="ui-badge">Neutral</span>{" "}
+                <span className="ui-badge ui-badge-ok">Ok</span>{" "}
+                <span className="ui-badge ui-badge-warn">Warn</span>{" "}
+                <span className="ui-badge ui-badge-fail">Fail</span>{" "}
+                <span className="ui-badge ui-badge-info">Info</span>
+            </p>
+            <p>
+                <span className="ui-dot" title="idle" />{" "}
+                <span className="ui-dot ui-dot-ok" title="ok" />{" "}
+                <span className="ui-dot ui-dot-warn" title="warn" />{" "}
+                <span className="ui-dot ui-dot-fail" title="fail" />{" "}
+                <span className="ui-dot ui-dot-info" title="info" />
+            </p>
+            <p className="ui-notice">Info notice</p>
+            <p className="ui-notice ui-notice-ok">Ok notice</p>
+            <p className="ui-notice ui-notice-warn">Warn notice</p>
+            <p className="ui-notice ui-notice-fail">Fail notice</p>
+            <div className="ui-empty">
+                Nothing here <button type="button" className="ui-btn">Action</button>
+            </div>
+            <p>
+                <span className="ui-avatar">A</span>
+                {" "}
+                <span className="ui-avatar ui-avatar-lead">L</span>
+            </p>
+        </>
+    );
+}
+
+function useTokenValues(names: readonly string[]): Record<string, string> {
+    const [values, setValues] = useState<Record<string, string>>({});
+    useEffect(() => {
+        const style = getComputedStyle(document.documentElement);
+        const next: Record<string, string> = {};
+        for (const name of names) {
+            next[name] = style.getPropertyValue(`--${name}`).trim();
+        }
+        setValues(next);
+    }, [names]);
+    return values;
+}
+
+export function useStyleGuide(): boolean {
+    const [on, setOn] = useState(() => window.location.hash === "#style");
+    useEffect(() => {
+        const sync = () => setOn(window.location.hash === "#style");
+        window.addEventListener("hashchange", sync);
+        return () => window.removeEventListener("hashchange", sync);
+    }, []);
+    return on;
+}

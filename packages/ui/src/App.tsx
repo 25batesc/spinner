@@ -28,6 +28,7 @@ import { useLoaded } from "./remote.ts";
 import { ticketUnits } from "./changes.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
 import { ProjectsHub } from "./ProjectsHub.tsx";
+import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { TicketsPane } from "./TicketsPane.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
@@ -264,6 +265,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
 }
 
 export function App() {
+    const styleGuide = useStyleGuide();
     const route = paneRouteOf(window.location.search);
     const [state, dispatch] = useSpinner();
     const app = useAppState(state, route);
@@ -697,6 +699,9 @@ export function App() {
         </footer>
     );
 
+    if (styleGuide) {
+        return <StyleGuide />;
+    }
     if (route !== undefined) {
         return (
             <div className="layout layout-single" data-pane={route.pane}>

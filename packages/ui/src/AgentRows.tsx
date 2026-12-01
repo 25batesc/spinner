@@ -283,7 +283,13 @@ function SwitchMenu(props: {
 }) {
     const { groups, items, focusKey, cursor, onPick, onCursor, onKey, buttonRef } = props;
     return (
-        <div className="sw-menu" id="sw-menu" role="menu" aria-label="Agents" onKeyDown={onKey}>
+        <div
+            className="sw-menu ui-menu"
+            id="sw-menu"
+            role="menu"
+            aria-label="Agents"
+            onKeyDown={onKey}
+        >
             {groups.map((group) => {
                 const groupItems = items.filter((item) => inGroup(item, group));
                 if (groupItems.length === 0) {

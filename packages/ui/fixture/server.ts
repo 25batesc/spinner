@@ -9,6 +9,7 @@ import type { AddressInfo } from "node:net";
 import {
     BUILTIN_THEMES,
     DAEMON_HOST,
+    THEME_BUILTIN_NAMES,
     EVENTS_PATH,
     type ExtractResponse,
     SESSION_TITLE_MAX,
@@ -222,23 +223,34 @@ class FixtureDaemon {
     }
 
     /**
-     * `GET /themes`: the two built-ins, one valid custom theme (`solar`, the dark palette
-     * with a warm accent) and one invalid file (`broken`, the terminal block short of `red`).
+     * `GET /themes`: the built-ins, `solar` (dark with a warm accent, layer keys included)
+     * and `legacy` (the old ten keys only, so the UI derives the layers). `broken` is the
+     * terminal block short of `red`.
      */
     themes(): ThemesResponse {
         const solar = {
             ...BUILTIN_THEMES.dark, accent: "#e0a63a", link: "#f2c14e",
             terminal: { ...BUILTIN_THEMES.dark.terminal, blue: "#e0a63a" },
         };
+        const legacy = {
+            bg: "#0f1216", surface: "#171b21", border: "#2a313b", text: "#e6e9ee",
+            muted: "#8b95a3", accent: "#6c9cff", ok: "#3fb66f", warn: "#e0a63a",
+            fail: "#f06565", link: "#8ab4ff",
+            terminal: {
+                ...BUILTIN_THEMES.dark.terminal,
+                foreground: "#e6e9ee", background: "#0f1216",
+            },
+        };
         const short: Record<string, string> = { ...BUILTIN_THEMES.dark.terminal };
         delete short["red"];
         const broken = validate_palette({ ...BUILTIN_THEMES.dark, terminal: short });
         return {
             themes: [
-                { name: "light", source: "builtin", palette: BUILTIN_THEMES.light },
-                { name: "dark", source: "builtin", palette: BUILTIN_THEMES.dark },
-                { name: "rainbow", source: "builtin", palette: BUILTIN_THEMES.rainbow },
+                ...THEME_BUILTIN_NAMES.map((name) => ({
+                    name, source: "builtin" as const, palette: BUILTIN_THEMES[name],
+                })),
                 { name: "solar", source: "user", palette: solar },
+                { name: "legacy", source: "user", palette: legacy },
             ],
             invalid: broken.ok ? [] : [{
                 name: "broken", path: "/home/fixture/.spinner/themes/broken.json",

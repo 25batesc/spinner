@@ -44,7 +44,7 @@ export function FileBrowserMenu(props: {
     const { selected, kinds } = props;
     return (
         <div
-            className="fb-menu"
+            className="fb-menu ui-menu"
             ref={node}
             style={{ left: at.x, top: at.y }}
             role="menu"
