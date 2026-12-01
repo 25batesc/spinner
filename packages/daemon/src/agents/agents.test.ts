@@ -190,7 +190,7 @@ describe("ensure_brief", () => {
         expect(brief).toContain("`HH:MM backend-api: <what>`");
         expect(brief).toContain("4. Put an API change under Contracts before you implement it.");
         expect(brief).toContain("runs sandboxed in the");
-        expect(brief).toContain("Images, audio, video too.");
+        expect(brief).toContain("Images and media too.");
         expect(brief).toContain("## Finish");
         expect(brief).not.toContain("- `web` (");
 
