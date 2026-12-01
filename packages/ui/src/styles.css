@@ -200,6 +200,8 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .icon-button:hover, .icon-button:focus-visible { opacity: 1; background: var(--fill-soft); }
 .icon-button.icon-on { opacity: 0.9; }
+.icon-button:disabled { opacity: 0.35; cursor: default; }
+.icon-button:disabled:hover { background: transparent; opacity: 0.35; }
 .icon { display: block; }
 /* The window: the context bar above, then the activity bar beside the pane grid. */
 .shell { display: flex; flex-direction: column; height: 100%; }

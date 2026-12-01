@@ -31,8 +31,6 @@ export type FileViewer =
 
 /** The documents the `Recent` list offers. */
 export const RECENT_FILES_MAX = 8;
-/** A document folder shows this many rows, then `show all`. */
-export const FOLDER_ROWS = 6;
 /** A file past this size is not reloaded by itself when it changes; a chip offers it. */
 export const LIVE_RELOAD_BYTES_MAX = 200 * 1024;
 /** The tree is read again this often while the Files view shows. */
@@ -206,18 +204,6 @@ export function fileTitle(path: string): string {
     return named.replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 }
 
-/**
- * The extension a row shows beside the title, or "" for a Markdown document, which is what
- * a row is unless it says otherwise. It tells `export button` the note from `export button`
- * the picture.
- */
-export function fileTag(path: string): string {
-    const name = nameOf(path);
-    const dot = name.lastIndexOf(".");
-    const extension = dot > 0 ? name.slice(dot + 1).toLowerCase() : "";
-    return isDocument(path) ? "" : extension;
-}
-
 /** The folder path of a file, or "" at the session root. */
 export function folderOf(path: string): string {
     return parentOf(path);
@@ -252,65 +238,6 @@ export function recentFiles(
     max: number = RECENT_FILES_MAX,
 ): SessionFileEntry[] {
     return readableFiles(entries).sort(byNewest).slice(0, max);
-}
-
-/** One folder of documents, newest file first. `folder` is "" at the session root. */
-export interface FolderGroup {
-    folder: string;
-    files: SessionFileEntry[];
-}
-
-/**
- * The documents outside the plumbing, grouped by folder. Folders with the newest document
- * come first, so the work of this week is not under last month's folder.
- */
-export function documentGroups(entries: readonly SessionFileEntry[]): FolderGroup[] {
-    const byFolder = new Map<string, SessionFileEntry[]>();
-    for (const file of readableFiles(entries)) {
-        const folder = parentOf(file.path);
-        const list = byFolder.get(folder) ?? [];
-        list.push(file);
-        byFolder.set(folder, list);
-    }
-    return [...byFolder.entries()]
-        .map(([folder, files]) => ({ folder, files: [...files].sort(byNewest) }))
-        .sort((a, b) => {
-            const left = a.files[0]?.mtime ?? "";
-            const right = b.files[0]?.mtime ?? "";
-            return left < right ? 1 : left > right ? -1 : NAMES.compare(a.folder, b.folder);
-        });
-}
-
-/**
- * The first `max` rows of a folder, or every row when the operator asked for them all.
- * A short folder is never cut.
- */
-export function foldedRows<T>(rows: readonly T[], open: boolean, max: number = FOLDER_ROWS): T[] {
-    return open || rows.length <= max ? [...rows] : rows.slice(0, max);
-}
-
-/**
- * Working files and the directories above them: everything a person does not read and
- * Spinner does not own. The tree starts closed; the count on a folder is these files.
- */
-export function workingEntries(entries: readonly SessionFileEntry[]): SessionFileEntry[] {
-    const files = entries.filter((entry) =>
-        entry.kind === "file"
-        && !isPlumbing(entry.path)
-        && !isDocumentKind(fileKind(entry.path)));
-    const kept = new Set<string>();
-    for (const file of files) {
-        kept.add(file.path);
-        for (let up = parentOf(file.path); up !== ""; up = parentOf(up)) {
-            kept.add(up);
-        }
-    }
-    return entries.filter((entry) => kept.has(entry.path));
-}
-
-/** Spinner's own files and the directories that hold them. */
-export function plumbingEntries(entries: readonly SessionFileEntry[]): SessionFileEntry[] {
-    return entries.filter((entry) => isPlumbing(entry.path));
 }
 
 /** True when `path` shows. Folders start closed; a toggle wins. */

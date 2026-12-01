@@ -6,8 +6,16 @@
 import type { ServerResponse } from "node:http";
 import { deflateSync } from "node:zlib";
 
-import type {
-    Comment, SessionFileEntry, SessionFileResponse, SpinnerEvent,
+import {
+    SESSION_FILE_BATCH_MAX,
+    UPLOAD_BYTES_MAX,
+    session_file_fixed,
+    session_file_name_refusal,
+    session_file_sealed,
+    type Comment,
+    type SessionFileEntry,
+    type SessionFileResponse,
+    type SpinnerEvent,
 } from "@spinner/protocol";
 
 export interface FilesHost {
@@ -245,6 +253,20 @@ function fixtureType(path: string): string {
     return "application/octet-stream";
 }
 
+function stringList(value: unknown): string[] | null {
+    if (!Array.isArray(value)) {
+        return null;
+    }
+    const paths: string[] = [];
+    for (const item of value) {
+        if (typeof item !== "string") {
+            return null;
+        }
+        paths.push(item);
+    }
+    return paths;
+}
+
 function sendJson(response: ServerResponse, body: unknown, status = 200): true {
     response.writeHead(status, { "content-type": "application/json" });
     response.end(JSON.stringify(body));
@@ -261,6 +283,8 @@ interface StoredFile {
 export class FilesFixture {
     private readonly files = new Map<string, Map<string, StoredFile>>();
     private readonly comments = new Map<string, Comment[]>();
+    /** Empty folders the operator made. A folder that holds a file is implied by the path. */
+    private readonly made = new Map<string, Set<string>>();
 
     constructor(private readonly host: FilesHost) {}
 
@@ -281,6 +305,24 @@ export class FilesFixture {
                 for (const [path, raw] of Object.entries(SEEDED_BYTES)) {
                     files.set(path, { text: "", raw, mtime: SEEDED_AT });
                 }
+                for (let index = 1; index <= 300; index += 1) {
+                    const day = String((index % 28) + 1).padStart(2, "0");
+                    files.set(`artifacts/bulk/item-${index}.txt`, {
+                        text: `row ${index}\n`,
+                        mtime: `2026-11-${day}T12:00:00.000Z`,
+                    });
+                }
+                files.set("artifacts/deep/specs/notes/plan.md", {
+                    text: "# Plan\n\nThree folders down.\n",
+                    mtime: "2026-11-18T08:00:00.000Z",
+                });
+                files.set("artifacts/media/tone.mp3", { text: "", mtime: SEEDED_AT });
+                files.set("artifacts/media/clip.mp4", { text: "", mtime: SEEDED_AT });
+                files.set("artifacts/media/sheet.pdf", { text: "%PDF-1.1\n", mtime: SEEDED_AT });
+                files.set("artifacts/media/mesh.glb", { text: "", mtime: SEEDED_AT });
+                const made = this.made.get(dir) ?? new Set<string>();
+                made.add("artifacts/empty");
+                this.made.set(dir, made);
             }
             this.files.set(dir, files);
         }
@@ -290,16 +332,265 @@ export class FilesFixture {
 
     private entries(dir: string): SessionFileEntry[] {
         const entries = new Map<string, SessionFileEntry>();
+        const addDir = (path: string, mtime: string): void => {
+            if (path.split("/").some((part) => part.startsWith("."))) {
+                return;
+            }
+            entries.set(path, { path, kind: "dir", bytes: 0, mtime });
+        };
+        for (const path of this.made.get(dir) ?? []) {
+            addDir(path, SEEDED_AT);
+        }
         for (const [path, file] of this.of(dir)) {
+            if (path.split("/").some((part) => part.startsWith("."))) {
+                continue;
+            }
             const parts = path.split("/");
             for (let depth = 1; depth < parts.length; depth += 1) {
-                const above = parts.slice(0, depth).join("/");
-                entries.set(above, { path: above, kind: "dir", bytes: 0, mtime: file.mtime });
+                addDir(parts.slice(0, depth).join("/"), file.mtime);
             }
-            const bytes = file.raw?.length ?? file.text.length;
+            const bytes = file.raw?.length ?? Buffer.byteLength(file.text);
             entries.set(path, { path, kind: "file", bytes, mtime: file.mtime });
         }
         return [...entries.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
+    }
+
+    private operate(
+        dir: string, rest: string, body: Record<string, unknown>, response: ServerResponse,
+    ): boolean {
+        const now = new Date().toISOString();
+        if (rest === "/folder") {
+            return this.makeFolder(dir, body["path"], response);
+        }
+        if (rest === "/put") {
+            return this.putFile(dir, body, now, response);
+        }
+        if (rest === "/rename") {
+            const path = body["path"];
+            const name = body["name"];
+            if (typeof path !== "string" || typeof name !== "string") {
+                return sendJson(response, { error: "`path` and `name` are required" }, 400);
+            }
+            const reason = session_file_name_refusal(name);
+            if (reason !== null) {
+                return sendJson(response, { error: reason }, 400);
+            }
+            const slash = path.lastIndexOf("/");
+            const folder = slash < 0 ? "" : path.slice(0, slash);
+            const to = folder === "" ? name : `${folder}/${name}`;
+            return this.applyMoves(dir, [{ from: path, to }], "rename", response);
+        }
+        if (rest === "/trash") {
+            const paths = stringList(body["paths"]);
+            if (paths === null) {
+                return sendJson(response, { error: "`paths` must be a list of paths" }, 400);
+            }
+            const stamp = now.replace(/:/g, "");
+            return this.applyMoves(dir, paths.map((path) => ({
+                from: path, to: `.trash/${stamp}/${path}`,
+            })), "trash", response);
+        }
+        const from = stringList(body["from"]);
+        const to = body["to"];
+        if (from === null || typeof to !== "string") {
+            return sendJson(response, { error: "`from` must be a list of paths" }, 400);
+        }
+        return this.applyMoves(dir, from.map((path) => {
+            const name = path.slice(path.lastIndexOf("/") + 1);
+            return { from: path, to: to === "" ? name : `${to}/${name}` };
+        }), "move", response);
+    }
+
+    private present(dir: string, path: string): boolean {
+        if (this.of(dir).has(path) || this.made.get(dir)?.has(path) === true) {
+            return true;
+        }
+        const prefix = `${path}/`;
+        for (const key of this.of(dir).keys()) {
+            if (key.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private applyMoves(
+        dir: string,
+        pairs: { from: string; to: string }[],
+        kind: "move" | "rename" | "trash",
+        response: ServerResponse,
+    ): boolean {
+        if (pairs.length === 0) {
+            return sendJson(response, { error: "name at least one file" }, 400);
+        }
+        if (pairs.length > SESSION_FILE_BATCH_MAX) {
+            const error = `a request can move at most ${SESSION_FILE_BATCH_MAX} files`;
+            return sendJson(response, { error }, 400);
+        }
+        const files = this.of(dir);
+        for (const pair of pairs) {
+            if (!this.present(dir, pair.from)) {
+                return sendJson(response, { error: `no file ${pair.from}` }, 404);
+            }
+            if (session_file_fixed(pair.from)) {
+                const verb = kind === "rename" ? "renamed" : kind === "trash" ? "trashed" : "moved";
+                const error = `Spinner keeps ${pair.from}; it cannot be ${verb}`;
+                return sendJson(response, { error }, 409);
+            }
+            if (kind === "move") {
+                const slash = pair.to.lastIndexOf("/");
+                const folder = slash < 0 ? "" : pair.to.slice(0, slash);
+                if (session_file_sealed(folder)) {
+                    const error = `Spinner keeps ${folder}; it cannot be written into`;
+                    return sendJson(response, { error }, 409);
+                }
+                if (folder !== "" && this.of(dir).has(folder)) {
+                    return sendJson(response, { error: `${folder} is not a folder` }, 400);
+                }
+                if (folder !== "" && !this.present(dir, folder)) {
+                    return sendJson(response, { error: `no file ${folder}` }, 404);
+                }
+                if (pair.from === folder || folder.startsWith(`${pair.from}/`)) {
+                    const error = `${pair.from} cannot be moved into itself`;
+                    return sendJson(response, { error }, 409);
+                }
+            }
+            if (pair.to === pair.from || this.present(dir, pair.to) || files.has(pair.to)) {
+                return sendJson(response, { error: `${pair.to} already exists` }, 409);
+            }
+        }
+        for (const pair of pairs) {
+            this.relocate(dir, pair.from, pair.to);
+            this.followComments(dir, pair.from, pair.to);
+        }
+        const key = kind === "trash" ? "trashed" : kind === "rename" ? "path" : "moved";
+        if (kind === "rename") {
+            return sendJson(response, { ok: true, path: pairs[0]?.to ?? "" });
+        }
+        return sendJson(response, { ok: true, [key]: pairs });
+    }
+
+    private relocate(dir: string, from: string, to: string): void {
+        const files = this.of(dir);
+        const prefix = `${from}/`;
+        const moved: [string, StoredFile][] = [];
+        for (const [path, file] of files) {
+            if (path === from || path.startsWith(prefix)) {
+                moved.push([path, file]);
+            }
+        }
+        for (const [path] of moved) {
+            files.delete(path);
+        }
+        for (const [path, file] of moved) {
+            const next = path === from ? to : `${to}${path.slice(from.length)}`;
+            files.set(next, { ...file, mtime: new Date().toISOString() });
+        }
+        const made = this.made.get(dir);
+        if (made === undefined) {
+            return;
+        }
+        const next = new Set<string>();
+        for (const path of made) {
+            if (path === from) {
+                next.add(to);
+            } else if (path.startsWith(prefix)) {
+                next.add(`${to}${path.slice(from.length)}`);
+            } else {
+                next.add(path);
+            }
+        }
+        this.made.set(dir, next);
+    }
+
+    private followComments(dir: string, from: string, to: string): void {
+        const list = this.comments.get(dir);
+        if (list === undefined) {
+            return;
+        }
+        for (const comment of list) {
+            if (comment.anchor.kind !== "doc") {
+                continue;
+            }
+            const path = comment.anchor.path;
+            if (path === from || path.startsWith(`${from}/`)) {
+                comment.anchor = { ...comment.anchor, path: `${to}${path.slice(from.length)}` };
+            }
+        }
+    }
+
+    private makeFolder(dir: string, path: unknown, response: ServerResponse): boolean {
+        if (typeof path !== "string" || path === "") {
+            return sendJson(response, { error: "`path` must name the new folder" }, 400);
+        }
+        const name = path.slice(path.lastIndexOf("/") + 1);
+        const reason = session_file_name_refusal(name);
+        if (reason !== null) {
+            return sendJson(response, { error: reason }, 400);
+        }
+        if (session_file_fixed(path)) {
+            const error = `Spinner keeps ${path}; it cannot be created`;
+            return sendJson(response, { error }, 409);
+        }
+        const slash = path.lastIndexOf("/");
+        const parent = slash < 0 ? "" : path.slice(0, slash);
+        if (session_file_sealed(parent)) {
+            const error = `Spinner keeps ${parent}; it cannot be written into`;
+            return sendJson(response, { error }, 409);
+        }
+        if (parent !== "" && !this.present(dir, parent)) {
+            return sendJson(response, { error: `no file ${parent}` }, 404);
+        }
+        if (this.present(dir, path)) {
+            return sendJson(response, { error: `${path} already exists` }, 409);
+        }
+        const made = this.made.get(dir) ?? new Set<string>();
+        made.add(path);
+        this.made.set(dir, made);
+        return sendJson(response, { ok: true, path }, 201);
+    }
+
+    private putFile(
+        dir: string, body: Record<string, unknown>, now: string, response: ServerResponse,
+    ): boolean {
+        const folder = body["folder"];
+        const name = body["name"];
+        const data = body["data"];
+        if (typeof folder !== "string" || typeof name !== "string" || typeof data !== "string") {
+            return sendJson(response, { error: "`folder`, `name` and `data` are required" }, 400);
+        }
+        const reason = session_file_name_refusal(name);
+        if (reason !== null) {
+            return sendJson(response, { error: reason }, 400);
+        }
+        if (session_file_sealed(folder)) {
+            const error = `Spinner keeps ${folder}; it cannot be written into`;
+            return sendJson(response, { error }, 409);
+        }
+        if (folder !== "" && !this.present(dir, folder)) {
+            return sendJson(response, { error: `no file ${folder}` }, 404);
+        }
+        if (this.of(dir).has(folder)) {
+            return sendJson(response, { error: `${folder} is not a folder` }, 400);
+        }
+        if (!/^[A-Za-z0-9+/]*={0,2}$/.test(data)) {
+            return sendJson(response, { error: "`data` must be the file as base64" }, 400);
+        }
+        const bytes = Buffer.from(data, "base64");
+        if (bytes.length > UPLOAD_BYTES_MAX) {
+            const error = `the file is larger than ${UPLOAD_BYTES_MAX} bytes`;
+            return sendJson(response, { error }, 413);
+        }
+        const path = folder === "" ? name : `${folder}/${name}`;
+        if (session_file_fixed(path)) {
+            const error = `Spinner keeps ${path}; it cannot be written`;
+            return sendJson(response, { error }, 409);
+        }
+        if (this.of(dir).has(path)) {
+            return sendJson(response, { error: `${path} already exists` }, 409);
+        }
+        this.of(dir).set(path, { text: bytes.toString("utf8"), raw: bytes, mtime: now });
+        return sendJson(response, { ok: true, path }, 201);
     }
 
     private file(dir: string, path: string): SessionFileResponse | null {
@@ -339,6 +630,10 @@ export class FilesFixture {
         }
         if (method === "POST" && rest === "/reveal") {
             return sendJson(response, { ok: true });
+        }
+        if (method === "POST" && (rest === "/move" || rest === "/rename"
+            || rest === "/folder" || rest === "/trash" || rest === "/put")) {
+            return this.operate(dir, rest, body, response);
         }
         if (method === "GET" && rest === "/raw") {
             const stored = this.of(dir).get(asked);

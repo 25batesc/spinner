@@ -55,7 +55,16 @@ export type IconName =
     | "box"
     | "list"
     | "check"
-    | "wrap";
+    | "wrap"
+    | "grid"
+    | "trash"
+    | "folder-plus"
+    | "page"
+    | "audio"
+    | "video"
+    | "data"
+    | "log"
+    | "clock";
 
 /** 16 px glyphs on a 16-unit grid, stroked in `currentColor`. */
 const GLYPHS: Record<IconName, string> = {
@@ -103,6 +112,15 @@ const GLYPHS: Record<IconName, string> = {
     list: "M5 4h8.5M5 8h8.5M5 12h8.5M2.5 4h.01M2.5 8h.01M2.5 12h.01",
     check: "M3.5 8.5l3 3 6-6.5",
     wrap: "M3 4h10M3 8h6.5M3 12h4M10.2 10.2l2.3 1.8-2.3 1.8",
+    grid: "M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z",
+    trash: "M3.5 4.5h9M6.2 4.5V3h3.6v1.5M5 4.5l.6 8.5h4.8L11 4.5",
+    "folder-plus": "M2 4.5h4l1.5 1.5H14v6.5H2zM8 8v3.5M6.2 9.7h3.6",
+    page: "M4 2.5h5l3 3V13.5H4zM9 2.5V5.5h3M6 9l-1.2 1.2L6 11.4M10 9l1.2 1.2L10 11.4",
+    audio: "M3.5 6.5h2.2l2.8-2v7l-2.8-2H3.5zM11 6.2a2.6 2.6 0 0 1 0 3.6",
+    video: "M2.5 4.5h8v7h-8zM10.5 7l3-1.5v5L10.5 9",
+    data: "M3 3.5h10v9H3zM3 6.5h10M3 9.5h10M7 3.5v9",
+    log: "M4 3.5h8v9H4zM6 6.5h4M6 9h4M6 11.5h2",
+    clock: "M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11M8 5v3.2l2 1.3",
 };
 
 export function Icon({ name }: { name: IconName }) {
@@ -132,18 +150,24 @@ export interface IconButtonProps {
     /** True when the button shows an "on" state, for example a shown panel. */
     active?: boolean | undefined;
     className?: string | undefined;
+    disabled?: boolean | undefined;
+    /** Tooltip when it should differ from the accessible name, such as a refusal. */
+    title?: string | undefined;
 }
 
-export function IconButton({ icon, label, onClick, active, className }: IconButtonProps) {
+export function IconButton({
+    icon, label, onClick, active, className, disabled, title,
+}: IconButtonProps) {
     const classes = ["icon-button", active === true ? "icon-on" : "", className ?? ""];
     return (
         <button
             type="button"
             className={classes.join(" ").trim()}
             onClick={onClick}
-            title={label}
+            title={title ?? label}
             aria-label={label}
             aria-pressed={active}
+            disabled={disabled}
         >
             <Icon name={icon} />
         </button>

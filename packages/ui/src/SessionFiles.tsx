@@ -2,18 +2,15 @@
 // pane. He finds a document, reads it at a comfortable measure, and comments on a passage.
 // The tree is read again every few seconds while the view shows, so a file an agent writes
 // appears and an open document follows its file. The pure rules are in `session-files.ts`.
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+
+import type { Comment, SessionFileEntry, SessionView } from "@spinner/protocol";
+
+import { FileBrowser } from "./FileBrowser.tsx";
 import {
-    useCallback, useEffect, useMemo, useRef, useState,
-    type ReactNode, type RefObject,
-} from "react";
-
-import type {
-    Comment,
-    SessionFileEntry,
-    SessionView,
-} from "@spinner/protocol";
-
-import { CommentThread } from "./CommentThreads.tsx";
+    defaultPlace, defaultSort, placeId,
+    type BrowserPlace, type Sort,
+} from "./file-browser.ts";
 import { FileViewerPane } from "./FileViewer.tsx";
 import { imageUrl, readsAsText } from "./file-viewers.ts";
 import { Icon } from "./PaneHead.tsx";
@@ -27,6 +24,8 @@ import {
     saveSessionFile,
     useLoaded,
 } from "./remote.ts";
+import { AllComments, FileAside, FileDrawer } from "./SessionFileAside.tsx";
+import { useSessionFileOps } from "./session-file-ops.ts";
 import {
     Composer,
     Document,
@@ -37,14 +36,15 @@ import {
     type Passage,
 } from "./SessionFileDoc.tsx";
 import { OutlineColumn, ReaderHead } from "./SessionFilesHead.tsx";
-import { SessionFilesHome } from "./SessionFilesHome.tsx";
 import { ALL_COMMENTS } from "./SessionFileTree.tsx";
+
 import {
     ageLabel,
     breadcrumbs,
     commentsOn,
     docStats,
     fileTitle,
+    folderOf,
     FILES_POLL_MS,
     LIVE_RELOAD_BYTES_MAX,
     openCommentCounts,
@@ -89,18 +89,6 @@ interface Edit {
 
 function reason(failure: unknown): string {
     return failure instanceof Error ? failure.message : String(failure);
-}
-
-/** Where a comment sits inside its file: the heading above it, or its line. */
-function placeInFile(comment: Comment): string {
-    const anchor = comment.anchor;
-    if (anchor.kind !== "doc") {
-        return "";
-    }
-    if (anchor.heading !== null) {
-        return anchor.heading;
-    }
-    return anchor.line === null ? "the file" : `line ${anchor.line}`;
 }
 
 /**
@@ -193,78 +181,6 @@ function useFilesKeys(
     }, [active, reading, filter, setTreeShown]);
 }
 
-interface FileAsideProps {
-    dir: string;
-    comments: Comment[];
-    onShow: (comment: Comment) => void;
-    children: ReactNode;
-}
-
-/** The comment box and the threads. The outline is not here: it is a popover or its own column. */
-function FileAside({ dir, comments, onShow, children }: FileAsideProps) {
-    const [resolvedShown, setResolvedShown] = useState(false);
-    const open = comments.filter((comment) => comment.state !== "resolved");
-    const resolved = comments.filter((comment) => comment.state === "resolved");
-    const thread = (comment: Comment) => (
-        <CommentThread
-            key={comment.id}
-            dir={dir}
-            comment={comment}
-            place={placeInFile(comment)}
-            onShow={comment.state === "resolved" ? undefined : () => onShow(comment)}
-        />
-    );
-    return (
-        <aside className="sf-aside" aria-label="Comments">
-            {children}
-            {open.length > 0 && <ul className="thread-list sf-threads">{open.map(thread)}</ul>}
-            {resolved.length > 0 && (
-                <button
-                    type="button"
-                    className="link sf-resolved"
-                    aria-expanded={resolvedShown}
-                    onClick={() => setResolvedShown(!resolvedShown)}
-                >
-                    {resolvedShown ? "▾" : "▸"} {resolved.length} resolved
-                </button>
-            )}
-            {resolvedShown && resolved.length > 0 && (
-                <ul className="thread-list sf-threads">{resolved.map(thread)}</ul>
-            )}
-        </aside>
-    );
-}
-
-interface AllCommentsProps {
-    dir: string;
-    comments: Comment[];
-    onShow: (comment: Comment) => void;
-}
-
-/** Every comment of the session, the unresolved first: on files and on previews. */
-function AllComments({ dir, comments, onShow }: AllCommentsProps) {
-    const ordered = [...comments].sort((a, b) =>
-        Number(a.state === "resolved") - Number(b.state === "resolved"));
-    return (
-        <ul className="thread-list sf-threads">
-            {comments.length === 0 && (
-                <li className="muted">
-                    No comments. Select text in a file and comment on it, or use the comment
-                    button in a preview&apos;s bar.
-                </li>
-            )}
-            {ordered.map((comment) => (
-                <CommentThread
-                    key={comment.id}
-                    dir={dir}
-                    comment={comment}
-                    onShow={comment.anchor.kind === "doc" ? () => onShow(comment) : undefined}
-                />
-            ))}
-        </ul>
-    );
-}
-
 export function SessionFiles(props: SessionFilesProps) {
     const { view, active, commentsRevision, request } = props;
     const dir = view.summary.dir;
@@ -273,6 +189,12 @@ export function SessionFiles(props: SessionFilesProps) {
     const [picked, setPicked] = useState<string | null>(null);
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const [query, setQuery] = useState("");
+    const [place, setPlace] = useState<BrowserPlace | null>(null);
+    const [sorts, setSorts] = useState<Record<string, Sort>>({});
+    const [selected, setSelected] = useState<string[]>([]);
+    const [anchor, setAnchor] = useState<string | null>(null);
+    const [noteReveal, setNoteReveal] = useState<string | null>(null);
+    const [scrollToken, setScrollToken] = useState(0);
     const [treeShown, setTreeShown] = useState(false);
     const [raw, setRaw] = useState(false);
     const [wrap, setWrap] = useState(false);
@@ -316,6 +238,14 @@ export function SessionFiles(props: SessionFilesProps) {
         [comments, shown, isFile],
     );
 
+    useEffect(() => {
+        setPlace(null);
+        setSelected([]);
+        setAnchor(null);
+        setQuery("");
+        setSorts({});
+        setPicked(null);
+    }, [dir]);
     useEffect(() => {
         if (note === null || note.bad) {
             return;
@@ -417,16 +347,22 @@ export function SessionFiles(props: SessionFilesProps) {
         const x = Math.min(at.x - box.left, box.width - OFFER_WIDTH_PX);
         setOffer({ passage: next, x: Math.max(0, x), y: at.y - box.top });
     };
-    const goHome = () => {
+    const closeReader = (next?: { place: BrowserPlace; selected: string | null }) => {
         leave();
         setPicked(null);
         setNote(null);
         setRaw(false);
         setTreeShown(false);
+        if (next !== undefined) {
+            setPlace(next.place);
+            setSelected(next.selected === null ? [] : [next.selected]);
+            setAnchor(next.selected);
+            setQuery("");
+            setScrollToken((token) => token + 1);
+        }
     };
     const showFolder = (folder: string) => {
-        goHome();
-        setQuery(folder);
+        closeReader({ place: { kind: "folder", path: folder }, selected: null });
     };
     const jump = (item: OutlineItem) => {
         body.current?.querySelectorAll(HEADINGS)[item.index]
@@ -443,23 +379,60 @@ export function SessionFiles(props: SessionFilesProps) {
         : "";
     const commentsOpen = isFile && (passage !== null || fileComments.length > 0);
     const outlineOn = isFile && editing === null && outline.length > 1;
+    const browserPlace = place ?? (entries === undefined
+        ? { kind: "recent" as const, path: "" }
+        : defaultPlace(entries));
+    const sort = sorts[placeId(browserPlace)] ?? defaultSort(browserPlace);
+    const ops = useSessionFileOps({
+        dir,
+        root: listing.value?.root,
+        entries,
+        picked,
+        setPicked,
+        bump,
+        setSelected,
+        setAnchor,
+        setNote,
+        setNoteReveal,
+    });
     const home = (
-        <SessionFilesHome
+        <FileBrowser
             entries={entries}
             error={listing.error}
             truncated={listing.value?.truncated === true}
             query={query}
             onQuery={setQuery}
             filterRef={filter}
-            shown={shown}
-            toggled={toggled}
+            place={browserPlace}
+            onPlace={(next) => {
+                setPlace(next);
+                setSelected([]);
+                setAnchor(null);
+                setQuery("");
+            }}
+            sort={sort}
+            onSort={(next) => setSorts((old) => ({ ...old, [placeId(browserPlace)]: next }))}
+            selected={selected}
+            anchor={anchor}
+            onSelection={(next, nextAnchor) => {
+                setSelected(next);
+                setAnchor(nextAnchor);
+            }}
+            onOpenFile={pick}
+            {...ops}
             counts={counts}
             openComments={comments.filter((item) => item.state !== "resolved").length}
             now={now}
-            drawer={false}
-            onPick={pick}
-            onToggle={(path, value) => setToggled((old) => ({ ...old, [path]: value }))}
-            onReveal={() => act(revealSessionFile(dir, ""), () => "shown")}
+            scrollToken={scrollToken}
+            note={reading ? "" : (note?.text ?? "")}
+            noteBad={note?.bad === true}
+            dir={dir}
+            onNoteReveal={noteReveal === null ? undefined : () => {
+                act(revealSessionFile(dir, noteReveal), () => "shown");
+            }}
+            comments={
+                <AllComments dir={dir} comments={comments} onShow={show} />
+            }
         />
     );
     return (
@@ -488,12 +461,21 @@ export function SessionFiles(props: SessionFilesProps) {
                         markdown={viewer === "markdown"}
                         raw={raw}
                         wrap={wrap}
-                        showWrap={isFile && (viewer !== "markdown" || raw) && viewer !== "image"}
+                        showWrap={readsText && file !== undefined && (viewer !== "markdown" || raw)}
                         stale={version.stale}
                         canAct={file !== undefined}
                         canEdit={file?.editable === true}
                         outline={editing === null ? outline : []}
-                        onBack={goHome}
+                        onBack={() => {
+                            if (isFile) {
+                                closeReader({
+                                    place: { kind: "folder", path: folderOf(shown) },
+                                    selected: shown,
+                                });
+                            } else {
+                                closeReader();
+                            }
+                        }}
                         onTree={() => setTreeShown((old) => !old)}
                         onCrumb={showFolder}
                         onRaw={() => setRaw(!raw)}
@@ -625,22 +607,20 @@ export function SessionFiles(props: SessionFilesProps) {
             {reading && treeShown && (
                 <>
                     <div className="sf-backdrop" onClick={() => setTreeShown(false)} />
-                    <SessionFilesHome
+                    <FileDrawer
                         entries={entries}
-                        error={listing.error}
-                        truncated={listing.value?.truncated === true}
                         query={query}
                         onQuery={setQuery}
                         filterRef={filter}
                         shown={shown}
                         toggled={toggled}
                         counts={counts}
-                        openComments={comments.filter((item) => item.state !== "resolved").length}
                         now={now}
-                        drawer
-                        onPick={pick}
+                        onPick={(path) => {
+                            pick(path);
+                            setTreeShown(false);
+                        }}
                         onToggle={(path, value) => setToggled((old) => ({ ...old, [path]: value }))}
-                        onReveal={() => act(revealSessionFile(dir, ""), () => "shown")}
                         onClose={() => setTreeShown(false)}
                     />
                 </>
@@ -664,3 +644,4 @@ export function SessionFiles(props: SessionFilesProps) {
         </div>
     );
 }
+

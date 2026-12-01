@@ -9,9 +9,14 @@ import type {
     CommentsResponse,
     NewCommentRequest,
     SessionFileDownloadResponse,
+    SessionFileFolderResponse,
+    SessionFileMoveResponse,
+    SessionFilePutResponse,
+    SessionFileRenameResponse,
     SessionFileResponse,
     SessionFileSaveRequest,
     SessionFilesResponse,
+    SessionFileTrashResponse,
     AgentEventsResponse,
     ContextFileResponse,
     ContextResponse,
@@ -164,6 +169,69 @@ export async function downloadSessionFile(dir: string, path: string): Promise<st
         "POST", `/sessions/${dir}/files/download`, { path },
     );
     return body.saved;
+}
+
+/** The daemon's sentence, when the body is `{ error }`; otherwise the raw text. */
+async function fileError(method: string, path: string, response: Response): Promise<Error> {
+    const text = await response.text();
+    let sentence = text;
+    try {
+        const body = JSON.parse(text) as { error?: string };
+        if (typeof body.error === "string" && body.error !== "") {
+            sentence = body.error;
+        }
+    } catch {
+        sentence = text;
+    }
+    return new Error(sentence === "" ? `${method} ${path} failed (${response.status})` : sentence);
+}
+
+async function postFile<T>(dir: string, route: string, body: unknown): Promise<T> {
+    const path = `/sessions/${dir}/files/${route}`;
+    const response = await fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+        throw await fileError("POST", path, response);
+    }
+    return (await response.json()) as T;
+}
+
+/** Moves each path into `folder` (`""` is the session root). */
+export function moveSessionFiles(
+    dir: string, from: readonly string[], folder: string,
+): Promise<SessionFileMoveResponse> {
+    return postFile(dir, "move", { from, to: folder });
+}
+
+/** The same folder, a new name. */
+export function renameSessionFile(
+    dir: string, path: string, name: string,
+): Promise<SessionFileRenameResponse> {
+    return postFile(dir, "rename", { path, name });
+}
+
+/** Makes one folder. `path` includes the parent. */
+export function createSessionFolder(
+    dir: string, path: string,
+): Promise<SessionFileFolderResponse> {
+    return postFile(dir, "folder", { path });
+}
+
+/** Moves each path into the session trash. Nothing is deleted. */
+export function trashSessionFiles(
+    dir: string, paths: readonly string[],
+): Promise<SessionFileTrashResponse> {
+    return postFile(dir, "trash", { paths });
+}
+
+/** Writes a new file the operator dropped in. `data` is base64. Never overwrites. */
+export function putSessionFile(
+    dir: string, folder: string, name: string, data: string,
+): Promise<SessionFilePutResponse> {
+    return postFile(dir, "put", { folder, name, data });
 }
 
 /** The comments on previews (s054) and on session files, newest first. */

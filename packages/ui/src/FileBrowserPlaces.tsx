@@ -1,0 +1,122 @@
+// The places column, and the select that replaces it in a narrow pane.
+import type { DragEvent } from "react";
+
+import { placeId, samePlace, type BrowserPlace, type PlaceItem } from "./file-browser.ts";
+import { Icon, type IconName } from "./PaneHead.tsx";
+
+const PLACE_ICON: Record<string, IconName> = {
+    recent: "clock",
+    documents: "file",
+    comments: "comment",
+    plumbing: "gear",
+};
+
+function iconFor(item: PlaceItem): IconName {
+    if (item.place.kind === "folder") {
+        return "folder";
+    }
+    return PLACE_ICON[item.id] ?? "file";
+}
+
+export function FileBrowserPlaces(props: {
+    places: PlaceItem[];
+    place: BrowserPlace;
+    openComments: number;
+    dropTarget: string | null;
+    dropWhy: string;
+    onPlace: (place: BrowserPlace) => void;
+    onDragOver: (event: DragEvent, folder: string) => void;
+    onDrop: (event: DragEvent, folder: string) => void;
+}) {
+    const library = props.places.filter((item) =>
+        item.id === "recent" || item.id === "documents" || item.id === "comments");
+    const folders = props.places.filter((item) => item.place.kind === "folder");
+    const spinner = props.places.filter((item) => item.id === "plumbing");
+    return (
+        <nav className="fb-places" aria-label="Places">
+            <PlaceSection label="Library" items={library} {...props} />
+            <PlaceSection label="Folders" items={folders} {...props} />
+            <PlaceSection label="Spinner" items={spinner} {...props} />
+        </nav>
+    );
+}
+
+function PlaceSection(props: {
+    label: string;
+    items: PlaceItem[];
+    place: BrowserPlace;
+    openComments: number;
+    dropTarget: string | null;
+    dropWhy: string;
+    onPlace: (place: BrowserPlace) => void;
+    onDragOver: (event: DragEvent, folder: string) => void;
+    onDrop: (event: DragEvent, folder: string) => void;
+}) {
+    return (
+        <div className="fb-place-section">
+            <p className="fb-place-label">{props.label}</p>
+            {props.items.map((item) => (
+                <PlaceButton key={item.id} item={item} {...props} />
+            ))}
+        </div>
+    );
+}
+
+function PlaceButton(props: {
+    item: PlaceItem;
+    place: BrowserPlace;
+    openComments: number;
+    dropTarget: string | null;
+    dropWhy: string;
+    onPlace: (place: BrowserPlace) => void;
+    onDragOver: (event: DragEvent, folder: string) => void;
+    onDrop: (event: DragEvent, folder: string) => void;
+}) {
+    const { item, dropTarget, dropWhy } = props;
+    const folder = item.place.kind === "folder";
+    const dropping = folder && dropTarget === item.place.path;
+    return (
+        <button
+            type="button"
+            className="fb-place"
+            data-nested={item.nested}
+            data-quiet={item.quiet}
+            aria-current={samePlace(item.place, props.place)}
+            data-drop={dropping}
+            title={dropping ? dropWhy : undefined}
+            onClick={() => props.onPlace(item.place)}
+            onDragOver={folder ? (event) => props.onDragOver(event, item.place.path) : undefined}
+            onDrop={folder ? (event) => props.onDrop(event, item.place.path) : undefined}
+        >
+            <Icon name={iconFor(item)} />
+            <span>{item.label}</span>
+            {item.id === "comments" && props.openComments > 0 && (
+                <span className="pill pill-accent">{props.openComments}</span>
+            )}
+        </button>
+    );
+}
+
+export function FileBrowserPlaceSelect(props: {
+    places: PlaceItem[];
+    place: BrowserPlace;
+    onPlace: (place: BrowserPlace) => void;
+}) {
+    return (
+        <select
+            className="fb-place-select"
+            aria-label="Place"
+            value={placeId(props.place)}
+            onChange={(event) => {
+                const next = props.places.find((item) => item.id === event.target.value);
+                if (next !== undefined) {
+                    props.onPlace(next.place);
+                }
+            }}
+        >
+            {props.places.map((item) => (
+                <option key={item.id} value={item.id}>{item.label}</option>
+            ))}
+        </select>
+    );
+}

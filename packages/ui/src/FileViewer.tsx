@@ -3,6 +3,7 @@
 // `window.open` of the site URL. The preview pop-out takes a pane, not an arbitrary URL.
 import { useState } from "react";
 
+import { Icon } from "./PaneHead.tsx";
 import { siteUrl } from "./file-viewers.ts";
 import { sizeLabel, type FileViewer } from "./session-files.ts";
 
@@ -73,16 +74,19 @@ export function FileViewerPane(props: FileViewerProps) {
     }
     if (viewer === "audio") {
         return (
-            <div className="sf-view">
-                <p className="sf-card-name">{nameOf(path)}</p>
-                <p className="muted">{sizeLabel(bytes)}</p>
-                <audio className="sf-audio" controls src={url} preload="metadata" />
+            <div className="sf-stage">
+                <article className="sf-card sf-media-card">
+                    <Icon name="audio" />
+                    <p className="sf-card-name">{nameOf(path)}</p>
+                    <p className="muted">{sizeLabel(bytes)}</p>
+                    <audio className="sf-audio" controls src={url} preload="metadata" />
+                </article>
             </div>
         );
     }
     if (viewer === "video") {
         return (
-            <div className="sf-view">
+            <div className="sf-stage">
                 <video className="sf-video" controls src={url} />
             </div>
         );
@@ -95,17 +99,22 @@ export function FileViewerPane(props: FileViewerProps) {
     if (viewer === "model" || viewer === "binary") {
         const kind = viewer === "model" ? "3D model" : "Binary file";
         return (
-            <article className="sf-card">
-                <p className="sf-card-kind">{kind}</p>
-                <p className="sf-card-name">{nameOf(path)}</p>
-                <p className="muted">{sizeLabel(bytes)}</p>
-                <p>
-                    <button type="button" className="link" onClick={onReveal}>
-                        show in Finder
-                    </button>
-                    <button type="button" className="link" onClick={onDownload}>download</button>
-                </p>
-            </article>
+            <div className="sf-stage">
+                <article className="sf-card">
+                    <Icon name={viewer === "model" ? "box" : "file"} />
+                    <p className="sf-card-kind">{kind}</p>
+                    <p className="sf-card-name">{nameOf(path)}</p>
+                    <p className="muted">{sizeLabel(bytes)}</p>
+                    <p>
+                        <button type="button" className="link" onClick={onReveal}>
+                            show in Finder
+                        </button>
+                        <button type="button" className="link" onClick={onDownload}>
+                            download
+                        </button>
+                    </p>
+                </article>
+            </div>
         );
     }
     return null;

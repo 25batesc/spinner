@@ -11,23 +11,18 @@ import {
     commentsOn,
     dirOpen,
     docStats,
-    documentGroups,
     fileKind,
-    fileTag,
     fileTitle,
     fileTree,
     filterEntries,
-    foldedRows,
     isDocumentKind,
     isPlumbing,
     openCommentCounts,
-    plumbingEntries,
     rawUrl,
     recentFiles,
     resolveLink,
     sizeLabel,
     viewerOf,
-    workingEntries,
     type FileNode,
 } from "./session-files.ts";
 
@@ -144,11 +139,6 @@ describe("the library", () => {
         // An index file is the page of its folder; at the session root it has no folder.
         expect(fileTitle("artifacts/tuning-panel/index.html")).toBe("tuning panel");
         expect(fileTitle("index.html")).toBe("index");
-        // A row names its extension unless it is a Markdown document.
-        expect(fileTag("design/export-button.png")).toBe("png");
-        expect(fileTag("artifacts/demo/INDEX.HTML")).toBe("html");
-        expect(fileTag("design/export-button.md")).toBe("");
-        expect(fileTag("README")).toBe("");
         expect(breadcrumbs("artifacts/specs/export-contract.md")).toEqual([
             { label: "artifacts", folder: "artifacts" },
             { label: "specs", folder: "artifacts/specs" },
@@ -156,36 +146,7 @@ describe("the library", () => {
         expect(breadcrumbs("MISSION.md")).toEqual([]);
     });
 
-    it("groups documents by folder, newest folder first, and folds past six", () => {
-        const entries = [
-            ...ENTRIES,
-            entry("design/shot.png", "2026-11-23T13:00:00Z"),
-            entry("design/notes.html", "2026-11-23T08:00:00Z"),
-            entry("artifacts/specs/old.md", "2026-11-20T08:00:00Z"),
-            entry("inbox/note.md", "2026-11-23T18:00:00Z"),
-        ];
-        const groups = documentGroups(entries);
-        expect(groups.map((group) => group.folder)).toEqual([
-            "design", "egm", "artifacts", "artifacts/local-test", "artifacts/specs",
-        ]);
-        expect(groups[0]?.files.map((file) => file.path)).toEqual([
-            "design/shot.png", "design/notes.html",
-        ]);
-        const seven = [1, 2, 3, 4, 5, 6, 7];
-        expect(foldedRows(seven, false)).toEqual([1, 2, 3, 4, 5, 6]);
-        expect(foldedRows(seven, true)).toEqual(seven);
-        expect(foldedRows([1, 2], false)).toEqual([1, 2]);
-    });
-
-    it("keeps working files and plumbing apart from the documents", () => {
-        expect(workingEntries(ENTRIES).map((item) => item.path)).toEqual([
-            "artifacts", "artifacts/local-test",
-            "artifacts/local-test/run10.log", "artifacts/local-test/run2.log",
-        ]);
-        expect(plumbingEntries(ENTRIES).map((item) => item.path)).toEqual([
-            "MISSION.md", "agents", "agents/lead", "agents/lead/BRIEF.md",
-            "inbox", "inbox/130849-bot-lead.md", "session.yaml",
-        ]);
+    it("keeps plumbing out of the recent documents", () => {
         const withImage = [
             ...ENTRIES,
             entry("design/shot.png", "2026-11-23T13:00:00Z"),

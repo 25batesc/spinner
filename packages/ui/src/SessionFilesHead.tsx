@@ -66,7 +66,7 @@ export function ReaderHead(props: ReaderHeadProps) {
     return (
         <div className="sf-top">
             <header className="sf-head">
-                <IconButton icon="back" label="Back to the library" onClick={props.onBack} />
+                <IconButton icon="back" label="Back to the folder" onClick={props.onBack} />
                 <IconButton
                     icon="panel-left"
                     label={`${props.treeShown ? "Hide" : "Show"} the file list (\\)`}

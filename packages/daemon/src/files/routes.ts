@@ -14,6 +14,7 @@ import type {
     SessionFileDownloadResponse,
     SessionFileResponse,
     SessionFilesResponse,
+    SessionSummary,
 } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { find_session } from "../store/session-store.js";
@@ -27,6 +28,7 @@ import {
     stat_site_file,
     stream_file,
 } from "./site.js";
+import { mount_file_ops } from "./ops.js";
 import {
     download_session_file,
     FileRefusal,
@@ -34,7 +36,7 @@ import {
     list_session_files,
     raw_session_file,
     read_session_file,
-    resolve_session_file,
+    resolve_revealed_path,
     save_session_file,
 } from "./session-files.js";
 
@@ -138,7 +140,7 @@ export function mount_file_routes(app: Hono, deps: FileRouteDeps): void {
     app.post("/sessions/:dir/files/reveal", async (c) => {
         const text = await c.req.text();
         return guarded(c, deps, async (root) => {
-            await reveal(resolve_session_file(root, parse_path(text)));
+            await reveal(resolve_revealed_path(root, parse_path(text)));
             return c.json({ ok: true });
         });
     });
@@ -151,6 +153,8 @@ export function mount_file_routes(app: Hono, deps: FileRouteDeps): void {
             return c.json(body, 201);
         });
     });
+
+    mount_file_ops(app, (c, work) => guarded(c, deps, work));
 }
 
 /**
@@ -207,7 +211,7 @@ function site_response(c: Context, root: string): Response {
 async function guarded(
     c: Context,
     deps: FileRouteDeps,
-    work: (root: string) => Response | Promise<Response>,
+    work: (root: string, summary: SessionSummary) => Response | Promise<Response>,
 ): Promise<Response> {
     const dir = c.req.param("dir") ?? "";
     const summary = find_session(deps.home, dir);
@@ -215,7 +219,7 @@ async function guarded(
         return c.json(error_body(`no session ${dir}`), 404);
     }
     try {
-        return await work(summary.path);
+        return await work(summary.path, summary);
     } catch (failure) {
         if (failure instanceof FileRefusal) {
             return c.json(error_body(failure.message), failure.status);

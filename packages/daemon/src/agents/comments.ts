@@ -126,6 +126,51 @@ export function write_comment(summary: SessionSummary, comment: Comment): void {
     writeFileSync(join(dir, `${comment.id}.json`), `${JSON.stringify(comment, null, 2)}\n`);
 }
 
+/**
+ * The path a doc comment should have after `moved`. The longest matching folder wins, so a
+ * file moved on its own is not rewritten as a child of a folder moved in the same request.
+ */
+function path_after_move(
+    path: string,
+    moved: readonly { from: string; to: string }[],
+): string | null {
+    let best: { from: string; to: string } | null = null;
+    for (const pair of moved) {
+        const hit = path === pair.from || path.startsWith(`${pair.from}/`);
+        if (hit && (best === null || pair.from.length > best.from.length)) {
+            best = pair;
+        }
+    }
+    if (best === null) {
+        return null;
+    }
+    return `${best.to}${path.slice(best.from.length)}`;
+}
+
+/**
+ * Rewrites every doc comment whose file moved, and returns how many records changed. A
+ * preview comment is left alone. The caller mirrors `session.yaml` when this is not zero.
+ */
+export function rewrite_doc_paths(
+    summary: SessionSummary,
+    moved: readonly { from: string; to: string }[],
+): number {
+    assert.ok(moved.length <= COMMENTS_MAX, "more moves than the comment bound");
+    let changed = 0;
+    for (const comment of list_comments(summary)) {
+        if (comment.anchor.kind !== "doc") {
+            continue;
+        }
+        const path = path_after_move(comment.anchor.path, moved);
+        if (path === null || path === comment.anchor.path) {
+            continue;
+        }
+        write_comment(summary, { ...comment, anchor: { ...comment.anchor, path } });
+        changed += 1;
+    }
+    return changed;
+}
+
 /** `c<n>` with n one past the highest id on disk. */
 export function next_comment_id(summary: SessionSummary): string {
     const dir = comments_dir(summary);

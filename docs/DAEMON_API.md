@@ -50,6 +50,11 @@ WebSockets below.
 | `GET /sessions/:dir/files/raw?path=` | | bytes | An image inline; any other file as a download. |
 | `POST /sessions/:dir/files/reveal` | `SessionFileActionRequest` | `OkResponse` | Shows the file, or the session directory for `""`, in the file manager. |
 | `POST /sessions/:dir/files/download` | `SessionFileActionRequest` | `SessionFileDownloadResponse` | 201. Copies the file to the operator's Downloads folder; never overwrites. |
+| `POST /sessions/:dir/files/move` | `{ from, to }` | `{ ok, moved }` | Moves each path in `from` into the folder `to`. 409 if the destination exists or a path is protected. Below. |
+| `POST /sessions/:dir/files/rename` | `{ path, name }` | `{ ok, path }` | The same folder, a new name. 409 if the name is taken or the path is protected. |
+| `POST /sessions/:dir/files/folder` | `{ path }` | `{ ok, path }` | 201. One new folder. 409 if it exists. |
+| `POST /sessions/:dir/files/trash` | `{ paths }` | `{ ok, trashed }` | Moves each path into `.trash/<stamp>/`. Never deletes. |
+| `POST /sessions/:dir/files/put` | `{ folder, name, data }` | `{ ok, path }` | 201. A new file, base64, at most 10 MB. 409 if the name exists. |
 | `GET /sessions/:dir/files/site/<path>` | | bytes | A listed file, so an HTML page can load the files beside it. Sandboxed. Below. |
 | `GET /sessions/:dir/post` | | `PostResponse` | The composed Slack message. |
 | `POST /sessions/:dir/post` | `PostRequest` | `JobResponse` | `confirm: true` or 400. |
@@ -414,9 +419,19 @@ deep, and does not follow a symbolic link. Never listed and never served: `workt
 `egm-runs/`, `log/`, `diff/`, an agent's `agents/<name>/pi/`, a name that starts with a dot,
 `node_modules` and `__pycache__`.
 
-Every route takes a `path` the tree lists. A path that is absolute, climbs with `..`, is not
+Every route takes a path the tree lists. A path that is absolute, climbs with `..`, is not
 listed, or leaves the session directory through a link is a 400; a path with nothing there
-is a 404.
+is a 404. A move, a rename, a trash and a put check every path first and then act, so a
+refused request changes nothing. A destination that already exists is a 409 and is never
+overwritten. A folder cannot be moved into itself or into its own child. A name with `/`,
+`\` or NUL, a leading dot, or more than 255 bytes is a 400. One request moves at most 200
+paths. Spinner's own files cannot be moved, renamed or trashed, and nothing can be moved
+or put into the directories it owns: `MISSION.md`, `AGENTS.md`, `session.yaml`, and
+everything at or under `agents`, `inbox`, `threads`, `skills`, `stack`,
+`artifacts/comments` and `artifacts/uploads`, plus the machine directories `worktrees`,
+`egm-runs`, `log` and `diff`. The folders `artifacts` and `design` themselves are kept;
+their contents can be filed. A doc comment's path is rewritten in the same request. An
+agent is not told.
 
 | Route | Answer |
 |---|---|
@@ -426,6 +441,11 @@ is a 404.
 | `GET …/files/site/<path>` | The bytes of a listed file. A relative link in an HTML page resolves to a sibling on this route. |
 | `POST …/files/reveal` | Body `{ path }`; `""` is the session directory. `open -R` on macOS; elsewhere the file's directory opens. |
 | `POST …/files/download` | Body `{ path }`. 201 with `{ saved }`, the copy's path in `~/Downloads`. A taken name gets ` (1)`, ` (2)`, …; nothing is overwritten. |
+| `POST …/files/move` | Body `{ from: string[], to: string }`. Moves each listed file or folder into `to` (`""` is the session root). 200 `{ ok: true, moved: [{ from, to }] }`. |
+| `POST …/files/rename` | Body `{ path, name }`. The same folder, a new name. 200 `{ ok: true, path }`. |
+| `POST …/files/folder` | Body `{ path }`. 201 `{ ok: true, path }`. The parent must exist and be listed. |
+| `POST …/files/trash` | Body `{ paths: string[] }`. 200 `{ ok: true, trashed: [{ from, to }] }`. Each path moves to `.trash/<UTC stamp>/<path>`. Nothing is deleted. |
+| `POST …/files/put` | Body `{ folder, name, data }` with `data` base64. 201 `{ ok: true, path }`. A new file, bounded like an upload (10 MB). |
 
 The site route answers a type from one table. HTML, JS, CSS, JSON, SVG and the image types, including AVIF, are in it. Audio, video, PDF, wasm, woff2 and plain text for txt and md are in it. The model types are glb, gltf, obj and fbx. Any other extension is `application/octet-stream`. Each response sets `nosniff` and `cache-control: no-store`.
 

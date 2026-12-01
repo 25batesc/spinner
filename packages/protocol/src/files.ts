@@ -67,6 +67,10 @@ export const SESSION_FILES_DEPTH_MAX = 8;
 export const SESSION_FILE_TEXT_BYTES_MAX = 2 * 1024 * 1024;
 /** A relative path is at most this long. */
 export const SESSION_FILE_PATH_CHARS_MAX = 1024;
+/** One path of a move, a rename or a trash is at most this many paths. */
+export const SESSION_FILE_BATCH_MAX = 200;
+/** A file or folder name is at most this many bytes (what `rename(2)` takes). */
+export const SESSION_FILE_NAME_BYTES_MAX = 255;
 
 /**
  * Top-level directories that are machinery, not documents: the repo checkouts, the subagent
@@ -102,4 +106,152 @@ export function session_file_listed(path: string): boolean {
         return false;
     }
     return !(parts[0] === "agents" && parts[2] === "pi");
+}
+
+/**
+ * Files Spinner writes or reads by a fixed name (`session-store.ts` `SESSION_FILES`).
+ * A move, a rename or a trash of one of these is refused.
+ */
+export const SESSION_FILE_FIXED_FILES: readonly string[] = [
+    "MISSION.md",
+    "AGENTS.md",
+    "session.yaml",
+];
+
+/**
+ * Directories Spinner reads or writes by name, including everything under them.
+ * `agents` holds each brief (`agents/harness.ts`); `inbox` is agent mail
+ * (`agents/inbox.ts`); `threads` is the review render; `skills` is the harness
+ * skills directory; `stack` is the stack runner; `artifacts/comments` and
+ * `artifacts/uploads` are the comment store and the chat uploads. `worktrees`,
+ * `egm-runs`, `log` and `diff` are the machine directories the daemon names
+ * (`SESSION_FILES_HIDDEN_ROOTS`, and `log` in the lifecycle tests).
+ */
+export const SESSION_FILE_FIXED_DIRS: readonly string[] = [
+    "agents",
+    "inbox",
+    "threads",
+    "skills",
+    "stack",
+    "artifacts/comments",
+    "artifacts/uploads",
+    "worktrees",
+    "egm-runs",
+    "log",
+    "diff",
+];
+
+/**
+ * Top-level folders agents write into by name. The folder itself cannot be moved,
+ * renamed or trashed; its contents can, except a directory in `SESSION_FILE_FIXED_DIRS`.
+ */
+export const SESSION_FILE_FIXED_TOP: readonly string[] = ["artifacts", "design"];
+
+/** One path of a move: where it was, and where it is now, both relative. */
+export interface SessionFileMoved {
+    from: string;
+    to: string;
+}
+
+/** `POST …/files/move`: each path in `from` moves into the folder `to` (`""` is the root). */
+export interface SessionFileMoveRequest {
+    from: string[];
+    to: string;
+}
+
+/** `POST …/files/move`. */
+export interface SessionFileMoveResponse {
+    ok: true;
+    moved: SessionFileMoved[];
+}
+
+/** `POST …/files/rename`: the same folder, a new name. */
+export interface SessionFileRenameRequest {
+    path: string;
+    name: string;
+}
+
+/** `POST …/files/rename`. `path` is the file's path after the rename. */
+export interface SessionFileRenameResponse {
+    ok: true;
+    path: string;
+}
+
+/** `POST …/files/folder`: one new folder. The parent must already exist. */
+export interface SessionFileFolderRequest {
+    path: string;
+}
+
+/** `POST …/files/folder`. */
+export interface SessionFileFolderResponse {
+    ok: true;
+    path: string;
+}
+
+/** `POST …/files/trash`: each path moves into `.trash`, and nothing is deleted. */
+export interface SessionFileTrashRequest {
+    paths: string[];
+}
+
+/** `POST …/files/trash`. `to` is the path under `.trash` the file went to. */
+export interface SessionFileTrashResponse {
+    ok: true;
+    trashed: SessionFileMoved[];
+}
+
+/** `POST …/files/put`: a new file, `data` the bytes as base64. Never overwrites. */
+export interface SessionFilePutRequest {
+    folder: string;
+    name: string;
+    data: string;
+}
+
+/** `POST …/files/put`. */
+export interface SessionFilePutResponse {
+    ok: true;
+    path: string;
+}
+
+function under(path: string, dir: string): boolean {
+    return path === dir || path.startsWith(`${dir}/`);
+}
+
+/** Why `name` cannot be stored, or null. Shared by the daemon and the page. */
+export function session_file_name_refusal(name: string): string | null {
+    if (name === "" || name.includes("/") || name.includes("\\") || name.includes("\0")) {
+        return "a name cannot be empty or contain / or \\";
+    }
+    if (name.startsWith(".")) {
+        return "a name cannot start with a dot";
+    }
+    if (new TextEncoder().encode(name).length > SESSION_FILE_NAME_BYTES_MAX) {
+        return `a name cannot be longer than ${SESSION_FILE_NAME_BYTES_MAX} bytes`;
+    }
+    return null;
+}
+
+/**
+ * True when `path` is a file or folder Spinner keeps by name: it cannot be moved, renamed
+ * or trashed. The folders `artifacts` and `design` themselves are fixed; a file inside
+ * them is not, unless it sits under a directory in `SESSION_FILE_FIXED_DIRS`.
+ */
+export function session_file_fixed(path: string): boolean {
+    if (SESSION_FILE_FIXED_FILES.includes(path) || SESSION_FILE_FIXED_TOP.includes(path)) {
+        return true;
+    }
+    return SESSION_FILE_FIXED_DIRS.some((dir) => under(path, dir));
+}
+
+/**
+ * True when a move or a dropped file must not land in `folder`. The folders agents write
+ * into by name (`artifacts`, `design`) are open; the directories Spinner owns are not.
+ */
+export function session_file_sealed(folder: string): boolean {
+    if (folder === "") {
+        return false;
+    }
+    if (SESSION_FILE_FIXED_FILES.includes(folder)) {
+        return true;
+    }
+    return SESSION_FILE_FIXED_DIRS.some((dir) => under(folder, dir));
 }

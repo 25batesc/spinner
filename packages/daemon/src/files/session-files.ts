@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import {
     copyFileSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     readdirSync,
     readFileSync,
@@ -116,6 +117,46 @@ function entry_of(root: string, path: string, child: Dirent): SessionFileEntry |
  * path that is absolute, climbs, or is not listed; 404 when nothing is there. `""` is the
  * session directory itself, for `reveal`.
  */
+/**
+ * A path under `.trash/` that reveal may open. The tree hides a dot name, but the operator
+ * asked to see the file he just trashed, and `open -R` selects it even when Finder hides dots.
+ */
+export function resolve_revealed_path(root: string, path: string): string {
+    if (!path.startsWith(".trash/")) {
+        return resolve_session_file(root, path);
+    }
+    const parts = path.split("/");
+    if (
+        parts.length < 2
+        || parts.includes("..")
+        || parts.includes("")
+        || path.includes("\\")
+        || path.includes("\0")
+    ) {
+        throw new FileRefusal(`${path} is not a file of the session`, 400);
+    }
+    const absolute = join(root, path);
+    let cursor = "";
+    for (const part of parts) {
+        cursor = cursor === "" ? part : `${cursor}/${part}`;
+        let stat;
+        try {
+            stat = lstatSync(join(root, cursor));
+        } catch {
+            throw new FileRefusal(`no file ${path}`, 404);
+        }
+        if (stat.isSymbolicLink()) {
+            throw new FileRefusal(`${path} is not a file of the session`, 400);
+        }
+    }
+    const real_root = realpathSync(root);
+    const real = realpathSync(absolute);
+    if (real !== real_root && !real.startsWith(`${real_root}${sep}`)) {
+        throw new FileRefusal(`${path} is not a file of the session`, 400);
+    }
+    return absolute;
+}
+
 export function resolve_session_file(root: string, path: string): string {
     if (typeof path !== "string" || path.length > SESSION_FILE_PATH_CHARS_MAX) {
         throw new FileRefusal("`path` must be a path relative to the session directory", 400);
