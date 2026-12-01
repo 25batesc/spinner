@@ -6,6 +6,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, Server } from "node:http";
+import type { Duplex } from "node:stream";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,6 +17,16 @@ import { cors } from "hono/cors";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parse } from "yaml";
 import { artifact_blocked } from "./files/site.js";
+import {
+    bind_terminals,
+    extra_origins,
+    gate_terminal,
+    is_terminal_http,
+    mount_terminal_routes,
+    TerminalHost,
+    terminal_socket_path,
+    type PtyLoader,
+} from "./terminals/index.js";
 import type {
     ProjectCreateResponse,
     ProjectDetailResponse,
@@ -239,6 +250,11 @@ export interface DaemonOptions {
     files?: FileHooks;
     /** Linear, for the tickets of the pull requests; `main.ts` builds it from the key. */
     linear?: LinearApi;
+    /** Loads node-pty. Tests pass a loader that throws, or the real one. */
+    pty_loader?: PtyLoader;
+    /** The shell a terminal starts. Tests pass `/bin/sh` so zsh config is not involved. */
+    terminal_shell?: string;
+    terminal_args?: string[];
 }
 
 export interface Daemon {
@@ -302,6 +318,10 @@ export interface AppDeps {
     files?: FileHooks | undefined;
     /** Linear, when `LINEAR_API_KEY` is set. Linking is refused without it. */
     linear?: LinearApi;
+    /** The operator's shells. Absent in a route test that does not start them. */
+    terminals?: TerminalHost;
+    /** The port the server is bound to. 0 until it listens. */
+    listen_port?: () => number;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -316,7 +336,35 @@ export function create_app(deps: AppDeps): Hono {
     const app = new Hono();
     // The Vite dev server proxies REST calls, but a built UI served from another origin or a
     // curl from a browser extension still benefits from permissive CORS on a loopback daemon.
-    app.use("*", cors());
+    const open_cors = cors();
+    // Terminal routes do not use this open CORS. A page on another host must not
+    // be told it may call them. The gate below is the only allowance they get.
+    app.use("*", async (c, next) => {
+        if (!is_terminal_http(c.req.path)) {
+            return open_cors(c, next);
+        }
+        const gate = gate_terminal({
+            method: c.req.method,
+            origin: c.req.header("origin"),
+            host: c.req.header("host"),
+            content_type: c.req.header("content-type"),
+            port: deps.listen_port?.() ?? 0,
+            extra_origins: extra_origins(process.env),
+        });
+        if (!gate.ok) {
+            return c.json(error_body(gate.error), gate.status);
+        }
+        if (gate.origin !== undefined) {
+            c.header("Access-Control-Allow-Origin", gate.origin);
+            c.header("Vary", "Origin");
+            c.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
+            c.header("Access-Control-Allow-Headers", "content-type");
+        }
+        if (c.req.method === "OPTIONS") {
+            return c.body(null, 204);
+        }
+        await next();
+    });
     // A sandboxed artifact has origin `null`. It may read its own site files. It must not
     // call the API: CSP is the first gate, and this is the one a `no-cors` request cannot
     // skip if the browser still sends `Origin: null`.
@@ -1000,6 +1048,7 @@ export function create_app(deps: AppDeps): Hono {
         }
     });
 
+    mount_terminal_routes(app, deps.terminals);
     mount_ui(app, deps.ui_dir);
     return app;
 }
@@ -1462,7 +1511,18 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     ctx.begin_setup = (summary) => setup_host.begin(summary);
     // A crash leaves `setup.state: running` with no process. Mark it before anyone reads.
     const interrupted = interrupt_setups(home, clock());
+    const listening = { port: 0 };
+    const terminals = new TerminalHost({
+        home,
+        log,
+        ...(options.pty_loader === undefined ? {} : { load_pty: options.pty_loader }),
+        ...(options.terminal_shell === undefined ? {} : { shell: options.terminal_shell }),
+        ...(options.terminal_args === undefined ? {} : { shell_args: options.terminal_args }),
+    });
+    bind_terminals(terminals);
     const app = create_app({
+        terminals,
+        listen_port: () => listening.port,
         home,
         started,
         build,
@@ -1520,7 +1580,11 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const address = server.address();
     assert.ok(address !== null && typeof address === "object", "server must have a TCP address");
     bound_port = address.port;
-    const sockets = attach_events_socket(server, bus, desktop, log);
+    listening.port = bound_port;
+    const sockets = attach_events_socket(server, bus, desktop, log, {
+        terminals,
+        port: () => listening.port,
+    });
     poller = start_github_poller(options, poll_options, log);
     syncer = start_worktree_syncer(options, options.writer?.git ?? git_runner, log);
     log(`spinnerd listening on http://${host}:${bound_port}, home ${home.root}`);
@@ -1564,10 +1628,13 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             deliverer.close();
             await files.close();
             await watcher.close();
+            bind_terminals(null);
+            await terminals.shutdown();
             for (const socket of sockets.clients) {
                 socket.terminate();
             }
             sockets.close();
+            sockets.terminal_sockets.close();
             await new Promise<void>((resolve, reject) => {
                 server.close((error) => (error ? reject(error) : resolve()));
                 // Keep-alive connections from fetch would hold `close` for their idle timeout.
@@ -1727,19 +1794,35 @@ const SOCKET_BUFFER_BYTES_MAX = 32 * 1024 * 1024;
  * `desktop` until it closes, so a notification skips the `osascript` banner meanwhile. Any
  * other path is a 404.
  */
+interface TerminalUpgrade {
+    terminals: TerminalHost;
+    port: () => number;
+}
+
+interface EventSockets extends WebSocketServer {
+    terminal_sockets: WebSocketServer;
+}
+
 function attach_events_socket(
     server: Server,
     bus: EventBus,
     desktop: DesktopClients,
     log: (line: string) => void,
-): WebSocketServer {
+    terminal: TerminalUpgrade,
+): EventSockets {
     const sockets = new WebSocketServer({ noServer: true });
+    const terminal_sockets = new WebSocketServer({ noServer: true });
     server.on("upgrade", (request, socket, head) => {
         const path = new URL(request.url ?? "/", "http://localhost").pathname;
         // The events socket accepts any page origin. An opaque artifact origin is not one.
         if (request.headers["origin"] === "null") {
             socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
             socket.destroy();
+            return;
+        }
+        const shell = terminal_socket_path(path);
+        if (shell !== null) {
+            upgrade_terminal(request, socket, head, shell, terminal, terminal_sockets);
             return;
         }
         if (path !== EVENTS_PATH) {
@@ -1783,7 +1866,44 @@ function attach_events_socket(
         });
         client.on("error", (error) => log(`ws client error: ${error.message}`));
     });
-    return sockets;
+    return Object.assign(sockets, { terminal_sockets });
+}
+
+function header_one(value: string | string[] | undefined): string | undefined {
+    return Array.isArray(value) ? value[0] : value;
+}
+
+/** Refuses a foreign origin or host before the pty is touched. A missing id is a 404. */
+function upgrade_terminal(
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+    shell: { dir: string; id: string },
+    terminal: TerminalUpgrade,
+    sockets: WebSocketServer,
+): void {
+    const gate = gate_terminal({
+        method: "GET",
+        origin: header_one(request.headers["origin"]),
+        host: header_one(request.headers["host"]),
+        content_type: undefined,
+        port: terminal.port(),
+        extra_origins: extra_origins(process.env),
+    });
+    if (!gate.ok) {
+        socket.write(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\n${gate.error}`);
+        socket.destroy();
+        return;
+    }
+    if (!terminal.terminals.has(shell.dir, shell.id)) {
+        const missing = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n\r\n";
+        socket.write(`${missing}No terminal with that id.`);
+        socket.destroy();
+        return;
+    }
+    sockets.handleUpgrade(request, socket, head, (client) => {
+        terminal.terminals.attach(shell.dir, shell.id, client);
+    });
 }
 
 /** The session's title from `session.yaml`, live or archived; the directory name without one. */

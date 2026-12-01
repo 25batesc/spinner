@@ -33,6 +33,13 @@ accent 40% into ok.
 
 The old names were aliases during the migration and are removed.
 
+`--ansi-0` through `--ansi-15` are the theme's terminal block in ANSI order
+(black, red, green, yellow, blue, magenta, cyan, white, then the bright eight).
+The terminal panel reads them at mount and again when the theme changes. Its
+background is `--bg-pane`, foreground and cursor `--text`, selection
+`--accent-select`. Black on a dark pane and white on a light pane are the
+usual ANSI exceptions; the other normal colours stay at least 3:1 on the pane.
+
 ## Components
 
 `packages/ui/src/ui.css`, imported once. `.ui-pane-head` (36 px, chrome,
@@ -61,6 +68,11 @@ The old globals sit on the same rules: bare buttons, `.primary`, `.danger`,
 `.menu`, `.confirm`, `.link`, and `.needs-human` (warn text, not a chip).
 
 A zero count is not shown.
+
+The dock panels are Sessions, Tickets, Projects, Settings, Agents, Library,
+Services, PRs, previews and Terminal. Terminal is closed in every preset. Its
+strip names each shell by place (`web · 1`, or `web · vim` when the shell sets
+a title). The pane has no second header.
 
 ## How to check a change
 

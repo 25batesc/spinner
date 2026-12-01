@@ -83,6 +83,11 @@ export function paletteVariables(palette: ThemePalette): Record<string, string> 
     for (const key of TERMINAL_KEYS) {
         variables[terminalVariable(key)] = palette.terminal[snake(key)];
     }
+    // `--ansi-0` … `--ansi-15` are the terminal block in ANSI order, so xterm reads
+    // colours from the theme instead of a palette hardcoded in the page.
+    TERMINAL_KEYS.slice(3).forEach((key, index) => {
+        variables[`--ansi-${index}`] = palette.terminal[snake(key)];
+    });
     return variables;
 }
 

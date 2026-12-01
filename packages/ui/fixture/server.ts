@@ -35,6 +35,7 @@ import {
 import { WebSocketServer, type WebSocket } from "ws";
 
 import { costsReport } from "./costs.ts";
+import { FixtureTerminals } from "./terminals.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
@@ -114,6 +115,7 @@ export function provisionalTitle(found: ExtractResponse, adopt: readonly string[
 }
 
 const bodies = new WeakMap<IncomingMessage, Record<string, unknown>>();
+const fixtureTerminals = new FixtureTerminals();
 
 /** Reads the JSON body once; a second call for the same request returns the same object. */
 async function readBody(request: IncomingMessage): Promise<Record<string, unknown>> {
@@ -956,6 +958,12 @@ class FixtureDaemon {
     async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
         const [path = "/", search = ""] = (request.url ?? "/").split("?");
         const method = request.method ?? "GET";
+        if (path.includes("/terminals") && !path.endsWith("/socket")) {
+            const body = method === "POST" ? await readBody(request) : {};
+            if (fixtureTerminals.handle(method, path, this.sessions, response, body)) {
+                return;
+            }
+        }
         if (await this.linearRoute(request, response, method, path)) {
             return;
         }
@@ -1087,6 +1095,16 @@ export function startFixture(port: number = FIXTURE_PORT) {
     const sockets = new WebSocketServer({ noServer: true });
     server.on("upgrade", (request, socket, head) => {
         const path = (request.url ?? "").split("?")[0] ?? "";
+        const terminal = fixtureTerminals.upgrade(
+            request,
+            socket,
+            head,
+            daemon.sessions,
+            (req, sock, extra, on) => sockets.handleUpgrade(req, sock, extra, on),
+        );
+        if (terminal) {
+            return;
+        }
         if (path !== EVENTS_PATH) {
             socket.destroy();
             return;

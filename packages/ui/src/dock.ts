@@ -1,4 +1,4 @@
-// The work area as a tree of splits and tab groups. Nine panels each exist at most
+// The work area as a tree of splits and tab groups. Ten panels each exist at most
 // once; the tree holds only the open ones. Pure: no React, no DOM. `normalize` is
 // the only place the bounds are applied, and it is idempotent. A move that would
 // pass a bound returns the same tree and a reason. Recursion is bounded: a trusted
@@ -6,7 +6,7 @@
 
 export const PANELS = [
     "sessions", "tickets", "projects", "settings",
-    "agents", "library", "services", "prs", "previews",
+    "agents", "library", "services", "prs", "previews", "terminal",
 ] as const;
 
 export type PanelId = (typeof PANELS)[number];
@@ -30,6 +30,7 @@ export const PANEL_LABELS: Record<PanelId, string> = {
     services: "Services",
     prs: "PRs",
     previews: "previews",
+    terminal: "Terminal",
 };
 
 export interface DockGroup {

@@ -44,6 +44,22 @@
     --terminal-bright-magenta: #d8b4fe;
     --terminal-bright-cyan: #67e8f9;
     --terminal-bright-white: #ffffff;
+    --ansi-0: #0f1216;
+    --ansi-1: #f06565;
+    --ansi-2: #3fb66f;
+    --ansi-3: #e0a63a;
+    --ansi-4: #6c9cff;
+    --ansi-5: #c084fc;
+    --ansi-6: #38bdf8;
+    --ansi-7: #c7ced8;
+    --ansi-8: #5b6573;
+    --ansi-9: #ff8080;
+    --ansi-10: #5fd38d;
+    --ansi-11: #f2c14e;
+    --ansi-12: #8ab4ff;
+    --ansi-13: #d8b4fe;
+    --ansi-14: #67e8f9;
+    --ansi-15: #ffffff;
 }
 @media (prefers-color-scheme: light) {
     :root {
@@ -84,6 +100,22 @@
         --terminal-bright-magenta: #a855f7;
         --terminal-bright-cyan: #0891b2;
         --terminal-bright-white: #ffffff;
+        --ansi-0: #1b1f24;
+        --ansi-1: #c53030;
+        --ansi-2: #1f8a4c;
+        --ansi-3: #b7791f;
+        --ansi-4: #2457d6;
+        --ansi-5: #8b3fc9;
+        --ansi-6: #0e7490;
+        --ansi-7: #d9dde3;
+        --ansi-8: #5f6b7a;
+        --ansi-9: #e53e3e;
+        --ansi-10: #2fa866;
+        --ansi-11: #d69e2e;
+        --ansi-12: #3b74ec;
+        --ansi-13: #a855f7;
+        --ansi-14: #0891b2;
+        --ansi-15: #ffffff;
     }
 }
 :root {

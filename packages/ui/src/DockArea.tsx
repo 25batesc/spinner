@@ -95,6 +95,7 @@ function useHosts(): Hosts {
         services: makeHost("services"),
         prs: makeHost("prs"),
         previews: makeHost("previews"),
+        terminal: makeHost("terminal"),
     }));
     return hosts;
 }

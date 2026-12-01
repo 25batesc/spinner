@@ -1,0 +1,116 @@
+.term-pane {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    background: var(--bg-pane);
+    color: var(--text);
+}
+
+.term-strip {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-1);
+    height: 28px;
+    flex: none;
+    min-width: 0;
+    padding: 0 var(--space-1);
+    box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.term-tabs {
+    display: flex;
+    align-items: stretch;
+    gap: var(--space-1);
+    min-width: 0;
+    flex: 1;
+    overflow-x: auto;
+}
+
+.term-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    max-width: 16rem;
+    padding: 0 var(--space-2);
+    border: 0;
+    border-bottom: 2px solid var(--line);
+    background: var(--bg-pane);
+    color: var(--text-2);
+    font: inherit;
+    font-size: var(--text-dense);
+    cursor: pointer;
+}
+
+.term-tab[aria-selected="true"] {
+    color: var(--text);
+    border-bottom-color: var(--accent);
+}
+
+.term-tab-dim {
+    color: var(--text-3);
+}
+
+.term-tab-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.term-tab-x {
+    border: 0;
+    padding: 0;
+    background: var(--bg-pane);
+    color: var(--text-3);
+    font: inherit;
+    cursor: pointer;
+}
+
+.term-add, .term-places {
+    border: 0;
+    background: var(--bg-pane);
+    color: var(--text-2);
+    font: inherit;
+    cursor: pointer;
+    padding: 0 var(--space-2);
+}
+
+.term-menu {
+    position: absolute;
+    z-index: 2;
+    top: 28px;
+    right: var(--space-1);
+}
+
+.term-screen {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+}
+
+.term-host {
+    height: 100%;
+    min-height: 0;
+}
+
+.term-host[hidden] {
+    display: none;
+}
+
+/* The text keeps off the pane's edge. The fit addon subtracts this padding from the room. */
+.term-host .xterm {
+    padding: var(--space-1) var(--space-2);
+}
+
+.term-line {
+    margin: 0;
+    padding: var(--space-3);
+    color: var(--text-2);
+    font-size: var(--text-dense);
+}
+
+.term-line button {
+    margin-left: var(--space-2);
+}

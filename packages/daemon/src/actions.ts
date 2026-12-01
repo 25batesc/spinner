@@ -25,6 +25,7 @@ import type {
     UpRequest,
 } from "@spinner/protocol";
 import type { SpinnerHome } from "./home.js";
+import { end_terminals_of } from "./terminals/live.js";
 import { adopt_into_session, adopt_prs } from "./pipeline/adopt.js";
 import { pipeline_config_from_spec } from "./pipeline/config.js";
 import {
@@ -384,6 +385,8 @@ export async function close(
     summary: SessionSummary,
     log: Log,
 ): Promise<CloseResult> {
+    // The shell is in the session directory. End it before the archive moves that directory.
+    await end_terminals_of(summary.dir);
     const result = await stack_close(ctx.home, summary, log);
     log(`archived to ${result.archived_path}`);
     return result;

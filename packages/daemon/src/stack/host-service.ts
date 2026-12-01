@@ -19,6 +19,7 @@ import { request as http_request } from "node:http";
 import { dirname, join } from "node:path";
 import type { HostProcess, StackService } from "@spinner/protocol";
 import { stringify } from "yaml";
+import { terminal_protected_pids } from "../terminals/registry.js";
 import { compose_project, hostname } from "./compose.js";
 import { run } from "./shell.js";
 
@@ -651,6 +652,28 @@ export function live_agent_pids(home_root: string): number[] | null {
     return pids;
 }
 
+/** pid to process-group id. Null when `ps` fails or the table is past the bound. */
+async function process_groups(): Promise<Map<number, number> | null> {
+    const result = await run("ps", ["-axo", "pid=,pgid="]);
+    if (result.code !== 0) {
+        return null;
+    }
+    const lines = String(result.stdout).split("\n");
+    if (lines.length > PROCESS_TABLE_MAX) {
+        return null;
+    }
+    const groups = new Map<number, number>();
+    for (const line of lines) {
+        const fields = line.trim().split(/\s+/);
+        const pid = Number.parseInt(fields[0] ?? "", 10);
+        const pgid = Number.parseInt(fields[1] ?? "", 10);
+        if (Number.isInteger(pid) && Number.isInteger(pgid)) {
+            groups.set(pid, pgid);
+        }
+    }
+    return groups;
+}
+
 async function list_process_parents(): Promise<ProcessParent[] | null> {
     const result = await run("ps", ["-axo", "pid=,ppid="]);
     if (result.code !== 0) {
@@ -681,11 +704,17 @@ export async function sweep_session_strays(
         log(`more than ${STRAYS_MAX} processes under the session; sweeping nothing`);
         return;
     }
-    const roots = live_agent_pids(home_root);
-    if (roots === null) {
+    const agent_roots = live_agent_pids(home_root);
+    if (agent_roots === null) {
         log("agent records are past their bound; sweeping nothing");
         return;
     }
+    // A terminal shell is a protected root, like an agent. Its children stay in its
+    // process group (node-pty starts a session), so a child that has been reparented
+    // but not left the group is kept too. A child that called setsid has left the
+    // operator's shell and is a stray.
+    const shells = terminal_protected_pids();
+    const roots = [...agent_roots, ...shells];
     const table = await list_process_parents();
     if (table === null) {
         log(`process table has more than ${PROCESS_TABLE_MAX} rows; sweeping nothing`);
@@ -696,10 +725,18 @@ export async function sweep_session_strays(
         log(`process table has more than ${PROCESS_TABLE_MAX} rows; sweeping nothing`);
         return;
     }
-    const kill = stray.filter((pid) => !kept.has(pid));
+    const groups = await process_groups();
+    const shell_groups = new Set(shells);
+    const kill = stray.filter((pid) => {
+        if (kept.has(pid)) {
+            return false;
+        }
+        const pgid = groups?.get(pid);
+        return pgid === undefined || !shell_groups.has(pgid);
+    });
     const held = stray.length - kill.length;
     if (held > 0) {
-        log(`kept ${held} processes of the session's agents`);
+        log(`kept ${held} processes of the session's agents and terminals`);
     }
     if (kill.length === 0) {
         return;

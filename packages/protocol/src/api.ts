@@ -109,6 +109,20 @@ export const ROUTES = {
     "POST /sessions/:dir/down": "JobResponse",
     /** Remove containers, database and worktrees; archive the session. */
     "POST /sessions/:dir/close": "JobResponse",
+    /**
+     * The operator's shells in this session, and the places a new one can start
+     * (the session directory and each worktree). Terminals live in the daemon
+     * process: a restart lists none. Not for agents.
+     */
+    "GET /sessions/:dir/terminals": "TerminalsResponse",
+    /**
+     * Start a shell in a place of this session. Body: TerminalCreateRequest.
+     * 400 for a place outside the session, 409 at the terminal limits, 503 when
+     * node-pty did not load.
+     */
+    "POST /sessions/:dir/terminals": "TerminalResponse",
+    /** End that shell and forget it. 404 when the session or the terminal is gone. */
+    "DELETE /sessions/:dir/terminals/:id": "OkResponse",
     /** Archived sessions, read from disk. Nothing is started. */
     "GET /archive": "ArchiveListResponse",
     /** Move an archived session back. 409 when that name is live. Agents stay stopped. */
@@ -1489,6 +1503,67 @@ export interface MissionViewResponse {
 
 export interface ErrorResponse {
     error: string;
+}
+
+/** A shell the operator opened in one session. It does not survive a daemon restart. */
+export interface TerminalInfo {
+    id: string;
+    /** The place label until the shell's title is known to the page that has it open. */
+    title: string;
+    /** `session`, or the repo name of a worktree. */
+    where: string;
+    cwd: string;
+    /** ISO 8601. */
+    created: string;
+    state: "running" | "exited";
+    exit_code?: number;
+    cols: number;
+    rows: number;
+    /**
+     * True when the shell has a foreground program. node-pty on Unix does not
+     * report that, so the daemon sends false and the page closes without asking.
+     */
+    busy: boolean;
+}
+
+/** A directory a new terminal may use: the session, or one worktree. */
+export interface TerminalPlace {
+    where: string;
+    label: string;
+}
+
+export interface TerminalsResponse {
+    terminals: TerminalInfo[];
+    places: TerminalPlace[];
+}
+
+export interface TerminalResponse {
+    terminal: TerminalInfo;
+}
+
+/** `where` omitted starts in the first worktree, or the session directory. */
+export interface TerminalCreateRequest {
+    where?: string;
+    cols?: number;
+    rows?: number;
+}
+
+/** A text frame from the page: the last resize wins. */
+export interface TerminalResizeFrame {
+    type: "resize";
+    cols: number;
+    rows: number;
+}
+
+/** A text frame from the daemon when the shell has ended. */
+export interface TerminalExitFrame {
+    type: "exit";
+    code: number;
+}
+
+/** A text frame from the daemon after the scrollback, before live output. */
+export interface TerminalReplayDoneFrame {
+    type: "replay_done";
 }
 
 /** What the client receives on the `/events` socket, in case the message shape grows. */

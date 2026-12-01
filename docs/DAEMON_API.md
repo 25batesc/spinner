@@ -3,7 +3,7 @@
 The daemon listens on `http://localhost:7777`. The REST routes are the keys of `ROUTES` in
 `packages/protocol/src/api.ts`; each value names the response type next to it. The table
 below lists every route with its body and response type from `@spinner/protocol`. The later
-sections document the two WebSockets and the routes the Spinner pi extension calls, because
+sections document the WebSockets and the routes the Spinner pi extension calls, because
 those are not plain request and response pairs.
 
 ## Home build guard
@@ -53,7 +53,10 @@ WebSockets below.
 | `POST /sessions/:dir/setup/retry` | | `JobResponse` | Runs the failed and skipped setup steps again. 409 when a setup job already runs, or when setup did not fail. One setup job per session. |
 | `POST /sessions/:dir/up` | `UpRequest`, optional | `JobResponse` | `build: true` rebuilds the dev images. |
 | `POST /sessions/:dir/down` | | `JobResponse` | Volumes and the database stay. |
-| `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. It does not refuse on a running agent, an open pull request, or uncommitted work. |
+| `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. Terminals of the session are ended first. It does not refuse on a running agent, an open pull request, or uncommitted work. |
+| `GET /sessions/:dir/terminals` | | `TerminalsResponse` | The operator's shells in this session, and the places a new one can start. Below. |
+| `POST /sessions/:dir/terminals` | `TerminalCreateRequest` | `TerminalResponse` | Starts a shell. 400 outside the session, 409 at the limits, 503 when node-pty did not load. |
+| `DELETE /sessions/:dir/terminals/:id` | | `OkResponse` | Ends that shell and forgets it. |
 | `POST /sessions/:dir/pr` | `PrRequest` | `JobResponse` | One PR per changed repo, as the operator. |
 | `GET /sessions/:dir/threads` | | `ThreadsResponse` | From the last render. |
 | `POST /sessions/:dir/threads/refresh` | | `ThreadsResponse` | Re-renders from GitHub now. |
@@ -116,6 +119,63 @@ WebSockets below.
 | `GET /jobs/:id` | | `JobResponse` | 404 when the daemon never ran it. |
 | `POST /poll` | | `PollResponse` | Reads every session's pull requests from GitHub now; the poller does it every 60 s (`SPINNER_POLL_SECONDS`). Answers `{ ok, at }` when the round ended; a call during a round waits for that round. 503 without a poller. The PR view's `refresh` calls it. |
 | `GET /sessions/:dir/subagents/:run/:step/events` | | `AgentEventsResponse` | The transcript events of one subagent step of the lead; below. 404 for an unknown run or step, or a transcript outside `<session>/agents/`. |
+
+## Terminals
+
+A terminal is the operator's login shell (`SHELL`, or `/bin/zsh`, with `-l`) in one
+session. `where` is `session` (the session directory) or a repo name (that worktree).
+Omitted, it is the first worktree, or the session directory when there is none. The
+working directory is resolved and must stay inside the session: a symlink that leaves
+it is a 400. The routes are for the UI. No agent tool, prompt or brief mentions them.
+
+`GET` returns `{ terminals, places }`. A terminal is `{ id, title, where, cwd, created,
+state, exit_code?, cols, rows, busy }`. `state` is `running` or `exited`. `places` is
+the session directory and each worktree, so the `+` menu needs no second call. `busy`
+is false: node-pty on Unix reports the shell name, not the foreground program, so the
+page closes a running shell without asking.
+
+The id is 128 random bits (`crypto.randomBytes`), not a counter. Bounds, each named in
+`packages/daemon/src/terminals/bounds.ts`: 8 terminals per session, 24 in total, 256 KiB
+of scrollback per terminal, 64 KiB for one input frame (a larger frame closes the
+socket), columns 2..500 and rows 1..200 (clamped), 1 MiB of unread output per socket
+(a slower client is dropped, the pty is not blocked), and an exited terminal kept for
+30 minutes. A shell is its own process group. `DELETE`, session close and daemon
+shutdown send SIGHUP to the group and SIGKILL after 2 seconds.
+
+The shell's environment is the daemon's, without every name in `<home>/env` and without
+every `PI_*` and `SPINNER_*` variable. The daemon then sets `SPINNER_SESSION` to the
+session directory, `SPINNER_TERMINAL` to the id, `TERM=xterm-256color` and
+`COLORTERM=truecolor`. Secrets the launcher sourced from the env file do not reach the
+shell. Typed input and output are not logged.
+
+Terminals live in the daemon process. A restart lists none; the page says the terminal
+ended when Spinner restarted. A stack stop (`down`) does not end them. The stray sweep
+keeps each shell pid as a root, the same way it keeps an agent, and also every process
+whose process group is that shell. A child that called `setsid` has left the shell and
+can be swept. `close` ends the shells before it archives the directory.
+
+If `node-pty` does not load, the daemon still starts. The terminal routes answer 503:
+`The terminal needs node-pty, which did not load: <reason>. Run pnpm install in the
+Spinner checkout.`
+
+These routes are stricter than the rest of the API, which stays as it was. A request
+is accepted only with no `Origin` header, or with the daemon's own page as origin:
+`http://127.0.0.1:<daemon port>` or `http://localhost:<daemon port>`, exactly. Another
+loopback port is refused: the app a session builds serves pages on this machine too
+(`http://localhost:3000`), and such a page must not open a shell. A preview is
+`web.s17.localhost`, which is not the host `localhost`, so it is refused, and so is
+`Origin: null`. A dev server in front of a real daemon is named in the daemon's
+environment: `SPINNER_UI_ORIGINS=http://127.0.0.1:5173` (comma-separated, exact).
+`Host` must be `127.0.0.1:<daemon port>` or `localhost:<daemon port>`. `POST` and
+`DELETE` require `content-type: application/json`. A refused upgrade is 403 before a
+pty is touched. CORS on these routes echoes only an allowed Origin, never `*`.
+
+`GET /sessions/:dir/terminals/:id/socket` upgrades to a WebSocket. On open the daemon
+sends the scrollback as binary frames, then a text frame `{ "type": "replay_done" }`.
+Live output is binary, the bytes node-pty delivered (UTF-8). The client sends input as
+binary frames and resize as a text frame `{ "type": "resize", "cols": n, "rows": n }`.
+The last resize wins. When the shell ends the daemon sends `{ "type": "exit", "code": n }`.
+Several sockets may attach to one terminal: all receive output, any may type.
 
 ## Events WebSocket
 

@@ -248,6 +248,32 @@ it("serves a session's files, saves an edit and keeps a comment thread", async (
     expect(listed.comments.map((item) => [item.id, item.state])).toEqual([["c1", "resolved"]]);
 });
 
+it("serves a fake terminal: a place, an echoed line and an exit", async () => {
+    const port = await start();
+    const dir = "s001-bootstrap";
+    const created = await fetch(`http://127.0.0.1:${port}/sessions/${dir}/terminals`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ where: "session" }),
+    });
+    expect(created.status).toBe(201);
+    const { terminal } = (await created.json()) as { terminal: { id: string } };
+    const socket = new WebSocket(
+        `ws://127.0.0.1:${port}/sessions/${dir}/terminals/${terminal.id}/socket`,
+    );
+    const frames: string[] = [];
+    socket.on("message", (data, isBinary) => {
+        frames.push(isBinary ? data.toString() : `text:${data.toString()}`);
+    });
+    await new Promise((resolve) => socket.on("open", resolve));
+    socket.send(Buffer.from("hello\nexit\n"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(frames.join("")).toContain("hello");
+    expect(frames.join("")).toContain("replay_done");
+    expect(frames.join("")).toContain("\"type\":\"exit\"");
+    socket.close();
+});
+
 /** The `YYYY-MM-DD` of the local day after `day`. */
 function dayAfter(day: string): string {
     const [y, m, d] = day.split("-").map(Number);

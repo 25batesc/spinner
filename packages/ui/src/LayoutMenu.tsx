@@ -70,7 +70,7 @@ export function LayoutButton(props: LayoutButtonProps) {
                             {isOpen(props.tree, panel) ? "✓ " : ""}{PANEL_LABELS[panel]}
                         </button>
                     ))}
-                    {(["agents", "library", "services", "prs", "previews"] as const)
+                    {(["agents", "library", "services", "prs", "previews", "terminal"] as const)
                         .map((panel) => (
                         <button
                             key={panel}

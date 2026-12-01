@@ -23,6 +23,7 @@ import {
     focusedDir, loadFocus, nextAfter, saveFocus, type Focus,
 } from "./focus.ts";
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
+import { TerminalPanel } from "./TerminalPanel.tsx";
 import { DockArea } from "./DockArea.tsx";
 import { useDock } from "./useDock.ts";
 import {
@@ -687,6 +688,7 @@ export function App() {
         services: servicesPane,
         prs: prsPane,
         previews: previewsPane,
+        terminal: <TerminalPanel dir={selected} tree={dock.tree} />,
     };
     const routePane = route?.pane === "previews"
         ? previewsPane

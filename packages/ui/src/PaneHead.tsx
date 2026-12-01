@@ -51,7 +51,8 @@ export type IconName =
     | "clock"
     | "chevron"
     | "search"
-    | "filter";
+    | "filter"
+    | "terminal";
 
 /** 16 px glyphs on a 16-unit grid, stroked in `currentColor`. */
 const GLYPHS: Record<IconName, string> = {
@@ -113,6 +114,7 @@ const GLYPHS: Record<IconName, string> = {
     log: "M4 3.5h8v9H4zM6 6.5h4M6 9h4M6 11.5h2",
     clock: "M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11M8 5v3.2l2 1.3",
     chevron: "M4 6l4 4 4-4",
+    terminal: "M2.5 3.5h11v9h-11zM4.5 6.5l1.6 1.5-1.6 1.5M7.5 9.5h3",
 };
 
 export function Icon({ name }: { name: IconName }) {

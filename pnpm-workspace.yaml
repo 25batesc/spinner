@@ -5,3 +5,5 @@ packages:
 # list.
 onlyBuiltDependencies:
   - electron
+  # node-pty's install script checks the prebuilt binary. pnpm 10 skips it otherwise.
+  - node-pty

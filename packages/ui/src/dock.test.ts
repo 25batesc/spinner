@@ -139,7 +139,7 @@ describe("normalize", () => {
         expect(panelsOf(deep).sort()).toEqual(["agents", "library", "previews", "prs", "services"]);
         const wide = normalize({
             root: split("s", "row", [1, 1, 1, 1, 1, 1, 1, 1, 1, 1], [
-                group("g1", ["agents"]),
+                group("g1", ["agents", "terminal"]),
                 group("g2", ["library"]),
                 group("g3", ["services"]),
                 group("g4", ["prs"]),
