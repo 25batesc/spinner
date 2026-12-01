@@ -26,7 +26,9 @@ pnpm --filter @spinner/desktop install-app
 ```
 
 `package` writes an unsigned `Spinner.app` under `dist-app/`, with the icon and this
-checkout's path baked in. `install-app` builds that bundle when it is missing or older than
+checkout's path baked in. Icon candidates are in `assets/candidates/`. Switch with
+`cp assets/candidates/icon-e.svg assets/icon.svg && pnpm --filter @spinner/desktop icon`.
+`install-app` builds that bundle when it is missing or older than
 `dist`, then copies it to `~/Applications/Spinner.app` (no admin right). It refuses while
 that copy is running. Open it with `open -a Spinner`, from Spotlight, or from the Dock.
 A friend cannot use that app as-is: see `DISTRIBUTION.md`.

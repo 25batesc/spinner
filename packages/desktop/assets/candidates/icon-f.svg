@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#141414"/>
+  <g transform="translate(512 512)">
+    <circle r="390" fill="#1a1a1a"/>
+    <!-- F attack ring. Fang x7 at 51.4286°. Inner rotor x5, counter-raked.
+         Fang centreline 6°/214 to -6°/318, needle to 38°/362. Root half-width 78px
+         overlaps the 51° pitch, so the fangs join. Inner tip at -50°, the other way.
+         rotate(-46) puts a fang up.
+         8°/198 w88, 2°/248 w52, -8°/300 w28, 14°/334 w12, 46°/362 w0 -->
+    <g transform="rotate(-46)">
+    <g id="fang-f"><path d="M -55.11 -165.90 L -34.22 -218.43 L -62.09 -316.33 L 82.59 -335.94 L 260.40 -251.47 L 79.01 -312.21 L -21.42 -277.83 L 51.53 -277.27 L 110.22 -226.25 Z" fill="#e6e8ec"/></g>
+    <use href="#fang-f" xlink:href="#fang-f" transform="rotate(51.4286)"/>
+    <use href="#fang-f" xlink:href="#fang-f" transform="rotate(102.8571)"/>
+    <use href="#fang-f" xlink:href="#fang-f" transform="rotate(154.2857)"/>
+    <use href="#fang-f" xlink:href="#fang-f" transform="rotate(205.7143)"/>
+    <use href="#fang-f" xlink:href="#fang-f" transform="rotate(257.1429)"/>
+    <use href="#fang-f" xlink:href="#fang-f" transform="rotate(308.5714)"/>
+    <g id="bevel-f"><path d="M -21.42 -277.83 L 51.53 -277.27 L 110.22 -226.25 L 122.05 -228.24 L 57.89 -287.44 L -30.13 -286.08 Z" fill="#3a3f46"/></g>
+    <use href="#bevel-f" xlink:href="#bevel-f" transform="rotate(51.4286)"/>
+    <use href="#bevel-f" xlink:href="#bevel-f" transform="rotate(102.8571)"/>
+    <use href="#bevel-f" xlink:href="#bevel-f" transform="rotate(154.2857)"/>
+    <use href="#bevel-f" xlink:href="#bevel-f" transform="rotate(205.7143)"/>
+    <use href="#bevel-f" xlink:href="#bevel-f" transform="rotate(257.1429)"/>
+    <use href="#bevel-f" xlink:href="#bevel-f" transform="rotate(308.5714)"/>
+    <g id="edge-f"><path d="M -62.09 -316.33 L 82.59 -335.94 L 260.40 -251.47 L 260.40 -251.47 L 81.70 -330.01 L -57.73 -312.20 Z" fill="#3794ff"/></g>
+    <use href="#edge-f" xlink:href="#edge-f" transform="rotate(51.4286)"/>
+    <use href="#edge-f" xlink:href="#edge-f" transform="rotate(102.8571)"/>
+    <use href="#edge-f" xlink:href="#edge-f" transform="rotate(154.2857)"/>
+    <use href="#edge-f" xlink:href="#edge-f" transform="rotate(205.7143)"/>
+    <use href="#edge-f" xlink:href="#edge-f" transform="rotate(257.1429)"/>
+    <use href="#edge-f" xlink:href="#edge-f" transform="rotate(308.5714)"/>
+    <g id="inner-f"><path d="M -9.10 -49.25 L -22.17 -95.67 L -65.49 -115.62 L -124.10 -104.13 L -65.96 -131.61 L -0.41 -119.14 L 24.69 -61.66 Z" fill="#e6e8ec"/></g>
+    <use href="#inner-f" xlink:href="#inner-f" transform="rotate(72)"/>
+    <use href="#inner-f" xlink:href="#inner-f" transform="rotate(144)"/>
+    <use href="#inner-f" xlink:href="#inner-f" transform="rotate(216)"/>
+    <use href="#inner-f" xlink:href="#inner-f" transform="rotate(288)"/>
+    <g id="inner-edge-f"><path d="M -65.49 -115.62 L -124.10 -104.13 L -124.10 -104.13 L -65.62 -120.01 Z" fill="#3794ff"/></g>
+    <use href="#inner-edge-f" xlink:href="#inner-edge-f" transform="rotate(72)"/>
+    <use href="#inner-edge-f" xlink:href="#inner-edge-f" transform="rotate(144)"/>
+    <use href="#inner-edge-f" xlink:href="#inner-edge-f" transform="rotate(216)"/>
+    <use href="#inner-edge-f" xlink:href="#inner-edge-f" transform="rotate(288)"/>
+    </g>
+    <circle r="48" fill="#f3f4f6"/>
+    <circle r="28" fill="#141414"/>
+    <circle cx="17.00" cy="-29.44" r="5" fill="#141414"/>
+    <circle cx="34.00" cy="0.00" r="5" fill="#141414"/>
+    <circle cx="17.00" cy="29.44" r="5" fill="#141414"/>
+    <circle cx="-17.00" cy="29.44" r="5" fill="#141414"/>
+    <circle cx="-34.00" cy="0.00" r="5" fill="#141414"/>
+    <circle cx="-17.00" cy="-29.44" r="5" fill="#141414"/>
+    <circle r="9" fill="#e6e8ec"/>
+  </g>
+</svg>

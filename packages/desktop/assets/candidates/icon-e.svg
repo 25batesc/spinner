@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#141414"/>
+  <g transform="translate(512 512)">
+    <circle r="390" fill="#1a1a1a"/>
+    <!-- E claws. One sickle, five copies at 72°.
+         Centreline hooks back to -12°/225, then a needle to 108°/354, past the next axis.
+         Half-width stays narrow enough that the five claws do not merge.
+         rotate(-108) puts a tip up.
+         6°/100 w28, -2°/160 w34, -14°/215 w40, -2°/255 w24, 16°/285 w32, 48°/322 w14, 108°/354 w0 -->
+    <g transform="rotate(-108)">
+    <g id="body-e"><path d="M -16.61 -92.27 L -35.09 -143.02 L -91.99 -207.22 L -19.64 -276.31 L 83.57 -305.56 L 250.91 -223.28 L 336.67 109.39 L 227.68 -207.64 L 73.54 -242.36 L 1.84 -233.38 L -12.04 -210.01 L 23.93 -176.79 L 37.52 -106.63 Z" fill="#e6e8ec"/></g>
+    <use href="#body-e" xlink:href="#body-e" transform="rotate(72)"/>
+    <use href="#body-e" xlink:href="#body-e" transform="rotate(144)"/>
+    <use href="#body-e" xlink:href="#body-e" transform="rotate(216)"/>
+    <use href="#body-e" xlink:href="#body-e" transform="rotate(288)"/>
+    <g id="bevel-e"><path d="M -12.04 -210.01 L 23.93 -176.79 L 37.52 -106.63 L 47.25 -99.61 L 35.74 -178.91 L -2.23 -216.93 Z" fill="#3a3f46"/></g>
+    <use href="#bevel-e" xlink:href="#bevel-e" transform="rotate(72)"/>
+    <use href="#bevel-e" xlink:href="#bevel-e" transform="rotate(144)"/>
+    <use href="#bevel-e" xlink:href="#bevel-e" transform="rotate(216)"/>
+    <use href="#bevel-e" xlink:href="#bevel-e" transform="rotate(288)"/>
+    <g id="edge-e"><path d="M 83.57 -305.56 L 250.91 -223.28 L 336.67 109.39 L 336.67 109.39 L 245.93 -219.93 L 82.63 -299.64 Z" fill="#3794ff"/></g>
+    <use href="#edge-e" xlink:href="#edge-e" transform="rotate(72)"/>
+    <use href="#edge-e" xlink:href="#edge-e" transform="rotate(144)"/>
+    <use href="#edge-e" xlink:href="#edge-e" transform="rotate(216)"/>
+    <use href="#edge-e" xlink:href="#edge-e" transform="rotate(288)"/>
+    </g>
+    <polygon points="-21.01,-64.67 8.65,-26.63 55.01,-39.97 28.00,0.00 55.01,39.97 8.65,26.63 -21.01,64.67 -22.65,16.46 -68.00,0.00 -22.65,-16.46" fill="#f3f4f6"/>
+    <polygon points="8.03,-24.73 8.09,-5.88 26.00,0.00 8.09,5.88 8.03,24.73 -3.09,9.51 -21.03,15.28 -10.00,0.00 -21.03,-15.28 -3.09,-9.51" fill="#141414"/>
+  </g>
+</svg>
