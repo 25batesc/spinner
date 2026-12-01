@@ -27,7 +27,6 @@ export interface SidebarProps {
 
 const TITLES: Record<SidebarView, string> = {
     sessions: "Sessions", tickets: "Linear tickets",
-    projects: "Projects", settings: "Settings",
 };
 
 function TitleRow({ view, facts }: { view: SidebarView; facts: ViewFacts | undefined }) {

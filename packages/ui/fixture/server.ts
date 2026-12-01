@@ -262,7 +262,47 @@ class FixtureDaemon {
         this.settings = body as unknown as Settings;
         const ts = new Date().toISOString();
         this.emit({ type: "settings", ts, session: null, settings: this.settings });
+        for (const view of this.sessions.values()) {
+            this.emit({
+                type: "session.updated", ts, session: view.summary.dir,
+                data: this.presented(view),
+            });
+        }
         sendJson(response, this.settingsResponse());
+    }
+
+    /** Linear off hides tickets in the view. The stored session keeps them. */
+    presented(view: SessionView): SessionView {
+        const enabled = this.settings.integrations?.linear?.enabled !== false;
+        if (enabled || view.summary.session.linear === undefined) {
+            return view;
+        }
+        const session = { ...view.summary.session };
+        delete session.linear;
+        return { ...view, summary: { ...view.summary, session } };
+    }
+
+    integrations(): {
+        id: string; name: string; enabled: boolean; state: string; detail: string;
+    }[] {
+        const enabled = this.settings.integrations?.linear?.enabled !== false;
+        const teams = [...this.projects.values()]
+            .map((item) => item.project.linear_team)
+            .filter((team): team is string => team !== undefined && team !== null);
+        const unique = [...new Set(teams)];
+        let detail = "off";
+        let state = "off";
+        if (!enabled) {
+            detail = "off";
+        } else if (unique.length === 0) {
+            detail = "no project has a linear block";
+            state = "no-project";
+        } else {
+            const label = unique.length === 1 ? "team" : "teams";
+            detail = `on: ${label} ${unique.join(", ")}, 1 ticket synced`;
+            state = "on";
+        }
+        return [{ id: "linear", name: "Linear", enabled, state, detail }];
     }
 
     mission(dir: string): string {
@@ -674,9 +714,11 @@ class FixtureDaemon {
                 sendJson(response, { ok: true });
             }
         } else if (method === "GET" && path === "/sessions") {
-            sendJson(response, { sessions: [...this.sessions.values()] });
+            const sessions = [...this.sessions.values()].map((item) => this.presented(item));
+            sendJson(response, { sessions });
         } else if (method === "GET" && dir !== undefined && this.sessions.has(dir)) {
-            sendJson(response, { session: this.sessions.get(dir) });
+            const found = this.sessions.get(dir);
+            sendJson(response, { session: found === undefined ? found : this.presented(found) });
         } else if (method === "GET" && /\/agents\/[^/]+\/transcript$/.test(path)) {
             // The whole transcript each time: the finished messages. An agent whose last
             // event came 14 minutes ago: a working agent then reads as quiet.
@@ -694,7 +736,8 @@ class FixtureDaemon {
             sendJson(response, page);
         } else if (method === "GET" && path === "/models") {
             const models = [
-                { provider: "fixture", id: "small", contextWindow: 1000, reasoning: false },
+                { provider: "anthropic", id: "claude-x", contextWindow: 2000, reasoning: true },
+                { provider: "openai", id: "gpt-y", contextWindow: 1000, reasoning: false },
             ];
             sendJson(response, { models });
         } else if (method === "GET" && path === "/jobs") {
@@ -713,8 +756,17 @@ class FixtureDaemon {
             const query = new URLSearchParams(search);
             const report = costsReport(query, [...this.sessions.values()]);
             sendJson(response, report.body, report.status);
+        } else if (method === "GET" && path === "/integrations") {
+            sendJson(response, { integrations: this.integrations() });
         } else if (method === "GET" && path === "/health") {
-            sendJson(response, { ok: true, home: "fixture", started: new Date().toISOString() });
+            sendJson(response, {
+                ok: true,
+                home: "/home/fixture/.spinner",
+                home_default: true,
+                started: new Date().toISOString(),
+                build: { version: "0.35.0", commit: "f36b7e8", built: null },
+                ui_commit: "f36b7e8",
+            });
         } else if (method === "POST" && path === "/poll") {
             sendJson(response, { ok: true, at: new Date().toISOString() });
         } else if (method === "POST" && (await this.run(request, response, path))) {

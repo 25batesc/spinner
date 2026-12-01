@@ -29,6 +29,9 @@ const SAMPLE: ProjectView = {
     source: "examples",
     repos: ["web", "api"],
     services: ["web", "api"],
+    repo_bases: [{ key: "web", base: "main" }, { key: "api", base: "main" }],
+    preview_services: ["web", "api"],
+    linear_team: null,
 };
 
 const WEBSHOP: ProjectView = {
@@ -37,6 +40,9 @@ const WEBSHOP: ProjectView = {
     source: "home",
     repos: ["web", "api"],
     services: ["web", "api"],
+    repo_bases: [{ key: "web", base: "main" }, { key: "api", base: "develop" }],
+    preview_services: ["web", "api"],
+    linear_team: "GKA",
 };
 
 const BLOCKCRAFT: ProjectView = {
@@ -45,9 +51,49 @@ const BLOCKCRAFT: ProjectView = {
     source: "home",
     repos: ["game"],
     services: ["web"],
+    repo_bases: [{ key: "game", base: "main" }],
+    preview_services: ["web"],
+    linear_team: null,
 };
 
-export const PROJECTS: ProjectView[] = [SAMPLE, WEBSHOP, BLOCKCRAFT];
+const ATLAS: ProjectView = {
+    name: "atlas",
+    path: "/home/fixture/.spinner/projects/atlas/spinner.yaml",
+    source: "home",
+    repos: ["web", "api", "worker"],
+    services: ["web", "api", "worker"],
+    repo_bases: [
+        { key: "web", base: "main" },
+        { key: "api", base: "develop" },
+        { key: "worker", base: "main" },
+    ],
+    preview_services: ["web"],
+    linear_team: "GKA",
+};
+
+const NOTES: ProjectView = {
+    name: "notes",
+    path: "/home/fixture/.spinner/projects/notes/spinner.yaml",
+    source: "home",
+    repos: ["notes"],
+    services: [],
+    repo_bases: [{ key: "notes", base: "main" }],
+    preview_services: [],
+    linear_team: null,
+};
+
+const RELAY: ProjectView = {
+    name: "relay",
+    path: "/home/fixture/.spinner/projects/relay/spinner.yaml",
+    source: "local",
+    repos: ["relay"],
+    services: ["relay"],
+    repo_bases: [{ key: "relay", base: "main" }],
+    preview_services: [],
+    linear_team: "WEB",
+};
+
+export const PROJECTS: ProjectView[] = [SAMPLE, WEBSHOP, BLOCKCRAFT, ATLAS, NOTES, RELAY];
 
 /** A project of the fixture: its `GET /projects/:name` without the sessions, which are live. */
 export type FixtureProject = Omit<ProjectDetailResponse, "sessions">;
@@ -123,6 +169,7 @@ export function initialProjects(): FixtureProject[] {
                 ],
                 database: { mode: "template", server: "spinner-postgres", template: "sample_seed" },
                 pipeline: NO_PIPELINE,
+                linear: null,
             },
         },
         {
@@ -155,6 +202,7 @@ export function initialProjects(): FixtureProject[] {
                     ...NO_PIPELINE, write_repos: ["acme/web", "acme/api"],
                     merge_queue: "github", slack_channel: "#webshop",
                 },
+                linear: { team: "GKA", labels: { web: "Web", api: "API" } },
             },
         },
         {
@@ -166,6 +214,79 @@ export function initialProjects(): FixtureProject[] {
                 services: [hostService("web", "game", "python3 -m http.server ${PORT}")],
                 database: null,
                 pipeline: NO_PIPELINE,
+                linear: null,
+            },
+        },
+        {
+            project: ATLAS,
+            spec: "name: atlas\nbase: main\npipeline:\n  linear:\n    team: GKA\n",
+            writable: true,
+            linked: false,
+            summary: {
+                base: "main",
+                repos: [
+                    {
+                        key: "web", path: "~/code/atlas-web",
+                        absolute: "/home/fixture/code/atlas-web", base: "main", git: true,
+                    },
+                    {
+                        key: "api", path: "~/code/atlas-api",
+                        absolute: "/home/fixture/code/atlas-api", base: "develop", git: true,
+                    },
+                    { key: "worker", path: "~/code/atlas-worker",
+                      absolute: "/home/fixture/code/atlas-worker", base: "main", git: true },
+                ],
+                services: [
+                    hostService("web", "web", "pnpm dev"),
+                    containerService("api", "api", "spinner/atlas-api", 4000),
+                    {
+                        name: "worker", runtime: "container", repo: "worker", command: null,
+                        image: "spinner/atlas-worker", host: null, port: null,
+                        healthcheck: null, preview: "frame", depends_on: ["api"],
+                    },
+                ],
+                database: null,
+                pipeline: { ...NO_PIPELINE, slack_channel: "#atlas" },
+                linear: { team: "GKA", labels: { api: "API" } },
+            },
+        },
+        {
+            project: NOTES,
+            spec: [
+                "name: notes", "base: main", "repos:", "  notes:",
+                "    path: ~/code/notes", "services: {}", "",
+            ].join("\n"),
+            writable: true,
+            linked: false,
+            summary: {
+                base: "main",
+                repos: [{
+                    key: "notes", path: "~/code/notes",
+                    absolute: "/home/fixture/code/notes", base: "main", git: true,
+                }],
+                services: [],
+                database: null,
+                pipeline: NO_PIPELINE,
+                linear: null,
+            },
+        },
+        {
+            project: RELAY,
+            spec: "name: relay\nbase: main\npipeline:\n  linear:\n    team: WEB\n",
+            writable: true,
+            linked: true,
+            summary: {
+                base: "main",
+                repos: [{ key: "relay", path: "~/code/relay", absolute: "/home/fixture/code/relay",
+                         base: "main", git: true }],
+                services: [{
+                    name: "relay", runtime: "container", repo: "relay", command: null,
+                    image: "spinner/relay", host: null, port: 8080, healthcheck: null,
+                    preview: "frame", depends_on: [],
+                }],
+                database: null,
+                pipeline: NO_PIPELINE,
+                linear: { team: "WEB", labels: {} },
             },
         },
     ];

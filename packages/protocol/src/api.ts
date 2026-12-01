@@ -255,6 +255,11 @@ export const ROUTES = {
     "GET /costs": "CostsResponse",
     /** The operator's settings from `~/.spinner/settings.yaml`, defaults when absent. */
     "GET /settings": "SettingsResponse",
+    /**
+     * Integrations the Settings page shows. One row per integration the daemon can describe.
+     * Linear is the first. `enabled` is the switch; `detail` is the state line.
+     */
+    "GET /integrations": "IntegrationsResponse",
     /** Replace the settings. Body: the whole `Settings` document; 400 names the first problem. */
     "PUT /settings": "SettingsResponse",
     /** The built-in themes and every valid `~/.spinner/themes/<name>.json`; invalid ones named. */
@@ -316,6 +321,13 @@ export interface BuildInfo {
 }
 
 /** A `spinner.yaml` the daemon found: in `<home>/projects`, `local/` or `examples/`. */
+/** A repo as the projects hub's card shows it: its key and default branch. */
+export interface ProjectRepoChip {
+    key: string;
+    /** `repos.<key>.base`, else the spec's `base`. */
+    base: string;
+}
+
 export interface ProjectView {
     /** `name:` of the spec. */
     name: string;
@@ -325,6 +337,15 @@ export interface ProjectView {
     source: "home" | "local" | "examples";
     repos: string[];
     services: string[];
+    /**
+     * Default branch of each repo, in spec order. Absent from a daemon older than the
+     * projects hub.
+     */
+    repo_bases?: ProjectRepoChip[];
+    /** Service names that publish a preview (`host` set). Absent from an older daemon. */
+    preview_services?: string[];
+    /** Linear team key when the spec names one, else null. Absent from an older daemon. */
+    linear_team?: string | null;
 }
 
 export interface ProjectsResponse {
@@ -399,13 +420,36 @@ export interface ProjectPipelineSummary {
     slack_post: PipelineConfig["slack"]["post"];
 }
 
-/** What a project's spec sets, for the project page's Overview. */
+/** The `linear:` block of a project's spec, for the project page. */
+export interface ProjectLinearSummary {
+    team: string;
+    labels: Record<string, string>;
+}
+
 export interface ProjectSummary {
     base: string;
     repos: ProjectRepoSummary[];
     services: ProjectServiceSummary[];
     database: ProjectDatabaseSummary | null;
     pipeline: ProjectPipelineSummary;
+    /** Absent from a daemon older than the projects hub; null when the spec has no team. */
+    linear?: ProjectLinearSummary | null;
+}
+
+/** One integration on `GET /integrations`. */
+export interface IntegrationView {
+    id: string;
+    name: string;
+    /** The switch. A read-only row still says whether the daemon is using it. */
+    enabled: boolean;
+    /** Short code: `on`, `off`, `no-key`, `no-project`. */
+    state: string;
+    /** The line the settings row shows. */
+    detail: string;
+}
+
+export interface IntegrationsResponse {
+    integrations: IntegrationView[];
 }
 
 /** A live session whose `session.project` is the project. */

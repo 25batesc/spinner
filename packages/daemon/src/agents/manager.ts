@@ -19,6 +19,7 @@ import type {
     AgentSpec,
     SessionSummary,
     Settings,
+    ThinkingLevel,
 } from "@spinner/protocol";
 import {
     PENDING_PROMPT_SEPARATOR,
@@ -35,6 +36,23 @@ import { render_agents_file } from "../store/mission-template.js";
 import { read_settings } from "../settings.js";
 import { list_sessions, read_session, write_session } from "../store/session-store.js";
 import { agent_brief_path, type AgentHandle, type AgentHarness } from "./harness.js";
+
+/**
+ * The thinking level to record. A level this agent already ran with wins. Otherwise the
+ * operator's default is sent once; with neither, pi decides and we keep what it reported.
+ */
+async function default_thinking(
+    handle: AgentHandle,
+    listed: ThinkingLevel | undefined,
+    settings: Settings,
+    reported: ThinkingLevel | undefined,
+): Promise<ThinkingLevel | undefined> {
+    if (listed !== undefined || settings.default_thinking === undefined) {
+        return reported;
+    }
+    await handle.set_thinking(settings.default_thinking);
+    return settings.default_thinking;
+}
 import { agent_history_tail } from "./history.js";
 import { TranscriptLog } from "./transcript-log.js";
 
@@ -336,7 +354,10 @@ export class AgentManager {
         const started = process_start_time(handle.pid);
         // Every agent runs on `pi --mode rpc`. A record from before that (`tty`, `pi`) is
         // rewritten here: the resume reopened the same transcript by its session id.
-        const { model: pi_model, thinking } = spawned.started_with ?? {};
+        const { model: pi_model, thinking: reported } = spawned.started_with ?? {};
+        // A listed thinking level is what this agent ran with. Otherwise the operator's
+        // default, sent once at start. An agent that names none and no default: pi decides.
+        const thinking = await default_thinking(handle, listed?.thinking, settings, reported);
         const spec: AgentSpec = {
             harness: HARNESS,
             model: pi_model ?? model ?? "default",

@@ -27,9 +27,8 @@ import { PreviewPane } from "./PreviewPane.tsx";
 import { useLoaded } from "./remote.ts";
 import { ticketUnits } from "./changes.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
-import { ProjectPage } from "./ProjectPage.tsx";
-import { NEW_PROJECT, projectRows, stackRows } from "./projects.ts";
-import { ProjectsPane } from "./ProjectsPane.tsx";
+import { ProjectsHub } from "./ProjectsHub.tsx";
+import { ProjectsProject } from "./ProjectsProject.tsx";
 import { TicketsPane } from "./TicketsPane.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
@@ -41,7 +40,8 @@ import {
 } from "./SessionForms.tsx";
 import { SessionToolbar } from "./SessionToolbar.tsx";
 import { DEFAULT_VIEW } from "./session-views.ts";
-import { SettingsPane } from "./SettingsPane.tsx";
+import { SettingsPage } from "./SettingsPage.tsx";
+import { linearSwitchOn, preselectedProject } from "./settings-page.ts";
 import { Sidebar } from "./Sidebar.tsx";
 import {
     DEFAULT_SIDEBAR, loadSeen, loadSidebar, markSeen, needsCount, pickView, saveSeen,
@@ -120,6 +120,9 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         }
     }, [focus, inRoute]);
     const [middle, setMiddle] = useState<Middle>("agents");
+    // Projects and Settings are pages of the main area. The rail keeps the sessions list.
+    const [page, setPage] = useState<"session" | "projects" | "settings">("session");
+    const [projectName, setProjectName] = useState<string | undefined>(undefined);
     // A pick in a list and a rail switch leave the composer; the draft stays for the way back.
     const leaveComposer = () => setMiddle("agents");
     // The agents pane's view and picked agent live here, so a created session can open on
@@ -256,6 +259,7 @@ function useAppState(state: UiState, route: PaneRoute | undefined) {
         focus, pick, leaveComposer, setActionError, draft, setDraft, seen, middle, setMiddle,
         agentsShown, setAgentsShown, agentPicked, setAgentPicked, archive,
         pending, startError, beginStart,
+        page, setPage, projectName, setProjectName,
     };
 }
 
@@ -298,11 +302,22 @@ export function App() {
             saveSidebar(windowStorage(), sidebar);
         }
     }, [sidebar, inRoute]);
-    const { middle, setMiddle, agentsShown, setAgentsShown, agentPicked, setAgentPicked } = app;
-    // The project whose page shows (`middle === "project"`), `NEW_PROJECT` for a new one.
-    const [projectName, setProjectName] = useState<string | undefined>(undefined);
-    // Moves on a save of a new project and on a delete: the list reads again.
-    const [projectEdits, setProjectEdits] = useState(0);
+    const {
+        middle, setMiddle, agentsShown, setAgentsShown, agentPicked, setAgentPicked,
+        page, setPage, projectName, setProjectName,
+    } = app;
+    // Once, when settings arrive: an empty composer draft takes the default project.
+    const filledDefault = useRef(false);
+    useEffect(() => {
+        if (filledDefault.current || state.settings === null) {
+            return;
+        }
+        filledDefault.current = true;
+        const project = preselectedProject(app.draft.project, state.settings);
+        if (project !== app.draft.project) {
+            app.setDraft({ ...app.draft, project });
+        }
+    }, [state.settings, app.draft.project]);
     // The themes list follows the settings: a change may name a file written since the load.
     const settingsKey = JSON.stringify(state.settings);
     const themes = useLoaded(`themes#${settingsKey}`, fetchThemes).value ?? null;
@@ -370,6 +385,7 @@ export function App() {
             return;
         }
         return window.spinnerDesktop?.sessions?.subscribeFocus((dir) => {
+            setPage("session");
             app.pick(dir);
             setMiddle("agents");
         });
@@ -430,15 +446,28 @@ export function App() {
             layout.fold("previews");
         }
     };
-    // A rail icon opens its view in the panel; the lit icon collapses the panel.
+    // Sessions and tickets are rail views. Projects and Settings are pages; the rail
+    // keeps the sessions list so a click on a session comes back.
     const pickRail = (id: PanelView["id"]) => {
         if (expanded) {
             return;
         }
+        if (id === "projects" || id === "settings") {
+            setPage((current) => (current === id ? "session" : id));
+            if (id === "projects") {
+                setProjectName(undefined);
+            }
+            app.leaveComposer();
+            if (sidebar.view !== "sessions") {
+                setSidebar({ view: "sessions" });
+            }
+            openColumn();
+            return;
+        }
+        setPage("session");
         const next = pickView(sidebar, id, columnShown);
         setSidebar(next);
-        // A list of sessions, pull requests, tickets or projects leaves the composer.
-        if (next.view !== null && next.view !== "settings") {
+        if (next.view !== null) {
             app.leaveComposer();
         }
         if (next.view === null) {
@@ -446,6 +475,10 @@ export function App() {
         } else {
             openColumn();
         }
+    };
+    const openSession = (dir: string) => {
+        setPage("session");
+        app.pick(dir);
     };
     // The PR chip opens the PR view: a collapsed previews pane comes back for it.
     useOpenChange(() => {
@@ -460,7 +493,7 @@ export function App() {
             sessions={sessions}
             selected={selected}
             archived={archivedRows}
-            onSelect={app.pick}
+            onSelect={openSession}
             onOpenArchive={openArchive}
             onRestore={(dir) => {
                 setArchiveError(null);
@@ -478,7 +511,14 @@ export function App() {
                     ? app.pending.title
                     : null
             }
-            onNew={() => setMiddle("new-session")}
+            onNew={() => {
+                setPage("session");
+                setMiddle("new-session");
+                const project = preselectedProject(app.draft.project, state.settings);
+                if (project !== app.draft.project) {
+                    app.setDraft({ ...app.draft, project });
+                }
+            }}
             composing={composing}
         />
     );
@@ -535,62 +575,64 @@ export function App() {
             }
         />
     );
-    const settingsPane = (
-        <SettingsPane
+    const needs = { sessions: needsCount(sessions, seen) };
+    // A collapsed panel keeps its column out of the grid; the last view stands in for none,
+    // so the cell is never empty while the fold catches up.
+    const sideView = sidebar.view ?? "sessions";
+    const linearOff = state.settings !== null && !linearSwitchOn(state.settings);
+    const ticketsPane = (
+        <TicketsPane
+            sessions={sessions}
+            selected={selected}
+            onSelect={openSession}
+            linearOff={linearOff}
+        />
+    );
+    const openTickets = linearOff ? 0 : ticketUnits(sessions).open.length;
+    const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
+    const projectsKey = `${sessions.length}#${jobsDone}`;
+    const projectsLoaded = useLoaded(projectsKey, fetchProjects);
+    const projects = projectsLoaded.value ?? [];
+    const askForProject = () => {
+        setPage("session");
+        setMiddle("new-session");
+        const project = preselectedProject(app.draft.project, state.settings);
+        app.setDraft({
+            ...app.draft,
+            project,
+            text: app.draft.text === "" ? "Set up a project." : app.draft.text,
+        });
+    };
+    const hub = projectName === undefined ? (
+        <ProjectsHub
+            projects={projects}
+            sessions={sessions}
+            error={projectsLoaded.error}
+            now={new Date()}
+            onOpen={setProjectName}
+            onAsk={askForProject}
+        />
+    ) : (
+        <ProjectsProject
+            name={projectName}
+            revision={projectsKey}
+            onBack={() => setProjectName(undefined)}
+            onSession={openSession}
+        />
+    );
+    const settingsPage = (
+        <SettingsPage
             settings={state.settings}
             themes={themes}
             costs={state.costs}
             onChange={async (next) => {
                 await putSettings(next);
             }}
-            controls={inRoute ? undefined : []}
-        />
-    );
-    const needs = { sessions: needsCount(sessions, seen) };
-    // A collapsed panel keeps its column out of the grid; the last view stands in for none,
-    // so the cell is never empty while the fold catches up.
-    const sideView = sidebar.view ?? "sessions";
-    const ticketsPane = (
-        <TicketsPane
-            sessions={sessions}
-            selected={selected}
-            onSelect={app.pick}
-        />
-    );
-    const openTickets = ticketUnits(sessions).open.length;
-    const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
-    // The projects the daemon finds, read again when a job ends, a session comes or goes, or
-    // the operator makes or removes one; the stacks come from the state the events keep.
-    const projectsKey = `${sessions.length}#${jobsDone}#${projectEdits}`;
-    const projectsLoaded = useLoaded(projectsKey, fetchProjects);
-    const projects = projectsLoaded.value ?? [];
-    const stacks = stackRows(state);
-    const openProject = (name: string) => {
-        setProjectName(name);
-        setMiddle("project");
-    };
-    const openSession = (dir: string) => {
-        app.pick(dir);
-        setMiddle("agents");
-    };
-    const projectsPane = (
-        <ProjectsPane
-            rows={projectRows(projects, Object.values(state.sessions))}
-            stacks={stacks}
-            error={projectsLoaded.error}
-            selected={middle === "project" ? projectName : undefined}
-            onSelect={openProject}
-            onSession={openSession}
-            onNew={() => openProject(NEW_PROJECT)}
-            composing={middle === "project" && projectName === NEW_PROJECT}
-            run={run}
         />
     );
     const sideViews = {
         sessions: { facts: { count: sessions.length }, pane: sessionsPane },
         tickets: { facts: { count: openTickets }, pane: ticketsPane },
-        projects: { facts: { count: projects.length }, pane: projectsPane },
-        settings: { facts: undefined, pane: settingsPane },
     };
     const sidePanel = (
         <Sidebar
@@ -633,23 +675,6 @@ export function App() {
                 onDelete={() => setDeleting(archiveEntry.view.summary.dir)}
             />
         );
-    } else if (middle === "project" && projectName !== undefined) {
-        middlePane = (
-            <ProjectPage
-                name={projectName}
-                revision={projectsKey}
-                stacks={stacks}
-                run={run}
-                onSession={openSession}
-                onChanged={(name) => {
-                    setProjectEdits((old) => old + 1);
-                    if (name === undefined) {
-                        setMiddle("agents");
-                    }
-                    setProjectName(name);
-                }}
-            />
-        );
     }
     const panes = { sessions: sidePanel, agents: middlePane, previews: previewsPane };
     const machine = state.usage?.machine;
@@ -657,6 +682,7 @@ export function App() {
         machine.mem_total_bytes - machine.mem_free_bytes,
         machine.mem_total_bytes,
     );
+    const pagePane = page === "projects" ? hub : settingsPage;
     const status = (
         <footer className="status" data-connection={state.connection}>
             <span>daemon: {state.connection}</span>
@@ -720,20 +746,38 @@ export function App() {
             />
             <div className="shell-body">
                 <ActivityBar
-                    shown={columnShown && sidebar.view !== null ? sidebar.view : undefined}
+                    shown={
+                        page === "session"
+                            ? (columnShown && sidebar.view !== null ? sidebar.view : undefined)
+                            : page
+                    }
                     popped={sessionsState.popped}
                     onPick={pickRail}
                     needs={needs}
                 />
-                <div
-                    ref={layout.container}
-                    className={layout.dragging ? "layout layout-dragging" : "layout"}
-                    style={{ gridTemplateColumns: layout.columns }}
-                    data-armed={layout.armed ?? undefined}
-                >
-                    {cells}
-                    {status}
-                </div>
+                {page === "session" ? (
+                    <div
+                        ref={layout.container}
+                        className={layout.dragging ? "layout layout-dragging" : "layout"}
+                        style={{ gridTemplateColumns: layout.columns }}
+                        data-armed={layout.armed ?? undefined}
+                    >
+                        {cells}
+                        {status}
+                    </div>
+                ) : (
+                    <div
+                        className="layout hub-shell"
+                        style={{
+                            gridTemplateColumns:
+                                `${layout.fitted.panes.sessions.width}px minmax(0, 1fr)`,
+                        }}
+                    >
+                        {sidePanel}
+                        <div className="hub-main">{pagePane}</div>
+                        {status}
+                    </div>
+                )}
             </div>
             {deletingEntry !== undefined && (
                 <DeleteArchiveDialog

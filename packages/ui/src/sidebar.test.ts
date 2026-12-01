@@ -40,13 +40,13 @@ function memory(initial: Record<string, string> = {}): SidebarStorage & { store:
 describe("pickView", () => {
     it("opens one view at a time", () => {
         expect(pickView(DEFAULT_SIDEBAR, "tickets", true)).toEqual({ view: "tickets" });
-        expect(pickView({ view: "tickets" }, "settings", true)).toEqual({ view: "settings" });
+        expect(pickView({ view: "tickets" }, "sessions", true)).toEqual({ view: "sessions" });
         expect(pickView({ view: null }, "sessions", false)).toEqual({ view: "sessions" });
     });
 
     it("collapses the panel on a click of the lit icon", () => {
         expect(pickView({ view: "sessions" }, "sessions", true)).toEqual({ view: null });
-        expect(pickView({ view: "settings" }, "settings", true)).toEqual({ view: null });
+        expect(pickView({ view: "tickets" }, "tickets", true)).toEqual({ view: null });
     });
 
     it("opens, not collapses, when the width or a fold keeps the panel off screen", () => {
@@ -110,7 +110,7 @@ describe("needsCount", () => {
 });
 
 describe("Sidebar title row", () => {
-    function titleRow(view: "sessions" | "settings", facts: ViewFacts | undefined): string {
+    function titleRow(view: "sessions" | "tickets", facts: ViewFacts | undefined): string {
         const markup = renderToStaticMarkup(
             createElement(Sidebar, { view, level: "full", facts, children: null }),
         );
@@ -131,10 +131,10 @@ describe("Sidebar title row", () => {
         expect(row).not.toContain("need");
     });
 
-    it("shows settings by its name alone", () => {
-        const row = titleRow("settings", undefined);
-        expect(row).toContain(">Settings</h2>");
-        expect(row).not.toContain("side-title-count");
+    it("shows tickets by its name and count", () => {
+        const row = titleRow("tickets", { count: 4 });
+        expect(row).toContain(">Linear tickets</h2>");
+        expect(row).toContain(">4</span>");
     });
 });
 
@@ -155,9 +155,14 @@ describe("loadSidebar and saveSidebar", () => {
         expect(loadSidebar(memory({ [SIDEBAR_KEY]: "nope" }))).toEqual(DEFAULT_SIDEBAR);
         const odd = memory({ [SIDEBAR_KEY]: JSON.stringify({ view: "agents" }) });
         expect(loadSidebar(odd)).toEqual(DEFAULT_SIDEBAR);
-        // The removed Pull requests view of the rail: a saved record loads as the default.
+        // The removed Pull requests view, and Projects and Settings once they became
+        // pages: a saved record loads as the sessions view.
         const removed = memory({ [SIDEBAR_KEY]: JSON.stringify({ view: "prs" }) });
         expect(loadSidebar(removed)).toEqual(DEFAULT_SIDEBAR);
+        const projects = memory({ [SIDEBAR_KEY]: JSON.stringify({ view: "projects" }) });
+        expect(loadSidebar(projects)).toEqual(DEFAULT_SIDEBAR);
+        const settings = memory({ [SIDEBAR_KEY]: JSON.stringify({ view: "settings" }) });
+        expect(loadSidebar(settings)).toEqual(DEFAULT_SIDEBAR);
         const v1 = memory({ [SIDEBAR_KEY]: JSON.stringify({ sessions: true, reviews: true }) });
         expect(loadSidebar(v1)).toEqual(DEFAULT_SIDEBAR);
         expect(DEFAULT_SIDEBAR).toEqual({ view: "sessions" });

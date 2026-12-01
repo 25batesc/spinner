@@ -87,6 +87,7 @@ WebSockets below.
 | `GET /costs` | | `CostsResponse` | Spend by period, session, model and agent over a span of days. Query: `from`, `to`, `group`. |
 | `GET /settings` | | `SettingsResponse` | Defaults when the file is absent. |
 | `PUT /settings` | `Settings` | `SettingsResponse` | The whole document; 400 names the first problem. |
+| `GET /integrations` | | `IntegrationsResponse` | One row per integration the daemon can describe. Linear is the first. |
 | `GET /themes` | | `ThemesResponse` | Built-ins and user palettes. |
 | `GET /models` | | `ModelsResponse` | The models pi can run. |
 | `GET /jobs` | | `JobsResponse` | Running jobs and the last finished ones. |
@@ -254,16 +255,26 @@ Slack) stays in `config.yaml`. The document is `Settings`:
 | Key | Meaning |
 |---|---|
 | `theme` | `system`, `light`, `dark`, `rainbow`, or the name of a valid `~/.spinner/themes/<name>.json`. `system` follows the OS. |
-| `default_model` | Optional. `provider/model` for an agent tab that names none. |
+| `default_model` | Optional. `provider/model` for an agent that names none. Absent: pi decides. |
+| `default_thinking` | Optional. A thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) for an agent that names none. Absent: pi decides. |
+| `default_project` | Optional. A project path or name for `POST /sessions` when the body names none. A named project wins. |
 | `agents.github` | Optional. `guarded` (the default) or `full`. With `full` a session's lead acts on GitHub as the operator. Its shell may run `git push`, `gh pr create`, `comment`, `review`, `merge` and a writing `gh api`. Its tools `pr` `open`, `thread_reply` and `thread_resolve` work. The autopilot runs (below). The extension reads the setting at each spawn as `SPINNER_GITHUB`. Slack posts, `approve`, `land`, `reset` and `close` stay the operator's. The operator agent stays guarded. |
-| `agents.harness`, `operator`, `review` | Accepted and ignored: the terminal harness, the operator agent and the review swarm are gone, and an old file must load. |
+| `integrations.linear.enabled` | Optional boolean. Absent means on. `false` stops the poller's ticket sync: no read from and no write to Linear, and the session view carries no tickets. Stored tickets in `session.yaml` stay. |
+| `agents.harness`, `operator`, `review` | Accepted and ignored: the terminal harness, the operator agent and the review swarm are gone, and an old file must load. A key this build does not know is dropped on load, so an old file still loads. `PUT` still refuses an unknown key. |
 
 `GET /settings` answers `SettingsResponse { settings, path }`; without a file, `settings` is
 `{ theme: "system" }`. `PUT /settings` takes the whole document as the body, validates it, and
 writes the file. A problem is a 400 with the first reason. The reasons are an unknown key, a wrong
 type, or a theme that is not built-in and not a valid user file. On success the daemon answers
 `SettingsResponse` and publishes the bus event `settings { type, ts, session: null, settings }`.
-A hand edit of the file shows on the next `GET`; the daemon does not watch it.
+A hand edit of the file shows on the next `GET`; the daemon does not watch it. A file that names
+a key this build does not know still loads: the unknown key is dropped and is not written back.
+
+`GET /integrations` answers `IntegrationsResponse { integrations }`. Each row is
+`{ id, name, enabled, state, detail }`. Linear is the only row today. `detail` is one of
+`on: team GKA, 3 tickets synced`, `off`, `no API key: put LINEAR_API_KEY in ~/.spinner/env`,
+or `no project has a linear block`. `enabled` is the switch. Off means the poller makes no
+Linear call and the session view omits `session.linear`. The file is not rewritten.
 
 ## Chat first: a session from a paste
 

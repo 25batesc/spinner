@@ -839,35 +839,9 @@ html, body, #root { height: 100%; margin: 0; }
 .confirm-actions button { height: var(--control-form); padding: 0 14px; }
 /* The gear sits at the bottom of the activity bar, apart from the views. */
 .activity-bar .bar-bottom { margin-top: auto; }
-/* The settings view in the side panel: one labelled control per line, swatches under the
-   theme select, the invalid custom themes struck through with their missing keys. */
-.settings {
-    display: flex; flex-direction: column; gap: var(--space-4); font-size: var(--text-body);
-}
-.setting { display: flex; flex-direction: column; gap: 6px; }
-.setting > span { font-size: var(--text-meta); font-weight: 600; color: var(--muted); }
-.setting select { width: 100%; }
-/* The Review block: a fieldset with its own label row, the fields, the hint, one save. */
+/* The Review block moved off the settings page. The page's own rules are in
+   hub-pages.css. */
 
-/* The state line takes the full width under its label: a failed fetch's error or the
-   pi-subagents note is long, so the pill wraps instead of clipping. */
-
-.swatches { display: flex; gap: 2px; }
-.swatch { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line-soft); }
-.invalid-themes {
-    margin: calc(-1 * var(--space-2)) 0 0; padding-left: var(--space-4);
-    font-size: var(--text-dense);
-}
-.settings-hint {
-    margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--text-dense);
-    line-height: 1.5;
-    background: var(--fill-soft); border-radius: var(--radius-box);
-}
-.settings-hint .link { margin-left: 0; padding: 0; height: auto; }
-.settings-hint code {
-    overflow-wrap: anywhere; font-size: var(--text-meta); padding: 0 3px;
-    border-radius: 3px; background: var(--fill-soft);
-}
 /* Costs (s013): the figure beside a usage line, and the Usage section under the theme. */
 .usage-cost { font-size: var(--text-meta); white-space: nowrap; }
 .usage-section { display: flex; flex-direction: column; gap: 8px; }

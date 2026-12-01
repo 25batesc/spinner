@@ -8,6 +8,7 @@
 // the daemon (`GET /themes`) and a UI preview run; a file with missing keys is reported with
 // the keys and not listed. `Settings` is `~/.spinner/settings.yaml`, the operator's
 // preferences, distinct from the daemon's `config.yaml`.
+import type { ThinkingLevel } from "./session.js";
 import dark from "./themes/dark.json" with { type: "json" };
 import light from "./themes/light.json" with { type: "json" };
 import rainbow from "./themes/rainbow.json" with { type: "json" };
@@ -144,11 +145,23 @@ export interface ThemesResponse {
 /** `Settings.agents.github`: what a lead may do on GitHub. */
 export type GithubAccess = "guarded" | "full";
 
+/** One integration the Settings page can switch. Absent `enabled` means on. */
+export interface IntegrationSetting {
+    enabled?: boolean;
+}
+
 export interface Settings {
     /** `system`, `light`, `dark`, or the name of a `~/.spinner/themes/<name>.json`. */
     theme: string;
-    /** `provider/model` for an agent tab that names none. */
+    /** `provider/model` for an agent that names none. Absent: pi decides. */
     default_model?: string;
+    /** Thinking level for an agent that names none. Absent: pi decides. */
+    default_thinking?: ThinkingLevel;
+    /**
+     * Project path or name for a new session that names none. The new-session form
+     * preselects it. Absent: no project.
+     */
+    default_project?: string;
     agents?: {
         /**
          * What a session's lead may do on GitHub from its shell. `guarded` (the default): the
@@ -157,6 +170,10 @@ export interface Settings {
          * operator. Slack posts, `land` and `close` stay the operator's either way.
          */
         github?: GithubAccess;
+    };
+    /** Switches for integrations. A missing block leaves each one on. */
+    integrations?: {
+        linear?: IntegrationSetting;
     };
 }
 

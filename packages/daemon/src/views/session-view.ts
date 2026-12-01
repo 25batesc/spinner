@@ -48,29 +48,45 @@ export interface ViewContext {
     subagents?: (summary: SessionSummary) => GoldfishView[];
     now: () => Date;
     log: (line: string) => void;
+    /** False when Settings turned Linear off. Absent means on. */
+    linear_on?: () => boolean;
 }
 
 const PROXY_PORT_DEFAULT = 80;
 
+/**
+ * The summary the view may carry. Linear off hides tickets so PR rows and the tickets
+ * list show none; the file is not written, so turning Linear on continues from them.
+ */
+export function summary_for_view(summary: SessionSummary, linear_on: boolean): SessionSummary {
+    if (linear_on || summary.session.linear === undefined) {
+        return summary;
+    }
+    const session = { ...summary.session };
+    delete session.linear;
+    return { ...summary, session };
+}
+
 export function build_session_view(ctx: ViewContext, summary: SessionSummary): SessionView {
     assert.ok(summary.dir.length > 0);
-    const spec = session_spec_or_null(summary);
-    const cost = ctx.cost?.(summary.dir);
+    const shown = summary_for_view(summary, ctx.linear_on?.() !== false);
+    const spec = session_spec_or_null(shown);
+    const cost = ctx.cost?.(shown.dir);
     return {
-        summary,
-        board: build_board(ctx, summary),
+        summary: shown,
+        board: build_board(ctx, shown),
         stack: build_stack(
-            summary,
+            shown,
             spec,
-            ctx.observation(summary.dir),
-            ctx.usage?.(summary.dir) ?? null,
+            ctx.observation(shown.dir),
+            ctx.usage?.(shown.dir) ?? null,
         ),
-        agents_running: ctx.agents_running(summary.dir),
+        agents_running: ctx.agents_running(shown.dir),
         ...(cost === undefined ? {} : { cost }),
-        subagents: ctx.subagents?.(summary) ?? [],
+        subagents: ctx.subagents?.(shown) ?? [],
         // A hand-written file may lack `repos`; it then has no change to show.
-        changes: summary.session.repos === undefined ? [] : changes_view(summary.session),
-        ...(summary.session.groups === undefined ? {} : { groups: summary.session.groups }),
+        changes: shown.session.repos === undefined ? [] : changes_view(shown.session),
+        ...(shown.session.groups === undefined ? {} : { groups: shown.session.groups }),
     };
 }
 

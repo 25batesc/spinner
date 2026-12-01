@@ -32,11 +32,13 @@ import type {
     ErrorResponse,
     ExtractResponse,
     HealthResponse,
+    IntegrationsResponse,
     JobAction,
     JobResponse,
     JobsResponse,
     ModelsResponse,
     ModelView,
+    NewSessionRequest,
     OkResponse,
     ProjectsResponse,
     SessionResponse,
@@ -103,7 +105,8 @@ import { service_log_lines, StackLogsError } from "./stack/logs.js";
 import { start_usage_sampler, type UsageSampler } from "./stack/usage.js";
 import { start_cost_ledger, session_cost_of, type LedgerLoop } from "./costs/ledger.js";
 import { parse_span, report } from "./costs/periods.js";
-import { list_themes, read_settings, write_settings } from "./settings.js";
+import { integration_rows } from "./integrations.js";
+import { linear_enabled, list_themes, read_settings, write_settings } from "./settings.js";
 import { snapshot_ui } from "./ui-snapshot.js";
 import {
     create_project,
@@ -248,6 +251,8 @@ export interface AppDeps {
     deliverer?: Deliverer;
     /** One GitHub poll round now, for `POST /poll`; absent in a route test. */
     poll?: () => Promise<void>;
+    /** After a settings write, so views drop or restore tickets without waiting for a poll. */
+    on_settings?: () => void;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
 }
@@ -427,10 +432,11 @@ export function create_app(deps: AppDeps): Hono {
 
     app.post("/sessions", async (c) => {
         const input = await json_body(c);
-        const request = parse_new_session(input);
-        if (typeof request === "string") {
-            return c.json(error_body(request), 400);
+        const parsed = parse_new_session(input);
+        if (typeof parsed === "string") {
+            return c.json(error_body(parsed), 400);
         }
+        const request = with_default_project(deps.home, parsed, deps.log);
         let summary;
         try {
             summary = actions.new_session(deps.ctx, request);
@@ -795,7 +801,23 @@ export function create_app(deps: AppDeps): Hono {
             session: null,
             settings: written.settings,
         });
+        deps.on_settings?.();
         return c.json(written);
+    });
+
+    app.get("/integrations", (c) => {
+        try {
+            const settings = read_settings(deps.home).settings;
+            const sessions = list_sessions(deps.home).sessions;
+            const body: IntegrationsResponse = {
+                integrations: integration_rows(
+                    settings, deps.home, sessions, process.env, deps.log,
+                ),
+            };
+            return c.json(body);
+        } catch (error) {
+            return c.json(error_body(describe_error(error)), 500);
+        }
     });
 
     app.get("/themes", (c) => {
@@ -1129,6 +1151,15 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             ),
         now: () => new Date(),
         log,
+        linear_on: () => {
+            try {
+                return linear_enabled(read_settings(home).settings);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                log(`settings: ${message}; Linear stays on in the view`);
+                return true;
+            }
+        },
     };
     const view: ViewBuilder = (summary) => build_session_view(view_ctx, summary);
     const publish_view = (dir: string): void => {
@@ -1228,6 +1259,11 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         deliverer,
         poll,
         files: options.files,
+        on_settings: () => {
+            for (const summary of list_sessions(home).sessions) {
+                publish_view(summary.dir);
+            }
+        },
     });
     // The watchers come up before the port opens: a client that sees `/health` answer must
     // find the daemon whole, so a session it creates at once is watched, and `main.ts`
@@ -1324,6 +1360,30 @@ async function tell_lead(
     const delivered = await agents.deliver_message(dir, LEAD_NAME, text, []);
     log(`autopilot ${dir}: told the lead (${delivered})`);
     return true;
+}
+
+/**
+ * A new session that names no project takes `settings.default_project`. A named project
+ * wins. A settings file that does not load leaves the request as the caller sent it.
+ */
+function with_default_project(
+    home: SpinnerHome,
+    request: NewSessionRequest,
+    log: (line: string) => void,
+): NewSessionRequest {
+    if (request.project !== undefined) {
+        return request;
+    }
+    try {
+        const project = read_settings(home).settings.default_project;
+        if (project === undefined || project === "") {
+            return request;
+        }
+        return { ...request, project };
+    } catch (error) {
+        log(`settings: ${describe_error(error)}; no default project`);
+        return request;
+    }
 }
 
 /** `settings.agents.github`; `guarded` when absent or when the file does not parse. */

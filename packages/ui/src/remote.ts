@@ -26,6 +26,8 @@ import type {
     DefaultBriefResponse,
     ExtractRequest,
     ExtractResponse,
+    HealthResponse,
+    IntegrationsResponse,
     InboxMessageRequest,
     InboxMessageResponse,
     MissionView,
@@ -405,6 +407,19 @@ export async function fetchGoldfishEvents(
         throw await failure("GET", path, response);
     }
     return ((await response.json()) as AgentEventsResponse).events;
+}
+
+/** `GET /health`: version, commit and home. The port is not on this route. */
+export async function fetchHealth(signal: AbortSignal): Promise<HealthResponse> {
+    return getJson("/health", signal);
+}
+
+/** `GET /integrations`: the rows Settings shows. Linear is the first. */
+export async function fetchIntegrations(
+    signal: AbortSignal,
+): Promise<IntegrationsResponse["integrations"]> {
+    const body = await getJson<IntegrationsResponse>("/integrations", signal);
+    return body.integrations;
 }
 
 /** `GET /projects/:name`: the project's file, what it sets, and the sessions that use it. */

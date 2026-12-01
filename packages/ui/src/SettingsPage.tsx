@@ -1,0 +1,311 @@
+// Settings, as a page: a section list and the section. Every control saves at once.
+import { useState } from "react";
+
+import {
+    THEME_SYSTEM,
+    is_thinking_level,
+    type HealthResponse,
+    type IntegrationView,
+    type ModelView,
+    type ProjectView,
+    type Settings,
+    type ThemeEntry,
+    type ThemesResponse,
+} from "@spinner/protocol";
+
+import { THINKING_LEVELS } from "./chat.ts";
+import { fetchModels, fetchProjects } from "./events-client.ts";
+import { fetchHealth, fetchIntegrations, useLoaded } from "./remote.ts";
+import {
+    AS_PI_DECIDES,
+    SETTINGS_SECTIONS,
+    linearSwitchOn,
+    withDefaultModel,
+    withDefaultProject,
+    withDefaultThinking,
+    withGithub,
+    withLinearEnabled,
+    withTheme,
+    type SettingsSectionId,
+} from "./settings-page.ts";
+import type { CostFigures } from "./state.ts";
+import { UsageSection } from "./UsageSection.tsx";
+import "./hub-pages.css";
+
+export interface SettingsPageProps {
+    settings: Settings | null;
+    themes: ThemesResponse | null;
+    costs: CostFigures | null;
+    onChange: (settings: Settings) => Promise<void>;
+}
+
+export function SettingsPage(props: SettingsPageProps) {
+    const [section, setSection] = useState<SettingsSectionId>("general");
+    const [note, setNote] = useState<string | null>(null);
+    const save = (next: Settings) => {
+        props.onChange(next).then(
+            () => setNote("saved"),
+            (failure: unknown) => setNote(String(failure)),
+        );
+    };
+    return (
+        <section className="set-page" aria-label="Settings">
+            <nav className="set-nav" aria-label="Settings sections">
+                <h2>Settings</h2>
+                {SETTINGS_SECTIONS.map((item) => (
+                    <button
+                        key={item.id}
+                        type="button"
+                        aria-current={section === item.id}
+                        onClick={() => setSection(item.id)}
+                    >
+                        {item.label}
+                    </button>
+                ))}
+            </nav>
+            <div className="set-body">
+                <p className={
+                    note !== null && note !== "saved" ? "set-note needs-human" : "set-note muted"
+                }>
+                    {note ?? ""}
+                </p>
+                {props.settings === null && <p className="muted">Loading the settings…</p>}
+                {props.settings !== null && section === "general" && (
+                    <General settings={props.settings} themes={props.themes} save={save} />
+                )}
+                {props.settings !== null && section === "sessions" && (
+                    <NewSessions settings={props.settings} save={save} />
+                )}
+                {props.settings !== null && section === "integrations" && (
+                    <Integrations settings={props.settings} save={save} />
+                )}
+                {section === "usage" && (
+                    <section className="set-section" aria-label="Usage and costs">
+                        <h3>Usage and costs</h3>
+                        <UsageSection live={props.costs} />
+                    </section>
+                )}
+                {section === "about" && <About />}
+            </div>
+        </section>
+    );
+}
+
+function General({ settings, themes, save }: {
+    settings: Settings;
+    themes: ThemesResponse | null;
+    save: (next: Settings) => void;
+}) {
+    const listed = themes?.themes ?? [];
+    const names = [
+        THEME_SYSTEM,
+        ...listed.map((entry) => entry.name),
+    ];
+    return (
+        <section className="set-section" aria-label="General">
+            <h3>General</h3>
+            <div className="set-row">
+                <h4>Theme</h4>
+                <span className="set-swatches">
+                    {names.map((name) => (
+                        <button
+                            key={name}
+                            type="button"
+                            className="set-swatch"
+                            aria-pressed={settings.theme === name}
+                            onClick={() => save(withTheme(settings, name))}
+                        >
+                            {name}
+                        </button>
+                    ))}
+                </span>
+            </div>
+            {themes !== null && themes.invalid.length > 0 && (
+                <ul aria-label="Invalid themes">
+                    {themes.invalid.map((entry) => (
+                        <li key={entry.name} className="muted">
+                            <s>{entry.name}</s>{" "}
+                            {entry.missing.length > 0
+                                ? `missing ${entry.missing.join(", ")}`
+                                : entry.reason}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <div className="set-row">
+                <div>
+                    <h4>GitHub</h4>
+                    <p className="muted">What Spinner may do on GitHub</p>
+                </div>
+                <select
+                    aria-label="What Spinner may do on GitHub"
+                    value={settings.agents?.github ?? "guarded"}
+                    onChange={(event) => {
+                        const github = event.target.value === "full" ? "full" : "guarded";
+                        save(withGithub(settings, github));
+                    }}
+                >
+                    <option value="guarded">guarded (you push, comment and merge)</option>
+                    <option value="full">full (Spinner pushes, comments and merges)</option>
+                </select>
+            </div>
+            <ThemeHint listed={listed} />
+        </section>
+    );
+}
+
+function ThemeHint({ listed }: { listed: ThemeEntry[] }) {
+    const custom = listed.filter((entry) => entry.source === "user").length;
+    return (
+        <p className="muted">
+            {custom === 0
+                ? "Custom themes go in ~/.spinner/themes/<name>.json."
+                : `${custom} custom theme${custom === 1 ? "" : "s"} in ~/.spinner/themes.`}
+            {" "}System follows the appearance of this Mac.
+        </p>
+    );
+}
+
+function NewSessions({ settings, save }: {
+    settings: Settings;
+    save: (next: Settings) => void;
+}) {
+    const models: ModelView[] = useLoaded("models", fetchModels).value ?? [];
+    const projects: ProjectView[] = useLoaded("settings-projects", fetchProjects).value ?? [];
+    return (
+        <section className="set-section" aria-label="New sessions">
+            <h3>New sessions</h3>
+            <div className="set-row">
+                <h4>Default project</h4>
+                <select
+                    aria-label="Default project"
+                    value={settings.default_project ?? ""}
+                    onChange={(event) => save(withDefaultProject(settings, event.target.value))}
+                >
+                    <option value="">none</option>
+                    {projects.map((project) => (
+                        <option key={project.path} value={project.path}>{project.name}</option>
+                    ))}
+                </select>
+            </div>
+            <div className="set-row">
+                <h4>Default model</h4>
+                <select
+                    aria-label="Default model"
+                    value={settings.default_model ?? ""}
+                    onChange={(event) => save(withDefaultModel(settings, event.target.value))}
+                >
+                    <option value="">{AS_PI_DECIDES}</option>
+                    {models.map((model) => (
+                        <option
+                            key={`${model.provider}/${model.id}`}
+                            value={`${model.provider}/${model.id}`}
+                        >
+                            {model.provider}/{model.id}
+                        </option>
+                    ))}
+                </select>
+            </div>
+            <div className="set-row">
+                <h4>Default thinking level</h4>
+                <select
+                    aria-label="Default thinking level"
+                    value={settings.default_thinking ?? ""}
+                    onChange={(event) => {
+                        const value = event.target.value;
+                        if (value === "" || is_thinking_level(value)) {
+                            save(withDefaultThinking(settings, value));
+                        }
+                    }}
+                >
+                    <option value="">{AS_PI_DECIDES}</option>
+                    {THINKING_LEVELS.map((level) => (
+                        <option key={level} value={level}>{level}</option>
+                    ))}
+                </select>
+            </div>
+            <p className="muted">
+                A new session that names its own project or model uses that instead.
+                The lead starts with these. Workers use the same defaults when they name none.
+            </p>
+        </section>
+    );
+}
+
+function Integrations({ settings, save }: {
+    settings: Settings;
+    save: (next: Settings) => void;
+}) {
+    // The state line is the daemon's. Read it again when the switch changes, so
+    // "off" replaces "on: team …" without waiting for another visit.
+    const loaded = useLoaded(`integrations#${linearSwitchOn(settings)}`, fetchIntegrations);
+    const rows = loaded.value ?? [];
+    return (
+        <section className="set-section" aria-label="Integrations">
+            <h3>Integrations</h3>
+            {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
+            {rows.map((row) => (
+                <IntegrationRow
+                    key={row.id}
+                    row={row}
+                    on={linearSwitchOn(settings)}
+                    onToggle={(enabled) => save(withLinearEnabled(settings, enabled))}
+                />
+            ))}
+            <p className="muted set-more">More integrations (Godot, others) will appear here.</p>
+        </section>
+    );
+}
+
+function IntegrationRow({ row, on, onToggle }: {
+    row: IntegrationView;
+    on: boolean;
+    onToggle: (enabled: boolean) => void;
+}) {
+    return (
+        <div className="set-row set-row-switch">
+            <div>
+                <h4>{row.name}</h4>
+                <p className="muted">{row.detail}</p>
+            </div>
+            {row.id === "linear" && (
+                <span className="set-switch">
+                    <input
+                        id="set-linear"
+                        type="checkbox"
+                        role="switch"
+                        aria-label="Linear"
+                        checked={on}
+                        onChange={(event) => onToggle(event.target.checked)}
+                    />
+                    <label htmlFor="set-linear">{on ? "On" : "Off"}</label>
+                </span>
+            )}
+        </div>
+    );
+}
+
+function About() {
+    const health = useLoaded("health", fetchHealth).value;
+    return (
+        <section className="set-section" aria-label="About">
+            <h3>About</h3>
+            <AboutRows health={health} />
+        </section>
+    );
+}
+
+function AboutRows({ health }: { health: HealthResponse | undefined }) {
+    if (health === undefined) {
+        return <p className="muted">Loading…</p>;
+    }
+    const version = health.build?.version ?? "not reported";
+    const commit = health.build?.commit ?? "not reported";
+    return (
+        <dl className="hub-facts">
+            <div><dt>Version</dt><dd>{version}</dd></div>
+            <div><dt>Build</dt><dd>{commit}</dd></div>
+            <div><dt>Home</dt><dd className="hub-path">{health.home}</dd></div>
+        </dl>
+    );
+}

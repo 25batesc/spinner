@@ -8,7 +8,8 @@ import type { SessionView } from "@spinner/protocol";
 
 import { needsHuman } from "./state.ts";
 
-export type SidebarView = "sessions" | "tickets" | "projects" | "settings";
+/** Rail views. Projects and Settings are pages of the main area, not rail views. */
+export type SidebarView = "sessions" | "tickets";
 
 export interface SidebarState {
     /** The view the side panel shows; null while the panel is collapsed. */
@@ -19,7 +20,13 @@ export const SIDEBAR_KEY = "spinner.sidebar.v2";
 
 export const DEFAULT_SIDEBAR: SidebarState = { view: "sessions" };
 
-const VIEWS: readonly SidebarView[] = ["sessions", "tickets", "projects", "settings"];
+const VIEWS: readonly SidebarView[] = ["sessions", "tickets"];
+
+/**
+ * A saved record may still name a view that is no longer a rail view: `prs` (removed),
+ * `projects` and `settings` (pages now). Those load as the sessions view.
+ */
+const RETIRED_VIEWS = ["prs", "projects", "settings"];
 
 /** The subset of `Storage` the record needs, so tests pass a plain object. */
 export interface SidebarStorage {
@@ -128,6 +135,9 @@ export function loadSidebar(storage: SidebarStorage | undefined): SidebarState {
     const view = (parsed as { view: unknown }).view;
     if (view === null) {
         return { view: null };
+    }
+    if (typeof view === "string" && RETIRED_VIEWS.includes(view)) {
+        return DEFAULT_SIDEBAR;
     }
     const known = VIEWS.find((name) => name === view);
     return known === undefined ? DEFAULT_SIDEBAR : { view: known };

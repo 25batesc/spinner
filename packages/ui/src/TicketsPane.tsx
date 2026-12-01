@@ -13,6 +13,8 @@ export interface TicketsPaneProps {
     sessions: readonly [string, SessionView][];
     selected: string | undefined;
     onSelect: (dir: string) => void;
+    /** Settings turned Linear off. Stored tickets stay; the list does not show them. */
+    linearOff?: boolean;
 }
 
 /** A click on a link inside a row follows the link and does not open the session. */
@@ -95,15 +97,20 @@ function Unit({ unit, selected, onSelect }: {
     );
 }
 
-export function TicketsPane({ sessions, selected, onSelect }: TicketsPaneProps) {
-    const units = ticketUnits(sessions);
+export function TicketsPane({ sessions, selected, onSelect, linearOff }: TicketsPaneProps) {
+    const units = linearOff === true
+        ? { open: [], done: [] }
+        : ticketUnits(sessions);
     const list = (items: TicketUnit[]) =>
         items.map((unit) => (
             <Unit key={unit.key} unit={unit} selected={unit.dir === selected} onSelect={onSelect} />
         ));
     return (
         <section className="pane prs-pane" aria-label="Linear tickets">
-            {units.open.length === 0 && units.done.length === 0 && (
+            {linearOff === true && (
+                <p className="muted">Linear is off. Turn it on in Settings › Integrations.</p>
+            )}
+            {linearOff !== true && units.open.length === 0 && units.done.length === 0 && (
                 <p className="muted">
                     No ticket yet. Spinner makes one when a pull request opens, for a project
                     whose <code>spinner.yaml</code> names a Linear team.

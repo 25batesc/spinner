@@ -58,19 +58,33 @@ export function list_projects(home: SpinnerHome, log: (line: string) => void): P
                 }
                 seen.add(real);
                 const { spec } = load_spec(path);
-                projects.push({
-                    name: spec.name,
-                    path,
-                    source,
-                    repos: Object.keys(spec.repos),
-                    services: Object.keys(spec.services),
-                });
+                projects.push(project_view(spec, path, source));
             } catch (error) {
                 log(`projects: skipped ${path}: ${describe(error)}`);
             }
         }
     }
     return projects;
+}
+
+/** The list row: what the hub's card can say without a second request. */
+function project_view(spec: StackSpec, path: string, source: ProjectView["source"]): ProjectView {
+    const linear = pipeline_config_from_spec(spec).linear;
+    return {
+        name: spec.name,
+        path,
+        source,
+        repos: Object.keys(spec.repos),
+        services: Object.keys(spec.services),
+        repo_bases: Object.entries(spec.repos).map(([key, repo]) => ({
+            key,
+            base: repo.base ?? spec.base,
+        })),
+        preview_services: Object.entries(spec.services)
+            .filter(([, service]) => (service.host ?? "") !== "")
+            .map(([name]) => name),
+        linear_team: linear?.team ?? null,
+    };
 }
 
 function spec_files_in(dir: string): string[] {
@@ -299,6 +313,9 @@ function summarize(spec: StackSpec, written: Pick<StackSpec, "repos">): ProjectS
             slack_channel: pipeline.slack.channel ?? null,
             slack_post: pipeline.slack.post,
         },
+        linear: pipeline.linear === undefined
+            ? null
+            : { team: pipeline.linear.team, labels: pipeline.linear.labels },
     };
 }
 

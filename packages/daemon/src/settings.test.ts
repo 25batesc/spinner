@@ -115,6 +115,47 @@ describe("settings", () => {
         expect(((await again.json()) as SettingsResponse).settings).toEqual(body.settings);
     });
 
+    it("loads a file with an unknown key, a retired key, and the new keys absent", async () => {
+        writeFileSync(join(home.root, "settings.yaml"), [
+            "theme: dark",
+            "colour: blue",
+            "operator:",
+            "  enabled: true",
+            "review:",
+            "  swarm: 4",
+            "integrations:",
+            "  godot:",
+            "    enabled: false",
+            "",
+        ].join("\n"));
+        const response = await call("GET", "/settings");
+        expect(response.status).toBe(200);
+        expect(((await response.json()) as SettingsResponse).settings).toEqual({ theme: "dark" });
+    });
+
+    it("round-trips the new session defaults and the Linear switch", async () => {
+        const written = await call("PUT", "/settings", {
+            theme: "system",
+            default_model: "openai/gpt-y",
+            default_thinking: "high",
+            default_project: "/tmp/acme/spinner.yaml",
+            integrations: { linear: { enabled: false } },
+        });
+        expect(written.status).toBe(200);
+        const body = (await written.json()) as SettingsResponse;
+        expect(body.settings).toEqual({
+            theme: "system",
+            default_model: "openai/gpt-y",
+            default_thinking: "high",
+            default_project: "/tmp/acme/spinner.yaml",
+            integrations: { linear: { enabled: false } },
+        });
+        const absent = await call("PUT", "/settings", { theme: "system" });
+        expect(((await absent.json()) as SettingsResponse).settings).toEqual({ theme: "system" });
+        const bad = await call("PUT", "/settings", { theme: "system", default_thinking: "lots" });
+        expect(bad.status).toBe(400);
+    });
+
     it("accepts a custom theme once its file validates", async () => {
         mkdirSync(join(home.root, "themes"), { recursive: true });
         writeFileSync(join(home.root, "themes", "ocean.json"), JSON.stringify(custom_palette()));

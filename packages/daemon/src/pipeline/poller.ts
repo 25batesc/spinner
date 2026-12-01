@@ -51,6 +51,7 @@ import {
 } from "./tracker.js";
 import { autopilot_step, autopilot_text, baseline_autopilot } from "./autopilot.js";
 import { hold_of_current } from "./groups.js";
+import { linear_enabled, read_settings } from "../settings.js";
 import { sync_linear, type LinearApi } from "./linear.js";
 import { current_change, has_change, open_change_ids } from "./changes.js";
 import {
@@ -162,10 +163,25 @@ export async function poll_once(home: SpinnerHome, options: PollOptions): Promis
             log(`poll ${entry.dir}: ${message}`);
         }
     }
-    if (options.linear !== undefined) {
+    // Off means no read and no write. Stored tickets stay in session.yaml.
+    if (options.linear !== undefined && linear_polling(home, log)) {
         await sync_tickets(home, listed.sessions, options, options.linear, log);
     }
     return report;
+}
+
+/**
+ * True unless Settings turned Linear off. A file that does not load is treated as on: a
+ * broken settings file must not silently stop ticket sync.
+ */
+function linear_polling(home: SpinnerHome, log: (line: string) => void): boolean {
+    try {
+        return linear_enabled(read_settings(home).settings);
+    } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        log(`linear: settings did not load (${message}); sync stays on`);
+        return true;
+    }
 }
 
 /**

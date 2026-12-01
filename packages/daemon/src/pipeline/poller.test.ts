@@ -35,6 +35,7 @@ import {
     type ListedPr,
 } from "./found-prs.js";
 import { poll_once } from "./poller.js";
+import { build_session_view } from "../views/session-view.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = resolve(here, "..", "..", "test", "fixtures", "github");
@@ -331,6 +332,86 @@ describe("poll_once", () => {
             await poll_once(home, options);
             expect(made).toHaveLength(1);
         });
+
+    it("does not call Linear while the switch is off, and resumes when it is on", async () => {
+        const dir = await adopt();
+        const calls: string[] = [];
+        const linear = {
+            team: () => {
+                calls.push("team");
+                return Promise.resolve({
+                    id: "team-1", viewer_id: "user-1", labels: [],
+                    states: [{ id: "s-review", name: "In Review", type: "started" }],
+                });
+            },
+            issue_for_url: () => {
+                calls.push("issue_for_url");
+                return Promise.resolve(null);
+            },
+            issue: () => {
+                calls.push("issue");
+                return Promise.resolve(null);
+            },
+            create_issue: (input: { title: string }) => {
+                calls.push("create_issue");
+                return Promise.resolve({
+                    id: "i1", identifier: "GKA-1", url: "https://linear.app/x/GKA-1",
+                    title: input.title, state: { name: "In Review", type: "started" },
+                    parent: null,
+                });
+            },
+            update_issue: () => {
+                calls.push("update_issue");
+                return Promise.resolve();
+            },
+            link_pr: () => {
+                calls.push("link_pr");
+                return Promise.resolve();
+            },
+            create_label: () => {
+                calls.push("create_label");
+                return Promise.resolve("l1");
+            },
+        };
+        const spec = `${SPEC}  linear:\n    team: GKA\n`;
+        writeFileSync(join(project, "spinner.yaml"), spec);
+        const snapshot = join(home.sessions, dir, "stack", "spinner.yaml");
+        if (existsSync(snapshot)) {
+            writeFileSync(snapshot, spec);
+        }
+        writeFileSync(
+            join(home.root, "settings.yaml"),
+            "theme: system\nintegrations:\n  linear:\n    enabled: false\n",
+        );
+        const options = { gh: gh.runner, notify, cwd: root, linear };
+        await poll_once(home, options);
+        expect(calls).toEqual([]);
+        const read = read_session(home, dir);
+        expect(read.ok).toBe(true);
+        if (!read.ok) {
+            return;
+        }
+        const view = build_session_view({
+            home, cwd: root, observation: () => null, agents_running: () => [],
+            now: () => new Date(), log: () => undefined,
+            linear_on: () => false,
+        }, read.summary);
+        expect(view.summary.session.linear).toBeUndefined();
+
+        writeFileSync(join(home.root, "settings.yaml"), "theme: system\n");
+        await poll_once(home, options);
+        expect(calls.length).toBeGreaterThan(0);
+        expect(calls).toContain("create_issue");
+        const again = read_session(home, dir);
+        expect(again.ok && again.summary.session.linear?.prs).toBeDefined();
+        const stored = again.ok ? again.summary : read.summary;
+        const hidden = build_session_view({
+            home, cwd: root, observation: () => null, agents_running: () => [],
+            now: () => new Date(), log: () => undefined, linear_on: () => false,
+        }, stored);
+        expect(hidden.summary.session.linear).toBeUndefined();
+        expect(again.ok && again.summary.session.linear).toBeDefined();
+    });
 
     it("autopilot: a first sight is the baseline; new threads go to the lead once", async () => {
         const dir = await adopt();

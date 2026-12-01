@@ -279,6 +279,58 @@ describe("POST /sessions with text", () => {
         expect(shown).toContain("Mentioned: https://github.com/acme/backend/pull/4825");
     });
 
+    it("uses the default project, model and thinking when the session names none", async () => {
+        const args_file = join(root, "args.json");
+        writeFileSync(join(home.root, "settings.yaml"), [
+            "theme: system",
+            "default_model: openai/gpt-y",
+            "default_thinking: high",
+            "default_project: acme",
+            "",
+        ].join("\n"));
+        process.env["FAKE_PI_ARGS_FILE"] = args_file;
+        const started = await call("POST", "/sessions", { text: "Use the default project." });
+        expect(started.status).toBe(202);
+        const { job } = (await started.json()) as { job: Job };
+        const done = await wait_job(job.id);
+        expect(done.state, done.log.join("\n")).toBe("ok");
+        const dir = job.session as string;
+        const read = read_session(home, dir);
+        expect(read.ok).toBe(true);
+        if (!read.ok) {
+            return;
+        }
+        expect(read.summary.session.project).toBe("acme");
+        expect(read.summary.session.agents?.["lead"]?.thinking).toBe("high");
+        const spawned = JSON.parse(readFileSync(args_file, "utf8")) as { argv: string[] };
+        expect(spawned.argv).toContain("--provider");
+        expect(spawned.argv).toContain("openai");
+        expect(spawned.argv).toContain("gpt-y");
+
+        // A model the request names wins over the default.
+        const added = await call("POST", `/sessions/${dir}/agents`, {
+            name: "helper", model: "anthropic/claude-x",
+        });
+        expect(added.status).toBe(201);
+        const helper = JSON.parse(readFileSync(args_file, "utf8")) as { argv: string[] };
+        expect(helper.argv).toContain("claude-x");
+        expect(helper.argv).not.toContain("gpt-y");
+
+        // A project the request names wins over a default that would not resolve.
+        writeFileSync(
+            join(home.root, "settings.yaml"),
+            "theme: system\ndefault_project: missing\n",
+        );
+        const named = await call("POST", "/sessions", {
+            text: "Named project.", project: "acme",
+        });
+        const named_job = ((await named.json()) as { job: Job }).job;
+        const named_done = await wait_job(named_job.id);
+        expect(named_done.state, named_done.log.join("\n")).toBe("ok");
+        const named_read = read_session(home, named_job.session as string);
+        expect(named_read.ok && named_read.summary.session.project).toBe("acme");
+    });
+
     it("keeps the old body working and refuses a body with neither title nor text", async () => {
         const old = await call("POST", "/sessions", { title: "Plain" });
         expect(old.status).toBe(202);
