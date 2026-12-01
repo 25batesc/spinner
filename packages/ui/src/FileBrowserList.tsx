@@ -140,12 +140,12 @@ function NewFolderRow(props: {
     onCancel: () => void;
 }) {
     return (
-        <div className="fb-row" role="row">
+        <div className="fb-row ui-row" role="row">
             <span className="fb-name" role="cell">
                 <Icon name="folder" />
                 <input
                     ref={props.editRef}
-                    className="fb-edit"
+                    className="fb-edit ui-input"
                     aria-label="New folder"
                     value={props.value}
                     onChange={(event) => props.onDraft(event.target.value)}
@@ -170,7 +170,7 @@ function FileRow(props: { row: BrowserRow; head: Parameters<typeof FileBrowserLi
     const renaming = head.draft === row.entry.path;
     return (
         <div
-            className="fb-row"
+            className="fb-row ui-row"
             role="row"
             data-path={row.entry.path}
             data-drop={folder && head.dropTarget === row.entry.path}
@@ -195,7 +195,7 @@ function FileRow(props: { row: BrowserRow; head: Parameters<typeof FileBrowserLi
                 {renaming ? (
                     <input
                         ref={head.editRef}
-                        className="fb-edit"
+                        className="fb-edit ui-input"
                         aria-label={`Rename ${row.name}`}
                         value={head.draftValue}
                         onClick={(event) => event.stopPropagation()}
@@ -222,7 +222,7 @@ function FileRow(props: { row: BrowserRow; head: Parameters<typeof FileBrowserLi
                     </span>
                 )}
                 {(head.counts[row.entry.path] ?? 0) > 0 && (
-                    <span className="pill pill-accent fb-count">
+                    <span className="ui-badge fb-count">
                         {head.counts[row.entry.path]}
                     </span>
                 )}

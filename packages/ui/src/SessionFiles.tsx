@@ -628,7 +628,7 @@ export function SessionFiles(props: SessionFilesProps) {
             {offer !== null && passage === null && editing === null && (
                 <button
                     type="button"
-                    className="primary sf-offer"
+                    className="ui-btn sf-offer"
                     style={{ left: offer.x, top: offer.y }}
                     title="Comment on the selected text, for an agent"
                     // The selection must outlive the press, so the press does not take focus.

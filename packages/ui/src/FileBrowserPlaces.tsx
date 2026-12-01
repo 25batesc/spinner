@@ -54,7 +54,7 @@ function PlaceSection(props: {
 }) {
     return (
         <div className="fb-place-section">
-            <p className="fb-place-label">{props.label}</p>
+            <p className="fb-place-label ui-label">{props.label}</p>
             {props.items.map((item) => (
                 <PlaceButton key={item.id} item={item} {...props} />
             ))}
@@ -75,13 +75,15 @@ function PlaceButton(props: {
     const { item, dropTarget, dropWhy } = props;
     const folder = item.place.kind === "folder";
     const dropping = folder && dropTarget === item.place.path;
+    const current = samePlace(item.place, props.place);
     return (
         <button
             type="button"
-            className="fb-place"
+            className="fb-place ui-row"
             data-nested={item.nested}
             data-quiet={item.quiet}
-            aria-current={samePlace(item.place, props.place)}
+            data-selected={current ? "" : undefined}
+            aria-current={current}
             data-drop={dropping}
             title={dropping ? dropWhy : undefined}
             onClick={() => props.onPlace(item.place)}
@@ -91,7 +93,7 @@ function PlaceButton(props: {
             <Icon name={iconFor(item)} />
             <span>{item.label}</span>
             {item.id === "comments" && props.openComments > 0 && (
-                <span className="pill pill-accent">{props.openComments}</span>
+                <span className="ui-badge">{props.openComments}</span>
             )}
         </button>
     );

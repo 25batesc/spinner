@@ -332,7 +332,7 @@ export function BrowserBar(props: BrowserBarProps) {
         setEditing(false);
     };
     return (
-        <div className="browser-bar">
+        <div className="browser-bar ui-toolbar">
             <button
                 type="button"
                 className="icon-button"
@@ -356,7 +356,7 @@ export function BrowserBar(props: BrowserBarProps) {
             <IconButton icon="reload" label="Reload" onClick={onReload} />
             <form className="url-form" onSubmit={submit}>
                 <input
-                    className="url-field"
+                    className="url-field ui-input"
                     value={draft}
                     title={nav.title}
                     aria-label="Address"
@@ -499,7 +499,9 @@ function BridgePreview({
                     onClearStorage: call((key) => bridge.previews.clearStorage(key)),
                 }}
             />
-            {note !== null && <p className="preview-note comment-note">{note}</p>}
+            {note !== null && (
+                <p className="preview-note comment-note ui-notice">{note}</p>
+            )}
             {frozen !== null && comments !== undefined && inspect !== undefined ? (
                 <PreviewComment
                     dir={comments.dir}
@@ -564,7 +566,7 @@ function FramePreview({ url, title, topLevel, focus }: Omit<PreviewProps, "previ
 
 function TopLevelNote({ url }: Pick<PreviewProps, "url">) {
     return (
-        <p className="preview-note">
+        <p className="preview-note ui-notice ui-notice-warn">
             This app keeps its login in cookies and needs a top-level page; inside this frame it
             logs out again. <a href={url} target="_blank" rel="noreferrer">Open it in a tab</a>{" "}
             or use the desktop app. The frame below is for a look only.

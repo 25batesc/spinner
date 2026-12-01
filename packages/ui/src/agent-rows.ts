@@ -225,21 +225,15 @@ export function nextSwitchIndex(
     return Math.max(0, current - 1);
 }
 
-/** What an agent's round mark shows: its initials and a hue of its own. */
+/** What an agent's face shows: its initial or initials. The lead is the accent fill. */
 export interface Avatar {
-    /** One or two characters: `R` for Spinner, `b2` for `bot2`, `ZO` for `zoom_out`. */
+    /** One or two characters: `S` for Spinner, `b2` for `bot2`, `ZO` for `zoom_out`. */
     initials: string;
-    /** 0 to 359, the same for the same name on every render. */
-    hue: number;
 }
-
-/** The lead's hue is the app's accent, so Spinner reads as the app's own voice. */
-export const LEAD_HUE = 222;
 
 /**
  * The avatar of an agent by its name: the first letter and a trailing number (`bot2` is
- * `b2`), or the first letters of two words (`zoom_out` is `ZO`). The hue is a hash of the
- * name, so two agents rarely share a colour and an agent never changes its own.
+ * `b2`), or the first letters of two words (`zoom_out` is `ZO`). Colour is not per agent.
  */
 export function avatarOf(name: string, role: RowRole): Avatar {
     const shown = role === "lead" ? agentLabel(name) : name;
@@ -251,13 +245,9 @@ export function avatarOf(name: string, role: RowRole): Avatar {
         initials = (first.charAt(0) + (words[1] ?? "").charAt(0)).toUpperCase();
     }
     if (role === "lead") {
-        return { initials: initials.toUpperCase(), hue: LEAD_HUE };
+        return { initials: initials.toUpperCase() };
     }
-    let hash = 0;
-    for (const char of name) {
-        hash = (hash * 31 + char.charCodeAt(0)) % 360;
-    }
-    return { initials, hue: hash };
+    return { initials };
 }
 
 type ToolEntry = Extract<Entry, { kind: "tool" }>;

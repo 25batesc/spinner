@@ -174,6 +174,29 @@ function FeedbackSamples() {
                 {" "}
                 <span className="ui-avatar ui-avatar-lead">L</span>
             </p>
+            <WorkSamples />
+        </>
+    );
+}
+
+function WorkSamples() {
+    return (
+        <>
+            <table className="ui-table">
+                <thead><tr><th>service</th><th>cpu</th></tr></thead>
+                <tbody><tr><td>web</td><td>1 %</td></tr></tbody>
+            </table>
+            <p>
+                <button
+                    type="button"
+                    className="ui-btn ui-btn-primary ui-btn-square"
+                    aria-label="Send"
+                >
+                    ↑
+                </button>
+            </p>
+            <p className="ui-notice ui-notice-quiet">Running quietly</p>
+            <pre className="ui-well">preview</pre>
         </>
     );
 }

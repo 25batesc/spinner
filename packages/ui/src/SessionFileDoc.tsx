@@ -246,7 +246,7 @@ export function Composer({ passage, agents, onSend, onCancel }: ComposerProps) {
         }
     };
     return (
-        <div className="sf-composer">
+        <div className="sf-composer ui-card">
             {passage.quote === "" ? (
                 <p className="muted sf-composer-on">On the whole file</p>
             ) : (
@@ -273,7 +273,7 @@ export function Composer({ passage, agents, onSend, onCancel }: ComposerProps) {
                 <button type="button" onClick={onCancel}>cancel</button>
                 <button
                     type="button"
-                    className="primary"
+                    className="ui-btn ui-btn-primary"
                     disabled={!ready}
                     title="Send the comment to the agent (⌘Enter)"
                     onClick={send}

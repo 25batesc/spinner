@@ -255,7 +255,9 @@ function BrowserMain(props: {
             {browser.truncated && (
                 <p className="fb-note">The list stopped at its limit. Some files are not shown.</p>
             )}
-            {browser.error !== null && <p className="needs-human fb-empty">{browser.error}</p>}
+            {browser.error !== null && (
+                <p className="ui-notice ui-notice-fail">{browser.error}</p>
+            )}
             {browser.place.kind === "comments" ? browser.comments : <BrowserBody {...props} />}
         </div>
     );

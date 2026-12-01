@@ -18,7 +18,7 @@ export function Tool(props: { label: string; reason: string | null; onClick: () 
     return (
         <button
             type="button"
-            className="fb-tool"
+            className="ui-menu-item"
             disabled={props.reason !== null}
             title={props.reason ?? props.label}
             onClick={props.onClick}
@@ -45,6 +45,7 @@ export function FileBrowserBar(props: {
             />
             <input
                 ref={props.filterRef}
+                className="ui-input"
                 type="search"
                 aria-label="Filter the files"
                 placeholder="Find a file"
@@ -84,7 +85,7 @@ export function FileBrowserTools(props: {
 }) {
     const chosen = props.selected.length > 0;
     return (
-        <div className="fb-tools">
+        <div className="fb-tools ui-toolbar">
             <FileBrowserCrumbs
                 place={props.place}
                 dropTarget={props.dropTarget}
@@ -180,7 +181,7 @@ function Action(props: {
 function SortSelect(props: { sort: Sort; onSort: (sort: Sort) => void }) {
     return (
         <select
-            className="fb-sort"
+            className="fb-sort ui-select"
             aria-label="Sort"
             value={`${props.sort.key}:${props.sort.dir}`}
             onChange={(event) => {
@@ -208,7 +209,7 @@ export function FileBrowserNote(props: {
         return null;
     }
     return (
-        <p className={props.noteBad ? "needs-human fb-note" : "fb-note"}>
+        <p className={props.noteBad ? "ui-notice ui-notice-fail fb-note" : "fb-note"}>
             {props.note}
             {props.onReveal !== undefined && (
                 <>

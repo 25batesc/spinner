@@ -15,7 +15,7 @@ it("renders a table in a scroll box, a task list as disabled boxes, a fence with
         "```ts", "const a = 1;", "```", "",
     ].join("\n");
     const html = renderMarkdown(text);
-    expect(html).toContain('<div class="table-wrap"><table>');
+    expect(html).toContain('<div class="table-wrap"><table class="ui-table">');
     expect(html).toContain("<th>Agent</th>");
     expect(html).toMatch(/<input[^>]*class="task-list-item-checkbox"[^>]*checked/);
     expect(html).toMatch(/<input[^>]*disabled/);

@@ -1,18 +1,18 @@
 {
     "agent-rows.css": {
-        "colors": 3,
-        "radii": 2
+        "colors": 0,
+        "radii": 0
     },
     "chat.css": {
-        "colors": 2,
-        "radii": 2
+        "colors": 0,
+        "radii": 0
     },
     "file-browser.css": {
-        "colors": 1,
+        "colors": 0,
         "radii": 0
     },
     "file-viewers.css": {
-        "colors": 1,
+        "colors": 0,
         "radii": 0
     },
     "hub-pages.css": {
@@ -21,7 +21,7 @@
     },
     "markdown.css": {
         "colors": 0,
-        "radii": 1
+        "radii": 0
     },
     "pr-table.css": {
         "colors": 0,
@@ -36,16 +36,16 @@
         "radii": 0
     },
     "session-chrome.css": {
-        "colors": 1,
+        "colors": 0,
         "radii": 0
     },
     "session-files.css": {
-        "colors": 8,
+        "colors": 0,
         "radii": 0
     },
     "styles.css": {
-        "colors": 30,
-        "radii": 11
+        "colors": 22,
+        "radii": 8
     },
     "ui.css": {
         "colors": 14,

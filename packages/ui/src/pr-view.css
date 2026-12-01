@@ -1,8 +1,8 @@
-/* The PR view's actions (`ChangesRail.tsx`, its table is `pr-table.css`) and the PR chip of
-   the context bar (`PaneHead.tsx`). */
+/* The PR view's actions (`ChangesRail.tsx`) and the PR chip of the context bar. */
 .change-actions button:disabled { opacity: 0.5; cursor: default; }
 .pr-merge-confirm { display: inline-flex; gap: var(--space-1); }
-a.badge.change-posted { color: var(--accent); text-decoration: none; }
+a.badge.change-posted { color: var(--text-2); text-decoration: none; }
+a.badge.change-posted:hover { text-decoration: underline; }
 
 .pr-chip-menu { position: relative; display: flex; flex: none; }
 .pr-chip {
@@ -19,10 +19,12 @@ a.badge.change-posted { color: var(--accent); text-decoration: none; }
     column-gap: var(--space-2); align-items: center;
 }
 .pr-chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pr-chip-meta { grid-column: 1; font-size: var(--text-meta); white-space: nowrap; }
+.pr-chip-meta {
+    grid-column: 1; font-size: var(--text-meta); white-space: nowrap; color: var(--text-2);
+}
 .pr-chip-open .pill { grid-column: 2; grid-row: 1 / span 2; }
 .pr-chip-ci[data-checks="green"] { color: var(--ok); }
 .pr-chip-ci[data-checks="pending"] { color: var(--warn); }
 .pr-chip-ci[data-checks="red"] { color: var(--fail); }
-.pr-chip-link { padding: 4px; color: var(--muted); text-decoration: none; }
-.pr-chip-link:hover { color: var(--accent); }
+.pr-chip-link { padding: 4px; color: var(--text-2); text-decoration: none; }
+.pr-chip-link:hover { color: var(--text); text-decoration: underline; }

@@ -19,10 +19,10 @@ function UsageCells({ usage }: { usage: ServiceUsage | null | undefined }) {
     if (usage === null || usage === undefined) {
         return (
             <>
-                <td className="muted">—</td>
-                <td className="muted">—</td>
-                <td className="muted">—</td>
-                <td className="muted">—</td>
+                <td className="svc-empty">—</td>
+                <td className="svc-empty">—</td>
+                <td className="svc-empty">—</td>
+                <td className="svc-empty">—</td>
             </>
         );
     }
@@ -30,8 +30,8 @@ function UsageCells({ usage }: { usage: ServiceUsage | null | undefined }) {
         <>
             <td>{formatPercent(usage.cpu_pct)}</td>
             <td>{memoryCell(usage)}</td>
-            <td className="muted">{ioCell(usage)}</td>
-            <td className="muted">{processCell(usage)}</td>
+            <td className="svc-quiet">{ioCell(usage)}</td>
+            <td className="svc-quiet">{processCell(usage)}</td>
         </>
     );
 }
@@ -42,17 +42,17 @@ export function ServiceTable({ view, usage }: {
 }) {
     const { services } = view.stack;
     if (services.length === 0) {
-        return <p className="muted">No services: this session has no stack.</p>;
+        return <p className="ui-empty">No services: this session has no stack.</p>;
     }
     const stack = stackUsageOf(view, usage);
     return (
         <>
             {usage !== null && stack !== null && (
-                <p className="muted usage-share" aria-label="Usage">
+                <p className="usage-share" aria-label="Usage">
                     {shareLine(usage.machine, stack)}
                 </p>
             )}
-            <table className="services" aria-label="Services">
+            <table className="ui-table services" aria-label="Services">
                 <thead>
                     <tr>
                         <th>service</th>
@@ -69,11 +69,11 @@ export function ServiceTable({ view, usage }: {
                             <td>
                                 {service.name}
                                 {service.url !== null && (
-                                    <span className="muted service-url"> {service.url}</span>
+                                    <span className="service-url"> {service.url}</span>
                                 )}
                             </td>
                             <td>
-                                <span className={`dot dot-${service.status}`} /> {service.status}
+                                <span className={`ui-dot dot-${service.status}`} /> {service.status}
                             </td>
                             <UsageCells usage={serviceUsageOf(view, service, usage)} />
                         </tr>

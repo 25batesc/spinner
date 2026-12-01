@@ -25,13 +25,13 @@ export function ProjectsHub(props: ProjectsHubProps) {
     );
     return (
         <section className="hub-page" aria-label="Projects">
-            <header className="hub-head">
+            <header className="hub-head ui-pane-head">
                 <h2>Projects</h2>
                 {props.projects.length > 0 && (
                     <span className="muted hub-count">{props.projects.length}</span>
                 )}
                 <input
-                    className="hub-search"
+                    className="hub-search ui-input"
                     type="search"
                     placeholder="Search projects"
                     aria-label="Search projects"
@@ -40,7 +40,9 @@ export function ProjectsHub(props: ProjectsHubProps) {
                 />
                 <p className="hub-ask muted">
                     Ask Spinner to set up a project
-                    <button type="button" onClick={props.onAsk}>New session</button>
+                    <button type="button" className="ui-btn" onClick={props.onAsk}>
+                        New session
+                    </button>
                 </p>
             </header>
             <div className="hub-body">
@@ -68,15 +70,20 @@ export function ProjectsHub(props: ProjectsHubProps) {
 
 function ProjectCardView({ card, onOpen }: { card: ProjectCard; onOpen: () => void }) {
     return (
-        <button type="button" className="hub-card" onClick={onOpen} data-project={card.name}>
+        <button
+            type="button"
+            className="hub-card ui-card"
+            onClick={onOpen}
+            data-project={card.name}
+        >
             <span className="hub-card-name">
-                <span className="hub-letter" aria-hidden="true">{card.letter}</span>
+                <span className="hub-letter ui-avatar" aria-hidden="true">{card.letter}</span>
                 <strong>{card.name}</strong>
             </span>
             {card.repos.length > 0 && (
                 <span className="hub-chips">
                     {card.repos.map((repo) => (
-                        <span key={repo.key} className="hub-chip">
+                        <span key={repo.key} className="hub-chip ui-badge">
                             {repo.key}{repo.base === "" ? "" : ` ${repo.base}`}
                         </span>
                     ))}
@@ -85,7 +92,7 @@ function ProjectCardView({ card, onOpen }: { card: ProjectCard; onOpen: () => vo
             {card.plugins.length > 0 && (
                 <span className="hub-chips">
                     {card.plugins.map((plugin) => (
-                        <span key={plugin} className="hub-chip">{plugin}</span>
+                        <span key={plugin} className="hub-chip ui-badge">{plugin}</span>
                     ))}
                 </span>
             )}

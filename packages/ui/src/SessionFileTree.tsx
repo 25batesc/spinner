@@ -40,11 +40,12 @@ export function Tree(props: TreeProps) {
                     <li key={node.path} role="treeitem" aria-expanded={dir ? open : undefined}>
                         <button
                             type="button"
-                            className="sf-row"
+                            className="sf-row ui-row"
                             style={{ paddingLeft: `${8 + depth * 14}px` }}
                             data-path={node.path}
                             data-kind={node.kind}
                             aria-pressed={dir ? undefined : node.path === shown}
+                            data-selected={!dir && node.path === shown ? "" : undefined}
                             title={dir
                                 ? `${node.path}/ · ${node.files} files`
                                 : `${node.path} · ${sizeLabel(node.bytes)}`}
@@ -54,7 +55,7 @@ export function Tree(props: TreeProps) {
                                 {dir ? (open ? "▾" : "▸") : ""}
                             </span>
                             <span className="sf-name">{label}</span>
-                            {count > 0 && <span className="pill pill-accent">{count}</span>}
+                            {count > 0 && <span className="ui-badge">{count}</span>}
                             <span className="sf-meta">
                                 {dir ? node.files : ageLabel(node.mtime, now)}
                             </span>

@@ -34,6 +34,32 @@ import type { RunAction } from "./SessionsPane.tsx";
 /** The window event the PR chip sends to open the PR view on a change. */
 const OPEN_CHANGE_EVENT = "spinner:open-change";
 
+function statusBadge(tone: string): string {
+    if (tone === "ok") {
+        return "ui-badge ui-badge-ok";
+    }
+    if (tone === "warn") {
+        return "ui-badge ui-badge-warn";
+    }
+    if (tone === "fail") {
+        return "ui-badge ui-badge-fail";
+    }
+    return "ui-badge";
+}
+
+function statusDot(tone: string): string {
+    if (tone === "ok") {
+        return "ui-dot ui-dot-ok";
+    }
+    if (tone === "warn") {
+        return "ui-dot ui-dot-warn";
+    }
+    if (tone === "fail") {
+        return "ui-dot ui-dot-fail";
+    }
+    return "ui-dot";
+}
+
 export interface OpenChange {
     dir: string;
     change: string;
@@ -147,10 +173,10 @@ function ChangeActions({
         if (armed) {
             return (
                 <span key={name} className="pr-merge-confirm">
-                    <button type="button" className="danger" onClick={merge}>
+                    <button type="button" onClick={() => setArmed(false)}>cancel</button>
+                    <button type="button" className="ui-btn ui-btn-fill" onClick={merge}>
                         confirm merge
                     </button>
-                    <button type="button" onClick={() => setArmed(false)}>cancel</button>
                 </span>
             );
         }
@@ -158,7 +184,7 @@ function ChangeActions({
             <button
                 key={name}
                 type="button"
-                className="danger"
+                className="ui-btn"
                 disabled={reason !== null}
                 title={reason ?? actionTip(name, change)}
                 onClick={() => setArmed(true)}
@@ -181,7 +207,7 @@ function ignoresToggle(event: MouseEvent): boolean {
 function TicketBadge({ ticket }: { ticket: LinearTicket }) {
     return (
         <a
-            className="badge pr-ticket"
+            className="ui-badge pr-ticket"
             href={ticket.url}
             target="_blank"
             rel="noreferrer"
@@ -199,7 +225,7 @@ function LineItem({ item, ticket }: { item: PrLineItem; ticket: LinearTicket | n
     }
     if (item.kind === "current") {
         return (
-            <span className="badge" title="Checked out in the session's worktrees">
+            <span className="ui-badge" title="Checked out in the session's worktrees">
                 current
             </span>
         );
@@ -207,7 +233,7 @@ function LineItem({ item, ticket }: { item: PrLineItem; ticket: LinearTicket | n
     if (item.kind === "posted" && item.href !== undefined) {
         return (
             <a
-                className="badge change-posted"
+                className="ui-badge change-posted"
                 href={item.href}
                 target="_blank"
                 rel="noreferrer"
@@ -284,9 +310,10 @@ function OpenRow({ row, open, onToggle, ...actions }: RowProps) {
             >
                 <div className="pr-line1">
                     <span
-                        className={`pill pill-${row.status.tone} pr-status`}
+                        className={`${statusBadge(row.status.tone)} pr-status`}
                         title={row.status.title}
                     >
+                        <span className={statusDot(row.status.tone)} aria-hidden="true" />
                         {row.status.text}
                     </span>
                     <span className="pr-title">
@@ -442,7 +469,11 @@ function GroupHead({ dir, bucket }: { dir: string; bucket: PrTableGroup }) {
             )}
             {bucket.ticket !== null && <TicketBadge ticket={bucket.ticket} />}
             {status !== null && (
-                <span className={`pill pill-${status.tone} pr-group-status`} title={status.title}>
+                <span
+                    className={`${statusBadge(status.tone)} pr-group-status`}
+                    title={status.title}
+                >
+                    <span className={statusDot(status.tone)} aria-hidden="true" />
                     {status.text}
                 </span>
             )}
@@ -471,7 +502,7 @@ function GroupHead({ dir, bucket }: { dir: string; bucket: PrTableGroup }) {
             ) : (
                 <button
                     type="button"
-                    className="link pr-group-action"
+                    className="ui-btn pr-group-action"
                     title={
                         hold === undefined
                             ? "Pause this group: nobody works on it, Spinner does not ping about it"
@@ -520,7 +551,7 @@ function RefreshLine({ summary }: { summary: StatusCount[] }) {
         note = `read from GitHub at ${refresh.at.toLocaleTimeString()}`;
     }
     return (
-        <div className="pr-refresh">
+        <div className="pr-refresh ui-toolbar">
             {summary.length > 0 && (
                 <p className="pr-summary">
                     {summary.map((item, index) => (
@@ -540,7 +571,7 @@ function RefreshLine({ summary }: { summary: StatusCount[] }) {
             )}
             <button
                 type="button"
-                className="link"
+                className="ui-btn"
                 disabled={refresh.state === "checking"}
                 title="Read every pull request from GitHub now"
                 onClick={check}
@@ -609,7 +640,7 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
     return (
         <div className="changes-rail" aria-label="Pull requests" ref={list}>
             {rows.open.length === 0 && rows.finished.length === 0 && (
-                <p className="muted">No change yet. Tell the agent what to build.</p>
+                <p className="ui-empty">No change yet. Tell the agent what to build.</p>
             )}
             {rows.open.length + rows.finished.length > 0 && <RefreshLine summary={summary} />}
             {groups.map((bucket) => (
@@ -621,7 +652,7 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
             {rows.finished.length > 0 && (
                 <button
                     type="button"
-                    className="link changes-finished-toggle"
+                    className="changes-finished-toggle"
                     aria-expanded={showFinished}
                     onClick={() => setShowFinished(!showFinished)}
                 >
@@ -640,7 +671,7 @@ export function ChangesRail({ view, busy, run, revision, focus }: ChangesRailPro
             {showFinished && !showAllFinished && cut.rest > 0 && (
                 <button
                     type="button"
-                    className="link pr-show-all"
+                    className="pr-show-all"
                     onClick={() => setShowAllFinished(true)}
                 >
                     show all {rows.finished.length}

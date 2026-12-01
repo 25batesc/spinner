@@ -1,61 +1,57 @@
-/* The PR view of the right pane (`ChangesRail.tsx`): a two-line row per pull request. The
-   second line wraps, so a narrow pane hides nothing. Finished rows are one quiet line. */
+/* The PR view (`ChangesRail.tsx`). A row is a badge, a title, and a quiet second line.
+   The open row is raised with an accent edge. The repo is a link by its arrow, not by colour. */
 .changes-rail { container: pr-rail / inline-size; }
-.pr-refresh {
-    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end;
-    gap: var(--space-1) var(--space-2); font-size: var(--text-meta);
-    padding: 0 var(--space-1);
+.pr-refresh.ui-toolbar {
+    height: auto; min-height: 32px; flex-wrap: wrap; align-items: center;
+    justify-content: flex-end; gap: var(--space-1) var(--space-2);
 }
 .pr-summary {
-    margin: 0; margin-right: auto; display: flex; flex-wrap: wrap;
-    font-weight: 600;
+    margin: 0; margin-right: auto; display: flex; flex-wrap: wrap; font-weight: 600;
 }
-/* `pre` keeps the spaces around the dot: a flex item drops the one that leads it. */
-.pr-summary-sep { color: var(--muted); font-weight: 400; white-space: pre; }
+.pr-summary-sep { color: var(--text-3); font-weight: 400; white-space: pre; }
 .pr-summary [data-tone="ok"] { color: var(--ok); }
 .pr-summary [data-tone="warn"] { color: var(--warn); }
 .pr-summary [data-tone="fail"] { color: var(--fail); }
-.pr-summary [data-tone="plain"] { color: var(--muted); }
-.pr-refresh-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pr-refresh button:disabled { color: var(--muted); cursor: default; }
+.pr-summary [data-tone="plain"] { color: var(--text-2); }
+.pr-refresh-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.pr-refresh button:disabled { color: var(--text-3); cursor: default; }
 
 .pr-group-head {
-    display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2);
-    min-width: 0; margin-top: var(--space-3); padding: var(--space-1);
-    border-bottom: 1px solid var(--border);
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
+    min-width: 0; min-height: 36px; margin-top: var(--space-2); padding: var(--space-1) 0;
+    box-shadow: inset 0 -1px 0 var(--line);
 }
-.pr-group-head:first-of-type { margin-top: var(--space-1); }
-.pr-group-head button { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
+.pr-group-head:first-of-type { margin-top: 0; }
+.pr-group-head button.pr-group-name, .pr-group-head button.pr-group-purpose {
+    background: none; border: 0; padding: 0; font: inherit; cursor: pointer; height: auto;
+}
 .pr-group-name { flex: none; font-size: var(--text-body); font-weight: 600; color: var(--text); }
 .pr-group-purpose {
-    flex: 1 1 12ch; min-width: 6ch; text-align: left; color: var(--muted);
+    flex: 1 1 12ch; min-width: 6ch; text-align: left; color: var(--text-2);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.pr-group-none .pr-group-name { color: var(--muted); font-weight: 500; }
+.pr-group-none .pr-group-name { color: var(--text-2); font-weight: 500; }
 .pr-group-status { flex: none; }
-.pr-group-hold { flex: 1 1 10ch; min-width: 0; color: var(--muted); }
-.pr-group-action { flex: none; color: var(--muted); }
-.pr-group-action:hover { color: var(--text); }
+.pr-group-hold { flex: 1 1 10ch; min-width: 0; color: var(--text-2); }
+.pr-group-action { flex: none; }
 .pr-group-input {
-    font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--accent);
-    border-radius: var(--radius-control); padding: 0 var(--space-1); min-width: 0;
+    font: inherit; color: var(--text); background: var(--bg-raised);
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-control); padding: 0 var(--space-1); min-width: 0; height: 24px;
 }
 .pr-group-input.pr-group-purpose, .pr-group-input.pr-group-reason { flex: 1 1 8ch; }
 .pr-group-error { flex: none; }
 
-.pr-block { min-width: 0; border-bottom: 1px solid var(--line-soft); }
+.pr-block { min-width: 0; box-shadow: inset 0 -1px 0 var(--line-soft); }
 .pr-item {
     display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer;
     padding: var(--space-2) var(--space-1) var(--space-2) var(--space-2);
-    border-left: 2px solid transparent;
 }
-.pr-item[data-tone="warn"] { border-left-color: var(--warn); }
-.pr-item[data-tone="fail"] { border-left-color: var(--fail); }
-.pr-item[data-tone="ok"] { border-left-color: var(--ok); }
-.pr-item:hover, .pr-block[data-open="true"] > .pr-item { background: var(--fill-soft); }
-.pr-line1 {
-    display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0;
+.pr-item:hover { background: var(--bg-raised); }
+.pr-item[data-open="true"] {
+    background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
 }
+.pr-line1 { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
 .pr-status { flex: none; margin-top: 1px; }
 .pr-title { flex: 1 1 auto; min-width: 0; }
 .pr-title-text {
@@ -64,77 +60,72 @@
 }
 .pr-line1-end {
     flex: none; display: flex; align-items: center; gap: var(--space-1);
-    color: var(--muted); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
+    color: var(--text-3); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
 }
 .pr-age { white-space: nowrap; }
 button.pr-chevron {
-    border: 0; padding: 0; background: none; color: var(--muted); font: inherit;
-    font-size: var(--text-meta); cursor: pointer; line-height: 1;
+    border: 0; padding: 0; background: none; color: var(--text-3); font: inherit;
+    font-size: var(--text-meta); cursor: pointer; line-height: 1; height: auto;
 }
 .pr-line2 {
     display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2);
-    min-width: 0; color: var(--muted); font-size: var(--text-meta); line-height: 1.45;
+    min-width: 0; color: var(--text-2); font-size: var(--text-meta); line-height: 1.45;
     overflow-wrap: anywhere;
 }
 .pr-line2 a { color: inherit; text-decoration: none; }
 .pr-line2 a:hover { text-decoration: underline; }
-.pr-line2 [data-kind="ci"] { font-weight: 600; }
-.pr-line2 a[data-kind="repo"] {
-    color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums;
-}
-.pr-line2 [data-tone="ok"] { color: var(--ok); }
-.pr-line2 [data-tone="warn"] { color: var(--warn); }
-.pr-line2 [data-tone="fail"] { color: var(--fail); }
+.pr-line2 [data-kind="ci"][data-tone="ok"] { color: var(--ok); }
+.pr-line2 [data-kind="ci"][data-tone="warn"] { color: var(--warn); }
+.pr-line2 [data-kind="ci"][data-tone="fail"] { color: var(--fail); }
 .pr-line2 [data-kind="size"] { font-variant-numeric: tabular-nums; white-space: nowrap; }
-a.pr-ticket {
-    flex: none; gap: 3px; color: var(--muted); text-decoration: none;
-    font-variant-numeric: tabular-nums;
-}
-a.pr-ticket:hover { color: var(--accent); text-decoration: none; }
+a.pr-ticket { color: var(--text-2); text-decoration: none; }
+a.pr-ticket:hover { text-decoration: underline; }
 .pr-ticket .icon { width: 11px; height: 11px; }
 .pr-needs {
-    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
-    color: var(--warn); font-size: var(--text-meta); line-height: 1.4;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: var(--space-1) var(--space-2); color: var(--warn);
+    font-size: var(--text-meta); line-height: 1.4;
 }
 .pr-needs .change-actions { display: inline-flex; }
 
 .pr-detail {
     min-width: 0; overflow-wrap: anywhere;
-    display: flex; flex-direction: column; gap: var(--space-1);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
-    background: var(--fill-soft);
+    display: flex; flex-direction: column; gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    background: var(--bg-pane);
 }
 .pr-facts {
     display: flex; flex-wrap: wrap; gap: 2px var(--space-3); margin: 0;
     font-size: var(--text-dense); line-height: 1.5;
 }
 .pr-fact { display: block; min-width: 0; }
-.pr-fact dt { display: inline; margin-right: var(--space-1); color: var(--muted); }
-.pr-fact dd { display: inline; margin: 0; font-variant-numeric: tabular-nums; }
-.pr-fact a { color: var(--accent); text-decoration: none; }
-.pr-fact[data-tone="ok"] dd { color: var(--ok); }
+.pr-fact dt { display: inline; margin-right: var(--space-1); color: var(--text-3); }
+.pr-fact dd { display: inline; margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
+.pr-fact a { color: inherit; text-decoration: none; }
+.pr-fact a:hover { text-decoration: underline; }
 .pr-fact[data-tone="warn"] dd { color: var(--warn); }
 .pr-fact[data-tone="fail"] dd { color: var(--fail); }
-.pr-fact[data-tone="done"] dd { color: var(--accent); }
 
 .changes-finished-toggle, .pr-show-all {
     align-self: flex-start; margin: var(--space-2) 0 var(--space-1);
+    border: 0; background: none; padding: 0; color: var(--text-2);
+    font: inherit; font-size: var(--text-meta); cursor: pointer;
 }
 .pr-finished {
     display: flex; align-items: baseline; gap: var(--space-2); min-width: 0;
     padding: 2px var(--space-1); cursor: pointer;
-    color: var(--muted); font-size: var(--text-meta); opacity: 0.72;
+    color: var(--text-3); font-size: var(--text-meta);
 }
 .pr-finished:hover, .pr-finished-block[data-open="true"] > .pr-finished {
-    background: var(--fill-soft);
+    background: var(--bg-raised); color: var(--text-2);
 }
-.pr-done-mark { flex: none; width: 1.2em; text-align: center; }
-.pr-done-mark[data-state="merged"] { color: var(--accent); }
+.pr-done-mark { flex: none; width: 1.2em; text-align: center; color: var(--text-3); }
 .pr-finished .pr-repo {
-    flex: none; color: var(--accent); font-weight: 600; text-decoration: none;
-    font-variant-numeric: tabular-nums;
+    flex: none; color: var(--text-2); text-decoration: none; font-variant-numeric: tabular-nums;
 }
+.pr-finished .pr-repo:hover { text-decoration: underline; }
 .pr-finished-title {
     flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text-2);
 }
 .pr-finished .pr-age { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }

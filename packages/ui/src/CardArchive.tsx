@@ -10,7 +10,7 @@ export function ArchiveButton({ onClick }: { onClick: () => void }) {
     return (
         <button
             type="button"
-            className="card-archive"
+            className="card-archive ui-btn"
             title="Archive this session: its agents stop and its stack goes."
             onClick={onClick}
         >
@@ -24,7 +24,7 @@ export function ArchiveConfirm(props: { onArchive: () => void; onCancel: () => v
         <div className="card-confirm" role="group" aria-label="Confirm archive">
             <span className="card-confirm-text">{ARCHIVE_QUESTION}</span>
             <span className="card-confirm-actions">
-                <button type="button" className="danger" onClick={props.onArchive}>
+                <button type="button" className="ui-btn ui-btn-danger" onClick={props.onArchive}>
                     archive
                 </button>
                 <button type="button" onClick={props.onCancel} autoFocus>

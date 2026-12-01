@@ -22,8 +22,8 @@ export function ProjectsProject(props: ProjectsProjectProps) {
     const detail = loaded.value;
     return (
         <section className="hub-page" aria-label={props.name}>
-            <header className="hub-project-head">
-                <button type="button" className="hub-back" onClick={props.onBack}>
+            <header className="hub-project-head ui-pane-head">
+                <button type="button" className="ui-btn" onClick={props.onBack}>
                     Projects
                 </button>
                 <h2>{props.name}</h2>
@@ -49,9 +49,9 @@ function ProjectBody({ detail, onSession }: {
     return (
         <>
             <section className="hub-section">
-                <h3>Repos</h3>
+                <h3 className="ui-label">Repos</h3>
                 {summary.repos.length === 0 && <p className="muted">No repos in the spec.</p>}
-                <table className="hub-table">
+                <table className="hub-table ui-table">
                     <thead>
                         <tr><th>Name</th><th>Path</th><th>Default branch</th></tr>
                     </thead>
@@ -67,14 +67,14 @@ function ProjectBody({ detail, onSession }: {
                 </table>
             </section>
             <section className="hub-section">
-                <h3>Stack</h3>
+                <h3 className="ui-label">Stack</h3>
                 {summary.services.length === 0 && (
                     <p className="muted">No services. Sessions still get the repos.</p>
                 )}
                 {summary.services.length > 0 && <ServiceTable services={summary.services} />}
             </section>
             <section className="hub-section">
-                <h3>Integrations</h3>
+                <h3 className="ui-label">Integrations</h3>
                 <dl className="hub-facts">
                     <div>
                         <dt>Linear</dt>
@@ -91,7 +91,7 @@ function ProjectBody({ detail, onSession }: {
                 </dl>
             </section>
             <section className="hub-section">
-                <h3>Sessions</h3>
+                <h3 className="ui-label">Sessions</h3>
                 {detail.sessions.length === 0 && (
                     <p className="muted">No live session uses this project.</p>
                 )}
@@ -107,7 +107,7 @@ function ProjectBody({ detail, onSession }: {
                 </ul>
             </section>
             <section className="hub-section">
-                <h3>spinner.yaml</h3>
+                <h3 className="ui-label">spinner.yaml</h3>
                 <details>
                     <summary>Show the file</summary>
                     <pre className="hub-spec">{detail.spec}</pre>
@@ -127,7 +127,7 @@ function labelText(labels: Record<string, string>): string {
 
 function ServiceTable({ services }: { services: readonly ProjectServiceSummary[] }) {
     return (
-        <table className="hub-table">
+        <table className="hub-table ui-table">
             <thead>
                 <tr>
                     <th>Name</th><th>Command or image</th><th>Port</th>

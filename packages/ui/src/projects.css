@@ -13,7 +13,7 @@
 .project-page { display: flex; flex-direction: column; min-height: 0; padding: 0; }
 .project-head {
     display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
-    padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border);
+    padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line);
 }
 .project-path { font-size: var(--text-meta); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .project-delete { margin-left: auto; display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-meta); }
@@ -22,10 +22,7 @@
 .project-part h3 { margin: 0 0 var(--space-2); font-size: var(--text-body); }
 .project-part h4 { margin: var(--space-3) 0 var(--space-1); font-size: var(--text-meta); font-weight: 600; }
 .project-table { border-collapse: collapse; width: 100%; font-size: var(--text-dense); }
-.project-table th { text-align: left; font-weight: 600; color: var(--muted); }
-.project-table th, .project-table td {
-    padding: 2px var(--space-2) 2px 0; border-bottom: 1px solid var(--border); vertical-align: top;
-}
+.project-table th, .project-table td { padding: 2px var(--space-2) 2px 0; }
 .project-spec {
     display: block; width: 100%; min-height: 320px; box-sizing: border-box;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: var(--text-dense);

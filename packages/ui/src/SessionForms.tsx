@@ -61,7 +61,7 @@ function ProjectRow(props: {
                 <button
                     key={option.path === "" ? "none" : option.path}
                     type="button"
-                    className="sc-project"
+                    className="sc-project ui-btn"
                     role="radio"
                     aria-checked={props.value === option.path}
                     aria-pressed={props.value === option.path}
@@ -232,7 +232,7 @@ export function ComposeForm({ draft, onDraft, onStart, error }: ComposeFormProps
             <h2>What should Spinner build?</h2>
             <textarea
                 ref={area}
-                className="sc-compose"
+                className="sc-compose ui-textarea"
                 value={text}
                 onChange={(event) => {
                     setText(event.target.value);
@@ -248,7 +248,7 @@ export function ComposeForm({ draft, onDraft, onStart, error }: ComposeFormProps
             {extraction.pending && <p className="muted sc-hint">Looking for PRs…</p>}
             {extraction.error !== null && <p className="sc-start-error">{extraction.error}</p>}
             {error !== null && <p className="sc-start-error">{error}</p>}
-            <button type="submit" className="primary" disabled={text.trim() === ""}>
+            <button type="submit" className="ui-btn ui-btn-primary" disabled={text.trim() === ""}>
                 Start
             </button>
             <p className="muted sc-hint">

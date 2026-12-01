@@ -22,7 +22,7 @@ export function PostDialog(props: DialogProps) {
     const send = () =>
         props.run(`/sessions/${props.dir}/post${query}`, { confirm: true }).then(props.close);
     return (
-        <div className="confirm" role="dialog" aria-label="Confirm Slack post">
+        <div className="confirm ui-dialog" role="dialog" aria-label="Confirm Slack post">
             <h3>Post to Slack as you?</h3>
             {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
             {post !== undefined && (
@@ -31,20 +31,20 @@ export function PostDialog(props: DialogProps) {
                         channel {post.channel ?? "none"} · via {post.transport}
                         {post.reviewer !== null && ` · tags ${post.reviewer}`}
                     </p>
-                    <pre className="confirm-text" aria-label="Message">{post.text}</pre>
+                    <pre className="confirm-text ui-well" aria-label="Message">{post.text}</pre>
                     {post.blocked !== null && <p className="needs-human">{post.blocked}</p>}
                     {post.posted !== null && <p className="muted">Already posted: {post.posted}</p>}
                 </>
             )}
-            <span className="confirm-actions">
+            <span className="confirm-actions ui-dialog-actions">
+                <button className="ui-btn" onClick={props.close}>cancel</button>
                 <button
-                    className="primary"
+                    className="ui-btn ui-btn-primary"
                     disabled={post === undefined || post.blocked !== null}
                     onClick={() => void send()}
                 >
                     post this message
                 </button>
-                <button onClick={props.close}>cancel</button>
             </span>
         </div>
     );
@@ -60,20 +60,26 @@ export function ApproveDialog(props: DialogProps) {
         props.run(`/sessions/${props.dir}/approve${query}`, { confirm: true }).then(props.close);
     const lines = approve?.prs.map((pr) => approveLine(pr)).join("\n\n") ?? "";
     return (
-        <div className="confirm" role="dialog" aria-label="Confirm approval">
+        <div className="confirm ui-dialog" role="dialog" aria-label="Confirm approval">
             <h3>Approve as you?</h3>
             {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
             {approve !== undefined && (
                 <>
                     <p className="muted">as {approve.as} · on GitHub</p>
-                    <pre className="confirm-text" aria-label="What will be approved">{lines}</pre>
+                    <pre className="confirm-text ui-well" aria-label="What will be approved">
+                        {lines}
+                    </pre>
                 </>
             )}
-            <span className="confirm-actions">
-                <button className="primary" disabled={!ready} onClick={() => void send()}>
+            <span className="confirm-actions ui-dialog-actions">
+                <button className="ui-btn" onClick={props.close}>cancel</button>
+                <button
+                    className="ui-btn ui-btn-primary"
+                    disabled={!ready}
+                    onClick={() => void send()}
+                >
                     approve
                 </button>
-                <button onClick={props.close}>cancel</button>
             </span>
         </div>
     );

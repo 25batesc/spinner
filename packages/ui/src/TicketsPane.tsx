@@ -25,7 +25,7 @@ function stay(event: MouseEvent): void {
 function TicketLink({ ticket }: { ticket: LinearTicket }) {
     return (
         <a
-            className="ticket-id"
+            className="ticket-id ui-link"
             href={ticket.url}
             target="_blank"
             rel="noreferrer"
@@ -72,7 +72,10 @@ function Unit({ unit, selected, onSelect }: {
             <div
                 role="button"
                 tabIndex={0}
-                className={selected ? "pr-row pr-row-selected ticket-unit" : "pr-row ticket-unit"}
+                className={selected
+                    ? "ui-card ticket-unit"
+                    : "ui-card ticket-unit"}
+                data-selected={selected ? "" : undefined}
                 data-dir={unit.dir}
                 onClick={() => onSelect(unit.dir)}
                 onKeyDown={(event) => {

@@ -1,5 +1,5 @@
 // Settings, as a page: a section list and the section. Every control saves at once.
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import {
     THEME_SYSTEM,
@@ -57,7 +57,9 @@ export function SettingsPage(props: SettingsPageProps) {
                     <button
                         key={item.id}
                         type="button"
+                        className="ui-row"
                         aria-current={section === item.id}
+                        data-selected={section === item.id ? "" : undefined}
                         onClick={() => setSection(item.id)}
                     >
                         {item.label}
@@ -82,7 +84,7 @@ export function SettingsPage(props: SettingsPageProps) {
                 )}
                 {section === "usage" && (
                     <section className="set-section" aria-label="Usage and costs">
-                        <h3>Usage and costs</h3>
+                        <h3 className="ui-label">Usage and costs</h3>
                         {props.settings !== null && (
                             <SpendLimitRow settings={props.settings} save={save} />
                         )}
@@ -92,6 +94,54 @@ export function SettingsPage(props: SettingsPageProps) {
                 {section === "about" && <About />}
             </div>
         </section>
+    );
+}
+
+/** One setting: the label and hint on the left, the control on the right. */
+function SettingRow(props: {
+    title: string;
+    hint?: string;
+    switchRow?: boolean;
+    children: ReactNode;
+}) {
+    const row = props.switchRow === true ? "set-row set-row-switch" : "set-row";
+    return (
+        <div className={row}>
+            <div>
+                <h4>{props.title}</h4>
+                {props.hint !== undefined && <p>{props.hint}</p>}
+            </div>
+            {props.children}
+        </div>
+    );
+}
+
+function ThemeSwatch(props: {
+    name: string;
+    listed: ThemeEntry[];
+    pressed: boolean;
+    onPick: () => void;
+}) {
+    const palette = props.listed.find((entry) => entry.name === props.name)?.palette;
+    const chrome = palette?.bg_chrome ?? palette?.bg ?? "var(--bg-chrome)";
+    const pane = palette?.bg_pane ?? palette?.bg ?? "var(--bg-pane)";
+    const raised = palette?.bg_raised ?? palette?.surface ?? "var(--bg-raised)";
+    const accent = palette?.accent ?? "var(--accent)";
+    return (
+        <button
+            type="button"
+            className="set-swatch"
+            aria-pressed={props.pressed}
+            onClick={props.onPick}
+        >
+            <span className="set-swatch-tile" aria-hidden="true">
+                <i style={{ background: chrome }} />
+                <i style={{ background: pane }} />
+                <i style={{ background: raised }} />
+                <i style={{ background: accent }} />
+            </span>
+            {props.name}
+        </button>
     );
 }
 
@@ -107,23 +157,20 @@ function General({ settings, themes, save }: {
     ];
     return (
         <section className="set-section" aria-label="General">
-            <h3>General</h3>
-            <div className="set-row">
-                <h4>Theme</h4>
+            <h3 className="ui-label">General</h3>
+            <SettingRow title="Theme">
                 <span className="set-swatches">
                     {names.map((name) => (
-                        <button
+                        <ThemeSwatch
                             key={name}
-                            type="button"
-                            className="set-swatch"
-                            aria-pressed={settings.theme === name}
-                            onClick={() => save(withTheme(settings, name))}
-                        >
-                            {name}
-                        </button>
+                            name={name}
+                            listed={listed}
+                            pressed={settings.theme === name}
+                            onPick={() => save(withTheme(settings, name))}
+                        />
                     ))}
                 </span>
-            </div>
+            </SettingRow>
             {themes !== null && themes.invalid.length > 0 && (
                 <ul aria-label="Invalid themes">
                     {themes.invalid.map((entry) => (
@@ -136,11 +183,7 @@ function General({ settings, themes, save }: {
                     ))}
                 </ul>
             )}
-            <div className="set-row">
-                <div>
-                    <h4>GitHub</h4>
-                    <p className="muted">What Spinner may do on GitHub</p>
-                </div>
+            <SettingRow title="GitHub" hint="What Spinner may do on GitHub">
                 <select
                     aria-label="What Spinner may do on GitHub"
                     value={settings.agents?.github ?? "guarded"}
@@ -152,7 +195,7 @@ function General({ settings, themes, save }: {
                     <option value="guarded">guarded (you push, comment and merge)</option>
                     <option value="full">full (Spinner pushes, comments and merges)</option>
                 </select>
-            </div>
+            </SettingRow>
             <ThemeHint listed={listed} />
         </section>
     );
@@ -178,9 +221,8 @@ function NewSessions({ settings, save }: {
     const projects: ProjectView[] = useLoaded("settings-projects", fetchProjects).value ?? [];
     return (
         <section className="set-section" aria-label="New sessions">
-            <h3>New sessions</h3>
-            <div className="set-row">
-                <h4>Default project</h4>
+            <h3 className="ui-label">New sessions</h3>
+            <SettingRow title="Default project">
                 <select
                     aria-label="Default project"
                     value={settings.default_project ?? ""}
@@ -191,9 +233,8 @@ function NewSessions({ settings, save }: {
                         <option key={project.path} value={project.path}>{project.name}</option>
                     ))}
                 </select>
-            </div>
-            <div className="set-row">
-                <h4>Default model</h4>
+            </SettingRow>
+            <SettingRow title="Default model">
                 <select
                     aria-label="Default model"
                     value={settings.default_model ?? ""}
@@ -209,9 +250,8 @@ function NewSessions({ settings, save }: {
                         </option>
                     ))}
                 </select>
-            </div>
-            <div className="set-row">
-                <h4>Default thinking level</h4>
+            </SettingRow>
+            <SettingRow title="Default thinking level">
                 <select
                     aria-label="Default thinking level"
                     value={settings.default_thinking ?? ""}
@@ -227,7 +267,7 @@ function NewSessions({ settings, save }: {
                         <option key={level} value={level}>{level}</option>
                     ))}
                 </select>
-            </div>
+            </SettingRow>
             <p className="muted">
                 A new session that names its own project or model uses that instead.
                 The lead starts with these. Workers use the same defaults when they name none.
@@ -257,9 +297,12 @@ function SpendLimitRow({ settings, save }: {
         }
     };
     return (
-        <div className="set-row">
-            <h4>Spending limit per session</h4>
+        <SettingRow
+            title="Spending limit per session"
+            hint="Agents pause when a session reaches it. Empty means no limit."
+        >
             <input
+                className="ui-input"
                 aria-label="Spending limit per session"
                 inputMode="decimal"
                 value={text}
@@ -271,10 +314,7 @@ function SpendLimitRow({ settings, save }: {
                     }
                 }}
             />
-            <p className="muted">
-                Agents pause when a session reaches it. Empty means no limit.
-            </p>
-        </div>
+        </SettingRow>
     );
 }
 
@@ -288,7 +328,7 @@ function Integrations({ settings, save }: {
     const rows = loaded.value ?? [];
     return (
         <section className="set-section" aria-label="Integrations">
-            <h3>Integrations</h3>
+            <h3 className="ui-label">Integrations</h3>
             {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
             {rows.map((row) => (
                 <IntegrationRow
@@ -309,25 +349,20 @@ function IntegrationRow({ row, on, onToggle }: {
     onToggle: (enabled: boolean) => void;
 }) {
     return (
-        <div className="set-row set-row-switch">
-            <div>
-                <h4>{row.name}</h4>
-                <p className="muted">{row.detail}</p>
-            </div>
+        <SettingRow title={row.name} hint={row.detail} switchRow>
             {row.id === "linear" && (
                 <span className="set-switch">
-                    <input
-                        id="set-linear"
-                        type="checkbox"
-                        role="switch"
+                    <button
+                        type="button"
+                        className="ui-toggle"
+                        aria-pressed={on}
                         aria-label="Linear"
-                        checked={on}
-                        onChange={(event) => onToggle(event.target.checked)}
+                        onClick={() => onToggle(!on)}
                     />
-                    <label htmlFor="set-linear">{on ? "On" : "Off"}</label>
+                    <span>{on ? "On" : "Off"}</span>
                 </span>
             )}
-        </div>
+        </SettingRow>
     );
 }
 
@@ -335,7 +370,7 @@ function About() {
     const health = useLoaded("health", fetchHealth).value;
     return (
         <section className="set-section" aria-label="About">
-            <h3>About</h3>
+            <h3 className="ui-label">About</h3>
             <AboutRows health={health} />
         </section>
     );

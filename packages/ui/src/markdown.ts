@@ -48,7 +48,7 @@ const md = new MarkdownIt({ html: true, linkify: true, highlight });
 md.use(anchor, { level: [1, 2, 3, 4, 5, 6], tabIndex: false });
 md.use(footnote);
 md.use(taskLists, { enabled: false, label: true });
-md.renderer.rules.table_open = () => '<div class="table-wrap"><table>\n';
+md.renderer.rules.table_open = () => '<div class="table-wrap"><table class="ui-table">\n';
 md.renderer.rules.table_close = () => "</table></div>\n";
 /** The attribute of a link to a session file; the chat opens it in the Files view. */
 export const SESSION_FILE_ATTR = "data-session-file";

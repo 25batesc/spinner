@@ -52,7 +52,7 @@ export function NoProject({ view, busy, run }: NoProjectProps) {
         );
     };
     return (
-        <div className="no-project" aria-label="No project">
+        <div className="no-project ui-card" aria-label="No project">
             <p>
                 <strong>This session has no project.</strong> A project names the repos the
                 session works in and the services the stack runs, so without one there is
@@ -61,7 +61,7 @@ export function NoProject({ view, busy, run }: NoProjectProps) {
             <div className="no-project-row">
                 <button
                     type="button"
-                    className="primary"
+                    className="ui-btn ui-btn-primary"
                     disabled={!lead || asked}
                     title={lead
                         ? `Sends the request to ${ASSISTANT_NAME}`

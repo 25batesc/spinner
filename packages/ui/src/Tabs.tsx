@@ -28,7 +28,10 @@ export function Tabs({ labels, selected, onSelect, grey = [], dots = {}, variant
                     onClick={() => onSelect(label)}
                 >
                     {dots[label] !== undefined && (
-                        <span className={`dot tab-dot dot-${dots[label]}`} title={dots[label]} />
+                        <span
+                            className={`ui-dot dot tab-dot dot-${dots[label]}`}
+                            title={dots[label]}
+                        />
                     )}
                     {label}
                 </button>

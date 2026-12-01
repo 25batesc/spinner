@@ -16,7 +16,6 @@ import {
 
 import {
     ASSISTANT_NAME,
-    LEAD_NAME,
     type AgentTranscriptResponse,
     type ModelView,
     type ProjectView,
@@ -57,7 +56,6 @@ import {
     type SlashCommand,
     type WorkItem,
 } from "./chat.ts";
-import { avatarOf } from "./agent-rows.ts";
 import { agentLabel } from "./agent-view.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
 import { Icon } from "./PaneHead.tsx";
@@ -114,6 +112,16 @@ const Answer = memo(function Answer({ text }: { text: string }) {
 
 type ToolEntry = Extract<Entry, { kind: "tool" }>;
 
+function ToolMark({ state }: { state: ToolEntry["state"] }) {
+    if (state === "ok") {
+        return <span className="chat-tool-mark chat-tool-mark-ok" aria-label={state}>✓</span>;
+    }
+    if (state === "error") {
+        return <span className="chat-tool-mark chat-tool-mark-fail" aria-label={state}>×</span>;
+    }
+    return <span className="ui-dot ui-dot-ok chat-tool-mark" aria-label={state} />;
+}
+
 /** One tool call: a state mark, the name, what it acts on; a click opens it (5.2). */
 function ToolRow({ entry }: { entry: ToolEntry }) {
     const [open, setOpen] = useState(false);
@@ -128,7 +136,7 @@ function ToolRow({ entry }: { entry: ToolEntry }) {
                 aria-expanded={open}
                 onClick={() => setOpen(!open)}
             >
-                <span className="chat-tool-mark" aria-label={entry.state} />
+                <ToolMark state={entry.state} />
                 <code className="chat-tool-name">{entry.name}</code>
                 <span className="chat-tool-summary">{toolSummary(entry)}</span>
             </button>
@@ -184,7 +192,7 @@ function WorkGroup({ block }: { block: WorkBlock }) {
                 onClick={() => setOpen(!open)}
             >
                 <span className="chat-fold" data-open={open}>›</span>
-                {block.live && <span className="dot session-working" aria-hidden="true" />}
+                {block.live && <span className="ui-dot ui-dot-ok" aria-hidden="true" />}
                 <span className="chat-work-label">{workLabel(block)}</span>
             </button>
             {open && (
@@ -262,7 +270,7 @@ function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
                 title={`Not from you: ${who} handled it. Click for the whole turn.`}
             >
                 <span className="chat-fold" data-open={open}>›</span>
-                {block.live && <span className="dot session-working" aria-hidden="true" />}
+                {block.live && <span className="ui-dot ui-dot-ok" aria-hidden="true" />}
                 <NoticeMark from={block.from} />
                 <span className="chat-work-label">{block.line}</span>
                 {steps !== "" && <span className="chat-handled-steps">{steps}</span>}
@@ -868,14 +876,14 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         data-state={`${hosted ? "hosted" : "stopped"}/${working ? "turn" : "idle"}`}
                         data-quiet={quiet >= QUIET_HINT_MS}
                     >
-                        {agent === LEAD_NAME ? (
-                            // Spinner's face: a small round mark that breathes while Spinner works.
-                            <span className="chat-avatar" data-working={working} aria-hidden="true">
-                                {avatarOf(agent, "lead").initials}
-                            </span>
-                        ) : (
-                            <span className={working ? "dot session-working" : "dot chat-idle"} />
-                        )}
+                        <span
+                            className={quiet >= QUIET_HINT_MS
+                                ? "ui-dot ui-dot-warn"
+                                : working
+                                    ? "ui-dot ui-dot-ok"
+                                    : "ui-dot"}
+                            aria-hidden="true"
+                        />
                         <span>{status}</span>
                     </div>
                 </div>
@@ -884,7 +892,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                 {away && (
                     <button
                         type="button"
-                        className="chat-jump"
+                        className="ui-btn ui-btn-icon chat-jump"
                         aria-label="Jump to the latest message"
                         onClick={() => setAway(false)}
                     >
@@ -894,7 +902,11 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                 {error !== null && <p className="needs-human chat-error">{error}</p>}
                 {prompt !== null && <ChatPrompt base={base} who={who} prompt={prompt} />}
                 {matches.length > 0 && (
-                    <ul className="chat-slash" role="listbox" aria-label="Skills and commands">
+                    <ul
+                        className="ui-menu chat-slash"
+                        role="listbox"
+                        aria-label="Skills and commands"
+                    >
                         {matches.map((command, index) => (
                             <li
                                 key={command.name}
@@ -903,13 +915,13 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                             >
                                 <button
                                     type="button"
-                                    className="chat-slash-item"
+                                    className="ui-menu-item chat-slash-item"
                                     data-picked={command === picked}
                                     onMouseEnter={() => setSlashAt(index)}
                                     onClick={() => accept(command)}
                                 >
                                     <code>/{command.name}</code>
-                                    <span className="muted">{command.description}</span>
+                                    <span className="quiet">{command.description}</span>
                                 </button>
                             </li>
                         ))}
@@ -964,7 +976,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         />
                         <button
                             type="button"
-                            className="chat-icon"
+                            className="ui-btn ui-btn-icon chat-icon"
                             title="Attach files or images (or paste or drop them)"
                             aria-label="Attach files"
                             onClick={() => picker.current?.click()}
@@ -973,7 +985,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         </button>
                         <button
                             type="button"
-                            className="chat-icon"
+                            className="ui-btn ui-btn-icon chat-icon"
                             title="Skills and commands"
                             aria-label="Skills and commands"
                             onClick={() => {
@@ -986,7 +998,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         <span className="chat-tools-gap" />
                         <>
                             <select
-                                className="chat-select"
+                                className="ui-select chat-select"
                                 title="The agent's model"
                                 aria-label="Model"
                                 value={model}
@@ -1000,7 +1012,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                                 })}
                             </select>
                             <select
-                                className="chat-select"
+                                className="ui-select chat-select"
                                 title="How much the agent thinks before it answers"
                                 aria-label="Thinking level"
                                 value={thinking}
@@ -1015,7 +1027,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         </>
                         <button
                             type="button"
-                            className="chat-icon"
+                            className="ui-btn ui-btn-icon chat-icon"
                             title={dictation.listening ? "Stop dictation" : "Dictate"}
                             aria-label="Dictate"
                             aria-pressed={dictation.listening}
@@ -1026,7 +1038,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         {stops ? (
                             <button
                                 type="button"
-                                className="chat-send"
+                                className="ui-btn ui-btn-square chat-send"
                                 title={`Stop ${who}'s turn`}
                                 aria-label="Stop"
                                 onClick={() => void post("abort", {})}
@@ -1036,7 +1048,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         ) : (
                             <button
                                 type="submit"
-                                className="chat-send"
+                                className="ui-btn ui-btn-primary ui-btn-square chat-send"
                                 title={working ? "Steer (Enter)" : "Send (Enter)"}
                                 aria-label={working ? "Steer" : "Send"}
                                 disabled={uploading > 0 || spendPaused}
@@ -1089,7 +1101,10 @@ function AttachProject({ dir, run }: { dir: string; run: RunAction }) {
     }, []);
 
     return (
-        <div className="add-agent attach-banner" aria-label="Attach project">
+        <div
+            className="add-agent attach-banner ui-notice ui-notice-warn"
+            aria-label="Attach project"
+        >
             <span className="muted">No worktree yet: attach the project the PRs belong to.</span>
             <select
                 value={project}
@@ -1177,8 +1192,9 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
             <form className="add-agent compose-form" onSubmit={submit} aria-label="Add agent">
                 <h3>New agent</h3>
                 <label className="field">
-                    <span className="field-label">Name</span>
+                    <span className="field-label ui-label">Name</span>
                     <input
+                        className="ui-input"
                         value={name}
                         onChange={(event) => setName(event.target.value)}
                         placeholder="Agent name"
@@ -1187,8 +1203,9 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
                 </label>
                 <span className="field-row">
                     <label className="field">
-                        <span className="field-label">Model</span>
+                        <span className="field-label ui-label">Model</span>
                         <select
+                            className="ui-select"
                             value={model}
                             onChange={(e) => setModel(e.target.value)}
                             aria-label="Model"
@@ -1205,8 +1222,9 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
                         </select>
                     </label>
                     <label className="field">
-                        <span className="field-label">Working directory</span>
+                        <span className="field-label ui-label">Working directory</span>
                         <select
+                            className="ui-select"
                             value={repo}
                             onChange={(e) => setRepo(e.target.value)}
                             aria-label="Repo"
@@ -1221,9 +1239,9 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
                     </label>
                 </span>
                 <label className="field">
-                    <span className="field-label">Brief</span>
+                    <span className="field-label ui-label">Brief</span>
                     <textarea
-                        className="brief"
+                        className="ui-textarea brief"
                         value={brief}
                         onChange={(event) => {
                             setBrief(event.target.value);
@@ -1235,10 +1253,14 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
                     />
                 </label>
                 <div className="compose-actions">
-                    <button type="submit" className="primary" disabled={name.trim() === ""}>
+                    <button type="button" className="ui-btn" onClick={onCancel}>cancel</button>
+                    <button
+                        type="submit"
+                        className="ui-btn ui-btn-primary"
+                        disabled={name.trim() === ""}
+                    >
                         add agent
                     </button>
-                    <button type="button" onClick={onCancel}>cancel</button>
                 </div>
                 {error !== null && <span className="needs-human">{error}</span>}
             </form>

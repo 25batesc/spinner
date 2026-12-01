@@ -201,22 +201,33 @@ export function PreviewComment(props: PreviewCommentProps) {
     const marked = selection === null ? null : selectionRect(selection);
     return (
         <div className="comment-mode" aria-label="Comment on the preview">
-            <div className="comment-toolbar">
+            <div className="comment-toolbar ui-toolbar">
                 <span>
                     {selection === null
                         ? "Click an element, drag an area, or"
                         : "Write the comment, or Escape to mark again."}
                 </span>
                 {selection === null && (
-                    <button onClick={() => setSelection({ kind: "page" })}>whole page</button>
+                    <button
+                        type="button"
+                        className="ui-btn"
+                        onClick={() => setSelection({ kind: "page" })}
+                    >
+                        whole page
+                    </button>
                 )}
                 {capture.console_errors.length > 0 && (
-                    <span className="badge" title={capture.console_errors.join("\n")}>
+                    <span
+                        className="ui-badge ui-badge-fail"
+                        title={capture.console_errors.join("\n")}
+                    >
                         {capture.console_errors.length} console error
                         {capture.console_errors.length === 1 ? "" : "s"}
                     </span>
                 )}
-                <button onClick={() => onClose(null)}>cancel</button>
+                <button type="button" className="ui-btn" onClick={() => onClose(null)}>
+                    cancel
+                </button>
             </div>
             <div className="comment-stage">
                 <div
@@ -252,7 +263,7 @@ export function PreviewComment(props: PreviewCommentProps) {
                             ? { left: 4, top: 4 }
                             : { left: rect.x * scale, top: rect.y * scale };
                         return (
-                            <span key={comment.id} className="comment-pin" style={style}
+                            <span key={comment.id} className="comment-pin ui-badge" style={style}
                                 title={comment.messages[0]?.text}>
                                 {comment.id}
                             </span>
@@ -307,7 +318,7 @@ function Composer({ agents, selection, onSend }: ComposerProps) {
     };
     return (
         <form
-            className="comment-composer"
+            className="comment-composer ui-card"
             onSubmit={(event) => {
                 event.preventDefault();
                 send();
@@ -337,7 +348,7 @@ function Composer({ agents, selection, onSend }: ComposerProps) {
                     </select>
                 </label>
                 <button
-                    className="primary"
+                    className="ui-btn ui-btn-primary"
                     type="submit"
                     disabled={sending || text.trim() === "" || agent === ""}
                 >

@@ -42,14 +42,14 @@ export function FileViewerPane(props: FileViewerProps) {
     if (viewer === "page" && !source) {
         return (
             <div className="sf-view">
-                <div className="sf-view-bar">
-                    <button type="button" className="link" onClick={() => setReload(reload + 1)}>
+                <div className="sf-view-bar ui-toolbar">
+                    <button type="button" className="ui-btn" onClick={() => setReload(reload + 1)}>
                         reload
                     </button>
-                    <button type="button" className="link" onClick={onSource}>source</button>
+                    <button type="button" className="ui-btn" onClick={onSource}>source</button>
                     <button
                         type="button"
-                        className="link"
+                        className="ui-btn"
                         onClick={() => openSite(siteUrl(dir, path))}
                     >
                         open in a window
@@ -67,15 +67,15 @@ export function FileViewerPane(props: FileViewerProps) {
     }
     if (viewer === "page" && source) {
         return (
-            <div className="sf-view-bar">
-                <button type="button" className="link" onClick={onSource}>page</button>
+            <div className="sf-view-bar ui-toolbar">
+                <button type="button" className="ui-btn" onClick={onSource}>page</button>
             </div>
         );
     }
     if (viewer === "audio") {
         return (
             <div className="sf-stage">
-                <article className="sf-card sf-media-card">
+                <article className="sf-card ui-card">
                     <Icon name="audio" />
                     <p className="sf-card-name">{nameOf(path)}</p>
                     <p className="muted">{sizeLabel(bytes)}</p>
@@ -100,16 +100,16 @@ export function FileViewerPane(props: FileViewerProps) {
         const kind = viewer === "model" ? "3D model" : "Binary file";
         return (
             <div className="sf-stage">
-                <article className="sf-card">
+                <article className="sf-card ui-card">
                     <Icon name={viewer === "model" ? "box" : "file"} />
                     <p className="sf-card-kind">{kind}</p>
                     <p className="sf-card-name">{nameOf(path)}</p>
                     <p className="muted">{sizeLabel(bytes)}</p>
                     <p>
-                        <button type="button" className="link" onClick={onReveal}>
+                        <button type="button" className="ui-btn" onClick={onReveal}>
                             show in Finder
                         </button>
-                        <button type="button" className="link" onClick={onDownload}>
+                        <button type="button" className="ui-btn" onClick={onDownload}>
                             download
                         </button>
                     </p>

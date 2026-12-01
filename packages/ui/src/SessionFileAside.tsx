@@ -107,6 +107,7 @@ export function FileDrawer(props: {
                 <div className="sf-filter">
                     <input
                         ref={props.filterRef}
+                        className="ui-input"
                         type="search"
                         aria-label="Filter the files"
                         placeholder="Find a file"

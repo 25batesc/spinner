@@ -69,22 +69,22 @@ export function JobNotice({ job, error, onDismiss }: JobNoticeProps) {
     }
     if (notice.tone === "running") {
         return (
-            <p className="job-notice muted" role="status">
+            <p className="ui-notice ui-notice-quiet job-notice" role="status">
                 <strong>{notice.title}</strong>
                 {notice.detail !== null && <span className="job-notice-line">{notice.detail}</span>}
             </p>
         );
     }
     return (
-        <div className="job-notice job-notice-failed" role="alert">
+        <div className="ui-notice ui-notice-fail job-notice" role="alert">
             <div className="job-notice-head">
                 <strong>{notice.title}</strong>
-                <button type="button" onClick={onDismiss}>close</button>
+                <button type="button" className="ui-btn" onClick={onDismiss}>close</button>
             </div>
             {notice.detail !== null && <p className="job-notice-error">{notice.detail}</p>}
             {notice.log.length > 0 && (
                 <details>
-                    <summary className="muted">log, {notice.log.length} lines</summary>
+                    <summary>log, {notice.log.length} lines</summary>
                     <pre className="job-notice-log">{notice.log.join("\n")}</pre>
                 </details>
             )}

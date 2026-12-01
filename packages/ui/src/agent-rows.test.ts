@@ -9,7 +9,6 @@ import {
     avatarOf,
     hostedState,
     latestSaid,
-    LEAD_HUE,
     nextSwitchIndex,
     otherStrip,
     peekOf,
@@ -128,17 +127,12 @@ describe("agentRows", () => {
         ]);
     });
 
-    it("gives each agent an avatar: its initials and a colour of its own", () => {
-        expect(avatarOf("lead", "lead")).toEqual({ initials: "S", hue: LEAD_HUE });
+    it("gives each agent an avatar of its initials", () => {
+        expect(avatarOf("lead", "lead")).toEqual({ initials: "S" });
         expect(avatarOf("bot2", "worker").initials).toBe("b2");
         expect(avatarOf("bot", "worker").initials).toBe("b");
         expect(avatarOf("zoom_out", "goldfish").initials).toBe("ZO");
         expect(avatarOf("backend-api", "worker").initials).toBe("BA");
-        // The same name is the same colour; another name is very likely another.
-        expect(avatarOf("bot2", "worker").hue).toBe(avatarOf("bot2", "worker").hue);
-        expect(avatarOf("bot2", "worker").hue).not.toBe(avatarOf("bot3", "worker").hue);
-        const hue = avatarOf("engine", "worker").hue;
-        expect(hue >= 0 && hue < 360).toBe(true);
     });
 
     it("says what the agent does: the running tool, else the Roster, else —", () => {

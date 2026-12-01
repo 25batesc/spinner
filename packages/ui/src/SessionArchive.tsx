@@ -50,7 +50,9 @@ export function SessionArchivePage(props: {
             <div className="sc-archive-actions">
                 <button type="button" onClick={props.onReveal}>Show in Finder</button>
                 <button type="button" onClick={props.onRestore}>Restore</button>
-                <button type="button" className="danger" onClick={props.onDelete}>Delete</button>
+                <button type="button" className="ui-btn ui-btn-danger" onClick={props.onDelete}>
+                    Delete
+                </button>
             </div>
         </section>
     );
@@ -67,6 +69,7 @@ export function DeleteArchiveDialog(props: {
     return (
         <div className="sc-dialog" role="presentation">
             <form
+                className="ui-dialog"
                 role="dialog"
                 aria-label="Delete archived session"
                 onSubmit={(event) => {
@@ -92,8 +95,10 @@ export function DeleteArchiveDialog(props: {
                         autoFocus
                     />
                 </label>
-                <span className="sc-confirm-actions">
-                    <button type="submit" className="danger" disabled={!ready}>delete</button>
+                <span className="ui-dialog-actions">
+                    <button type="submit" className="ui-btn ui-btn-fill" disabled={!ready}>
+                        delete
+                    </button>
                     <button type="button" onClick={props.onCancel}>cancel</button>
                 </span>
             </form>

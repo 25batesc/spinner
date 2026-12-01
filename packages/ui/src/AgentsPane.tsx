@@ -185,7 +185,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                 <SessionFileLinksContext.Provider value={fileLinks}>
                 <div className="agents-view" hidden={shown !== "agents"}>
                     {view === undefined ? (
-                        <p className="muted">No session selected.</p>
+                        <p className="ui-empty">No session selected.</p>
                     ) : (
                         <section
                             className="profile"

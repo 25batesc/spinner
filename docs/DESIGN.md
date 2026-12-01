@@ -31,8 +31,7 @@ secondary text copy the old keys; chrome, well, hint, accent fill and select
 are fixed `color-mix` rules, dark or light by the background luma. `info` mixes
 accent 40% into ok.
 
-Old names stay as aliases in `styles.css` until a view is converted. Fills and
-the old accent wash are neutral mixes of `--text`.
+The old names were aliases during the migration and are removed.
 
 ## Components
 
@@ -60,25 +59,10 @@ and the contrast of each text token on each layer. `packages/ui/src/colour-count
 fails when a css file's literal colours or off-token radii rise above
 `colour-allowlist.json`. Lower the allowlist when you remove one. Do not raise it.
 
-## Stage 2
+## Stage 2 (done 2026-11-30)
 
-Convert these views off the aliases. Counts are uses, not the definition.
-
-- `styles.css`: bg 3, surface 6, border 6, muted 22, fill 4, fill-soft 8,
-  accent-tint 7, warn-fill 1, fail-fill 1.
-- `agent-rows.css`: surface 5, muted 9, fill-soft 3, accent-tint 2, fail-fill 1.
-- `chat.css`: bg 2, surface 4, border 3, muted 13, fill 3, fill-soft 4,
-  accent-wash 1, accent-tint 2, fail-fill 1.
-- `file-browser.css`: bg 4, surface 9, muted 17, fill-soft 9.
-- `file-viewers.css`: surface 2, muted 2.
-- `hub-pages.css`: bg 6, surface 2, border 1, muted 5, link 1.
-- `markdown.css`: bg 1, surface 1, border 1, muted 8, link 3, fill-soft 2.
-- `pr-table.css`: surface 1, border 1, muted 13, fill-soft 3.
-- `pr-view.css`: muted 1.
-- `projects.css`: border 2, muted 1.
-- `session-chrome.css`: bg 2, surface 4, muted 3, link 1.
-- `session-files.css`: bg 4, surface 6, muted 14, fill-soft 4.
-
-Agents chat, PR rows, the Library list and reader, Services, preview content,
-Projects cards and Settings rows are still their own layouts. They render
-through the aliases and the unified globals. They are unconverted, not broken.
+Every view draws with the tokens and the shared components. The old names (`--bg`,
+`--surface`, `--border`, `--muted`, `--link`, the fills) are gone from the code: use the
+tokens above. What is left to remove is counted in `colour-allowlist.json`: literal colours
+and off-scale radii in `styles.css` and `ui.css`, and rules in `styles.css` that no
+component uses any more.

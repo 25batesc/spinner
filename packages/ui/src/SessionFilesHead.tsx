@@ -44,12 +44,12 @@ export interface ReaderHeadProps {
 function OutlineList(props: { items: OutlineItem[]; onJump: (item: OutlineItem) => void }) {
     return (
         <div className="sf-outline">
-            <p className="sf-label">On this page</p>
+            <p className="sf-label ui-label">On this page</p>
             {props.items.map((item) => (
                 <button
                     key={item.index}
                     type="button"
-                    className="sf-outline-item"
+                    className="sf-outline-item ui-menu-item"
                     style={{ paddingLeft: `${4 + (item.level - 1) * 10}px` }}
                     onClick={() => props.onJump(item)}
                 >
@@ -65,7 +65,7 @@ export function ReaderHead(props: ReaderHeadProps) {
     const outline = props.outline.length > 1;
     return (
         <div className="sf-top">
-            <header className="sf-head">
+            <header className="sf-head ui-toolbar">
                 <IconButton icon="back" label="Back to the folder" onClick={props.onBack} />
                 <IconButton
                     icon="panel-left"
@@ -91,7 +91,9 @@ export function ReaderHead(props: ReaderHeadProps) {
                     <span className="sf-title" title={props.title}>{props.title}</span>
                 </span>
                 {props.note !== "" && (
-                    <span className={props.noteBad ? "needs-human sf-note" : "muted sf-note"}>
+                    <span className={props.noteBad
+                        ? "ui-notice ui-notice-fail sf-note"
+                        : "sf-note"}>
                         {props.note}
                     </span>
                 )}
@@ -122,7 +124,7 @@ export function ReaderHead(props: ReaderHeadProps) {
                                     onClick={menu.toggle}
                                 />
                                 {menu.open && (
-                                    <div className="sf-pop">
+                                    <div className="sf-pop ui-menu">
                                         <OutlineList
                                             items={props.outline}
                                             onJump={(item) => {
@@ -180,7 +182,7 @@ export function ReaderHead(props: ReaderHeadProps) {
                     </span>
                 )}
             </header>
-            {props.facts !== "" && <p className="muted sf-facts">{props.facts}</p>}
+            {props.facts !== "" && <p className="sf-facts">{props.facts}</p>}
         </div>
     );
 }

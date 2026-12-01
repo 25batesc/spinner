@@ -34,10 +34,10 @@ export function CommentThread({ dir, comment, onShow, place }: CommentThreadProp
     const shot = anchor.kind === "preview" ? attachmentUrl(dir, anchor.screenshot) : null;
     const waits = comment.state !== "resolved" && comment.waiting_on === "operator";
     return (
-        <li className={`thread thread-${comment.state}`} data-comment={comment.id}>
+        <li className={`thread ui-card thread-${comment.state}`} data-comment={comment.id}>
             <div className="thread-head">
                 <strong>{comment.id}</strong>
-                <span className={waits ? "badge pill-accent" : "badge"}>
+                <span className={waits ? "ui-badge ui-badge-warn" : "ui-badge"}>
                     {waitingLabel(comment)}
                 </span>
                 <span className="muted">to {comment.agent}</span>

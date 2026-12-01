@@ -38,7 +38,7 @@
     display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 16px;
     font-size: var(--text-meta); line-height: 16px;
 }
-.sc-quiet { color: var(--muted); }
+.sc-quiet { color: var(--text-2); }
 .sc-prs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-tone-warn { color: var(--warn); }
 .sc-tone-fail { color: var(--fail); }
@@ -58,7 +58,7 @@
 .sc-menu button:hover { background: var(--bg-well); }
 .sc-confirm {
     padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-box);
-    background: var(--surface); font-size: var(--text-dense);
+    background: var(--bg-raised); font-size: var(--text-dense);
 }
 .sc-confirm p { margin: 0 0 var(--space-2); }
 .sc-confirm-actions { display: flex; gap: var(--space-2); }
@@ -66,7 +66,7 @@
 /* The mark sits in a group of joined buttons, so it brings its own gap to the next one. */
 .sc-stack-mark {
     display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-dense);
-    color: var(--muted); white-space: nowrap; margin-right: var(--space-2);
+    color: var(--text-2); white-space: nowrap; margin-right: var(--space-2);
 }
 .sc-stack-mark[data-state="up"] { color: var(--ok); }
 .sc-stack-mark[data-state="failed"] { color: var(--fail); }
@@ -80,14 +80,14 @@
     display: flex; flex-direction: column; gap: var(--space-3);
 }
 .sc-archive h2 { margin: 0; font-size: var(--text-heading); font-weight: 600; }
-.sc-archive-facts { margin: 0; color: var(--muted); font-size: var(--text-dense); }
+.sc-archive-facts { margin: 0; color: var(--text-2); font-size: var(--text-dense); }
 .sc-archive-prs { list-style: none; margin: 0; padding: 0; }
-.sc-archive-prs a { color: var(--link); }
+.sc-archive-prs a { color: var(--accent); }
 .sc-archive-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 
 .sc-dialog {
     position: fixed; inset: 0; z-index: 6; display: flex; align-items: center;
-    justify-content: center; background: color-mix(in srgb, var(--bg) 40%, transparent);
+    justify-content: center; background: var(--bg-chrome);
 }
 .sc-dialog form {
     width: min(440px, calc(100% - 32px)); padding: var(--space-4); background: var(--bg-raised);
@@ -99,7 +99,7 @@
 .sc-delete-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-dense); }
 .sc-dialog input {
     font: inherit; padding: 6px 8px; border: 1px solid var(--line-soft);
-    border-radius: var(--radius-control); background: var(--bg); color: inherit;
+    border-radius: var(--radius-control); background: var(--bg-raised); color: inherit;
 }
 
 .sc-start {
@@ -109,17 +109,21 @@
 .sc-compose {
     width: 100%; min-height: 120px; max-height: 280px; resize: none; box-sizing: border-box;
     padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-body);
-    line-height: 1.5; color: var(--text); background: var(--surface);
-    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
+    line-height: 1.5; color: var(--text); background: var(--bg-well);
+    border: 1px solid var(--line); border-radius: var(--radius-box);
 }
 .sc-compose:focus { outline: none; border-color: var(--accent); }
-.sc-projects { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.sc-project {
-    padding: 4px 8px; border: 1px solid var(--line-soft); border-radius: var(--radius-control);
-    background: var(--surface); color: var(--text); font: inherit; font-size: var(--text-dense);
-    cursor: pointer;
+.sc-projects { display: flex; flex-wrap: wrap; gap: 0; }
+.sc-project { margin-left: -1px; border-radius: 0; }
+.sc-project:first-child {
+    margin-left: 0; border-radius: var(--radius-control) 0 0 var(--radius-control);
 }
-.sc-project[aria-pressed="true"] { border-left: 3px solid var(--accent); }
+.sc-project:last-child { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+.sc-project[aria-pressed="true"] {
+    position: relative; z-index: 1; background: var(--bg-raised);
+    box-shadow: inset 2px 0 0 var(--accent);
+}
+.sc-start .ui-btn-primary { align-self: flex-end; }
 .sc-hint { margin: 0; font-size: var(--text-meta); }
 .sc-start-error { margin: 0; color: var(--fail); font-size: var(--text-dense); }
 
@@ -131,5 +135,5 @@
 .sc-pending-text {
     align-self: flex-end; max-width: 70%; white-space: pre-wrap;
     padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-box);
-    background: var(--surface);
+    background: var(--bg-raised);
 }

@@ -5,7 +5,7 @@
 // each, is how he sees what they are doing without switching to them.
 import {
     useLayoutEffect, useRef, useState,
-    type CSSProperties, type KeyboardEvent, type ReactNode,
+    type KeyboardEvent, type ReactNode,
 } from "react";
 
 import {
@@ -28,23 +28,41 @@ import { useMenu } from "./useMenu.ts";
 
 import "./agent-rows.css";
 
-/** The agent's colour, on the avatar only. The card no longer takes a hue (2026-11-30). */
-export function hueStyle(row: AgentRow): CSSProperties {
-    // SAFETY: CSS custom properties are not in CSSProperties' index signature.
-    return { "--agent-hue": String(avatarOf(row.name, row.role).hue) } as CSSProperties;
+function faceDot(state: AgentRow["state"]): string {
+    if (state === "working" || state === "done") {
+        return "ui-dot ui-dot-ok av-dot";
+    }
+    if (state === "queued") {
+        return "ui-dot ui-dot-warn av-dot";
+    }
+    if (state === "failed") {
+        return "ui-dot ui-dot-fail av-dot";
+    }
+    return "ui-dot av-dot";
 }
 
-/** The round mark of an agent: its initials on its colour, a dot for its state. */
+function contextBadge(tone: string): string {
+    if (tone === "warn") {
+        return "ui-badge ui-badge-warn";
+    }
+    if (tone === "fail") {
+        return "ui-badge ui-badge-fail";
+    }
+    return "ui-badge";
+}
+
+/** A square face: the initial, neutral unless this is the lead, and a state dot. */
 export function Avatar(props: {
     row: AgentRow;
     size: "strip" | "small" | "medium" | "large";
 }) {
     const { row, size } = props;
     const avatar = avatarOf(row.name, row.role);
+    const lead = row.role === "lead" ? " ui-avatar-lead" : "";
     return (
-        <span className={`av av-${size}`} style={hueStyle(row)} data-state={row.state}>
+        <span className={`ui-avatar av av-${size}${lead}`} data-state={row.state}>
             <span className="av-initials" aria-hidden="true">{avatar.initials}</span>
-            <span className="av-dot" title={stateWord(row.state)} />
+            <span className={faceDot(row.state)} title={stateWord(row.state)} />
         </span>
     );
 }
@@ -79,7 +97,7 @@ function ProfileActions(props: {
                     <button
                         key={action}
                         type="button"
-                        className={asks ? "pf-action pf-confirm" : `pf-action pf-${action}`}
+                        className={asks ? "ui-btn ui-btn-fill pf-action" : "ui-btn pf-action"}
                         aria-label={asks ? `Confirm stop ${row.name}` : `${action} ${row.name}`}
                         title={asks ? "Click again to stop the agent" : ACTION_TITLES[action]}
                         disabled={sending !== null}
@@ -109,7 +127,7 @@ function PeekCard({ row }: { row: AgentRow }) {
             <span className="sw-peek-name">{peek.name}</span>
             <span className="sw-peek-state">{peek.state}</span>
             {peek.doing !== null && <span className="sw-peek-doing">{peek.doing}</span>}
-            <span className="sw-peek-facts muted">
+            <span className="sw-peek-facts">
                 {[peek.model, peek.context, peek.cost, peek.changed].filter((part) => part !== null)
                     .join(" · ")}
             </span>
@@ -178,7 +196,7 @@ function SwitchLine(props: {
             <button
                 type="button"
                 role="menuitem"
-                className="sw-fold"
+                className="ui-row sw-fold"
                 ref={buttonRef}
                 tabIndex={tabIndex}
                 aria-expanded={item.open}
@@ -195,7 +213,7 @@ function SwitchLine(props: {
             <button
                 type="button"
                 role="menuitem"
-                className="sw-add"
+                className="ui-row sw-add"
                 ref={buttonRef}
                 tabIndex={tabIndex}
                 onFocus={onFocus}
@@ -213,12 +231,14 @@ function SwitchLine(props: {
         <button
             type="button"
             role="menuitem"
-            className={selected ? "sw-line sw-on" : "sw-line"}
+            className="ui-row sw-line"
             ref={buttonRef}
             tabIndex={tabIndex}
             data-key={row.key}
             data-state={row.state}
+            data-selected={selected ? "" : undefined}
             aria-current={selected ? "true" : undefined}
+            aria-selected={selected}
             onFocus={onFocus}
             onClick={() => onPick(item)}
         >
@@ -228,19 +248,19 @@ function SwitchLine(props: {
                     <span className="sw-who">{name}</span>
                     {row.role === "lead" && <span className="sw-role">{row.roleLabel}</span>}
                 </span>
-                {activity !== null && <span className="sw-doing muted">{activity}</span>}
-                {row.said !== null && <span className="sw-said muted">{row.said}</span>}
+                {activity !== null && <span className="sw-doing">{activity}</span>}
+                {row.said !== null && <span className="sw-said">{row.said}</span>}
             </span>
             <span className="sw-meta">
                 {row.context !== null && row.context.tone !== "plain" && (
                     <span
-                        className={`sw-context pill pill-${row.context.tone}`}
+                        className={`sw-context ${contextBadge(row.context.tone)}`}
                         title={row.context.title}
                     >
                         {row.context.label}
                     </span>
                 )}
-                {row.usd !== null && <span className="sw-cost muted">{formatUsd(row.usd)}</span>}
+                {row.usd !== null && <span className="sw-cost">{formatUsd(row.usd)}</span>}
             </span>
         </button>
     );
@@ -530,23 +550,21 @@ export function ProfileHead(props: ProfileHeadProps) {
                 <span className="pf-state" data-state={row.state}>{stateWord(row.state)}</span>
             </div>
             <div className="pf-facts">
-                <span className="pf-model muted" title={row.modelTitle}>{row.model}</span>
+                <span className="pf-model" title={row.modelTitle}>{row.model}</span>
                 {context !== null && (
                     <span
-                        className={context.tone === "plain"
-                            ? "pf-context"
-                            : `pf-context pill pill-${context.tone}`}
+                        className={`pf-context ${contextBadge(context.tone)}`}
                         data-tone={context.tone}
                         title={context.title}
                     >
                         {context.label}
                     </span>
                 )}
-                {row.usd !== null && <span className="pf-cost muted">{formatUsd(row.usd)}</span>}
+                {row.usd !== null && <span className="pf-cost">{formatUsd(row.usd)}</span>}
                 <ProfileActions row={row} onAction={onAction} />
             </div>
             {activity !== null && (
-                <div className="pf-doing muted" title={row.doingTitle}>{activity}</div>
+                <div className="pf-doing" title={row.doingTitle}>{activity}</div>
             )}
             {children !== undefined && <div className="pf-tabs">{children}</div>}
         </header>
