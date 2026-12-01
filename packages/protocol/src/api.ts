@@ -111,6 +111,11 @@ export const ROUTES = {
     "POST /archive/:dir/reveal": "OkResponse",
     /** Delete one archived session. A live session has no delete route. */
     "DELETE /archive/:dir": "OkResponse",
+    /**
+     * Size of one archived session. The list does not walk. `truncated` means the walk
+     * stopped at `ARCHIVE_WALK_MAX` entries.
+     */
+    "GET /archive/:dir/size": "ArchiveSizeResponse",
     /** Push every changed repo and open one PR per repo as the operator. Body: PrRequest. */
     "POST /sessions/:dir/pr": "JobResponse",
     /** The review threads of every PR, from the last render. 404 without a session. */
@@ -777,11 +782,22 @@ export interface SessionsResponse {
     sessions: SessionView[];
 }
 
-/** One archived session, plus the size the delete dialog names. */
+/** Entries one archive size walk counts before it stops and reports `truncated`. */
+export const ARCHIVE_WALK_MAX = 100_000;
+
+/** One archived session. Sizes are absent on the list; the size route fills them. */
 export interface ArchiveEntry {
     view: SessionView;
+    bytes?: number;
+    files?: number;
+    truncated?: boolean;
+}
+
+/** `GET /archive/:dir/size`. `truncated` means the walk stopped at `ARCHIVE_WALK_MAX`. */
+export interface ArchiveSizeResponse {
     bytes: number;
     files: number;
+    truncated: boolean;
 }
 
 export interface ArchiveListResponse {

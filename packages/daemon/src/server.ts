@@ -24,6 +24,7 @@ import type {
     AgentEventsResponse,
     AgentTranscriptResponse,
     ArchiveListResponse,
+    ArchiveSizeResponse,
     CostRow,
     CostsResponse,
     AgentNotRunningResponse,
@@ -144,6 +145,7 @@ import {
 import { start_lead_session, type LeadStartDeps } from "./agents/lead.js";
 import { MissionWriter, SPEC_AUTHOR } from "./store/mission-writer.js";
 import {
+    ArchiveRefusal,
     archive_status,
     delete_archived,
     directory_measure,
@@ -228,6 +230,8 @@ export interface DaemonOptions {
     waiting_notify_ms?: number;
     /** Inbox wake window. Tests shorten it. */
     inbox_window_ms?: number;
+    /** Entries one archive size walk counts. Tests inject a small bound. */
+    archive_walk_max?: number;
     /** The file manager and the Downloads folder of the Files view; tests pass their own. */
     files?: FileHooks;
     /** Linear, for the tickets of the pull requests; `main.ts` builds it from the key. */
@@ -287,6 +291,8 @@ export interface AppDeps {
     spend?: SpendGate;
     wakes?: WakeChecker;
     waits?: OperatorWait;
+    /** Entries one archive size walk counts. Tests inject a small bound. */
+    archive_walk_max?: number;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
 }
@@ -419,12 +425,26 @@ export function create_app(deps: AppDeps): Hono {
         const rows = deps.cost_rows?.() ?? [];
         const sessions = list_archived(deps.home).map((summary) => {
             const cost = session_cost_of(rows.filter((row) => row.session === summary.dir));
-            const measured = directory_measure(summary.path);
             const view = { ...deps.view(summary), cost };
-            return { view, bytes: measured.bytes, files: measured.files };
+            return { view };
         });
         const body: ArchiveListResponse = { sessions };
         return c.json(body);
+    });
+
+    app.get("/archive/:dir/size", (c) => {
+        try {
+            const path = resolve_archived(deps.home, c.req.param("dir"));
+            const measured = directory_measure(path, deps.archive_walk_max);
+            const body: ArchiveSizeResponse = measured;
+            return c.json(body);
+        } catch (error) {
+            if (error instanceof ArchiveRefusal) {
+                return refused(c, error);
+            }
+            const message = error instanceof Error ? error.message : String(error);
+            return c.json(error_body(message), 500);
+        }
     });
 
     const refused = (c: Context, error: unknown) => {
@@ -1062,6 +1082,9 @@ function agent_transcript(
     }
     const log = new TranscriptLog();
     log.seed(agent_history_tail(summary.path, name, TRANSCRIPT_EVENTS_MAX));
+    // The file has no end for a call the process died in. Close it here, so a restart
+    // does not replay the call as still running.
+    log.close_interrupted();
     return log.page(0, null);
 }
 
@@ -1429,6 +1452,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         spend: spend ?? undefined,
         wakes: wakes ?? undefined,
         waits: waits ?? undefined,
+        ...(options.archive_walk_max === undefined
+            ? {}
+            : { archive_walk_max: options.archive_walk_max }),
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             costs?.refold();

@@ -1,7 +1,11 @@
 // The chat's pure half (docs/designs/talk-change-ship.md, 5.2 to 5.5): what a tool row says,
 // which entries are drawn, what Enter does in the message box, and the text of a message
 // with its attached images. `AgentChat.tsx` draws them.
-import { PENDING_PROMPT_SEPARATOR, type AgentActivity } from "@spinner/protocol";
+import {
+    PENDING_PROMPT_SEPARATOR,
+    type AgentActivity,
+    type AgentEnded,
+} from "@spinner/protocol";
 
 import type { Entry } from "./transcript.ts";
 
@@ -139,9 +143,10 @@ export type ChatBlock =
           kind: "work";
           key: number;
           items: WorkItem[];
-          /** Tool calls in the group, and how many of them failed. */
+          /** Tool calls in the group, how many failed, and how many were interrupted. */
           steps: number;
           failed: number;
+          interrupted: number;
           /** From the turn's start to its answer, in seconds; null without timestamps. */
           seconds: number | null;
           /** True for the last group of a turn that still runs. */
@@ -183,24 +188,37 @@ export const BRIEF_CHARS_MAX = 320;
  * and tool call before it is the turn's work, one folded block. A turn that still runs and
  * has no such text yet is work alone.
  */
+/**
+ * A tool call with no result is running only while its agent is in a turn. Once the agent
+ * is idle, stopped, or gone, the row is interrupted: the turn will not finish that call.
+ */
+export function interruptOpenTools(entries: readonly Entry[]): Entry[] {
+    return entries.map((entry) =>
+        entry.kind === "tool" && entry.state === "running"
+            ? { ...entry, state: "interrupted" }
+            : entry,
+    );
+}
+
 export function chatBlocks(entries: readonly Entry[], running: boolean): ChatBlock[] {
+    const source = running ? entries : interruptOpenTools(entries);
     const blocks: ChatBlock[] = [];
     let start = 0;
     // The message from Spinner or an agent that started the turn being collected, if one did.
     let opener: Opener | null = null;
-    for (let index = 0; index <= entries.length; index += 1) {
-        const entry = entries[index];
-        if (index < entries.length && entry?.kind !== "user") {
+    for (let index = 0; index <= source.length; index += 1) {
+        const entry = source[index];
+        if (index < source.length && entry?.kind !== "user") {
             continue;
         }
-        const live = running && index === entries.length;
-        const turn = index > start ? turnBlocks(entries, start, index, live) : [];
+        const live = running && index === source.length;
+        const turn = index > start ? turnBlocks(source, start, index, live) : [];
         if (opener === null) {
             blocks.push(...turn);
         } else {
             blocks.push(handledBlock(opener, turn, live));
         }
-        opener = entry?.kind === "user" ? turnOpener(entries, index) : null;
+        opener = entry?.kind === "user" ? turnOpener(source, index) : null;
         if (entry?.kind === "user" && opener === null) {
             blocks.push({ kind: "user", key: index, entry });
         }
@@ -301,13 +319,19 @@ function turnBlocks(
         const tools = items.filter((item) => item.kind === "tool");
         const seconds =
             began === null || last_ts === null ? null : Math.max(0, (last_ts - began) / 1000);
+        const failed = tools.filter(
+            (item) => item.kind === "tool" && item.entry.state === "error",
+        ).length;
+        const interrupted = tools.filter(
+            (item) => item.kind === "tool" && item.entry.state === "interrupted",
+        ).length;
         blocks.push({
             kind: "work",
             key: from,
             items,
             steps: tools.length,
-            failed: tools.filter((item) => item.kind === "tool" && item.entry.state === "error")
-                .length,
+            failed,
+            interrupted,
             seconds,
             live: live && answer === -1,
         });
@@ -359,7 +383,21 @@ export function workLabel(block: WorkBlock): string {
     const steps =
         block.steps === 0 ? "" : ` · ${block.steps} step${block.steps === 1 ? "" : "s"}`;
     const failed = block.failed === 0 ? "" : ` · ${block.failed} failed`;
-    return `${verb}${time}${steps}${failed}`;
+    const interrupted = block.interrupted === 0 ? "" : ` · ${block.interrupted} interrupted`;
+    return `${verb}${time}${steps}${failed}${interrupted}`;
+}
+
+/**
+ * The line under the chat when the agent's process is not hosted. A non-zero exit the
+ * daemon did not ask for is said; a stop the operator or the daemon asked for is resting.
+ */
+export function restingLine(who: string, ended: AgentEnded | undefined): string {
+    const asked = ended?.by === "operator" || ended?.by === "daemon";
+    if (ended === undefined || asked || ended.code === 0) {
+        return `${who} is resting. Send a message to wake ${who} up.`;
+    }
+    const code = ended.code === null ? "a signal" : String(ended.code);
+    return `${who} stopped unexpectedly (exit ${code}). Send a message to start it again.`;
 }
 
 /** A command the box can complete after `/`: a skill or a prompt template of the agent. */

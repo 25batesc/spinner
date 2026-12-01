@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 
 import type {
     ArchiveListResponse,
+    ArchiveSizeResponse,
     AttachmentResponse,
     CommentResponse,
     CommentsResponse,
@@ -173,9 +174,14 @@ export async function saveSessionFile(
     return send("PUT", `/sessions/${dir}/files/text`, body);
 }
 
-/** Archived sessions, read from disk. Nothing is started. */
+/** Archived sessions, read from disk. Nothing is started. Sizes are a separate read. */
 export function fetchArchive(signal?: AbortSignal): Promise<ArchiveListResponse> {
     return getJson<ArchiveListResponse>("/archive", signal);
+}
+
+/** The size of one archived session, walked only when its page or delete dialog is open. */
+export function fetchArchiveSize(dir: string, signal?: AbortSignal): Promise<ArchiveSizeResponse> {
+    return getJson<ArchiveSizeResponse>(`/archive/${dir}/size`, signal);
 }
 
 /** Moves an archived session back. The watcher then sends `session.created`. */

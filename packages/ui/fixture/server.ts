@@ -773,10 +773,10 @@ class FixtureDaemon {
         const jobId = /^\/jobs\/([^/]+)$/.exec(path)?.[1];
         if (method === "GET" && path === "/archive") {
             sendJson(response, {
-                sessions: [...this.archived.values()].map((item) => ({
-                    view: item, bytes: 4096, files: 12,
-                })),
+                sessions: [...this.archived.values()].map((item) => ({ view: item })),
             });
+        } else if (method === "GET" && path.startsWith("/archive/") && path.endsWith("/size")) {
+            sendJson(response, { bytes: 4096, files: 12, truncated: false });
         } else if (method === "POST" && path.startsWith("/archive/") && path.endsWith("/restore")) {
             const name = path.split("/")[2] ?? "";
             const found = this.archived.get(name);

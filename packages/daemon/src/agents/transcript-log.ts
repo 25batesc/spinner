@@ -23,6 +23,7 @@ import {
     TRANSCRIPT_EVENTS_MAX,
     TRANSCRIPT_TEXT_CHARS_MAX,
 } from "@spinner/protocol";
+import { interrupted_tool_ends } from "./history.js";
 
 /** Upper bound on one held event as JSON; a larger one keeps its shape and loses its body. */
 const EVENT_BYTES_MAX = 4 * TRANSCRIPT_TEXT_CHARS_MAX;
@@ -110,6 +111,22 @@ export class TranscriptLog {
         }
         this.enforce_caps();
         return { seq, event: chat };
+    }
+
+    /**
+     * Closes tool calls the log still has open, each with one end marked interrupted.
+     * Called when a turn aborts or the process exits, so a later page agrees with the UI.
+     */
+    close_interrupted(): { seq: number; event: PiEvent }[] {
+        const ends = interrupted_tool_ends(this.held.map((entry) => entry.event));
+        const closed: { seq: number; event: PiEvent }[] = [];
+        for (const end of ends) {
+            const appended = this.append(end);
+            if (appended !== null) {
+                closed.push(appended);
+            }
+        }
+        return closed;
     }
 
     /**

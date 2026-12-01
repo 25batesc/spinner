@@ -2,6 +2,7 @@
 // symlink, and delete only that archived directory. Method: a daemon on a temp home, fetch
 // against the routes, and a real git worktree for the removal.
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -14,9 +15,14 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ArchiveListResponse, SessionsResponse } from "@spinner/protocol";
+import type {
+    ArchiveListResponse,
+    ArchiveSizeResponse,
+    SessionsResponse,
+} from "@spinner/protocol";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { start_daemon, type Daemon } from "../server.js";
+import { directory_measure } from "./archive.js";
 import { create_session } from "./session-store.js";
 import { run_ok } from "../stack/shell.js";
 import { parse, stringify } from "yaml";
@@ -41,6 +47,7 @@ beforeEach(async () => {
         notify: async () => undefined,
         ui_dir: null,
         observe_interval_ms: 60_000,
+        archive_walk_max: 5,
     });
     base = `http://127.0.0.1:${daemon.port}`;
 });
@@ -87,7 +94,8 @@ describe("archive routes", () => {
         ]);
         expect(body.sessions[0]?.view.summary.dir).toBe(dir);
         expect(body.sessions[0]?.view.cost?.usd).toBeCloseTo(1.25, 6);
-        expect(body.sessions[0]?.files).toBeGreaterThan(0);
+        expect(body.sessions[0]?.bytes).toBeUndefined();
+        expect(body.sessions[0]?.files).toBeUndefined();
         expect(body.sessions[0]?.view.agents_running).toEqual([]);
     });
 
@@ -153,5 +161,37 @@ describe("archive routes", () => {
         expect(existsSync(join(repo, "readme.txt"))).toBe(true);
         const branches = await run_ok("git", ["-C", repo, "branch", "--list", "feat/keep"]);
         expect(branches).toContain("feat/keep");
+    });
+
+    it("measures one session up to the bound, and the list does not walk", async () => {
+        const flat = mkdtempSync(join(scratch, "flat-"));
+        for (let index = 0; index < 6; index += 1) {
+            writeFileSync(join(flat, `f${index}.txt`), "abcdef");
+        }
+        expect(directory_measure(flat, 3)).toEqual({
+            bytes: 18,
+            files: 3,
+            truncated: true,
+        });
+
+        const dir = await park("Large");
+        const root = archive_of(dir);
+        const measured = await fetch(`${base}/archive/${dir}/size`);
+        expect(measured.status).toBe(200);
+        const size = (await measured.json()) as ArchiveSizeResponse;
+        expect(size.truncated).toBe(true);
+        expect(size.files).toBeLessThan(3);
+
+        const blocked = join(root, "sealed");
+        mkdirSync(blocked);
+        chmodSync(blocked, 0);
+        try {
+            const listed = await fetch(`${base}/archive`);
+            expect(listed.status).toBe(200);
+            const body = (await listed.json()) as ArchiveListResponse;
+            expect(body.sessions.some((entry) => entry.view.summary.dir === dir)).toBe(true);
+        } finally {
+            chmodSync(blocked, 0o755);
+        }
     });
 });

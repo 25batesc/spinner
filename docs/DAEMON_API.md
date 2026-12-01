@@ -18,7 +18,8 @@ WebSockets below.
 | `GET /health` | | `HealthResponse` | The home, the start time, the build and `ui_commit`, the UI snapshot served. |
 | `GET /projects` | | `ProjectsResponse` | Every `spinner.yaml` the daemon can find. |
 | `GET /sessions` | | `SessionsResponse` | Every live session as the daemon sees it. |
-| `GET /archive` | | `ArchiveListResponse` | Archived sessions from `session.yaml` and the cost ledger. Nothing is started. Each entry has `bytes` and `files`. |
+| `GET /archive` | | `ArchiveListResponse` | Archived sessions from `session.yaml` and the cost ledger. Nothing is started. The list does not walk the directories, so it carries no size. |
+| `GET /archive/:dir/size` | | `ArchiveSizeResponse` | Bytes and file count of one archived session. The walk stops at 100,000 entries and then sets `truncated`; the figures are a lower bound. |
 | `POST /archive/:dir/restore` | | `OkResponse` | Moves the directory back to `sessions`. 409 when that name is live. Agents are not started. |
 | `POST /archive/:dir/reveal` | | `OkResponse` | Shows the archived directory in the file manager. |
 | `DELETE /archive/:dir` | | `OkResponse` | Deletes one archived session. The name must match `s<digits>-<slug>`, the path must stay under `archive`, and a symlink is refused. Registered worktrees are removed first. There is no delete route for a live session. |
@@ -704,7 +705,7 @@ The PR view is a table. Each pull request is one line at every width of the pane
 
 Inbox delivery is durable. `inbox/.delivery.json` holds a cursor and the delivered file names. A daemon restart delivers unmarked notes newer than the cursor. A session with no file gets a cursor at now. Older notes are not replayed. A note past the 6-per-10-minutes bound is retried by a timer. Notices waiting for the next prompt are `agents/<name>/pending.json`.
 
-`AgentSpec.ended` records how an agent's process ended: `code` (null for a signal), `by` (`operator` for the stop route, `daemon` for a reviewer the swarm stops; absent when the process ended on its own) and `at`. A resume clears it. The Agents view reads it: stopped by someone is `stopped`, code 0 is `done`, any other end is `failed`.
+`AgentSpec.ended` records how an agent's process ended: `code` (null for a signal), `by` (`operator` for the stop route, `daemon` for a reviewer the swarm stops; absent when the process ended on its own) and `at`. A resume clears it. The Agents view reads it: stopped by someone is `stopped`, code 0 is `done`, any other end is `failed`. The chat reads the same field: a non-zero exit nobody asked for says the process stopped unexpectedly, with the code and `at`.
 
 ## A project from inside a session
 

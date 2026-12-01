@@ -40,6 +40,7 @@ import {
     modelLabel,
     quietMs,
     quietText,
+    restingLine,
     runningTool,
     sendsOnKey,
     slashMatches,
@@ -119,6 +120,9 @@ function ToolMark({ state }: { state: ToolEntry["state"] }) {
     if (state === "error") {
         return <span className="chat-tool-mark chat-tool-mark-fail" aria-label={state}>×</span>;
     }
+    if (state === "interrupted") {
+        return <span className="ui-dot chat-tool-mark" aria-label={state} />;
+    }
     return <span className="ui-dot ui-dot-ok chat-tool-mark" aria-label={state} />;
 }
 
@@ -139,6 +143,7 @@ function ToolRow({ entry }: { entry: ToolEntry }) {
                 <ToolMark state={entry.state} />
                 <code className="chat-tool-name">{entry.name}</code>
                 <span className="chat-tool-summary">{toolSummary(entry)}</span>
+                {entry.state === "interrupted" && <span className="muted">interrupted</span>}
             </button>
             {open && (
                 <div className="chat-tool-body">
@@ -154,6 +159,7 @@ function ToolRow({ entry }: { entry: ToolEntry }) {
                         </button>
                     )}
                     {entry.state === "running" && <span className="muted">running…</span>}
+                    {entry.state === "interrupted" && <span className="muted">interrupted</span>}
                 </div>
             )}
         </li>
@@ -821,7 +827,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
 
     // The lead is Spinner to the operator; another agent keeps its own name.
     const who = agentLabel(agent);
-    let status = `${who} is resting. Send a message to wake ${who} up.`;
+    let status = restingLine(who, spec?.ended);
     if (hosted) {
         status = working ? `${who} is on it` : `${who} is ready when you are`;
     }

@@ -78,6 +78,7 @@ import {
     log_shows_traceback,
     pid_file,
     processes_with_cwd_under,
+    sweep_session_strays,
     read_pid_files,
     process_alive,
     is_spinner_leader,
@@ -670,12 +671,9 @@ async function stop_host_services(
         }
     }
     // Whatever left the group (a resource tracker, a reloader child, a daemonised injector
-    // child) still runs in the worktree: match by working directory, not argv.
-    const stray = await processes_with_cwd_under(summary.path);
-    if (stray.length > 0) {
-        await kill_pids(stray);
-        log(`stopped ${stray.length} stray processes in the session: ${stray.join(", ")}`);
-    }
+    // child) still runs in the worktree: match by working directory, not argv. Agents and
+    // the caller's own process tree are not leftovers.
+    await sweep_session_strays(home.root, summary.path, process.pid, log);
     // The running proxy may watch a different directory than the one this home writes to
     // (a proxy started before the machine directory existed). Remove the session's file
     // from both, or the routes keep answering after close.
@@ -1139,15 +1137,17 @@ export async function shared_down(
         const removed = await remove_container(name);
         log(`${name}: ${removed ? "removed" : "absent"}`);
     }
-    // `--force` named these homes in the lines above, so their host processes stop too.
-    // Without it the function has already thrown.
+    // `--force` named these homes in the lines above, so their host processes stop too,
+    // and so do the agents of those homes: this sweep is an explicit remove-everything.
+    // Without `--force` the function has already thrown.
     const roots = options.force === true ? homes : [home.root];
     const stray: number[] = [];
     for (const root of new Set(roots)) {
         stray.push(...(await processes_with_cwd_under(join(root, "sessions"))));
     }
     await kill_pids(stray);
-    log(`host processes: ${stray.length === 0 ? "none" : stray.join(", ")}`);
+    const listed = stray.length === 0 ? "none" : stray.join(", ");
+    log(`host processes, including agents of these homes: ${listed}`);
 }
 
 export interface SeedOptions {

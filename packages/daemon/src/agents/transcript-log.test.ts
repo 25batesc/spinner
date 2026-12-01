@@ -77,6 +77,25 @@ describe("TranscriptLog", () => {
         expect(log.page(0, null)).toMatchObject({ reset: true, next: 3, running: false });
     });
 
+    it("closes an open tool call when the turn is interrupted", () => {
+        const log = new TranscriptLog();
+        log.append({
+            type: "tool_execution_start",
+            toolCallId: "t1",
+            toolName: "bash",
+            args: { command: "sleep 5" },
+        });
+        const closed = log.close_interrupted();
+        expect(closed).toHaveLength(1);
+        expect(closed[0]?.event).toMatchObject({
+            type: "tool_execution_end",
+            toolCallId: "t1",
+            interrupted: true,
+            isError: false,
+        });
+        expect(log.close_interrupted()).toEqual([]);
+    });
+
     it("holds a finished message as its message_end, and a tool call as its result", () => {
         const log = new TranscriptLog();
         log.seed([user("an old turn", 0)]);

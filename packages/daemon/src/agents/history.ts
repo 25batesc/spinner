@@ -6,11 +6,18 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { PiEvent, PiMessage } from "@spinner/protocol";
+import type {
+    PiAssistantMessage,
+    PiEvent,
+    PiMessage,
+    PiToolResultMessage,
+} from "@spinner/protocol";
 import { agent_pi_dir } from "./harness.js";
 
 /** Upper bound on transcript entries read; a session past this is compacted by pi anyway. */
 const ENTRIES_MAX = 50_000;
+/** Upper bound on tool calls closed as interrupted in one pass. */
+const OPEN_TOOLS_MAX = 200;
 
 /** The agent's past messages as `message_end` events, oldest first; empty without a transcript. */
 export function agent_history(session_path: string, name: string): PiEvent[] {
@@ -101,4 +108,61 @@ function newest_transcript(dir: string): string | null {
         .map((name) => join(dir, name))
         .sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
     return files[0] ?? null;
+}
+
+/**
+ * Synthetic ends for tool calls the history left open. A turn that aborted, or a process
+ * that exited, never sends the result; every client then agrees the call was interrupted.
+ */
+export function interrupted_tool_ends(events: readonly PiEvent[]): PiEvent[] {
+    const open = new Map<string, string>();
+    const limit = Math.min(events.length, ENTRIES_MAX);
+    for (let index = 0; index < limit; index += 1) {
+        const event = events[index];
+        if (event === undefined) {
+            continue;
+        }
+        note_open_tool(open, event);
+    }
+    const ends: PiEvent[] = [];
+    for (const [toolCallId, toolName] of open) {
+        if (ends.length >= OPEN_TOOLS_MAX) {
+            break;
+        }
+        ends.push({
+            type: "tool_execution_end",
+            toolCallId,
+            toolName,
+            result: "interrupted",
+            isError: false,
+            interrupted: true,
+        });
+    }
+    return ends;
+}
+
+function note_open_tool(open: Map<string, string>, event: PiEvent): void {
+    if (event.type === "tool_execution_start") {
+        open.set(event.toolCallId, event.toolName);
+        return;
+    }
+    if (event.type === "tool_execution_end") {
+        open.delete(event.toolCallId);
+        return;
+    }
+    if (event.type !== "message_end") {
+        return;
+    }
+    if (event.message.role === "toolResult") {
+        open.delete((event.message as PiToolResultMessage).toolCallId);
+        return;
+    }
+    if (event.message.role !== "assistant") {
+        return;
+    }
+    for (const part of (event.message as PiAssistantMessage).content) {
+        if (part.type === "toolCall" && open.size < OPEN_TOOLS_MAX) {
+            open.set(part.id, part.name);
+        }
+    }
 }

@@ -144,6 +144,11 @@ export type PiEvent =
           isError: boolean;
           durationMs?: number;
           parentToolCallId?: string;
+          /**
+           * Set by the daemon when the turn aborted or the process exited with the call
+           * still open. Not a field pi sends.
+           */
+          interrupted?: boolean;
       }
     | { type: "queue_update"; steering: readonly string[]; followUp: readonly string[] }
     | { type: "entry_appended"; entry: unknown }

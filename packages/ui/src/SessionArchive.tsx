@@ -1,11 +1,52 @@
 // The read-only page of an archived session, and the delete dialog. A click on an archived
 // card opens this instead of the live session UI. Delete asks for the word `delete` because
-// the directory is removed for good.
-import { useState } from "react";
+// the directory is removed for good. The list does not walk the directory; the size is read
+// when this page or the delete dialog is open.
+import { useEffect, useState } from "react";
 
-import type { ArchiveEntry } from "@spinner/protocol";
+import { ARCHIVE_WALK_MAX, type ArchiveEntry, type ArchiveSizeResponse } from "@spinner/protocol";
 
+import { fetchArchiveSize } from "./remote.ts";
 import { formatBytes } from "./usage.ts";
+
+/** `4.0 kB · 12 files`, or a lower bound when the walk stopped. */
+export function archiveSizeText(size: ArchiveSizeResponse): string {
+    const bytes = size.truncated ? `at least ${formatBytes(size.bytes)}` : formatBytes(size.bytes);
+    const files = size.truncated
+        ? `more than ${ARCHIVE_WALK_MAX.toLocaleString("en-US")} files`
+        : `${size.files} files`;
+    return `${bytes} · ${files}`;
+}
+
+function shownSize(
+    entry: ArchiveEntry,
+    loaded: ArchiveSizeResponse | null,
+): string | null {
+    if (loaded !== null) {
+        return archiveSizeText(loaded);
+    }
+    if (entry.bytes === undefined || entry.files === undefined) {
+        return null;
+    }
+    return archiveSizeText({
+        bytes: entry.bytes,
+        files: entry.files,
+        truncated: entry.truncated === true,
+    });
+}
+
+function useArchiveSize(dir: string): ArchiveSizeResponse | null {
+    const [size, setSize] = useState<ArchiveSizeResponse | null>(null);
+    useEffect(() => {
+        const controller = new AbortController();
+        fetchArchiveSize(dir, controller.signal).then(
+            (body) => setSize(body),
+            () => setSize(null),
+        );
+        return () => controller.abort();
+    }, [dir]);
+    return size;
+}
 
 export function SessionArchivePage(props: {
     entry: ArchiveEntry;
@@ -18,6 +59,7 @@ export function SessionArchivePage(props: {
     const session = view.summary.session;
     const prs = (view.changes ?? []).flatMap((change) => change.prs);
     const cost = view.cost === undefined ? null : `$${view.cost.usd.toFixed(2)}`;
+    const sizeText = shownSize(props.entry, useArchiveSize(view.summary.dir));
     return (
         <section className="pane sc-archive" aria-label="Archived session">
             <h2>{session.title}</h2>
@@ -26,7 +68,7 @@ export function SessionArchivePage(props: {
                 {session.last_interaction !== undefined
                     && ` · last worked ${session.last_interaction.slice(0, 10)}`}
                 {cost !== null && ` · ${cost}`}
-                {` · ${formatBytes(props.entry.bytes)} · ${props.entry.files} files`}
+                {sizeText !== null && ` · ${sizeText}`}
             </p>
             {prs.length === 0 ? (
                 <p className="muted">No pull requests.</p>
@@ -66,6 +108,7 @@ export function DeleteArchiveDialog(props: {
     const [typed, setTyped] = useState("");
     const { view } = props.entry;
     const ready = typed === "delete";
+    const sizeText = shownSize(props.entry, useArchiveSize(view.summary.dir)) ?? "its files";
     return (
         <div className="sc-dialog" role="presentation">
             <form
@@ -81,8 +124,8 @@ export function DeleteArchiveDialog(props: {
             >
                 <h3>Delete {view.summary.session.title}?</h3>
                 <p>
-                    This removes the archived directory ({formatBytes(props.entry.bytes)},{" "}
-                    {props.entry.files} files). Pull requests on GitHub are not touched.
+                    This removes the archived directory ({sizeText}). Pull requests on GitHub
+                    are not touched.
                     The cost history is lost: the ledger reads the transcripts, and the next
                     fold drops this session, so day totals that included it go down.
                 </p>

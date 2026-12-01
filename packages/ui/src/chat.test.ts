@@ -10,7 +10,9 @@ import {
     BRIEF_CHARS_MAX,
     chatBlocks,
     durationText,
+    interruptOpenTools,
     isSpinnerNotice,
+    restingLine,
     noticeOf,
     splitPendingNotices,
     unconfirmedSent,
@@ -274,6 +276,70 @@ describe("the chat's turns", () => {
         expect(thought?.kind === "work" && workLabel(thought)).toBe("Thought for 8s");
     });
 
+    it("marks an open tool interrupted once the agent is not in a turn", () => {
+        const aborted = (
+            [
+                { type: "agent_start" },
+                {
+                    type: "tool_execution_start",
+                    toolCallId: "t1",
+                    toolName: "bash",
+                    args: { command: "sleep 5" },
+                },
+                { type: "agent_settled", aborted: true },
+            ] as PiEvent[]
+        ).reduce(foldEvent, emptyTranscript);
+        expect(aborted.running).toBe(false);
+        const blocks = chatBlocks(aborted.entries, false);
+        const work = blocks[0];
+        expect(work?.kind === "work" && work.items[0]).toMatchObject({
+            kind: "tool",
+            entry: { state: "interrupted", id: "t1" },
+        });
+        expect(work?.kind === "work" && work.live).toBe(false);
+        expect(work?.kind === "work" && work.interrupted).toBe(1);
+        expect(work?.kind === "work" && workLabel(work)).toBe("Worked · 1 step · 1 interrupted");
+        // Still in the turn: the same call stays running.
+        const live = chatBlocks(aborted.entries, true);
+        expect(live[0]?.kind === "work" && live[0].items[0]).toMatchObject({
+            entry: { state: "running" },
+        });
+
+        const replayed = foldPage([
+            {
+                type: "message_end",
+                message: {
+                    role: "assistant",
+                    content: [
+                        { type: "text", text: "Looking." },
+                        {
+                            type: "toolCall",
+                            id: "t9",
+                            name: "bash",
+                            arguments: { command: "sleep 5" },
+                        },
+                    ],
+                    api: "test",
+                    provider: "test",
+                    model: "test",
+                    usage: USAGE,
+                    stopReason: "aborted",
+                    timestamp: 2,
+                },
+            },
+        ]);
+        expect(replayed.running).toBe(false);
+        const rested = chatBlocks(replayed.entries, false);
+        expect(interruptOpenTools(replayed.entries)[1]).toMatchObject({
+            kind: "tool",
+            state: "interrupted",
+            id: "t9",
+        });
+        expect(rested.some((block) => block.kind === "work" && block.interrupted === 1)).toBe(
+            true,
+        );
+    });
+
     it("shows a running turn as work, with what the running tool acts on", () => {
         const blocks = chatBlocks([u(1000, "go"), a(2000, "On it."), t("1", "running")], true);
         expect(blocks.map((block) => block.kind)).toEqual(["user", "work"]);
@@ -441,4 +507,23 @@ it("says how long a working agent has been quiet and which tool call still runs"
     };
     expect(runningTool([{ ...call, state: "ok" }, call])).toBe("bash node play.mjs");
     expect(runningTool([{ ...call, state: "ok" }])).toBe("");
+});
+
+describe("restingLine", () => {
+    const wake = "Spinner is resting. Send a message to wake Spinner up.";
+    it("names an unexpected exit, and stays resting when the stop was asked for", () => {
+        expect(restingLine("Spinner", undefined)).toBe(wake);
+        expect(restingLine("Spinner", { code: 0, at: "2026-12-01T00:00:00.000Z" })).toBe(wake);
+        expect(restingLine("Spinner", {
+            code: 0,
+            by: "operator",
+            at: "2026-12-01T00:00:00.000Z",
+        })).toBe(wake);
+        expect(restingLine("Spinner", { code: 143, at: "2026-12-01T00:00:00.000Z" })).
+            toBe("Spinner stopped unexpectedly (exit 143). Send a message to start it again.");
+        expect(restingLine("Spinner", { code: null, at: "2026-12-01T00:00:00.000Z" })).
+            toBe(
+                "Spinner stopped unexpectedly (exit a signal). Send a message to start it again.",
+            );
+    });
 });

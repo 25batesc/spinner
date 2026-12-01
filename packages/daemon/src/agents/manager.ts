@@ -31,7 +31,12 @@ import {
 import type { EventBus } from "../event-bus.js";
 import { subagent_runs_dir } from "./subagents.js";
 import type { SpinnerHome } from "../home.js";
-import { is_spinner_leader, process_start_time } from "../stack/host-service.js";
+import {
+    is_spinner_leader,
+    process_start_time,
+    remove_agent_pid,
+    write_agent_pid,
+} from "../stack/host-service.js";
 import { render_brief } from "../store/brief-template.js";
 import { render_agents_file } from "../store/mission-template.js";
 import { read_settings } from "../settings.js";
@@ -508,6 +513,11 @@ export class AgentManager {
         });
         const handle = this.with_pending(summary.dir, request.name, spawned);
         const started = process_start_time(handle.pid);
+        // The CLI's stray sweep has no agent manager. The record is how it tells an agent
+        // from a host-service leftover. A restart overwrites it; exit removes it.
+        if (started !== null) {
+            write_agent_pid(summary.path, request.name, { pid: handle.pid, started });
+        }
         // Every agent runs on `pi --mode rpc`. A record from before that (`tty`, `pi`) is
         // rewritten here: the resume reopened the same transcript by its session id.
         const { model: pi_model, thinking: reported } = spawned.started_with ?? {};
@@ -568,6 +578,9 @@ export class AgentManager {
                 this.record(dir, agent, { process: "idle" });
                 this.bus.publish({ type: "agent.settled", ts, session: dir, agent });
                 this.on_settled?.(dir, agent, event.aborted);
+                if (event.aborted) {
+                    this.publish_interrupted(dir, agent, log);
+                }
             }
         });
         this.hosted.set(key, {
@@ -756,13 +769,30 @@ export class AgentManager {
         };
     }
 
+    /** One synthetic end per open tool call, so a live client stops drawing it as running. */
+    private publish_interrupted(dir: string, name: string, log: TranscriptLog): void {
+        const ts = this.now().toISOString();
+        for (const chat of log.close_interrupted()) {
+            this.bus.publish({
+                type: "agent.event",
+                ts,
+                session: dir,
+                agent: name,
+                seq: chat.seq,
+                event: chat.event,
+            });
+        }
+    }
+
     private on_exit(key: string, code: number | null): void {
         const entry = this.hosted.get(key);
         if (entry === undefined) {
             return;
         }
         entry.unsubscribe();
+        this.publish_interrupted(entry.dir, entry.name, entry.log);
         this.hosted.delete(key);
+        remove_agent_pid(join(this.home.sessions, entry.dir), entry.name);
         if (this.shutting_down) {
             this.log(`agent ${entry.name} in ${entry.dir} stopped with the daemon`);
             return;

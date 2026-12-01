@@ -11,6 +11,7 @@ import {
     openSync,
     readdirSync,
     readFileSync,
+    rmSync,
     writeFileSync,
 } from "node:fs";
 import { lookup } from "node:dns/promises";
@@ -387,7 +388,8 @@ export async function stop_host_process(identity: ProcessIdentity): Promise<"sto
  * Pids of this user's processes whose working directory is `path` or below it. A host
  * service and everything it forks run in the worktree, so this finds strays that left the
  * process group and whose argv names no session path (`.venv/bin/python worker.py`). One
- * `lsof` call for the whole process table; the table bounds it.
+ * `lsof` call for the whole process table; the table bounds it. Agents sit in the session
+ * directory too; `sweep_session_strays` keeps them and their descendants out of the kill.
  */
 export async function processes_with_cwd_under(path: string): Promise<number[]> {
     assert.ok(path.length > 1, "path must not be empty");
@@ -429,6 +431,281 @@ export async function kill_pids(pids: number[]): Promise<void> {
             // Gone already.
         }
     }
+}
+
+/** Upper bound on one `ps` table. Past it the stray sweep protects everything and kills nothing. */
+export const PROCESS_TABLE_MAX = 100_000;
+/** Upper bound on session directories read for agent records. */
+const SESSION_DIRS_MAX = 10_000;
+/** Upper bound on agent pid records read for one sweep. */
+const AGENT_RECORDS_MAX = 10_000;
+/** Upper bound on strays matched by cwd. Past it the sweep protects everything. */
+const STRAYS_MAX = 10_000;
+
+/** One row of `ps -axo pid=,ppid=`. */
+export interface ProcessParent {
+    pid: number;
+    ppid: number;
+}
+
+/** The on-disk record of a pi the daemon started, beside its transcripts. */
+export interface AgentPidRecord {
+    pid: number;
+    started: string;
+}
+
+export function agent_pid_path(session_dir: string, name: string): string {
+    return join(session_dir, "agents", name, "pi", "agent.pid");
+}
+
+export function write_agent_pid(
+    session_dir: string,
+    name: string,
+    record: AgentPidRecord,
+): void {
+    const path = agent_pid_path(session_dir, name);
+    mkdirSync(dirname(path), { recursive: true });
+    const body = JSON.stringify({ pid: record.pid, started: record.started });
+    writeFileSync(path, `${body}\n`);
+}
+
+export function remove_agent_pid(session_dir: string, name: string): void {
+    const path = agent_pid_path(session_dir, name);
+    if (existsSync(path)) {
+        rmSync(path);
+    }
+}
+
+/**
+ * Pure: the rows of one `ps` table, or null when there are more than `PROCESS_TABLE_MAX`.
+ * A trailing blank line is not a row.
+ */
+export function parse_process_parents(text: string): ProcessParent[] | null {
+    const lines = text.split("\n");
+    if (lines.length > PROCESS_TABLE_MAX + 1) {
+        return null;
+    }
+    const rows: ProcessParent[] = [];
+    for (const line of lines) {
+        const fields = line.trim().split(/\s+/);
+        if (fields.length < 2 || fields[0] === "") {
+            continue;
+        }
+        const pid = Number.parseInt(fields[0] ?? "", 10);
+        const ppid = Number.parseInt(fields[1] ?? "", 10);
+        if (!Number.isInteger(pid) || !Number.isInteger(ppid)) {
+            continue;
+        }
+        rows.push({ pid, ppid });
+    }
+    return rows.length > PROCESS_TABLE_MAX ? null : rows;
+}
+
+/**
+ * Pure: pids a stray sweep must not signal. The roots (live agent pids), every descendant,
+ * the caller and every ancestor. A pid missing from the table is still kept when it is a
+ * root or the caller; the walk stops there. Null when the table is past the bound: the
+ * caller then sweeps nothing. No recursion; a visited set stops a cycle in bad data.
+ */
+export function protected_pids(
+    table: readonly ProcessParent[],
+    roots: readonly number[],
+    caller: number,
+): ReadonlySet<number> | null {
+    if (table.length > PROCESS_TABLE_MAX) {
+        return null;
+    }
+    const parent = new Map<number, number>();
+    const children = new Map<number, number[]>();
+    for (const row of table) {
+        parent.set(row.pid, row.ppid);
+        const kids = children.get(row.ppid);
+        if (kids === undefined) {
+            children.set(row.ppid, [row.pid]);
+        } else if (kids.length < PROCESS_TABLE_MAX) {
+            kids.push(row.pid);
+        }
+    }
+    const kept = new Set<number>();
+    const visited = new Set<number>();
+    let steps = 0;
+    let current = caller;
+    while (current > 1 && steps < PROCESS_TABLE_MAX && !visited.has(current)) {
+        visited.add(current);
+        kept.add(current);
+        steps += 1;
+        const next = parent.get(current);
+        if (next === undefined) {
+            break;
+        }
+        current = next;
+    }
+    const queue: number[] = [];
+    for (const root of roots) {
+        if (root > 1 && queue.length < PROCESS_TABLE_MAX) {
+            queue.push(root);
+        }
+    }
+    let head = 0;
+    while (head < queue.length && steps < PROCESS_TABLE_MAX) {
+        const pid = queue[head];
+        head += 1;
+        if (pid === undefined || visited.has(pid)) {
+            continue;
+        }
+        visited.add(pid);
+        kept.add(pid);
+        steps += 1;
+        const kids = children.get(pid) ?? [];
+        for (const child of kids) {
+            if (!visited.has(child) && queue.length < PROCESS_TABLE_MAX) {
+                queue.push(child);
+            }
+        }
+    }
+    if (head < queue.length) {
+        return null;
+    }
+    return kept;
+}
+
+function parse_agent_pid(text: string): AgentPidRecord | null {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(text);
+    } catch {
+        return null;
+    }
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+        return null;
+    }
+    const record = parsed as { pid?: unknown; started?: unknown };
+    const pid = record.pid;
+    const started = record.started;
+    if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 1) {
+        return null;
+    }
+    if (typeof started !== "string" || started.length === 0) {
+        return null;
+    }
+    return { pid, started };
+}
+
+/** The pid when the record still names that process; a stale file is removed. */
+function read_live_agent_pid(path: string): number | null {
+    if (!existsSync(path)) {
+        return null;
+    }
+    let text: string;
+    try {
+        text = readFileSync(path, "utf8");
+    } catch {
+        return null;
+    }
+    const record = parse_agent_pid(text);
+    const started = record === null ? null : process_start_time(record.pid);
+    if (record === null || started !== record.started) {
+        rmSync(path, { force: true });
+        return null;
+    }
+    return record.pid;
+}
+
+/**
+ * Live agent pids of every session under `home_root`, from `agents/<name>/pi/agent.pid`.
+ * Null when the listing is past its bound: a sweep then protects everything.
+ */
+export function live_agent_pids(home_root: string): number[] | null {
+    const sessions = join(home_root, "sessions");
+    if (!existsSync(sessions)) {
+        return [];
+    }
+    const dirs = readdirSync(sessions);
+    if (dirs.length > SESSION_DIRS_MAX) {
+        return null;
+    }
+    const pids: number[] = [];
+    let records = 0;
+    for (const dir of dirs) {
+        const agents = join(sessions, dir, "agents");
+        if (!existsSync(agents)) {
+            continue;
+        }
+        let names: string[];
+        try {
+            names = readdirSync(agents);
+        } catch {
+            continue;
+        }
+        for (const name of names) {
+            records += 1;
+            if (records > AGENT_RECORDS_MAX) {
+                return null;
+            }
+            const pid = read_live_agent_pid(join(agents, name, "pi", "agent.pid"));
+            if (pid !== null) {
+                pids.push(pid);
+            }
+        }
+    }
+    return pids;
+}
+
+async function list_process_parents(): Promise<ProcessParent[] | null> {
+    const result = await run("ps", ["-axo", "pid=,ppid="]);
+    if (result.code !== 0) {
+        return null;
+    }
+    return parse_process_parents(String(result.stdout));
+}
+
+/**
+ * Ends host-service leftovers under `session_dir`. Recorded service groups are stopped by
+ * the caller before this. An agent of any session under the home, anything that agent is
+ * running, and the caller with its ancestors are kept. A `nohup … &` the agent left behind
+ * is reparented to launchd once that shell exits: it is then not a descendant and is swept.
+ * While the shell that started it still runs, it is protected. The process table is read
+ * immediately before the kill. Past the table bound, nothing is swept.
+ */
+export async function sweep_session_strays(
+    home_root: string,
+    session_dir: string,
+    caller: number,
+    log: (line: string) => void,
+): Promise<void> {
+    const stray = await processes_with_cwd_under(session_dir);
+    if (stray.length === 0) {
+        return;
+    }
+    if (stray.length > STRAYS_MAX) {
+        log(`more than ${STRAYS_MAX} processes under the session; sweeping nothing`);
+        return;
+    }
+    const roots = live_agent_pids(home_root);
+    if (roots === null) {
+        log("agent records are past their bound; sweeping nothing");
+        return;
+    }
+    const table = await list_process_parents();
+    if (table === null) {
+        log(`process table has more than ${PROCESS_TABLE_MAX} rows; sweeping nothing`);
+        return;
+    }
+    const kept = protected_pids(table, roots, caller);
+    if (kept === null) {
+        log(`process table has more than ${PROCESS_TABLE_MAX} rows; sweeping nothing`);
+        return;
+    }
+    const kill = stray.filter((pid) => !kept.has(pid));
+    const held = stray.length - kill.length;
+    if (held > 0) {
+        log(`kept ${held} processes of the session's agents`);
+    }
+    if (kill.length === 0) {
+        return;
+    }
+    await kill_pids(kill);
+    log(`stopped ${kill.length} stray processes in the session: ${kill.join(", ")}`);
 }
 
 function signal_group(pid: number, signal: NodeJS.Signals): void {

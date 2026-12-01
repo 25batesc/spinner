@@ -35,7 +35,7 @@ export type Entry =
           id: string;
           name: string;
           args: unknown;
-          state: "running" | "ok" | "error";
+          state: "running" | "ok" | "error" | "interrupted";
           result?: unknown;
       }
     | { kind: "note"; text: string };
@@ -205,11 +205,12 @@ function updateMessage(entries: Entry[], event: Update): Entry[] {
 
 function toolEnd(
     entries: Entry[],
-    event: Pick<ToolEnd, "toolCallId" | "result" | "isError">,
+    event: Pick<ToolEnd, "toolCallId" | "result" | "isError" | "interrupted">,
 ): Entry[] {
+    const state = event.interrupted === true ? "interrupted" : event.isError ? "error" : "ok";
     return entries.map((entry) =>
         entry.kind === "tool" && entry.id === event.toolCallId
-            ? { ...entry, state: event.isError ? "error" : "ok", result: event.result }
+            ? { ...entry, state, result: event.result }
             : entry,
     );
 }

@@ -12,7 +12,7 @@ import {
     rmSync,
 } from "node:fs";
 import { dirname, join, sep } from "node:path";
-import type { SessionSummary } from "@spinner/protocol";
+import { ARCHIVE_WALK_MAX, type SessionSummary } from "@spinner/protocol";
 import { remove_worktree } from "../git/worktree.js";
 import type { SpinnerHome } from "../home.js";
 import { read_session_at, type ReadResult } from "./session-store.js";
@@ -22,8 +22,6 @@ export const SESSION_DIR_NAME = /^s\d+-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 /** Upper bound on names listed in one archive. */
 const ARCHIVE_NAMES_MAX = 10_000;
-/** Upper bound on entries walked for a size. A larger tree is refused, not half-counted. */
-const WALK_ENTRIES_MAX = 100_000;
 
 export class ArchiveRefusal extends Error {
     readonly status: 400 | 404 | 409;
@@ -84,7 +82,23 @@ export function resolve_archived(home: SpinnerHome, dir: string): string {
 }
 
 /** Bytes and file count of a directory. Symlinks are counted, not followed. */
-export function directory_measure(root: string): { bytes: number; files: number } {
+export interface DirectoryMeasure {
+    bytes: number;
+    files: number;
+    /** True when the walk stopped at `max` entries. The figures are a lower bound. */
+    truncated: boolean;
+}
+
+/**
+ * Bytes and file count of a directory. Symlinks are counted, not followed. The bound is an
+ * operating limit: a larger tree stops the walk and returns what was counted, with
+ * `truncated`. It does not fail the caller.
+ */
+export function directory_measure(
+    root: string,
+    max = ARCHIVE_WALK_MAX,
+): DirectoryMeasure {
+    assert.ok(max > 0, "the walk bound must be positive");
     let bytes = 0;
     let files = 0;
     let walked = 0;
@@ -94,8 +108,10 @@ export function directory_measure(root: string): { bytes: number; files: number 
         assert.ok(current !== undefined, "the walk has a directory");
         const entries = readdirSync(current, { withFileTypes: true });
         for (const entry of entries) {
+            if (walked >= max) {
+                return { bytes, files, truncated: true };
+            }
             walked += 1;
-            assert.ok(walked <= WALK_ENTRIES_MAX, `more than ${WALK_ENTRIES_MAX} entries`);
             const path = join(current, entry.name);
             if (entry.isSymbolicLink()) {
                 bytes += lstatSync(path).size;
@@ -111,7 +127,7 @@ export function directory_measure(root: string): { bytes: number; files: number 
             }
         }
     }
-    return { bytes, files };
+    return { bytes, files, truncated: false };
 }
 
 /** Archived sessions whose `session.yaml` reads, sorted by directory name. */

@@ -23,6 +23,8 @@ import type { Session, SpinnerEvent } from "@spinner/protocol";
 import { EventBus } from "../event-bus.js";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { create_session } from "../store/session-store.js";
+import { down } from "../actions.js";
+import { agent_pid_path, process_alive } from "../stack/host-service.js";
 import { PiRpcHarness, default_extension_path, pi_spawn_plan } from "./harness.js";
 import { events_of_transcript } from "./history.js";
 import { AgentManager, ensure_brief } from "./manager.js";
@@ -334,6 +336,33 @@ describe("AgentManager with PiRpcHarness", () => {
         expect(agent()?.ended).toBeUndefined();
         await manager.stop_all();
         await resumed.exited;
+    });
+
+    it("down leaves a hosted lead running", async () => {
+        const summary = create_session(home, { title: "Down keeps lead" });
+        const manager = new AgentManager(
+            home,
+            new PiRpcHarness({ pi: () => FAKE_PI }),
+            new EventBus(),
+            {},
+        );
+        const handle = await manager.add(summary, { name: "lead" });
+        try {
+            const record = readFileSync(agent_pid_path(summary.path, "lead"), "utf8");
+            expect(record).toContain(String(handle.pid));
+            expect(record).toContain("started");
+            await down(
+                { home, cwd: home.root, gh: () => Promise.reject(new Error("no gh")) },
+                summary,
+                () => undefined,
+            );
+            expect(manager.running(summary.dir)).toEqual(["lead"]);
+            expect(process_alive(handle.pid)).toBe(true);
+        } finally {
+            await manager.stop_all();
+            await handle.exited;
+        }
+        expect(existsSync(agent_pid_path(summary.path, "lead"))).toBe(false);
     });
 
     it("notify_all starts a turn of an idle agent and enters the turn of a busy one", async () => {
