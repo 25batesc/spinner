@@ -33,6 +33,7 @@ const pkg = JSON.parse(fs.readFileSync(file, "utf8"));
 console.log(`would stamp ${file}: ${pkg.version} -> ${version}`);
 ' "$file" "$bare"
     done
+    echo "would run: pnpm -r build && pnpm lint && pnpm -r test (on the stamped tree)"
     echo "would run: git add$files"
     echo "would run: git commit -q -m \"Release $version\" (body: $summary)"
     echo "would run: git tag -a $version -m \"$version: $summary\""
@@ -47,6 +48,15 @@ const pkg = JSON.parse(fs.readFileSync(file, "utf8")); pkg.version = version;
 fs.writeFileSync(file, JSON.stringify(pkg, null, 4) + "\n");
 ' "$file" "$bare"
 done
+# The stamped tree is what the tag names, so it is what must pass: v1.0.0 was tagged on a
+# commit whose own CI run failed, because one test named the version before it. A failed
+# check puts the versions back and stops before any commit or tag.
+if ! (pnpm -r build && pnpm lint && pnpm -r test); then
+    # shellcheck disable=SC2086
+    git checkout -- $files
+    echo "the checks failed on the stamped tree; the versions are restored, nothing is tagged" >&2
+    exit 1
+fi
 # The list is split on spaces: the paths are this repository's, and none holds one.
 git add $files
 git commit -q -m "Release $version
