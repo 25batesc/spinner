@@ -1,7 +1,7 @@
 {
     "name": "spinner-monorepo",
     "private": true,
-    "version": "0.35.0",
+    "version": "1.0.0",
     "description": "Spinner: a local app that runs several coding agents on one feature, runs its stack, and follows its pull requests until they merge.",
     "license": "MIT",
     "author": "Cullen Bates",
