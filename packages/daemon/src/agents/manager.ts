@@ -717,16 +717,17 @@ export class AgentManager {
         if (spec.pid === undefined || spec.started === undefined) {
             return;
         }
+        // After a clean stop the process is gone and so is its record: nothing to say.
+        const identity = { pid: spec.pid, started: spec.started };
+        if (!(await is_spinner_leader(identity))) {
+            return;
+        }
         const own = read_agent_pid(session_dir, name);
         if (own === null || own.pid !== spec.pid || own.started !== spec.started) {
             this.log(
-                `adopt ${name}: session.yaml names pi ${spec.pid}, which this home did not ` +
-                "start; left alone",
+                `adopt ${name}: session.yaml names pi ${spec.pid}, which is running and ` +
+                "which this home did not start; left alone",
             );
-            return;
-        }
-        const identity = { pid: spec.pid, started: spec.started };
-        if (!(await is_spinner_leader(identity))) {
             return;
         }
         this.log(`adopt ${name}: pi ${spec.pid} outlived the daemon; stopping it before resume`);
