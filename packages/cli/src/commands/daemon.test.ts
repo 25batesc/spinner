@@ -179,7 +179,10 @@ describe.skipIf(!existsSync(main_js))("spinner daemon", () => {
 
         expect(await run_cli(["daemon", "start"], io)).toBe(EXIT_OLDER_BUILD);
         expect(err).toEqual([
-            expect.stringMatching(/^This Spinner build \([0-9a-f]{7}, 0\.35\.0\) is older than /),
+            // The version is this package's own, whatever the release: 9.9.9 is above it.
+            expect.stringMatching(
+                /^This Spinner build \([0-9a-f]{7}, \d+\.\d+\.\d+\) is older than /,
+            ),
         ]);
         expect(err[0]).toContain(root);
         expect(err[0]).toContain("abababa, 9.9.9");
