@@ -138,7 +138,9 @@ describe("setup beside the lead", { timeout: 45_000 }, () => {
         await until(() => job_finished(job.id)?.state === "ok", "new job");
         const hosted = Date.now();
         expect(hosted - started).toBeLessThan(15_000);
-        expect(echo_has("Add a slide.")).toBe(true);
+        // The job can finish before fake-pi's echo is on the bus. The paste still has to
+        // arrive while the install is held, which is what this test proves.
+        await until(() => echo_has("Add a slide."), "lead echo");
         expect(existsSync(hold)).toBe(false);
         const mid = read_session(home, dir);
         expect(mid.ok).toBe(true);

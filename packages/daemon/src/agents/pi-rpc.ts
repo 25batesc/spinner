@@ -220,6 +220,12 @@ class PiChild implements PiProcess {
         assert.ok(child.pid !== undefined, "pi did not spawn");
         assert.ok(child.stdout !== null && child.stdin !== null && child.stderr !== null);
         this.pid = child.pid;
+        // pi exiting closes the pipes. The write callback and the exit handler reject the
+        // command; without a listener Node raises that EPIPE as an uncaught exception.
+        const ignore_closed = (): void => undefined;
+        child.stdin.on("error", ignore_closed);
+        child.stdout.on("error", ignore_closed);
+        child.stderr.on("error", ignore_closed);
         read_lines(child.stdout, (line) => this.handle_line(line));
         read_lines(child.stderr, (line) => {
             this.stderr_tail = [...this.stderr_tail.slice(-19), line];

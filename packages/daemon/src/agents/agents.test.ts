@@ -168,6 +168,20 @@ describe("spawn_pi", () => {
         await catalog.list();
         expect(fetches).toBe(2);
     });
+
+    it("ModelCatalog treats a throw from the fetch as a failed list", async () => {
+        const lines: string[] = [];
+        const catalog = new ModelCatalog(
+            () => {
+                throw new Error("pi is not on PATH");
+            },
+            { log: (line) => lines.push(line), now: () => 0 },
+        );
+        expect(catalog.window_of("anthropic/claude-x")).toBeNull();
+        await expect(catalog.list()).rejects.toThrow(/not on PATH/);
+        expect(lines).toEqual(["models: the list did not load (pi is not on PATH)"]);
+        expect(catalog.window_of("anthropic/claude-x")).toBeNull();
+    });
 });
 
 describe("ensure_brief", () => {

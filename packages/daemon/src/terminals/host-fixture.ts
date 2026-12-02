@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
-import { end_group, pid_alive } from "./kill.js";
+import { end_groups, pid_alive } from "./kill.js";
 import { live_record, terminal_protected_pids } from "./record.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -48,7 +48,7 @@ export async function end_host_of(home_root: string): Promise<void> {
     if (pid_alive(record.pid)) {
         process.kill(record.pid, "SIGKILL");
     }
-    await Promise.all(shells.filter((pid) => pid_alive(pid)).map((pid) => end_group(pid)));
+    await end_groups(shells.filter((pid) => pid_alive(pid)));
 }
 
 export interface WatchedSocket {

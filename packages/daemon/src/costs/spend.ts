@@ -198,6 +198,16 @@ export class SpendGate {
         return summary;
     }
 
+    /**
+     * Rechecks every live session against the limit now in force. Saving settings does
+     * not change a transcript, so the ledger does not call `on_cost` by itself.
+     */
+    review(): void {
+        for (const summary of list_sessions(this.deps.home).sessions) {
+            this.on_cost(summary.dir);
+        }
+    }
+
     /** True while an agent is in a turn or a subagent run is still spending. */
     should_refresh(): boolean {
         if (this.deps.agents.any_busy()) {

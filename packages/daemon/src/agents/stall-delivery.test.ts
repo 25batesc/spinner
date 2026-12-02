@@ -11,6 +11,7 @@ import { resolve_home, type SpinnerHome } from "../home.js";
 import { start_daemon, type Daemon, type DaemonOptions } from "../server.js";
 import { create_session } from "../store/session-store.js";
 import { INBOX_WAKES_MAX } from "./delivery.js";
+import { read_delivery, undelivered_files } from "./delivery-disk.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FAKE_PI = resolve(here, "..", "..", "test", "fixtures", "fake-pi.ts");
@@ -35,13 +36,15 @@ function options(): DaemonOptions {
         watch_ms: 0,
         wake_tick_ms: 0,
         inbox_window_ms: 60_000,
+        on_bus: (bus) => {
+            events = [];
+            bus.subscribe((event) => events.push(event));
+        },
     };
 }
 
 async function boot(): Promise<void> {
     daemon = await start_daemon(options());
-    events = [];
-    daemon.bus.subscribe((event) => events.push(event));
 }
 
 afterEach(async () => {
@@ -57,14 +60,18 @@ function call(method: string, path: string, body?: unknown): Promise<Response> {
     });
 }
 
+/**
+ * Waits on a real fake-pi child. A restart's turn is scheduled with the rest of the suite;
+ * 15 s covers a 4-core runner and still fails when the note is never delivered.
+ */
 async function until(check: () => boolean): Promise<void> {
-    for (let poll = 0; poll < 200; poll += 1) {
-        if (check()) {
-            return;
+    const started = Date.now();
+    while (!check()) {
+        if (Date.now() - started > 15_000) {
+            throw new Error("condition not met");
         }
         await new Promise((resolve_) => setTimeout(resolve_, 15));
     }
-    throw new Error("condition not met");
 }
 
 function echo(agent: string): string {
@@ -136,7 +143,11 @@ describe("durable inbox delivery", { timeout: 20_000 }, () => {
         now = Date.now();
         await boot();
         await add(summary.dir, "lead");
-        await new Promise((resolve_) => setTimeout(resolve_, 200));
+        // The cursor is written at boot. An old file is not a delivery, so there is nothing
+        // to wait for: a sleep here only hid a late echo.
+        const record = read_delivery(summary.path);
+        expect(record?.files ?? []).not.toContain("120000-bot-lead.md");
+        expect(undelivered_files(summary.path)).not.toContain("120000-bot-lead.md");
         expect(echo("lead")).not.toContain("old note");
         now += 1_000;
         const sent = await call("POST", `/sessions/${summary.dir}/inbox`, {

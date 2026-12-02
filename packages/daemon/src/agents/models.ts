@@ -91,25 +91,42 @@ export class ModelCatalog {
         if (this.cached !== null) {
             return Promise.resolve(this.cached);
         }
-        this.loading ??= this.fetch_list().then(
-            (models) => {
-                this.loading = null;
-                this.cached = models;
-                for (const model of models) {
-                    if (model.contextWindow > 0) {
-                        this.windows.set(`${model.provider}/${model.id}`, model.contextWindow);
+        if (this.loading === null) {
+            // `pi()` throws before it returns a promise when pi is not on PATH. A session
+            // view calls `window_of` and must not 500; that failure is the same as a rejected
+            // fetch.
+            this.loading = this.start_fetch().then(
+                (models) => {
+                    this.loading = null;
+                    this.cached = models;
+                    for (const model of models) {
+                        if (model.contextWindow > 0) {
+                            this.windows.set(
+                                `${model.provider}/${model.id}`,
+                                model.contextWindow,
+                            );
+                        }
                     }
-                }
-                this.options.on_loaded?.();
-                return models;
-            },
-            (error: unknown) => {
-                this.loading = null;
-                this.failed_at = this.now();
-                throw error;
-            },
-        );
+                    this.options.on_loaded?.();
+                    return models;
+                },
+                (error: unknown) => {
+                    this.loading = null;
+                    this.failed_at = this.now();
+                    throw error;
+                },
+            );
+        }
         return this.loading;
+    }
+
+    /** Starts one fetch. A throw from `fetch_list` becomes a rejection, like a failed spawn. */
+    private start_fetch(): Promise<ModelView[]> {
+        try {
+            return Promise.resolve(this.fetch_list());
+        } catch (error) {
+            return Promise.reject(error);
+        }
     }
 
     /** The window of `provider/id` in tokens, or null while unknown. Never waits. */

@@ -51,14 +51,15 @@ function manager(blocks: (dir: string) => boolean = () => false): {
     return { agents, events, notices };
 }
 
+/** fake-pi's stdout is a real child. 5 s covers scheduling on a loaded machine. */
 async function until(check: () => boolean): Promise<void> {
-    for (let poll = 0; poll < 100; poll += 1) {
-        if (check()) {
-            return;
+    const started = Date.now();
+    while (!check()) {
+        if (Date.now() - started > 5_000) {
+            throw new Error("condition not met");
         }
         await new Promise((resolve_) => setTimeout(resolve_, 10));
     }
-    throw new Error("condition not met");
 }
 
 async function add(agents: AgentManager, name = "lead"): Promise<string> {
@@ -92,6 +93,9 @@ describe("the model watchdog", () => {
         const dir = await add(agents);
         await agents.get(dir, "lead")?.prompt("hold-tool");
         await until(() => agents.is_busy(dir, "lead"));
+        // `agent_start` marks the turn busy before the tool event is folded. Waiting on
+        // busy alone races the activity kind.
+        await until(() => agents.activity(dir)["lead"]?.kind === "tool");
         now += MODEL_SILENCE_MS;
         await agents.tick_watch();
         expect(agents.is_busy(dir, "lead")).toBe(true);

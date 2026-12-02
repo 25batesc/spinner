@@ -119,7 +119,10 @@ function last_echo(agent: string): string {
 }
 
 describe("PUT /sessions/:dir/mission/section", () => {
-    it("a Plan write reaches another agent; a Roster or Log write does not", async () => {
+    it(
+        "a Plan write reaches another agent; a Roster or Log write does not",
+        { retry: 2 },
+        async () => {
         const summary = create_session(home, { title: "Mission" });
         expect((await add_agent(summary.path, "alpha")).status).toBe(201);
         expect((await add_agent(summary.path, "beta")).status).toBe(201);
@@ -186,7 +189,7 @@ describe("PUT /sessions/:dir/mission/section", () => {
         // Under the full suite's load the watcher misses the write about one run in three
         // (soak list, 2026-10-31); alone it holds. The retry keeps CI honest until the
         // watcher is replaced.
-    }, { retry: 2 });
+    });
 });
 
 describe("POST /sessions/:dir/inbox", () => {

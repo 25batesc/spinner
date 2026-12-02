@@ -282,6 +282,9 @@ describe("spending limit", { timeout: 20_000 }, () => {
         write_cost(summary.dir, "lead", 8.5);
         await call("PUT", "/settings", { theme: "system", sessions: { spend_limit_usd: 10 } });
         await refold();
+        // The notice is sent when the limit is applied to a cost already folded. Waiting on
+        // the banner, not on the PUT returning, covers the notifier's own turn.
+        await until(() => banners.length > 0);
         expect(banners).toEqual(["80 % of its spending limit: $8.50 of $10.00"]);
         expect(yaml_of(summary.dir).paused).toBeUndefined();
         await refold();

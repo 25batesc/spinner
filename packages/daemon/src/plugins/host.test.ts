@@ -519,7 +519,9 @@ describe("a poll round", () => {
         });
 });
 
-describe("a daemon with plugins", () => {
+// Each test boots a daemon. The 5 s default is the suite's scheduling delay on a loaded
+// machine, not the work; 20 s is the same bound as the other daemon integration files.
+describe("a daemon with plugins", { timeout: 20_000 }, () => {
     it("mounts a plugin's route, answers the session's view with the plugin's slice",
         async () => {
             const base = await serve(loaded([tracker().plugin]));

@@ -21,7 +21,12 @@ afterEach(() => {
 });
 
 describe("watcher_live", () => {
-    it("resolves true on the probe's add event and removes the probe", async () => {
+    // The probe itself waits 5 s. The test must outlast that, or a slow `ready` is a timeout
+    // instead of the false the helper returns. The watcher is a real filesystem watch.
+    it(
+        "resolves true on the probe's add event and removes the probe",
+        { timeout: 15_000 },
+        async () => {
         const watcher = chokidar.watch(root, {
             awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 20 },
             ignoreInitial: true,

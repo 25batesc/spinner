@@ -13,7 +13,7 @@ import {
     TERMINALS_TOTAL_MAX,
 } from "./bounds.js";
 import { encode_frame, FrameDecoder, type FrameHeader } from "./frames.js";
-import { end_group } from "./kill.js";
+import { end_groups } from "./kill.js";
 import { pty_sentence, type PtyLoader, type PtyModule, type SpawnedPty } from "./pty.js";
 import {
     claim_record,
@@ -411,7 +411,7 @@ export class PtyHost {
             shell.pty = null;
             this.send_event({ t: "forget", id: shell.meta.id });
         }
-        await Promise.all(running.map((pid) => end_group(pid)));
+        await end_groups(running);
         if (shells.length > 0) {
             this.note_shells();
             this.watch_idle();

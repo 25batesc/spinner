@@ -264,6 +264,11 @@ export interface DaemonOptions {
     /** The shell a terminal starts. Tests pass `/bin/sh` so zsh config is not involved. */
     terminal_shell?: string;
     terminal_args?: string[];
+    /**
+     * Called once the bus exists, before agents resume. A test records events that adopt
+     * publishes; subscribing after `start_daemon` returns misses them when the machine is busy.
+     */
+    on_bus?: (bus: EventBus) => void;
 }
 
 export interface Daemon {
@@ -1234,6 +1239,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const cwd = options.cwd ?? process.cwd();
     const started = new Date().toISOString();
     const bus = new EventBus();
+    options.on_bus?.(bus);
     const jobs = new JobRunner(bus);
     const plugins = new PluginHost(
         { home, cwd, log, env: options.plugin_env ?? process.env },
@@ -1570,7 +1576,10 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         site_key,
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
+            // Refold only notices transcripts that changed, so a limit saved after the
+            // cost was already folded would never warn or pause until the next write.
             costs?.refold();
+            spend?.review();
             for (const summary of list_sessions(home).sessions) {
                 publish_view(summary.dir);
             }
