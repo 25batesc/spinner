@@ -107,7 +107,8 @@ no matter what view"). It is a column of the window, beside the dock and outside
 under the title bar and above the status strip. It is not a panel: no preset, saved
 layout, `Reset to default`, close, minimize or maximize changes it, and a maximized
 group fills the dock area only. It has two states, remembered for the window in
-`localStorage` (`spinner.drawer.v1`) with its width and its side.
+`localStorage` (`spinner.drawer.v1`) with its width and its side. A window without a
+stored choice starts with the list pulled out, at the left edge.
 
 - Closed, it is a strip 36 px wide. From the top: the button that pulls it out (the
   sessions icon), the count of the OTHER sessions with a needs-you line he has not seen

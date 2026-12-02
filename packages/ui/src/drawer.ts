@@ -34,9 +34,12 @@ const DEFAULT_W = 280;
 
 export const DRAWER_STORAGE_KEY = "spinner.drawer.v1";
 
-/** A strip at the left edge, where he meant it; one control moves it to the right. */
+/**
+ * The list pulled out at the left edge, where he meant it; one control moves it to the
+ * right. Asked whether a new window starts with the strip or the list, he said: "open."
+ */
 export function defaultDrawer(): DrawerState {
-    return { open: false, width: DEFAULT_W, side: "left" };
+    return { open: true, width: DEFAULT_W, side: "left" };
 }
 
 export function clampWidth(width: number): number {

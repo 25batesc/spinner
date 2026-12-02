@@ -54,8 +54,8 @@ function memory(initial: Record<string, string> = {}) {
 }
 
 describe("the drawer's stored choice", () => {
-    it("starts as a strip at the left edge", () => {
-        expect(defaultDrawer()).toMatchObject({ open: false, side: "left" });
+    it("starts pulled out at the left edge", () => {
+        expect(defaultDrawer()).toMatchObject({ open: true, side: "left" });
         expect(loadDrawer(undefined)).toEqual(defaultDrawer());
         expect(loadDrawer(memory())).toEqual(defaultDrawer());
     });
