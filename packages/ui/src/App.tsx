@@ -8,7 +8,7 @@ import {
 
 import { ComposerPane } from "./Composer.tsx";
 import { terminal_slot_number, type PaneName } from "@spinner/protocol";
-import { BackOut, ContextBar } from "./PaneHead.tsx";
+import { BackOut, ContextBar, Icon } from "./PaneHead.tsx";
 import {
     popOutPane,
     resumePoppedOut,
@@ -18,11 +18,15 @@ import {
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
 import { useTerminalDock } from "./terminalDock.tsx";
 import { DockArea } from "./DockArea.tsx";
+import { DOCK_LAYOUT_EVENT } from "./dock-drag.ts";
 import { useDock } from "./useDock.ts";
 import {
     allPanels, groupNode, groupOf, isOpen, panelLabel,
     type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
+import { drawerColumns, drawerShows, stripCount } from "./drawer.ts";
+import { SessionsDrawer } from "./SessionsDrawer.tsx";
+import { useDrawer } from "./useDrawer.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
 import { ServiceTable } from "./ServiceTable.tsx";
 import { opensOnChanges } from "./changes.ts";
@@ -46,7 +50,7 @@ import { preselectedProject } from "./settings-page.ts";
 import { MainView } from "./MainView.tsx";
 import { mainTabsOn, panelsOff, pluginsOn } from "./plugins.ts";
 import { formatRoute, SESSIONS_PAGE, shownPage } from "./route.ts";
-import { backOutCount, nextNeeding, sessionState } from "./switching.ts";
+import { nextNeeding } from "./switching.ts";
 import { paneRouteOf, useAppState } from "./useAppState.ts";
 import { useWindowKeys } from "./useWindowKeys.ts";
 import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
@@ -99,8 +103,13 @@ export function App() {
         toMain({ tab: "archive", dir });
     };
     const dock = useDock();
+    const drawer = useDrawer();
+    // The drawer moving to the other edge shifts the dock without resizing it, which the
+    // dock's own announcement does not see: the native preview measures again.
+    useEffect(() => {
+        window.dispatchEvent(new Event(DOCK_LAYOUT_EVENT));
+    }, [drawer.side]);
     const [focusedGroup, setFocusedGroup] = useState<string | null>(null);
-    const [shownPanels, setShownPanels] = useState<ReadonlySet<PanelId>>(() => new Set());
     const [fileAsk, setFileAsk] = useState<{ path: string; seq: number } | undefined>();
     const [prFocus, setPrFocus] = useState<{ change: string; seq: number } | undefined>();
     // `⌘K`: a count that moves when the switcher of a session is asked for, and one for
@@ -215,6 +224,7 @@ export function App() {
     const firstRun = state.loaded && sessions.length === 0 && archived.length === 0
         && page.tab === "sessions";
     const composing = page.tab === "new" || firstRun;
+    const drawerShown = drawerShows(level, page.tab, sessions.length);
     useWindowKeys({
         enabled: route === undefined,
         atMain,
@@ -224,7 +234,8 @@ export function App() {
         hasSessions: sessions.length > 0,
         maximized: dock.maximized,
         onRestore: dock.toggleMax,
-        onToggleSide: dock.toggleSide,
+        drawer: drawerShown,
+        onToggleDrawer: drawer.toggle,
         // The way back in finds the dock as he left it: no panel is brought forward.
         onEnter: enter,
         onSessions: () => toMain(SESSIONS_PAGE),
@@ -474,7 +485,6 @@ export function App() {
                 : agentsPane;
     const terminalDock = useTerminalDock(selected, dock.tree, dock);
     const panels: Record<BasePanelId, React.ReactNode> = {
-        sessions: sessionsPane,
         agents: agentsHost,
         library: libraryPane,
         services: servicesPane,
@@ -492,8 +502,23 @@ export function App() {
         machine.mem_total_bytes - machine.mem_free_bytes,
         machine.mem_total_bytes,
     );
+    // The one way to Settings, in the window's bottom-left corner on every screen (the
+    // operator, 2026-12-02): the status strip is outside the levels, so no drawer state,
+    // layout or maximize removes it. A pop-out window has no main view to show the page.
     const status = (
         <footer className="status" data-connection={state.connection}>
+            {route === undefined && (
+                <button
+                    type="button"
+                    className="status-settings"
+                    aria-label="Settings"
+                    title="Settings"
+                    aria-current={atMain && page.tab === "settings" ? "page" : undefined}
+                    onClick={() => toMain({ tab: "settings", section: undefined })}
+                >
+                    <Icon name="gear" />
+                </button>
+            )}
             <span>daemon: {state.connection}</span>
             {machine !== undefined && (
                 <span
@@ -549,17 +574,15 @@ export function App() {
     );
     return (
         <div className="shell" data-level={level}>
-            <div className="levels">
+            <div
+                className="levels"
+                data-drawer={drawer.side}
+                data-drawer-hidden={drawerShown ? undefined : ""}
+                style={{ gridTemplateColumns: drawerColumns(drawer.side, drawer.space) }}
+            >
                 <div className="level-session" inert={atMain}>
                     <ContextBar
-                        back={
-                            <BackOut
-                                needs={backOutCount(
-                                    sessions, seen, selected, shownPanels.has("sessions"),
-                                )}
-                                onBack={() => toMain()}
-                            />
-                        }
+                        back={<BackOut onBack={() => toMain()} />}
                         title={
                             <SessionSwitch
                                 title={view?.summary.session.title ?? app.pending?.title}
@@ -576,13 +599,11 @@ export function App() {
                                 busy={busy}
                                 run={run}
                                 onArchive={app.archive}
-                                onSettings={() => toMain({ tab: "settings", section: undefined })}
                                 view={view}
                                 layout={
                                     <LayoutButton
                                         settings={state.settings}
                                         tree={dock.tree}
-                                        sideHidden={dock.sideHidden}
                                         minimized={dock.minimized}
                                         onApply={dock.apply}
                                         onReset={dock.reset}
@@ -605,7 +626,6 @@ export function App() {
                                 tree={dock.tree}
                                 maximized={dock.maximized}
                                 focused={focusedGroup}
-                                sideHidden={dock.sideHidden}
                                 minimized={dock.minimized}
                                 covered={atMain}
                                 onToggleMin={dock.toggleMin}
@@ -639,7 +659,6 @@ export function App() {
                                         "[aria-label=\"Layout\"]",
                                     )?.click();
                                 }}
-                                onShown={setShownPanels}
                             />
                         </div>
                     </div>
@@ -650,7 +669,6 @@ export function App() {
                     onPage={toMain}
                     onNew={composeNew}
                     sessionsCount={sessions.length}
-                    needs={sessions.filter(([, row]) => sessionState(row) === "needs").length}
                     projectsCount={projects.length}
                     pluginTabs={pluginTabs.map((tab) => ({
                         id: tab.id,
@@ -669,6 +687,20 @@ export function App() {
                     archive={archivePage}
                     projects={hub}
                     settings={settingsPage}
+                />
+                <SessionsDrawer
+                    drawer={drawer}
+                    hidden={!drawerShown}
+                    sessions={sessions}
+                    current={atMain ? cameFrom : selected}
+                    needs={stripCount(sessions, seen, atMain ? undefined : selected)}
+                    // The dock is one layout for every session: a switch from the drawer
+                    // brings no panel forward.
+                    onSelect={(dir) => enter(dir)}
+                    onArchive={app.archive}
+                    pendingTitle={pendingTitle}
+                    onNew={atMain ? undefined : composeNew}
+                    onLeave={() => focusWork(atMain)}
                 />
             </div>
             {status}
@@ -701,6 +733,16 @@ function panelActive(tree: DockTree, panel: PanelId): boolean {
         return false;
     }
     return groupNode(tree, id)?.active === panel;
+}
+
+/** Moves the focus from the drawer back to the work: the dock's tab, or the main view's. */
+function focusWork(atMain: boolean): void {
+    const tab = "[role=\"tab\"]";
+    const place = atMain ? ".mv-bar" : ".dock-group[data-focused]";
+    const rest = atMain ? ".mv-bar" : ".dock-group";
+    const goal = document.querySelector<HTMLElement>(`${place} ${tab}[aria-selected="true"]`)
+        ?? document.querySelector<HTMLElement>(`${rest} ${tab}`);
+    goal?.focus();
 }
 
 function archiveEntryOf(entries: ArchiveEntry[], dir: string): ArchiveEntry | undefined {

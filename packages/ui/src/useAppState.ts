@@ -62,7 +62,7 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     }, [focus, inRoute]);
     // The agents pane's picked agent lives here, so a created session can open on its lead.
     const [agentPicked, setAgentPicked] = useState<string | undefined>(undefined);
-    // The needs-you lines the operator has looked at: the back-out counts the rest.
+    // The needs-you lines the operator has looked at: the drawer's strip counts the rest.
     const [seen, setSeen] = useState<Seen>(() => (inRoute ? {} : loadSeen(windowStorage())));
     useEffect(() => {
         if (!inRoute) {

@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+**The window**
+
+- The list of sessions is a drawer pinned at the window's left edge, outside the dock. Closed, it is a 36 px strip: a count of the sessions that newly need you and two letters per session, toned by whether it needs you, is working or is quiet. Open, it is the list with search and filter, at a width you drag. `Cmd+B` toggles it, and its `…` menu moves it to the right edge. It shows in every session and on every main-view page except the Sessions tab.
+- The Sessions dock panel is gone, and so is the side column that `Cmd+B` used to hide. A stored dock state or a saved layout that names the panel loads without it and keeps the rest. `Working` now has the Library in the dock's leftmost column, beside the drawer.
+- Settings has one control: a gear in the window's bottom-left corner, on every screen. The gear in the main view's title row and `Settings` in a session's `…` menu are gone.
+- The count of the sessions that need you is on the drawer's strip only. The back-out and the Sessions tab no longer show one.
+
 ## 1.0.0 (2026-12-01)
 
 The first public release. Spinner built itself with its own sessions from 2026-10-26.

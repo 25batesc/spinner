@@ -3,7 +3,7 @@
 Spinner is a local app that runs several coding agents on one feature, runs the app they
 change, and follows the feature's pull requests until they merge.
 
-![A session: the chat with an agent, the pull requests and a preview of the running app](docs/images/session.png)
+![A session: the list of sessions pulled out at the left, the chat with an agent, the pull requests and a preview of the running app](docs/images/session.png)
 
 ## What it does
 
@@ -20,6 +20,8 @@ change, and follows the feature's pull requests until they merge.
 - Terminal panels are shells in the session's worktrees. You open as many as you want.
 - You arrange a session's panels in a dock: split, stack, minimize, maximize. Four presets
   come with the app, and you save your own layouts.
+- The list of sessions is pinned at the window's left edge in every layout: a narrow strip
+  that marks the sessions that need you or are working, and pulls out into the list.
 - A plugin adds an integration. One ships with the app, switched off: Linear tickets for a
   session's pull requests.
 
@@ -124,7 +126,8 @@ layout.
 Settings, Integrations: the Linear plugin switched on. It adds the Tickets tab.
 
 Keys: `Cmd+K` opens the session switcher, `Cmd+J` goes to the next session that needs you,
-and `Cmd+Shift+H` goes back to the main view.
+`Cmd+B` pulls the list of sessions out and pushes it back, and `Cmd+Shift+H` goes back to
+the main view. The gear in the bottom-left corner opens Settings from every screen.
 
 ## How it works
 

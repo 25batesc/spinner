@@ -1,5 +1,5 @@
 // The window's keys: `⌘K` (the session switcher), `⌘J` (the next session that needs the
-// operator), `⌘⇧H` (the main view), `⌘B` (the side column of a session) and Escape. The
+// operator), `⌘⇧H` (the main view), `⌘B` (the sessions drawer) and Escape. The
 // rules are pure (`switching.ts`); this hook reads the event and calls what `App` hands it.
 import { useEffect, useRef } from "react";
 
@@ -27,7 +27,9 @@ export interface WindowKeys {
     /** The dock's maximized group: Escape in a session restores it. */
     maximized: string | null;
     onRestore: (group: string) => void;
-    onToggleSide: () => void;
+    /** The sessions drawer is on screen: `⌘B` pulls it out and pushes it back. */
+    drawer: boolean;
+    onToggleDrawer: () => void;
     onEnter: (dir: string) => void;
     onSessions: () => void;
     onMain: () => void;
@@ -35,7 +37,7 @@ export interface WindowKeys {
     onSwitcher: () => void;
 }
 
-function sideKey(event: KeyboardEvent): boolean {
+function drawerKey(event: KeyboardEvent): boolean {
     const target = event.target;
     return event.key === "b" && (event.metaKey || event.ctrlKey)
         && !(target instanceof HTMLElement && target.isContentEditable);
@@ -69,9 +71,9 @@ export function useWindowKeys(keys: WindowKeys): void {
                 onEscape(now, event);
                 return;
             }
-            if (sideKey(event) && !now.atMain) {
+            if (drawerKey(event) && now.drawer) {
                 event.preventDefault();
-                now.onToggleSide();
+                now.onToggleDrawer();
                 return;
             }
             const shortcut = appShortcut({

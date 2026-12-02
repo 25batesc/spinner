@@ -20,8 +20,6 @@ export interface SessionToolbarProps {
     run: RunAction;
     /** The confirmed `archive`: the caller runs `close` and leaves the session. */
     onArchive: (dir: string) => void;
-    /** Opens Settings, a page of the main view. Escape there returns to the session. */
-    onSettings: () => void;
     /** The open session, so the limit dialog can name Raise. */
     view?: SessionView | undefined;
     /** The window's layout button, beside the session menu. */
@@ -214,17 +212,6 @@ export function SessionToolbar(props: SessionToolbarProps) {
                             />
                         )}
                         {end}
-                        <span className="toolbar-group">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    menu.close();
-                                    props.onSettings();
-                                }}
-                            >
-                                Settings
-                            </button>
-                        </span>
                     </div>
                 )}
             </span>

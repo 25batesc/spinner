@@ -1,8 +1,7 @@
-// The docked Sessions panel of a session: the compact switcher (the operator's answer of
-// 2026-12-01). Cards, a search box and a filter, beside the work. `+ New session` and the
-// archive are the main view's (`SessionRows.tsx`); `Default` does not open this panel and
-// `Working` does.
-import { useEffect, useState, type MouseEvent } from "react";
+// The compact list of sessions: cards, a search box and a filter. The window's drawer
+// draws it beside the work (`SessionsDrawer.tsx`), and a pop-out window draws it alone
+// (`?pane=sessions`). The archive is the main view's (`SessionRows.tsx`).
+import { useEffect, useState, type KeyboardEvent, type MouseEvent } from "react";
 
 import type { SessionView } from "@spinner/protocol";
 
@@ -30,6 +29,8 @@ export interface SessionsPaneProps {
     onArchive: (dir: string) => void;
     /** An optimistic card pinned at the top while Start has not been answered. */
     pendingTitle?: string | null;
+    /** Escape with nothing left to clear: the caller moves the focus back to the work. */
+    onLeave?: (() => void) | undefined;
 }
 
 function windowStorage(): Storage | undefined {
@@ -159,7 +160,7 @@ function SessionCard(props: {
     );
 }
 
-/** The docked panel lists live sessions only: the archive is a filter of the main view. */
+/** The list holds live sessions only: the archive is a filter of the main view. */
 const PANEL_FILTERS = CARD_FILTERS.filter((filter) => filter !== "archived");
 
 export function SessionsPane(props: SessionsPaneProps) {
@@ -193,8 +194,52 @@ export function SessionsPane(props: SessionsPaneProps) {
     const shown = visibleSessions(items, choice.filter, query, choice.sort);
     const setFilter = (filter: CardFilter) => setChoice((old) => ({ ...old, filter }));
     const setSort = (sort: CardSort) => setChoice((old) => ({ ...old, sort }));
+    // The keys of the search box and the cards. The filter's menu and an archive question
+    // keep theirs.
+    const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+        const target = event.target;
+        if (!(target instanceof HTMLElement)) {
+            return;
+        }
+        const box = event.currentTarget.querySelector<HTMLElement>("input[type=\"search\"]");
+        const card = target.closest<HTMLElement>("button.sc-card");
+        if (target !== box && card === null) {
+            return;
+        }
+        if (event.key === "Escape") {
+            if (target === box && query !== "") {
+                setQuery("");
+            } else if (props.onLeave !== undefined) {
+                props.onLeave();
+            } else {
+                return;
+            }
+            // The window's own Escape (a maximized group, the way out of the main view) is
+            // not what he pressed it for here.
+            event.stopPropagation();
+            return;
+        }
+        if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "Enter") {
+            return;
+        }
+        // The Library's file browser takes the arrows and Enter of the whole window
+        // (`file-browser-hooks.ts`): the list's own stop here, or a card's Enter would open
+        // a file instead of the session.
+        event.stopPropagation();
+        if (event.key === "Enter") {
+            return;
+        }
+        const cards = [...event.currentTarget.querySelectorAll<HTMLElement>("button.sc-card")];
+        const at = card === null ? -1 : cards.indexOf(card);
+        const next = at + (event.key === "ArrowDown" ? 1 : -1);
+        const goal = next === -1 ? box : cards[next];
+        if (goal !== null && goal !== undefined) {
+            goal.focus();
+            event.preventDefault();
+        }
+    };
     return (
-        <section className="pane sessions-pane" aria-label="Sessions">
+        <section className="pane sessions-pane" aria-label="Sessions" onKeyDown={onKeyDown}>
             <SessionTools
                 query={query}
                 onQuery={setQuery}

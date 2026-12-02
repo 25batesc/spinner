@@ -221,38 +221,21 @@ export function ContextBar(props: ContextBarProps) {
     );
 }
 
-export interface BackOutProps {
-    /** Other sessions that newly need the operator; the count is not drawn at zero. */
-    needs: number;
-    onBack: () => void;
-}
-
 /**
  * The way out of a session, to the main view. Words, not an icon alone: the control is the
- * one link between the two levels. It is also the one place inside a session that says
- * other sessions need the operator.
+ * one link between the two levels. That other sessions need the operator is said by the
+ * sessions drawer, which is on screen in every session.
  */
-export function BackOut({ needs, onBack }: BackOutProps) {
-    const waiting = needs === 1
-        ? "1 other session needs you."
-        : `${needs} other sessions need you.`;
+export function BackOut({ onBack }: { onBack: () => void }) {
     return (
         <button
             type="button"
             className="back-out"
             onClick={onBack}
-            title={needs > 0
-                ? `Back to the main view (⌘⇧H). ${waiting}`
-                : "Back to the main view (⌘⇧H)"}
+            title="Back to the main view (⌘⇧H)"
         >
             <Icon name="back" />
             Main view
-            {needs > 0 && (
-                <span className="back-needs">
-                    <span className="ui-dot ui-dot-warn" />
-                    {needs === 1 ? "1 needs you" : `${needs} need you`}
-                </span>
-            )}
         </button>
     );
 }

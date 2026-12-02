@@ -23,7 +23,6 @@ import {
     nudgeSizes,
     sizesAt,
     PANELS,
-    visibleTree,
     walk,
     type DockTree,
     type DropHit,
@@ -55,7 +54,6 @@ export interface DockAreaProps {
     focused: string | null;
     /** A page covers the work area: hosts stay mounted and hidden. */
     covered?: boolean | undefined;
-    sideHidden?: boolean | undefined;
     /** Group ids minimized to their tabs. */
     minimized?: readonly string[] | undefined;
     marks?: Partial<Record<PanelId, boolean>> | undefined;
@@ -75,7 +73,6 @@ export interface DockAreaProps {
     onPopOut?: (() => void) | undefined;
     onReset?: (() => void) | undefined;
     onPanels?: (() => void) | undefined;
-    onShown?: ((shown: ReadonlySet<PanelId>) => void) | undefined;
 }
 
 interface MenuState {
@@ -163,9 +160,8 @@ export function DockArea(props: DockAreaProps) {
     const addable = props.addable ?? [];
     const [note, setNote] = useState<string | null>(null);
     const dragRef = useRef<DragSession | null>(null);
-    const drawn = visibleTree(tree, props.sideHidden === true);
     const minimized = props.minimized ?? [];
-    const frames = fit(drawn, box.width, box.height, new Set(minimized));
+    const frames = fit(tree, box.width, box.height, new Set(minimized));
     // The last open group of what is drawn stays open: strips alone show nothing.
     const openGroups = frames.groups.filter((frame) => frame.minimized === undefined).length;
     const toggleMin = (groupId: string) => {
@@ -175,8 +171,9 @@ export function DockArea(props: DockAreaProps) {
     // A move can shift a panel without resizing its box (two groups of a column swapped, a
     // panel moved between two groups of one size), and a ResizeObserver does not see that. The
     // desktop's native preview is placed from its box's rectangle, so every change of the
-    // tree, the frames or the hidden side column is announced and the preview measures again.
-    const framesKey = JSON.stringify([tree, props.sideHidden === true, frames]);
+    // tree or the frames is announced and the preview measures again. The frames follow the
+    // area's width, so the window's drawer opening beside the dock is announced too.
+    const framesKey = JSON.stringify([tree, frames]);
     // The main view covering the dock, and leaving it, is such a change too.
     useEffect(() => {
         window.dispatchEvent(new Event(DOCK_LAYOUT_EVENT));
@@ -254,10 +251,6 @@ export function DockArea(props: DockAreaProps) {
     };
 
     const shown = covered ? new Set<PanelId>() : shownPanels(tree, maximized, frames);
-    const shownKey = [...shown].sort().join(",");
-    useEffect(() => {
-        props.onShown?.(shown);
-    }, [shownKey]);
     const placed = new Set<string>();
     const groups = maximized !== null && maxGroup !== undefined
         ? [maxGroup]

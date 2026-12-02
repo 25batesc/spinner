@@ -1,5 +1,5 @@
-// What the operator has seen of each session, so the back-out of a session can count the
-// other sessions that newly need him. Remembered per window in `sessionStorage`, as the
+// What the operator has seen of each session, so the strip of the sessions drawer can count
+// the other sessions that newly need him. Remembered per window in `sessionStorage`, as the
 // focus record is (`focus.ts`): a reload keeps it and two windows keep their own.
 import type { SessionView } from "@spinner/protocol";
 
@@ -30,7 +30,8 @@ export function markSeen(seen: Seen, dir: string, view: SessionView | undefined)
 
 /**
  * How many of `sessions` wait on the operator with a line the operator has not seen: the
- * count beside the back-out. Without `seen`, every waiting session counts.
+ * count at the top of the drawer's strip (`drawer.ts`). Without `seen`, every waiting
+ * session counts.
  */
 export function needsCount(sessions: readonly [string, SessionView][], seen: Seen = {}): number {
     return sessions.filter(([dir, view]) => {

@@ -2,10 +2,12 @@
 // session, as one fixed page. A title row of tabs, then the page of the tab. Nothing here
 // docks. The view stays mounted while a session shows, and so does every page of it, so the
 // way back finds the tab, the scroll position, the search text and the filter as he left
-// them. The component only places what `App` hands it.
+// them. The component only places what `App` hands it. Its two parts are cells of the
+// window's grid (`main-view.css`): the title row over the session's, the page over the dock,
+// and the sessions drawer beside the page on every tab but Sessions, where the page is the
+// list and takes the drawer's column too.
 import type { ReactNode } from "react";
 
-import { IconButton } from "./PaneHead.tsx";
 import type { MainPage } from "./route.ts";
 import "./main-view.css";
 
@@ -24,8 +26,6 @@ export interface MainViewProps {
     onPage: (page: MainPage) => void;
     onNew: () => void;
     sessionsCount: number;
-    /** Sessions that need the operator: marked on the Sessions tab while another tab shows. */
-    needs: number;
     projectsCount: number;
     pluginTabs: readonly PluginTab[];
     sessions: ReactNode;
@@ -58,7 +58,6 @@ function Tab(props: {
     count: number | undefined;
     selected: boolean;
     onClick: () => void;
-    children?: ReactNode;
 }) {
     return (
         <button
@@ -70,7 +69,6 @@ function Tab(props: {
         >
             {props.label}
             {props.count !== undefined && <span className="mv-count">{props.count}</span>}
-            {props.children}
         </button>
     );
 }
@@ -89,17 +87,7 @@ export function MainView(props: MainViewProps) {
                         count={props.sessionsCount}
                         selected={onSessions}
                         onClick={() => onPage({ tab: "sessions" })}
-                    >
-                        {!onSessions && props.needs > 0 && (
-                            <span
-                                className="mv-needs"
-                                title={`${props.needs} need${props.needs === 1 ? "s" : ""} you`}
-                            >
-                                <span className="ui-dot ui-dot-warn" />
-                                {props.needs}
-                            </span>
-                        )}
-                    </Tab>
+                    />
                     <Tab
                         label="Projects"
                         count={props.projectsCount}
@@ -125,12 +113,6 @@ export function MainView(props: MainViewProps) {
                     >
                         + New session
                     </button>
-                    <IconButton
-                        icon="gear"
-                        label="Settings"
-                        active={shown === "settings"}
-                        onClick={() => onPage({ tab: "settings", section: undefined })}
-                    />
                 </span>
             </header>
             <main className="mv-body">

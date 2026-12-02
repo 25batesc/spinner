@@ -66,8 +66,8 @@ The old globals sit on the same rules: bare buttons, `.primary`, `.danger`,
 
 A zero count is not shown.
 
-The dock panels are Sessions, Tickets, Projects, Settings, Agents, Library,
-Services, PRs, previews and Terminal. Terminal is closed in every preset. There
+The dock panels are Agents, Library, Services, PRs, previews and Terminal, and
+the panels of the plugins. Terminal is closed in every preset. There
 can be up to 16 Terminal panels: `Terminal`, `Terminal 2`, and so on. A panel
 with one shell has no inner strip, and its dock tab names the place
 (`Terminal · web`). With two or more, the strip names each shell by place
@@ -84,7 +84,8 @@ the level, the session and the tab, and a launch opens the main view.
 
 **The main view** holds what is not about one session. It is one fixed page and does not
 dock. Its title row is `Spinner`, the tabs `Sessions n` and `Projects n`, a tab for each
-page a plugin that is on adds (`Tickets n`), then `+ New session` and the Settings gear.
+page a plugin that is on adds (`Tickets n`), then `+ New session`. Settings is a page of
+the main view too; the way to it is the icon in the window's bottom-left corner (below).
 One page shows at a time; each keeps its scroll position, its search and its filter while
 another page or a session shows. Sessions are rows grouped by who has to act: Needs you,
 Working, Quiet. A row is the session's card laid flat (`session-rows.ts` reads `cardFace`):
@@ -95,24 +96,63 @@ enters the session. The composer of a new session and the page of an archived se
 stand where the rows would be. A home without a session opens on the composer.
 
 **A session** is the dock with that session's panels: Agents, Library, Services, PRs,
-previews, the Terminal panels and the panels of the plugins. Projects, Settings and
-Tickets do not dock. Sessions may: `Default` leaves the panel closed and `Working` opens
-it over the Library in a side column; docked, it is the compact switcher (cards, search,
-filter). The title bar is the back-out, the session's name, the stack control, Layout and
-`…` (whose `Settings` opens the main view's page).
+previews, the Terminal panels and the panels of the plugins. Projects, Settings, Tickets
+and the list of sessions do not dock. The title bar is the back-out, the session's name,
+the stack control, Layout and `…`. `Working` puts the Library in the dock's leftmost
+column, so it stands beside the sessions drawer.
 
-**The back-out** is at the far left: `‹ Main view`, in words, because it is the one link
-between the levels. Beside it, in the warn tone, `2 need you`: the OTHER sessions with a
-needs-you line he has not seen. It is the one place inside a session that says so, and it
-is not drawn while the docked Sessions panel shows, whose cards say it. The dock stays
-mounted under the main view, so the way back in finds the chat as he left it.
+**The sessions drawer** is the list of sessions, pinned at the window's edge (the
+operator, 2026-12-01: "the sessions still need to be pinned [...] with the pullout menu,
+no matter what view"). It is a column of the window, beside the dock and outside it,
+under the title bar and above the status strip. It is not a panel: no preset, saved
+layout, `Reset to default`, close, minimize or maximize changes it, and a maximized
+group fills the dock area only. It has two states, remembered for the window in
+`localStorage` (`spinner.drawer.v1`) with its width and its side.
+
+- Closed, it is a strip 36 px wide. From the top: the button that pulls it out (the
+  sessions icon), the count of the OTHER sessions with a needs-you line he has not seen
+  (warn tone, not drawn at zero), then one mark per session: two letters of its title (`markInitials`), in the warn tone
+  when it needs him, plain when it is working and dim when it is quiet, in that order. A
+  bare dot said that a session needed him and not which one. A mark is a button 24 px
+  tall that switches to its session; its tooltip is the session's title and state. Marks that do not fit become `+n`, which pulls the drawer out. The mark of the
+  session he is in has the 2 px accent edge.
+- Open, it is the compact list: `+ New session` (in a session; the main view's title row
+  has its own), a search box, the sort and filter, and the cards. The card of the session
+  he is in has the accent edge. A click on a card switches the session and leaves the
+  drawer open, with its search text and its scroll position. A divider on its inner edge
+  sets the width between 220 and 420 px, by a drag or the arrow keys.
+
+The open drawer pushes the dock; it does not cover it. A switch from the drawer brings no
+panel forward: the dock is one layout for every session. The drawer is at the left edge.
+The `…` on its head has `Move to the right edge` and `Move to the left edge`. A window
+under 900 px draws the strip whatever the stored choice is, and the wide window finds
+the choice as he left it. The drawer shows in every session. At the main view it shows on
+Projects, Settings, a plugin's tab, the composer and an archived session's page. It does
+not show on the Sessions tab, where the page is the list, or while there is no session.
+The count and the marks are the one place that says other sessions need him: the
+back-out has no count, and the Sessions tab has none.
+
+Keys in the open list: Tab reaches the search box and each card, the up and down arrows
+move between them, Enter switches. Escape in the search box clears it; Escape again, or
+on a card, moves the focus back to the dock.
+
+**Settings** has one control: a gear icon in the window's bottom-left corner (the
+operator, 2026-12-02: "settings should stay accessible in the bottom left always as well
+as a little icon"). It is the first item of the status strip, so it shows on every screen
+and no drawer state or layout removes it. It is as wide as the drawer's strip, so the two
+icons stand in one column while the drawer is at the left. It opens the main view's
+Settings page; Escape there returns to the session.
+
+**The back-out** is at the far left of a session's title bar: `‹ Main view`, in words,
+because it is the one link between the levels. The dock stays mounted under the main
+view, so the way back in finds the chat as he left it.
 
 **Switching** does not need the main view. `⌘K` opens the switcher from anywhere in a
 session, also from the chat box and a terminal: a box that filters, the sessions in the
 same three groups with their one line, Enter to switch, Escape to close. At the main view
 `⌘K` goes to the Sessions search. `⌘J` goes to the next session that needs him, in list
 order, wrapping. `⌘⇧H` goes to the main view; Escape there returns to the session he came
-from. `⌘B` hides the side column where the layout has one.
+from. `⌘B` pulls the sessions drawer out and pushes it back, also from a terminal.
 
 ## How to check a change
 

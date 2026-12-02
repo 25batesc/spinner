@@ -269,23 +269,30 @@ session. The address is the hash: `#/` and `#/projects`, `#/settings`, `#/new`,
 `#/s/<dir>/prs/<change>` and `#/s/<dir>/file/<path>` open its PRs panel or its Library.
 
 A session's work area is a dock tree (`packages/ui/src/dock.ts`): splits of rows or
-columns, and tab groups. Seven panels each exist at most once: `sessions`, `agents`,
-`library`, `services`, `prs`, `previews`, `terminal`; the further Terminal panels and the
-panels of the plugins join them. The tree holds the open ones only. A closed panel is
-opened from the Layout menu's Panels list or a group's `+`, in the group where it last
-was, or in a default place (sessions in a side column, the others as a tab of the largest
-group). A move re-attaches the panel's host; the panel is not rendered again, so a draft
-and a scroll position survive a move, a close, a layout change and a trip to the main
-view, which covers the dock and does not unmount it. `Cmd+B` hides the side column (the
-first or last child of the root row when it holds sessions) without changing the tree.
-The creating view of a new session replaces the agents panel's content; the composer and
-an archived session are pages of the main view. The current dock state (version 3: tree,
-maximized, sideHidden, minimized, lastPlaces) is in `localStorage` (`spinner.dock.v1`). A
-version-2 state is from before the two levels: `projects`, `settings` and `tickets` are
-dropped from it and the rest of the tree is kept, and the untouched old default becomes
-the new one (`fromRevision2`). A revision-1 five-panel tree and the older three-pane
-record load as the default tree at their widths. Named layouts in `settings.yaml` store
-that dock state in `tree` and are read the same way; an old `{ root }` entry still loads.
+columns, and tab groups. Six panels each exist at most once: `agents`, `library`,
+`services`, `prs`, `previews`, `terminal`; the further Terminal panels and the panels of
+the plugins join them. The tree holds the open ones only. A closed panel is opened from
+the Layout menu's Panels list or a group's `+`, in the group where it last was, or as a
+tab of the largest group. A move re-attaches the panel's host; the panel is not rendered
+again, so a draft and a scroll position survive a move, a close, a layout change and a
+trip to the main view, which covers the dock and does not unmount it. The creating view
+of a new session replaces the agents panel's content; the composer and an archived
+session are pages of the main view. The current dock state (version 4: tree, maximized,
+minimized, lastPlaces) is in `localStorage` (`spinner.dock.v1`). A version-2 state is
+from before the two levels and a version-3 state from before the sessions drawer:
+`projects`, `settings`, `tickets` and `sessions` are dropped from it and the rest of the
+tree is kept at its proportions, and a tree that held nothing else becomes the default
+(`withoutRetired`). Their `sideHidden` flag is not read. A revision-1 five-panel tree and
+the older three-pane record load as the default tree at their widths. Named layouts in
+`settings.yaml` store that dock state in `tree` and are read the same way; an old
+`{ root }` entry still loads.
+
+The list of sessions is not a dock panel. It is the window's drawer
+(`packages/ui/src/drawer.ts`, [DESIGN.md](DESIGN.md#the-two-levels)): a column of the
+window's grid beside the dock, a 36 px strip that pulls out into the list. `Cmd+B`
+toggles it. Its choice (open, width, side) is in `localStorage` (`spinner.drawer.v1`).
+The dock area gets narrower when it opens and announces its new frames, so the desktop
+app's native preview follows; a move to the other edge is announced too.
 
 Three panes from the sketch:
 

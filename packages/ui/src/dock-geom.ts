@@ -234,8 +234,8 @@ const NONE: ReadonlySet<string> = new Set();
 /**
  * Pixel rectangles for each group. When the area cannot hold every minimum, the
  * smallest groups collapse to their tab row, largest last. Nothing is negative.
- * A group in `minimizedIds` is its tabs only. When every group drawn is in it (the open
- * ones sit in the hidden side column), none is minimized: strips alone show nothing.
+ * A group in `minimizedIds` is its tabs only. When every group drawn is in it, none is
+ * minimized: strips alone show nothing.
  */
 export function fit(
     tree: DockTree, widthPx: number, heightPx: number, minimizedIds: ReadonlySet<string> = NONE,

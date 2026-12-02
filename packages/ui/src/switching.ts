@@ -1,10 +1,9 @@
 // Moving between sessions without a trip to the main view: the three states the lists are
-// grouped by, the count beside the back-out, the session `⌘J` goes to, and the rule of the
-// window's shortcuts. Pure, so the title bar and the main view only draw.
+// grouped by, the session `⌘J` goes to, and the rule of the window's shortcuts. Pure, so
+// the title bar and the main view only draw.
 import type { SessionView } from "@spinner/protocol";
 
 import { matchesQuery } from "./session-cards.ts";
-import { needsCount, type Seen } from "./sidebar.ts";
 import { agentWorking, needsOperator } from "./state.ts";
 
 /** What a session is doing, as the operator sorts them: by who has to act. */
@@ -40,22 +39,6 @@ export function groupByState<T>(
             items: items.filter((item) => sessionState(viewOf(item)) === state),
         }))
         .filter((group) => group.items.length > 0);
-}
-
-/**
- * The count beside the back-out: the OTHER sessions with a needs-you line the operator has
- * not seen. None while the docked Sessions panel shows, because its cards say it already.
- */
-export function backOutCount(
-    sessions: readonly [string, SessionView][],
-    seen: Seen,
-    current: string | undefined,
-    sessionsPanelShown: boolean,
-): number {
-    if (sessionsPanelShown) {
-        return 0;
-    }
-    return needsCount(sessions.filter(([dir]) => dir !== current), seen);
 }
 
 /**

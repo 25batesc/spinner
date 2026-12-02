@@ -210,8 +210,7 @@ button.context-title {
     border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
     display: inline-flex; align-items: center; gap: 4px; text-align: left; padding: 0;
 }
-/* The back-out: words, because it is the one link between the two levels. The count of the
-   other sessions that need him stands in it, in the warn tone, and nowhere else in a session. */
+/* The back-out: words, because it is the one link between the two levels. */
 .back-out {
     display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-row);
     flex: none; margin-left: calc(-1 * var(--space-1));
@@ -220,10 +219,6 @@ button.context-title {
     font: inherit; cursor: pointer;
 }
 .back-out:hover { background: var(--bg-raised); color: var(--text); }
-.back-needs {
-    display: inline-flex; align-items: center; gap: var(--space-1);
-    margin-left: var(--space-2); color: var(--warn); font-variant-numeric: tabular-nums;
-}
 .context-rule { width: 1px; height: var(--space-4); flex: none; background: var(--line); }
 .session-switch { position: relative; min-width: 0; }
 .context-title .icon { flex: none; color: var(--text-2); }
@@ -275,6 +270,18 @@ button.context-title {
 .status::before {
     content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn);
 }
+/* Settings, in the window's bottom-left corner: the strip's first item, before the dot, at
+   its full height. It is as wide as the sessions drawer's strip, so with the drawer at the
+   left the two icons stand in one column. */
+.status-settings {
+    order: -1; flex: none; display: flex; align-items: center; justify-content: center;
+    width: 36px; height: 100%; margin: 0 0 0 calc(-1 * var(--space-3)); padding: 0;
+    border: 0; border-radius: 0; background: none; color: var(--text-2); cursor: pointer;
+}
+.status-settings:hover, .status-settings:focus-visible {
+    background: var(--bg-raised); color: var(--text);
+}
+.status-settings[aria-current] { color: var(--text); }
 .status[data-connection="open"]::before { background: var(--ok); }
 .status[data-connection="closed"]::before { background: var(--fail); }
 .muted { color: var(--text-2); }

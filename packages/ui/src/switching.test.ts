@@ -1,16 +1,14 @@
-// Goal: the lists group a session by who has to act; the back-out counts the OTHER sessions
-// that newly need the operator; `⌘J` walks the sessions that need him in list order; the
-// window's three shortcuts hold everywhere with `⌘` and outside text with Ctrl; Escape at
-// the main view returns to the session he came from. Method: the pure functions over the
-// fixture's sessions, with the fields under test set here.
+// Goal: the lists group a session by who has to act; `⌘J` walks the sessions that need him
+// in list order; the window's three shortcuts hold everywhere with `⌘` and outside text
+// with Ctrl; Escape at the main view returns to the session he came from. Method: the pure
+// functions over the fixture's sessions, with the fields under test set here.
 import { describe, expect, it } from "vitest";
 
 import type { SessionView } from "@spinner/protocol";
 
 import { session as fixtureSession, stackView, view } from "../fixture/data.ts";
-import { markSeen } from "./sidebar.ts";
 import {
-    appShortcut, backOutCount, escapeGoes, groupByState, nextNeeding, sessionState,
+    appShortcut, escapeGoes, groupByState, nextNeeding, sessionState,
     stepIndex, switchGroups, type ShortcutKey,
 } from "./switching.ts";
 
@@ -71,28 +69,6 @@ describe("the state of a session", () => {
         expect(stepIndex(2, 1, 3)).toBe(0);
         expect(stepIndex(0, -1, 3)).toBe(2);
         expect(stepIndex(0, 1, 0)).toBe(0);
-    });
-});
-
-describe("the count beside the back-out", () => {
-    it("counts the other sessions that need him, not the one he is in", () => {
-        expect(backOutCount(LIST, {}, "s1", false)).toBe(2);
-        expect(backOutCount(LIST, {}, "s2", false)).toBe(1);
-    });
-
-    it("leaves out a line he has seen, until the line changes", () => {
-        const seen = markSeen({}, "s4", LIST[3]?.[1]);
-        expect(backOutCount(LIST, seen, "s1", false)).toBe(1);
-        const changed = session("s4", "needs");
-        changed.summary.session.needs_human = "a new question";
-        const list = LIST.map((row): [string, SessionView] => (
-            row[0] === "s4" ? ["s4", changed] : row
-        ));
-        expect(backOutCount(list, seen, "s1", false)).toBe(2);
-    });
-
-    it("is not drawn while the docked Sessions panel shows: its cards say it", () => {
-        expect(backOutCount(LIST, {}, "s1", true)).toBe(0);
     });
 });
 

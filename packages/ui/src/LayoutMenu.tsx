@@ -27,7 +27,6 @@ import { useMenu } from "./useMenu.ts";
 export interface LayoutButtonProps {
     settings: Settings | null;
     tree: DockTree;
-    sideHidden: boolean;
     minimized: readonly string[];
     onApply: (next: DockLayout) => void;
     onReset: () => void;
@@ -37,9 +36,7 @@ export interface LayoutButtonProps {
 }
 
 /** The base's panels the menu always lists. Terminal panels are listed while open. */
-const BASE_PANELS: readonly PanelId[] = [
-    "sessions", "agents", "library", "services", "prs", "previews",
-];
+const BASE_PANELS: readonly PanelId[] = ["agents", "library", "services", "prs", "previews"];
 
 export function LayoutButton(props: LayoutButtonProps) {
     const menu = useMenu<HTMLSpanElement>();
@@ -53,14 +50,8 @@ export function LayoutButton(props: LayoutButtonProps) {
     const applySaved = (entry: LayoutSetting) => {
         menu.close();
         const stored = parseState(entry.tree);
-        props.onApply({
-            tree: stored.tree, sideHidden: stored.sideHidden, minimized: stored.minimized,
-        });
+        props.onApply({ tree: stored.tree, minimized: stored.minimized });
     };
-    const presetOn = (name: PresetName) => (
-        sameLayout(props.tree, PRESETS[name].tree)
-        && props.sideHidden === PRESETS[name].sideHidden
-    );
     return (
         <span className="toolbar-group toolbar-menu" ref={menu.ref}>
             <IconButton
@@ -100,10 +91,10 @@ export function LayoutButton(props: LayoutButtonProps) {
                             role="menuitem"
                             onClick={() => {
                                 menu.close();
-                                props.onApply(PRESETS[name]);
+                                props.onApply({ tree: PRESETS[name] });
                             }}
                         >
-                            {presetOn(name) ? "✓ " : ""}{name}
+                            {sameLayout(props.tree, PRESETS[name]) ? "✓ " : ""}{name}
                         </button>
                     ))}
                     {saved.map((entry) => (
@@ -134,7 +125,6 @@ export function LayoutButton(props: LayoutButtonProps) {
                 <SaveDialog
                     settings={props.settings}
                     tree={props.tree}
-                    sideHidden={props.sideHidden}
                     minimized={props.minimized}
                     onClose={() => setSaving(false)}
                 />
@@ -153,7 +143,6 @@ export function LayoutButton(props: LayoutButtonProps) {
 function SaveDialog(props: {
     settings: Settings;
     tree: DockTree;
-    sideHidden: boolean;
     minimized: readonly string[];
     onClose: () => void;
 }) {
@@ -229,7 +218,6 @@ function asLayout(layout: DockLayout): LayoutJson {
     const state = serializeState({
         ...defaultState(),
         tree: layout.tree,
-        sideHidden: layout.sideHidden,
         minimized: [...(layout.minimized ?? [])],
     });
     // SAFETY: serializeState returns JSON; LayoutJson is that JSON.
