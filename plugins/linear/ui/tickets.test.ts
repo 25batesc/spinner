@@ -1,33 +1,19 @@
-// Goal: what the plugin puts in the base's slots. Each row of the PR table gets its ticket's
-// badge and a group its parent's; the Tickets panel lists the tickets by unit of work; the
-// sessions search finds a session by a ticket; a project's card and page name its team; the
-// switch reads and writes one key of the settings. Method: the pure functions on views
-// whose `plugins.linear` is the session's block, and the base's own helpers with the plugin
-// registered, as `main.tsx` registers it.
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SETTINGS_DEFAULT } from "@spinner/protocol";
-import type { ChangePr, ChangeView, ProjectView, SessionView, Settings } from "@spinner/protocol";
-import { session, stackView, view as fixtureView } from "@spinner/ui/fixture/data.ts";
-import { prTableGroups, prTableRows } from "@spinner/ui/src/changes.ts";
-import { allPanels, parseState } from "@spinner/ui/src/dock.ts";
-import { setUiPlugins } from "@spinner/ui/src/plugins.ts";
-import { filterCards, projectCards } from "@spinner/ui/src/projects-hub.ts";
-import { matchesQuery } from "@spinner/ui/src/session-cards.ts";
+// Goal: what the plugin puts in the base's slots. Each pull request gets its ticket's badge
+// and a group its parent's; the Tickets panel lists the tickets by unit of work; the
+// sessions search gets a ticket's id and title; a project's card and page name its team.
+// Method: the plugin's pure functions on views whose `plugins.linear` is the session's
+// block. That the base draws what a slot answers is the base's own test, with a plugin of
+// its own.
+import { describe, expect, it } from "vitest";
+import type { ChangePr, ChangeView, ProjectView, SessionView } from "@spinner/protocol";
+import { fixtureView } from "@spinner/ui/plugin-fixture";
 
 import type { SessionLinear } from "../protocol/linear.ts";
 import { plugin } from "./index.ts";
 import {
-    groupChips, groupTicket, linearSwitchOn, namedTicket, prChips, prTicket, projectFacts,
-    ticketUnits, withLinearEnabled,
+    groupChips, groupTicket, namedTicket, prChips, prTicket, projectChips, projectFacts,
+    searchTerms, ticketUnits,
 } from "./tickets.ts";
-
-beforeAll(() => {
-    setUiPlugins([plugin]);
-});
-
-afterAll(() => {
-    setUiPlugins([]);
-});
 
 function change(over: Partial<ChangeView>): ChangeView {
     return {
@@ -45,11 +31,7 @@ const OPEN_PR: ChangePr = {
 };
 
 function view_with(changes: ChangeView[], linear?: SessionLinear): SessionView {
-    const base = fixtureView(
-        "s9-exports",
-        session({ id: "s9", slug: "exports", title: "Exports" }),
-        stackView("s9", "down"),
-    );
+    const base = fixtureView("s9-exports", "Exports");
     return { ...base, changes, ...(linear === undefined ? {} : { plugins: { linear } }) };
 }
 
@@ -79,24 +61,21 @@ describe("the Linear tickets of the pull requests", () => {
         groups: [{ id: "g1", name: "Exports", purpose: "Export every list" }],
     };
 
-    it("gives each row of the PR table its ticket, and a group its parent ticket", () => {
-        const rows = prTableRows(view, new Date());
-        expect(rows.open.map((row) => [row.name, prTicket(view, row.pr)?.identifier ?? null]))
-            .toEqual([["backend #482", "GKA-2"], ["api #87", "GKA-3"]]);
-        expect(prTicket(view, rows.finished[0]?.pr ?? null)?.identifier).toBe("GKA-4");
-        const group = prTableGroups(view, new Date())[0]?.key ?? "";
-        expect(groupTicket(view, group)?.identifier).toBe("GKA-1");
-        // A session without tickets has none to show.
-        const bare = view_with([both]);
-        expect(prTicket(bare, prTableRows(bare, new Date()).open[0]?.pr ?? null)).toBeNull();
+    it("gives each pull request its ticket, and a group its parent ticket", () => {
+        expect(both.prs.map((pr) => [pr.repo, prTicket(view, pr)?.identifier ?? null]))
+            .toEqual([["backend", "GKA-2"], ["api", "GKA-3"]]);
+        expect(prTicket(view, landed.prs[0] ?? null)?.identifier).toBe("GKA-4");
+        expect(groupTicket(view, "g1")?.identifier).toBe("GKA-1");
+        // A session without tickets has none to show, and a change without a pull request.
+        expect(prTicket(view_with([both]), OPEN_PR)).toBeNull();
+        expect(prTicket(view, null)).toBeNull();
     });
 
     it("draws the ticket as the row's badge and the parent as the headline's", () => {
-        const row = prTableRows(view, new Date()).open[0];
-        expect(row === undefined ? null : prChips(view, row.change, row.pr)).toEqual({
+        expect(prChips(view, both, OPEN_PR)).toEqual({
             line: [{
                 key: "GKA-2", text: "GKA-2", href: "https://linear.app/knit/issue/GKA-2",
-                title: "GKA-2 in Linear: In Review", icon: plugin.panels[0]?.icon,
+                title: "GKA-2 in Linear: In Review", icon: plugin.panels?.[0]?.icon,
             }],
             after: [],
         });
@@ -137,9 +116,8 @@ describe("the Linear tickets of the pull requests", () => {
                 id: "c9", branch: "feat/gka-2688-admin", prs: [OPEN_PR],
             });
             const withLinked = view_with([named], { prs: {}, parents: {}, linked: [linked] });
-            const row = prTableRows(withLinked, new Date()).open[0];
-            expect(namedTicket(withLinked, named, row?.pr ?? null)?.identifier).toBe("GKA-2688");
-            expect(prTicket(withLinked, row?.pr ?? null)).toBeNull();
+            expect(namedTicket(withLinked, named, OPEN_PR)?.identifier).toBe("GKA-2688");
+            expect(prTicket(withLinked, OPEN_PR)).toBeNull();
             expect(prChips(withLinked, named, OPEN_PR).after.map((chip) => chip.text))
                 .toEqual(["GKA-2688"]);
             const units = ticketUnits([["s9-exports", withLinked]]);
@@ -150,24 +128,20 @@ describe("the Linear tickets of the pull requests", () => {
     );
 });
 
-describe("the base's helpers with the plugin in the build", () => {
-    it("finds a session by a linked ticket's id and title", () => {
-        const base = { dir: "s17-refund", view: view_with([]), archived: false };
-        const item = {
-            ...base,
-            view: view_with([], {
-                prs: {},
-                parents: {},
-                linked: [{
-                    id: "i1", identifier: "GKA-2688", title: "Weighting schemes",
-                    url: "https://linear.app/x", state: "In Progress", state_type: "started",
-                    assignee: null, linked_by: "operator" as const, at: "2026-12-01T00:00:00Z",
-                }],
-            }),
-        };
-        expect(matchesQuery(item, "GKA-2688")).toBe(true);
-        expect(matchesQuery(item, "weighting schemes")).toBe(true);
-        expect(matchesQuery(base, "GKA-2688")).toBe(false);
+describe("what the plugin answers the base's other slots", () => {
+    it("gives the sessions search a linked ticket's id and title", () => {
+        const linked = view_with([], {
+            prs: {},
+            parents: {},
+            linked: [{
+                id: "i1", identifier: "GKA-2688", title: "Weighting schemes",
+                url: "https://linear.app/x", state: "In Progress", state_type: "started",
+                assignee: null, linked_by: "operator" as const, at: "2026-12-01T00:00:00Z",
+            }],
+        });
+        expect(searchTerms(linked)).toEqual(["GKA-2688", "Weighting schemes"]);
+        // Without the slice, as when the plugin is off, it has nothing to add.
+        expect(searchTerms(view_with([]))).toEqual([]);
     });
 
     it("puts the Linear chip on a project's card and its team on the project's page", () => {
@@ -176,11 +150,8 @@ describe("the base's helpers with the plugin in the build", () => {
             services: [], ...(plugins === undefined ? {} : { plugins }),
         });
         const atlas = project("atlas", { linear: { team: "GKA", labels: { api: "API" } } });
-        const cards = projectCards([atlas, project("notes")], [], new Date());
-        expect(cards.map((card) => [card.name, card.plugins])).toEqual([
-            ["atlas", ["Linear GKA"]], ["notes", []],
-        ]);
-        expect(filterCards(cards, "gka").map((card) => card.name)).toEqual(["atlas"]);
+        expect(projectChips(atlas)).toEqual(["Linear GKA"]);
+        expect(projectChips(project("notes"))).toEqual([]);
         const page = {
             base: "main", repos: [], services: [], database: null,
             pipeline: {
@@ -194,26 +165,9 @@ describe("the base's helpers with the plugin in the build", () => {
         expect(projectFacts(page)).toEqual([{ label: "Linear", text: "No linear block" }]);
     });
 
-    it("adds the Tickets panel to the dock, so a saved layout keeps it", () => {
-        expect(allPanels()).toContain("tickets");
-        const saved = {
-            version: 2,
-            tree: { root: { kind: "group", id: "g", panels: ["sessions", "tickets"] } },
-        };
-        const panels = parseState(saved).tree.root;
-        expect(panels.kind === "group" && panels.panels).toEqual(["sessions", "tickets"]);
-    });
-});
-
-describe("the switch in Settings", () => {
-    const BASE: Settings = { theme: "dark", agents: { github: "guarded" } };
-
-    it("treats a missing Linear switch as on, and writes false without dropping GitHub", () => {
-        expect(linearSwitchOn(SETTINGS_DEFAULT)).toBe(true);
-        expect(linearSwitchOn({ theme: "system", integrations: {} })).toBe(true);
-        const off = withLinearEnabled(BASE, false);
-        expect(off.integrations?.["linear"]?.["enabled"]).toBe(false);
-        expect(off.agents?.github).toBe("guarded");
-        expect(linearSwitchOn(off)).toBe(false);
+    it("adds one dock panel, Tickets, and states no setting of its own", () => {
+        expect(plugin.panels?.map((panel) => [panel.id, panel.label]))
+            .toEqual([["tickets", "Tickets"]]);
+        expect(plugin.SettingsSection).toBeUndefined();
     });
 });

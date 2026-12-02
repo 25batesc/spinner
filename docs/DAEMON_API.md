@@ -373,7 +373,7 @@ Slack) stays in `config.yaml`. The document is `Settings`:
 | `default_thinking` | Optional. A thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) for an agent that names none. Absent: pi decides. |
 | `default_project` | Optional. A project path or name for `POST /sessions` when the body names none. A named project wins. |
 | `agents.github` | Optional. `guarded` (the default) or `full`. With `full` a session's lead acts on GitHub as the operator. Its shell may run `git push`, `gh pr create`, `comment`, `review`, `merge` and a writing `gh api`. Its tools `pr` `open`, `thread_reply` and `thread_resolve` work. The autopilot runs (below). The extension reads the setting at each spawn as `SPINNER_GITHUB`. Slack posts, `approve`, `land`, `reset` and `close` stay the operator's. The operator agent stays guarded. |
-| `integrations.<id>` | Optional. One block per plugin, by plugin id. The plugin checks its block and says what it means. The block of a plugin that is not loaded is not answered and not accepted; it stays in the file ([PLUGINS.md](PLUGINS.md), "The data rule"). |
+| `integrations.<id>` | Optional. One block per plugin, by plugin id. `enabled` is the plugin's switch, which the daemon reads; absent, the plugin's manifest decides. The plugin checks the other keys and says what they mean. The block of a plugin that is not loaded is not answered and not accepted; it stays in the file ([PLUGINS.md](PLUGINS.md), "The data rule"). |
 | `layouts` | Optional. Up to 20 named dock layouts, `{ name, tree }`. `name` is at most 40 characters and unique case-insensitively. `tree` is the dock state (`version: 2`, the tree, `sideHidden`, `lastPlaces`) or, from revision 1, a serialized tree `{ root }`. The daemon checks only that it is a JSON object of bounded depth and size. A malformed entry is dropped and the rest are kept. Absent is fine. The UI's `parseState` upgrades an old tree and is the real check when a layout is applied. |
 | `agents.harness`, `operator`, `review` | Accepted and ignored: the terminal harness, the operator agent and the review swarm are gone, and an old file must load. A key this build does not know is left out of the answer, so an old file still loads, and a write carries it. `PUT` still refuses an unknown key. |
 
@@ -388,10 +388,11 @@ as the file held it.
 
 `GET /integrations` answers `IntegrationsResponse { integrations }`. Each row is
 `{ id, name, enabled, state, detail }`: one per plugin the daemon found, and none without a
-plugin. `enabled` is the plugin's switch, `state` a short code of its own and `detail` the
-line Settings shows. A plugin that did not load has `state: failed` and the reason. A
-plugin that is off is not called by the poller and adds nothing to the session view. Its
-data stays in the files.
+plugin. `enabled` is the plugin's switch as the daemon read it. `state` is a short code of
+the plugin's own and `detail` the line Settings shows. A plugin that is off has
+`state: off` and an empty `detail`. A plugin that did not load has `state: failed` and the
+reason. No hook of a plugin that is off is called: the poller skips it, it adds nothing to
+a session's or a project's view, and its routes answer 409. Its data stays in the files.
 
 ## Chat first: a session from a paste
 

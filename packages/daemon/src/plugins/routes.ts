@@ -1,7 +1,8 @@
 // Mounts the routes of the plugins (docs/PLUGINS.md, "The daemon seam"). A plugin's route
 // answers an error sentence or names a session; the base then answers that session's view,
 // as its own routes do. The host has checked that each path is under the plugin's own
-// `/sessions/:dir/<id>/`.
+// `/sessions/:dir/<id>/`. A route of a plugin that is switched off answers 409 and a
+// sentence; the plugin is not called.
 import type { Context, Hono } from "hono";
 import type {
     ErrorResponse,
@@ -42,12 +43,18 @@ async function json_body(c: Context): Promise<PluginJson | undefined> {
     }
 }
 
-async function answer(
-    c: Context,
-    deps: PluginRouteDeps,
-    id: string,
-    route: PluginRoute,
-): Promise<Response> {
+interface Mounted {
+    id: string;
+    label: string;
+    route: PluginRoute;
+}
+
+async function answer(c: Context, deps: PluginRouteDeps, mounted: Mounted): Promise<Response> {
+    const { id, label, route } = mounted;
+    // The switch is read on each request: a plugin that is off is not called.
+    if (!deps.plugins.is_on(id)) {
+        return c.json(error_body(`${label} is off. Turn it on in Settings › Integrations.`), 409);
+    }
     const request = { params: c.req.param(), body: await json_body(c) };
     let response: Awaited<ReturnType<PluginRoute["handle"]>>;
     try {
@@ -70,7 +77,8 @@ async function answer(
 }
 
 export function mount_plugin_routes(app: Hono, deps: PluginRouteDeps): void {
-    for (const { id, route } of deps.plugins.routes()) {
-        app.on(route.method, route.path, (c) => answer(c, deps, id, route));
+    for (const mounted of deps.plugins.routes()) {
+        const { route } = mounted;
+        app.on(route.method, route.path, (c) => answer(c, deps, mounted));
     }
 }

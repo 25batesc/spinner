@@ -3,31 +3,18 @@
 // sessions search finds a session by, and a project's chip and line. `index.ts` hands them
 // to the base's slots; the components draw them.
 import type {
-    ChangePr, ChangeView, ProjectSummary, ProjectView, SessionView, Settings,
+    ChangePr, ChangeView, ProjectSummary, ProjectView, SessionView,
 } from "@spinner/protocol";
-import { changeStatus, type ChangeStatus } from "@spinner/ui/src/changes.ts";
-import type { UiChip } from "@spinner/ui/src/plugins.ts";
+import { changeStatus, type ChangeStatus, type UiChip } from "@spinner/ui/plugin-kit";
 
 import {
-    LINEAR_ID, linear_enabled, linear_of, project_linear, type LinearLinked, type LinearTicket,
+    linear_of, project_linear, type LinearLinked, type LinearTicket,
 } from "../protocol/linear.ts";
 import { foundTie, namedLinked, type TicketFace } from "./session-tickets.ts";
 
 /** A circle cut by slanted lines, after Linear's mark: the rail icon and the badges' glyph. */
 export const TICKET_ICON =
     "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12M3.2 9.6l3.2 3.2M2.4 6.6l7 7M4.6 3.4l8 8";
-
-/** Absent, or anything but false, means the poller keeps syncing. */
-export function linearSwitchOn(settings: Settings): boolean {
-    return linear_enabled(settings.integrations?.[LINEAR_ID]);
-}
-
-export function withLinearEnabled(settings: Settings, enabled: boolean): Settings {
-    return {
-        ...settings,
-        integrations: { ...settings.integrations, [LINEAR_ID]: { enabled } },
-    };
-}
 
 function chipOf(ticket: Pick<LinearTicket, "identifier" | "url" | "state">): UiChip {
     return {

@@ -10,6 +10,16 @@
     },
     "main": "./dist/index.js",
     "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./plugin-testing": {
+            "types": "./dist/plugin-testing.d.ts",
+            "default": "./dist/plugin-testing.js"
+        }
+    },
     "scripts": {
         "build": "tsc -p tsconfig.json",
         "start": "node dist/main.js",

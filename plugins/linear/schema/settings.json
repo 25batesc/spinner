@@ -7,11 +7,11 @@
             "properties": {
                 "enabled": {
                     "type": "boolean",
-                    "description": "Absent means on."
+                    "description": "The switch, which the base reads. Absent means on: the manifest's `default_enabled`."
                 }
             },
             "additionalProperties": false,
-            "description": "`integrations.linear` of `settings.yaml`."
+            "description": "`integrations.linear` of `settings.yaml`. The plugin has no key of its own in it."
         }
     },
     "$id": "https://spinner.dev/schema/plugins/linear/settings.json",

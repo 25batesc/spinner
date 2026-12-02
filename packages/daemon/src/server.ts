@@ -251,6 +251,8 @@ export interface DaemonOptions {
     files?: FileHooks;
     /** The plugins `main.ts` found in the checkout (`plugins/discover.ts`). None when absent. */
     plugins?: Discovered;
+    /** The environment the plugins read; the process's own when absent. Tests pass theirs. */
+    plugin_env?: Readonly<Record<string, string | undefined>>;
     /** Loads node-pty. Tests pass a loader that throws, or the real one. */
     pty_loader?: PtyLoader;
     /** The shell a terminal starts. Tests pass `/bin/sh` so zsh config is not involved. */
@@ -1231,7 +1233,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const bus = new EventBus();
     const jobs = new JobRunner(bus);
     const plugins = new PluginHost(
-        { home, cwd, log, env: process.env },
+        { home, cwd, log, env: options.plugin_env ?? process.env },
         options.plugins?.plugins ?? [],
         options.plugins?.failures,
     );

@@ -14,7 +14,8 @@ if (root === null) {
 }
 // The plugins register before the first render: the dock reads the saved layout then, and
 // a panel it does not know is dropped from the tree.
-setUiPlugins(await loadUiPlugins());
+const loaded = await loadUiPlugins();
+setUiPlugins(loaded.plugins, loaded.defaultOn);
 createRoot(root).render(
     <StrictMode>
         <App />

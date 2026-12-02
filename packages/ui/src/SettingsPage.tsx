@@ -1,7 +1,8 @@
 // Settings, as a page: a section list and the section. Every control saves at once.
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 
 import {
+    PLUGIN_STATE_FAILED,
     THEME_SYSTEM,
     is_thinking_level,
     type HealthResponse,
@@ -15,8 +16,9 @@ import {
 
 import { THINKING_LEVELS } from "./chat.ts";
 import { fetchModels, fetchProjects } from "./events-client.ts";
-import { uiPlugins } from "./plugins.ts";
+import { pluginOwnBlock, uiPlugins, withPluginBlock, withPluginSwitch } from "./plugins.ts";
 import { fetchHealth, fetchIntegrations, useLoaded } from "./remote.ts";
+import { SettingRow } from "./SettingRow.tsx";
 import {
     AS_PI_DECIDES,
     settingsSections,
@@ -114,25 +116,6 @@ export function SettingsPage(props: SettingsPageProps) {
                 {section === "about" && <About />}
             </div>
         </section>
-    );
-}
-
-/** One setting: the label and hint on the left, the control on the right. */
-function SettingRow(props: {
-    title: string;
-    hint?: string;
-    switchRow?: boolean;
-    children: ReactNode;
-}) {
-    const row = props.switchRow === true ? "set-row set-row-switch" : "set-row";
-    return (
-        <div className={row}>
-            <div>
-                <h4>{props.title}</h4>
-                {props.hint !== undefined && <p>{props.hint}</p>}
-            </div>
-            {props.children}
-        </div>
     );
 }
 
@@ -342,8 +325,8 @@ function Integrations({ settings, save }: {
     settings: Settings;
     save: (next: Settings) => void;
 }) {
-    // The state line is the daemon's. Read it again when a plugin's block changes, so
-    // "off" replaces the line of a plugin that was on without waiting for another visit.
+    // The state line is the daemon's. Read it again when a plugin's block changes, so the
+    // line of a plugin that was switched shows without waiting for another visit.
     const key = `integrations#${JSON.stringify(settings.integrations ?? {})}`;
     const loaded = useLoaded(key, fetchIntegrations);
     const rows = loaded.value ?? [];
@@ -354,22 +337,47 @@ function Integrations({ settings, save }: {
             {rows.map((row) => (
                 <IntegrationRow key={row.id} row={row} settings={settings} save={save} />
             ))}
-            <p className="muted set-more">More integrations (Godot, others) will appear here.</p>
+            <p className="muted set-more">An integration is a plugin. docs/PLUGINS.md says how to add one.</p>
         </section>
     );
 }
 
-/** The daemon's row of one plugin, and the control the plugin's UI half draws in it. */
+/**
+ * One plugin's row, drawn by the base from the daemon's `GET /integrations`: the name, the
+ * plugin's one line, and the switch. A plugin that did not load has its failure and no
+ * switch. A plugin that is on can draw its own settings under the row.
+ */
 function IntegrationRow({ row, settings, save }: {
     row: IntegrationView;
     settings: Settings;
     save: (next: Settings) => void;
 }) {
+    if (row.state === PLUGIN_STATE_FAILED) {
+        return <SettingRow title={row.name} hint={row.detail}>{null}</SettingRow>;
+    }
     const plugin = uiPlugins().find((entry) => entry.id === row.id);
+    const Own = row.enabled ? plugin?.SettingsSection : undefined;
     return (
-        <SettingRow title={row.name} hint={row.detail} switchRow>
-            {plugin !== undefined && <plugin.SettingsControl settings={settings} save={save} />}
-        </SettingRow>
+        <>
+            <SettingRow title={row.name} hint={row.detail} switchRow>
+                <span className="set-switch">
+                    <button
+                        type="button"
+                        className="ui-toggle"
+                        aria-pressed={row.enabled}
+                        aria-label={row.name}
+                        onClick={() => save(withPluginSwitch(settings, row.id, !row.enabled))}
+                    />
+                    <span>{row.enabled ? "On" : "Off"}</span>
+                </span>
+            </SettingRow>
+            {Own !== undefined && (
+                <Own
+                    block={pluginOwnBlock(settings, row.id)}
+                    save={(next) => save(withPluginBlock(settings, row.id, next))}
+                />
+            )}
+        </>
     );
 }
 

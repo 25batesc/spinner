@@ -2,8 +2,14 @@
 // `plugins/<id>/` that the daemon finds at start; the base never names one. This file holds
 // the daemon half of the seam and the data the base carries for a plugin. It names no
 // plugin and uses no `node:` module. The UI half names React, so it lives in the UI package.
-import type { ChangeView, IntegrationView } from "./api.js";
+import type { ChangeView } from "./api.js";
 import type { SessionSummary } from "./session.js";
+
+/**
+ * The version of the seam a plugin is built for. An addition keeps the number; a removal
+ * or a changed meaning raises it, and a plugin that states another number is not loaded.
+ */
+export const PLUGIN_API_VERSION = 1;
 
 /** A value as a YAML file or a JSON body holds it. */
 export type PluginJson = null | boolean | number | string | PluginJson[] | PluginBlock;
@@ -15,10 +21,64 @@ export interface PluginBlock {
 
 /** `spinner.plugin` of a plugin package's `package.json`. Paths are relative to the package. */
 export interface PluginManifest {
+    /** The `PLUGIN_API_VERSION` the plugin was built for. */
+    api: number;
     /** The built daemon entry; its `plugin` export is a `DaemonPlugin`. */
     daemon: string;
     /** The entry the UI's fixture server imports, when the plugin has a fixture part. */
     fixture?: string;
+    /** The switch while `integrations.<id>.enabled` is absent. False when not stated. */
+    default_enabled: boolean;
+}
+
+function is_block(value: unknown): value is PluginBlock {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Reads the `spinner` key of a package's `package.json`. Null: the package is not a plugin.
+ * A string: the package is a plugin this build cannot load, and the sentence says why.
+ * `name` is the directory under `plugins/`, for that sentence.
+ */
+export function plugin_manifest(name: string, spinner: unknown): PluginManifest | string | null {
+    const stated = is_block(spinner) ? spinner["plugin"] : undefined;
+    if (!is_block(stated)) {
+        return null;
+    }
+    const { api, daemon, fixture, default_enabled } = stated;
+    if (typeof daemon !== "string" || daemon === "") {
+        return null;
+    }
+    if (typeof api !== "number") {
+        return `Plugin ${name} states no plugin API; this Spinner has ${PLUGIN_API_VERSION}.`;
+    }
+    if (api !== PLUGIN_API_VERSION) {
+        return `Plugin ${name} was built for plugin API ${api}; ` +
+            `this Spinner has ${PLUGIN_API_VERSION}.`;
+    }
+    const manifest: PluginManifest = { api, daemon, default_enabled: default_enabled === true };
+    if (typeof fixture === "string") {
+        manifest.fixture = fixture;
+    }
+    return manifest;
+}
+
+/** The key of a plugin's block of `settings.yaml` that the base owns: its switch. */
+export const PLUGIN_SWITCH_KEY = "enabled";
+
+/**
+ * A plugin's switch: `integrations.<id>.enabled` when the settings state it, else what the
+ * plugin's manifest says. The daemon, the UI and the fixture server all decide by this.
+ */
+export function plugin_enabled(block: PluginBlock | undefined, default_enabled: boolean): boolean {
+    const stated = block?.[PLUGIN_SWITCH_KEY];
+    return typeof stated === "boolean" ? stated : default_enabled;
+}
+
+/** A plugin as the daemon runs it: the entry's export, and its manifest's default. */
+export interface LoadedPlugin {
+    plugin: DaemonPlugin;
+    default_enabled: boolean;
 }
 
 /** A live session as a plugin reads it. */
@@ -37,8 +97,11 @@ export interface PluginContext {
     env: Readonly<Record<string, string>>;
     /** One line on the daemon's log. */
     log(line: string): void;
-    /** The plugin's switch as `settings.yaml` says now. */
-    enabled(): boolean;
+    /**
+     * The plugin's own keys of `integrations.<id>` as `settings.yaml` says now, as
+     * `check_settings` stored them. The switch is the base's and is not among them.
+     */
+    settings(): PluginBlock;
     /** Every live session, read now. */
     sessions(): PluginSession[];
     /** One session read now; null when it is gone or its file does not load. */
@@ -76,17 +139,33 @@ export interface PluginRoute {
     handle(request: PluginRequest): Promise<PluginResponse>;
 }
 
-/** What a started plugin does when the base asks. */
+/** `IntegrationView.state` of a plugin that is switched off. Its row says nothing more. */
+export const PLUGIN_STATE_OFF = "off";
+/** `IntegrationView.state` of a plugin that did not load. Its row has no switch. */
+export const PLUGIN_STATE_FAILED = "failed";
+
+/** What a plugin says of itself on its row of Settings, Integrations, while it is on. */
+export interface PluginStatus {
+    /** A short code of the plugin's own, as `no-key`. `off` and `failed` are the base's. */
+    state: string;
+    /** The one line the row shows. */
+    detail: string;
+}
+
+/**
+ * What a started plugin does when the base asks. A plugin states the hooks it has. The base
+ * calls none of them while the plugin is switched off.
+ */
 export interface PluginHooks {
-    /** The plugin's work on the sessions. Called only while the plugin is enabled. */
-    after_pr_sync(round: PluginRound): Promise<void>;
-    routes: PluginRoute[];
-    /** The plugin's row of `GET /integrations`, on or off. */
-    integration_status(): IntegrationView;
-    /** `SessionView.plugins.<id>`; undefined for none. Called only while enabled. */
-    session_view(session: PluginSession): PluginJson | undefined;
+    /** The plugin's work on the sessions, at the end of a poll round. */
+    after_pr_sync?(round: PluginRound): Promise<void>;
+    routes?: PluginRoute[];
+    /** The plugin's line of `GET /integrations`. Without it the row says `on`. */
+    integration_status?(): PluginStatus;
+    /** `SessionView.plugins.<id>`; undefined for none. */
+    session_view?(session: PluginSession): PluginJson | undefined;
     /** `plugins.<id>` of a project's row and page, from `pipeline.<id>`; undefined for none. */
-    project_summary(block: PluginJson | undefined): PluginJson | undefined;
+    project_summary?(block: PluginJson | undefined): PluginJson | undefined;
 }
 
 /** The `plugin` export of a plugin's daemon entry. */
@@ -102,13 +181,12 @@ export interface DaemonPlugin {
     /** The environment variables the plugin reads. It is handed these and no other. */
     env: readonly string[];
     /**
-     * `integrations.<id>` of a settings document: the block to store, or the problem. A block
-     * from the file can hold a key of another build, which is dropped; a request that names
-     * an unknown key is refused.
+     * The plugin's own keys of `integrations.<id>` of a settings document: the keys to
+     * store, or the problem. The base has taken its switch out of `block`. A block from the
+     * file can hold a key of another build, which is dropped; a request that names an
+     * unknown key is refused. A plugin without this has no key but the switch.
      */
-    check_settings(block: PluginJson, source: "file" | "request"): PluginBlock | string;
-    /** The plugin's switch. `block` is undefined when absent or when the file does not load. */
-    enabled(block: PluginBlock | undefined): boolean;
+    check_settings?(block: PluginBlock, source: "file" | "request"): PluginBlock | string;
     /** Called once when the daemon starts. */
     start(ctx: PluginContext): PluginHooks;
 }

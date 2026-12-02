@@ -490,7 +490,6 @@ const OPENING_CHARS_MAX = 8_000;
 const BRANCH_SHOWN_MAX = 40;
 const ID_HINT = /[A-Za-z][A-Za-z0-9]*-\d+/;
 
-export const LINEAR_OFF = "Linear is off. Turn it on in Settings \u203a Integrations.";
 export const LINEAR_NO_KEY = "Linear has no API key. Put LINEAR_API_KEY in ~/.spinner/env.";
 
 export interface LinearMention {
@@ -709,11 +708,7 @@ export async function link_ticket(
     deps: LinearSyncDeps,
     dir: string,
     raw: string,
-    on: boolean,
 ): Promise<{ ticket: LinearLinked } | { error: string }> {
-    if (!on) {
-        return { error: LINEAR_OFF };
-    }
     const ref = parse_linear_ref(raw);
     if (ref === null) {
         return { error: "Give a ticket id like GKA-2688, or a Linear URL." };

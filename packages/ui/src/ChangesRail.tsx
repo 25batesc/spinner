@@ -28,8 +28,8 @@ import {
 import { postAgent, sendJson } from "./events-client.ts";
 import { agoText } from "./state.ts";
 import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
-import { Chips, PrsSections } from "./PluginSlots.tsx";
-import { uiPlugins, type UiChip } from "./plugins.ts";
+import { Chips, PrsSections, usePluginsOn } from "./PluginSlots.tsx";
+import type { UiChip, UiPlugin } from "./plugins.ts";
 import type { RunAction } from "./SessionsPane.tsx";
 
 /** The window event the PR chip sends to open the PR view on a change. */
@@ -267,18 +267,18 @@ function Detail({ row, actions }: { row: PrTableRow; actions: ActionsProps }) {
     );
 }
 
-/** What the plugins of the build add to a row: among its quiet facts, and after them. */
+/** What the plugins that are on add to a row: among its quiet facts, and after them. */
 interface RowChips {
     line: UiChip[];
     after: UiChip[];
 }
 
-function rowChips(view: SessionView, row: PrTableRow): RowChips {
+function rowChips(plugins: readonly UiPlugin[], view: SessionView, row: PrTableRow): RowChips {
     const chips: RowChips = { line: [], after: [] };
-    for (const plugin of uiPlugins()) {
-        const added = plugin.prChips(view, row.change, row.pr);
-        chips.line.push(...added.line);
-        chips.after.push(...added.after);
+    for (const plugin of plugins) {
+        const added = plugin.prChips?.(view, row.change, row.pr);
+        chips.line.push(...(added?.line ?? []));
+        chips.after.push(...(added?.after ?? []));
     }
     return chips;
 }
@@ -603,6 +603,7 @@ export function ChangesRail({
     const [showFinished, setShowFinished] = useState(false);
     const [showAllFinished, setShowAllFinished] = useState(false);
     const list = useRef<HTMLDivElement | null>(null);
+    const plugins = usePluginsOn();
     const dir = view.summary.dir;
     const now = new Date();
     const rows = prTableRows(view, now);
@@ -646,7 +647,7 @@ export function ChangesRail({
         <OpenRow
             key={row.key}
             row={row}
-            chips={rowChips(view, row)}
+            chips={rowChips(plugins, view, row)}
             open={openRow === row.key}
             onToggle={() => setOpenRow(openRow === row.key ? null : row.key)}
             {...shared}
@@ -667,8 +668,8 @@ export function ChangesRail({
                         <GroupHead
                             dir={dir}
                             bucket={bucket}
-                            chips={uiPlugins().flatMap((plugin) =>
-                                plugin.groupChips(view, bucket.key),
+                            chips={plugins.flatMap((plugin) =>
+                                plugin.groupChips?.(view, bucket.key) ?? [],
                             )}
                         />
                     )}
@@ -689,7 +690,7 @@ export function ChangesRail({
                 <FinishedRow
                     key={row.key}
                     row={row}
-                    chips={rowChips(view, row)}
+                    chips={rowChips(plugins, view, row)}
                     open={openRow === row.key}
                     onToggle={() => setOpenRow(openRow === row.key ? null : row.key)}
                     {...shared}

@@ -5,7 +5,7 @@
 // its session; the ticket id links to Linear and the pull request to GitHub.
 import type { MouseEvent } from "react";
 
-import type { UiPanelProps } from "@spinner/ui/src/plugins.ts";
+import type { UiPanelProps } from "@spinner/ui/plugin-kit";
 
 import type { TicketFace } from "./session-tickets.ts";
 import "./tickets.css";
@@ -95,21 +95,15 @@ function Unit({ unit, selected, onSelect }: {
     );
 }
 
-/** `off`: Settings turned Linear off. Stored tickets stay; the list does not show them. */
-export function TicketsPane({ sessions, selected, onSelect, off }: UiPanelProps) {
-    const units = off
-        ? { open: [], done: [] }
-        : ticketUnits(sessions);
+export function TicketsPane({ sessions, selected, onSelect }: UiPanelProps) {
+    const units = ticketUnits(sessions);
     const list = (items: TicketUnit[]) =>
         items.map((unit) => (
             <Unit key={unit.key} unit={unit} selected={unit.dir === selected} onSelect={onSelect} />
         ));
     return (
         <section className="pane prs-pane" aria-label="Linear tickets">
-            {off && (
-                <p className="muted">Linear is off. Turn it on in Settings › Integrations.</p>
-            )}
-            {!off && units.open.length === 0 && units.done.length === 0 && (
+            {units.open.length === 0 && units.done.length === 0 && (
                 <p className="muted">
                     No ticket yet. Spinner makes one when a pull request opens, for a project
                     whose <code>spinner.yaml</code> names a Linear team.

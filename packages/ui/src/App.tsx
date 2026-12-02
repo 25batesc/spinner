@@ -51,8 +51,8 @@ import {
 import { SessionSwitch, SessionToolbar } from "./SessionToolbar.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { preselectedProject } from "./settings-page.ts";
-import { panelsOff, pluginOff, uiPlugins } from "./plugins.ts";
-import { PluginSettings } from "./PluginSlots.tsx";
+import { panelsOff, pluginsOn } from "./plugins.ts";
+import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
 import { loadSeen, markSeen, needsCount, saveSeen, type Seen } from "./sidebar.ts";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import {
@@ -547,8 +547,10 @@ export function App() {
             <ServiceTable view={view} usage={state.usage} />
         </section>
     );
-    // The panels of a plugin that is switched off: the rail and the `+` leave them out.
+    // The panels of a plugin that is switched off: the dock, the rail and the `+` leave
+    // them out.
     const panelsHidden = panelsOff(state.settings);
+    usePanelSwitch(dock, panelsHidden, state.settings !== null);
     const prsPane = (
         <PluginSettings.Provider value={state.settings}>
             <PrsPanel
@@ -574,15 +576,10 @@ export function App() {
     const prsHidden = view !== undefined && opensOnChanges(view) && !panelActive(dock.tree, "prs");
     const needs = { sessions: needsCount(sessions, seen) };
     const pluginPanes: Record<string, React.ReactNode> = {};
-    for (const plugin of uiPlugins()) {
-        for (const panel of plugin.panels) {
+    for (const plugin of pluginsOn(state.settings)) {
+        for (const panel of plugin.panels ?? []) {
             pluginPanes[panel.id] = (
-                <panel.Panel
-                    sessions={sessions}
-                    selected={selected}
-                    onSelect={openSession}
-                    off={pluginOff(plugin, state.settings)}
-                />
+                <panel.Panel sessions={sessions} selected={selected} onSelect={openSession} />
             );
         }
     }
@@ -610,12 +607,14 @@ export function App() {
             onAsk={askForProject}
         />
     ) : (
-        <ProjectsProject
-            name={projectName}
-            revision={projectsKey}
-            onBack={() => setProjectName(undefined)}
-            onSession={openSession}
-        />
+        <PluginSettings.Provider value={state.settings}>
+            <ProjectsProject
+                name={projectName}
+                revision={projectsKey}
+                onBack={() => setProjectName(undefined)}
+                onSession={openSession}
+            />
+        </PluginSettings.Provider>
     );
     const settingsPage = (
         <SettingsPage

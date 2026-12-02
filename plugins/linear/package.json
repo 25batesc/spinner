@@ -18,8 +18,10 @@
     },
     "spinner": {
         "plugin": {
+            "api": 1,
             "daemon": "./dist/daemon/index.js",
-            "fixture": "./fixture/index.ts"
+            "fixture": "./fixture/index.ts",
+            "default_enabled": false
         }
     },
     "scripts": {

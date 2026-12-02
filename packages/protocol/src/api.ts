@@ -492,11 +492,15 @@ export interface ProjectSummary {
 export interface IntegrationView {
     id: string;
     name: string;
-    /** The switch. A read-only row still says whether the daemon is using it. */
+    /** The switch, as the base read it. False for a plugin that did not load. */
     enabled: boolean;
-    /** A short code of the plugin's own, or `failed` for a plugin that did not load. */
+    /**
+     * `off` for a plugin that is switched off and `failed` for one that did not load or
+     * could not say its state (`PLUGIN_STATE_OFF`, `PLUGIN_STATE_FAILED`); else a short code
+     * of the plugin's own.
+     */
     state: string;
-    /** The line the settings row shows. */
+    /** The line the settings row shows: the plugin's, or the failure. Empty while off. */
     detail: string;
 }
 

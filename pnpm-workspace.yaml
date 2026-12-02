@@ -3,6 +3,9 @@ packages:
   # A plugin is a package of its own (docs/PLUGINS.md). A build without one removes its
   # directory; the pattern then matches nothing.
   - plugins/*
+  # The example plugin is built, linted and tested with the repository so that it cannot
+  # rot. The app does not load it: discovery reads `plugins/` only.
+  - examples/plugins/*
 
 # Electron downloads its binary in a postinstall script; pnpm 10 runs no script without this
 # list.

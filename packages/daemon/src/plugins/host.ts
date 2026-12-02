@@ -1,14 +1,17 @@
 // The daemon's side of the plugin seam (docs/PLUGINS.md, `@spinner/protocol` `plugin.ts`).
 // The host starts the plugins it is given, hands each one a context bound to its own key,
 // and is the one place the base calls a plugin from: the poller's round, the routes, the
-// integrations list, the session view and the project rows. A plugin that throws is logged
-// in a sentence and the caller goes on. The host names no plugin; `discover.ts` finds them.
+// integrations list, the session view and the project rows. The switch is the host's:
+// `integrations.<id>.enabled` of the settings, else the manifest's default, and no hook of
+// a plugin that is off is called. A plugin that throws is logged in a sentence and the
+// caller goes on. The host names no plugin; `discover.ts` finds them.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
     DaemonPlugin,
     IntegrationView,
+    LoadedPlugin,
     PluginBlock,
     PluginContext,
     PluginHooks,
@@ -18,7 +21,13 @@ import type {
     SessionSummary,
     StackSpec,
 } from "@spinner/protocol";
-import { PLUGIN_ID_PATTERN } from "@spinner/protocol";
+import {
+    PLUGIN_ID_PATTERN,
+    PLUGIN_STATE_FAILED,
+    PLUGIN_STATE_OFF,
+    PLUGIN_SWITCH_KEY,
+    plugin_enabled,
+} from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { changes_view } from "../pipeline/changes.js";
 import { load_pipeline_block, pipeline_block } from "../pipeline/config.js";
@@ -55,8 +64,7 @@ export interface PluginHostDeps {
     round_budget_ms?: number;
 }
 
-interface Started {
-    plugin: DaemonPlugin;
+interface Started extends LoadedPlugin {
     hooks: PluginHooks;
     /** True while `after_pr_sync` of an earlier round has not ended. */
     busy: boolean;
@@ -72,18 +80,18 @@ export class PluginHost {
 
     constructor(
         private readonly deps: PluginHostDeps,
-        plugins: readonly DaemonPlugin[],
+        plugins: readonly LoadedPlugin[],
         failures: readonly PluginFailure[] = [],
     ) {
         this.failed = [];
         for (const failure of failures) {
             this.fail(failure.id, failure.reason);
         }
-        for (const plugin of plugins) {
+        for (const loaded of plugins) {
             try {
-                this.started.push({ plugin, hooks: this.start(plugin), busy: false });
+                this.started.push({ ...loaded, hooks: this.start(loaded), busy: false });
             } catch (error) {
-                this.fail(plugin.id, message_of(error));
+                this.fail(loaded.plugin.id, message_of(error));
             }
         }
     }
@@ -99,16 +107,16 @@ export class PluginHost {
     }
 
     /** Checks what the base relies on, then starts the plugin with its context. */
-    private start(plugin: DaemonPlugin): PluginHooks {
-        const { id } = plugin;
+    private start(loaded: LoadedPlugin): PluginHooks {
+        const { id } = loaded.plugin;
         if (!PLUGIN_ID_PATTERN.test(id) || is_session_key(id)) {
             throw new Error(`"${id}" cannot be a plugin id`);
         }
         if (this.started.some((entry) => entry.plugin.id === id)) {
             throw new Error("another plugin has this id");
         }
-        const hooks = plugin.start(this.context(plugin));
-        for (const route of hooks.routes) {
+        const hooks = loaded.plugin.start(this.context(loaded.plugin));
+        for (const route of hooks.routes ?? []) {
             if (!route.path.startsWith(`/sessions/:dir/${id}/`)) {
                 throw new Error(`its route ${route.path} is not under /sessions/:dir/${id}/`);
             }
@@ -117,10 +125,10 @@ export class PluginHost {
     }
 
     /**
-     * What a plugin has of the daemon, bound to its id. Public so that a plugin's own tests
-     * read and write a scratch home through the door the plugin uses.
+     * What a plugin has of the daemon, bound to its id. Public so that the test kit hands a
+     * plugin's own tests the door the plugin uses (`plugin-testing.ts`).
      */
-    context(plugin: Pick<DaemonPlugin, "id" | "env" | "enabled">): PluginContext {
+    context(plugin: Pick<DaemonPlugin, "id" | "env">): PluginContext {
         const { home, log } = this.deps;
         const { id } = plugin;
         const env: Record<string, string> = {};
@@ -133,7 +141,7 @@ export class PluginHost {
         return {
             env,
             log,
-            enabled: () => this.enabled(plugin),
+            settings: () => this.own_settings(id),
             sessions: () => this.sessions(id),
             session: (dir) => {
                 // A name with a slash is not a session directory, whatever a route was sent.
@@ -181,20 +189,30 @@ export class PluginHost {
     }
 
     /**
-     * The plugin's switch as the settings say now. A settings file that does not load reads
-     * as an absent block, and the plugin's own rule decides what that means.
+     * `integrations.<id>` as the settings say now. A settings file that does not load reads
+     * as an absent block: the switch is then the manifest's default.
      */
-    private enabled(plugin: Pick<DaemonPlugin, "id" | "enabled">): boolean {
-        let block: PluginBlock | undefined;
+    private settings_block(id: string): PluginBlock | undefined {
         try {
             const { settings } = read_settings(this.deps.home, this.settings_plugins);
-            block = settings.integrations?.[plugin.id];
+            return settings.integrations?.[id];
         } catch (error) {
             const why = message_of(error);
-            this.deps.log(`plugin ${plugin.id}: the settings did not load (${why}); it ` +
-                "reads its switch as absent");
+            this.deps.log(`plugin ${id}: the settings did not load (${why}); it ` +
+                "reads its block as absent");
+            return undefined;
         }
-        return plugin.enabled(block);
+    }
+
+    /** The plugin's own keys of its block: the block without the base's switch. */
+    private own_settings(id: string): PluginBlock {
+        const own = { ...this.settings_block(id) };
+        delete own[PLUGIN_SWITCH_KEY];
+        return own;
+    }
+
+    private enabled(entry: LoadedPlugin): boolean {
+        return plugin_enabled(this.settings_block(entry.plugin.id), entry.default_enabled);
     }
 
     /**
@@ -210,12 +228,12 @@ export class PluginHost {
                 this.deps.log(`plugin ${id}: its last round has not ended; skipped this round`);
                 continue;
             }
-            if (!this.enabled(entry.plugin)) {
+            if (entry.hooks.after_pr_sync === undefined || !this.enabled(entry)) {
                 continue;
             }
             entry.busy = true;
             const work = Promise.resolve()
-                .then(() => entry.hooks.after_pr_sync({ dirs }))
+                .then(() => entry.hooks.after_pr_sync?.({ dirs }))
                 .catch((error: unknown) => {
                     this.deps.log(`plugin ${id}: ${message_of(error)}`);
                 })
@@ -230,22 +248,39 @@ export class PluginHost {
     }
 
     /** Every route of every started plugin, with the plugin it belongs to. */
-    routes(): { id: string; route: PluginRoute }[] {
-        return this.started.flatMap((entry) =>
-            entry.hooks.routes.map((route) => ({ id: entry.plugin.id, route })),
-        );
+    routes(): { id: string; label: string; route: PluginRoute }[] {
+        return this.started.flatMap((entry) => {
+            const { id, label } = entry.plugin;
+            return (entry.hooks.routes ?? []).map((route) => ({ id, label, route }));
+        });
     }
 
-    /** One row per plugin the daemon found: the plugin's own, or `failed`. */
+    /** True while the started plugin `id` is switched on; a route asks before it answers. */
+    is_on(id: string): boolean {
+        const entry = this.started.find((started) => started.plugin.id === id);
+        return entry !== undefined && this.enabled(entry);
+    }
+
+    /**
+     * One row per plugin the daemon found. The id, the name and the switch are the base's;
+     * a plugin that is on adds its state and its one line. One that is off is not asked.
+     */
     integration_rows(): IntegrationView[] {
         const rows: IntegrationView[] = [];
         for (const entry of this.started) {
             const { id, label } = entry.plugin;
+            if (!this.enabled(entry)) {
+                rows.push({ id, name: label, enabled: false, state: PLUGIN_STATE_OFF, detail: "" });
+                continue;
+            }
             try {
-                rows.push(entry.hooks.integration_status());
+                const { state, detail } = entry.hooks.integration_status?.() ??
+                    { state: "on", detail: "" };
+                rows.push({ id, name: label, enabled: true, state, detail });
             } catch (error) {
+                // Not `failed`: the plugin runs, and its row keeps the switch.
                 const detail = `could not say its state: ${message_of(error)}`;
-                rows.push({ id, name: label, enabled: false, state: "failed", detail });
+                rows.push({ id, name: label, enabled: true, state: "error", detail });
             }
         }
         for (const failure of this.failed) {
@@ -253,7 +288,7 @@ export class PluginHost {
                 id: failure.id,
                 name: failure.id,
                 enabled: false,
-                state: "failed",
+                state: PLUGIN_STATE_FAILED,
                 detail: `did not load: ${failure.reason}`,
             });
         }
@@ -268,7 +303,7 @@ export class PluginHost {
         const slices: Record<string, PluginJson> = {};
         for (const entry of this.started) {
             const { id } = entry.plugin;
-            if (!this.enabled(entry.plugin)) {
+            if (entry.hooks.session_view === undefined || !this.enabled(entry)) {
                 continue;
             }
             try {
@@ -284,11 +319,17 @@ export class PluginHost {
         return Object.keys(slices).length === 0 ? undefined : slices;
     }
 
-    /** `plugins` of a project's row and page: what each plugin says of `pipeline.<id>`. */
+    /**
+     * `plugins` of a project's row and page: what each enabled plugin says of
+     * `pipeline.<id>`. Undefined when no plugin has a slice.
+     */
     project_slices(spec: Pick<StackSpec, "pipeline">): Record<string, PluginJson> | undefined {
         const slices: Record<string, PluginJson> = {};
         for (const entry of this.started) {
             const { id } = entry.plugin;
+            if (entry.hooks.project_summary === undefined || !this.enabled(entry)) {
+                continue;
+            }
             try {
                 const slice = entry.hooks.project_summary(pipeline_block(spec, id));
                 if (slice !== undefined) {

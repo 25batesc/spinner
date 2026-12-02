@@ -2,16 +2,14 @@
 // and the words that say how each one belongs to the session.
 import { describe, expect, it } from "vitest";
 import type { SessionView } from "@spinner/protocol";
-import { session, stackView, view } from "@spinner/ui/fixture/data.ts";
+import { fixtureView } from "@spinner/ui/plugin-fixture";
 
 import type { SessionLinear } from "../protocol/linear.ts";
 import { foundTie, sessionTicketRows, stateTone } from "./session-tickets.ts";
 
 /** The session's view as the daemon half sends it: the tickets are the plugin's slice. */
 function withLinear(linear: SessionLinear): SessionView {
-    const base = session({ id: "s17", slug: "refund", title: "Refund flow" });
-    const built = view("s17-refund", base, stackView("s17", "down"));
-    return { ...built, plugins: { linear } };
+    return { ...fixtureView("s17-refund", "Refund flow"), plugins: { linear } };
 }
 
 describe("sessionTicketRows", () => {
@@ -64,8 +62,6 @@ describe("sessionTicketRows", () => {
             id: "i", identifier: "GKA-1", url: "u", title: "t", state: "s", state_type: "started",
             assignee: null, linked_by: "found", found_in: "branch feat/gka-1", at: "t",
         })).toBe("found in feat/gka-1");
-        expect(sessionTicketRows(view(
-            "s1", session({ id: "s1", slug: "x", title: "None" }), stackView("s1", "none"),
-        ))).toEqual([]);
+        expect(sessionTicketRows(fixtureView("s1-x", "None"))).toEqual([]);
     });
 });

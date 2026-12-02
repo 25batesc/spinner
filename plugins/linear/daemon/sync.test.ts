@@ -1,29 +1,18 @@
 // Goal: each pull request of a session gets one Linear ticket, a unit with several gets a
 // parent over them, the tickets follow the pull requests' states, and a round in which
-// nothing moved sends Linear nothing. Method: sessions written with `create_session` on a
-// temporary home; `sync_linear` against an in-memory Linear that counts every call; the
-// checks read the fake's issues and `session.yaml`, through the context the daemon hands
-// the plugin. The client is checked against a transport that records the request, never
-// against Linear itself.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+// nothing moved sends Linear nothing. Method: sessions on a bed of the daemon's test kit
+// (`@spinner/daemon/plugin-testing`); `sync_linear` against an in-memory Linear that counts
+// every call; the checks read the fake's issues and `session.yaml`, through the context
+// the daemon hands the plugin. The client is checked against a transport that records the
+// request, never against Linear itself.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PrState, PullRequest, Session } from "@spinner/protocol";
 import {
-    PluginHost,
-    assign_group,
-    create_session,
-    hold_group,
-    read_session,
-    resolve_home,
-    start_change,
-    write_session,
-    write_session_block,
-    type SpinnerHome,
-} from "@spinner/daemon";
+    assign_group, hold_group, plugin_bed, start_change, type PluginBed,
+} from "@spinner/daemon/plugin-testing";
 import {
-    LINEAR_ID,
     LINEAR_STATES_DEFAULT,
     type LinearConfig,
     type SessionLinear,
@@ -194,24 +183,21 @@ class FakeLinear implements LinearApi {
     }
 }
 
-let root: string;
-let home: SpinnerHome;
+let bed: PluginBed;
 /** The session files, through the context the daemon hands the plugin. */
 let store: TicketStore;
 let linear: FakeLinear;
 let dir: string;
 
 beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "spinner-linear-"));
-    home = resolve_home({ SPINNER_HOME: join(root, "home") });
-    const host = new PluginHost({ home, cwd: root, log: () => undefined, env: {} }, []);
-    store = ticket_store(host.context(linear_plugin()));
+    bed = plugin_bed({ plugins: [] });
+    store = ticket_store(bed.context(linear_plugin()));
     linear = new FakeLinear();
-    dir = create_session(home, { title: "Client-ready rule" }).dir;
+    dir = bed.create_session("Client-ready rule");
 });
 
-afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+afterEach(async () => {
+    await bed.close();
 });
 
 function url_of(repo: string, number: number): string {
@@ -243,15 +229,14 @@ type Edited = Session & { linear?: SessionLinear };
  * a `linear` the change set goes in as the plugin's block.
  */
 function edit(change: (session: Edited) => Session | void): void {
-    const read = read_session(home, dir);
-    if (!read.ok) {
-        throw new Error(read.error);
-    }
-    const current: Edited = read.summary.session;
-    const { linear: block, ...next }: Edited = change(current) ?? current;
-    write_session({ ...read.summary, session: next });
+    let block: SessionLinear | undefined;
+    bed.edit_session(dir, (current: Edited) => {
+        const { linear: set, ...next }: Edited = change(current) ?? current;
+        block = set;
+        return next;
+    });
     if (block !== undefined) {
-        write_session_block(home, dir, LINEAR_ID, block);
+        store.write(dir, block);
     }
 }
 
@@ -575,13 +560,10 @@ describe("tickets linked to the session", () => {
                 pr: pull("backend", 7, "open", "Also WEB-3, see https://linear.app/knit/issue/GKA-7"),
             };
         });
-        const path = read_session(home, dir);
-        if (!path.ok) {
-            throw new Error(path.error);
-        }
-        mkdirSync(join(path.summary.path, "agents", "lead"), { recursive: true });
+        const path = session().path;
+        mkdirSync(join(path, "agents", "lead"), { recursive: true });
         writeFileSync(
-            join(path.summary.path, "agents", "lead", "BRIEF.md"),
+            join(path, "agents", "lead", "BRIEF.md"),
             "Look at GKA-4 in the first message, and ignore ENG-1.\n",
         );
         const opening = "Look at GKA-4 in the first message, and ignore ENG-1.\n";
@@ -617,21 +599,17 @@ describe("tickets linked to the session", () => {
         async () => {
             linear.seed("GKA-2688", "Weighting schemes");
             const deps = { store, api: linear, log: () => undefined };
-            const linked = await link_ticket(deps, dir, "gka-2688", true);
+            const linked = await link_ticket(deps, dir, "gka-2688");
             expect("ticket" in linked && linked.ticket.identifier).toBe("GKA-2688");
             expect(linear.calls.filter((call) => WRITE.includes(call))).toEqual([]);
-            const again = await link_ticket(deps, dir, "GKA-2688", true);
+            const again = await link_ticket(deps, dir, "GKA-2688");
             expect(again).toEqual({ error: "GKA-2688 is already a ticket of this session." });
-            const off = await link_ticket(deps, dir, "GKA-1", false);
-            expect(off).toEqual({
-                error: "Linear is off. Turn it on in Settings \u203a Integrations.",
-            });
-            const junk = await link_ticket(deps, dir, "not a ticket", true);
+            const junk = await link_ticket(deps, dir, "not a ticket");
             expect("error" in junk && junk.error.startsWith("Give a ticket")).toBe(true);
             set_pr("backend", pull("backend", 7, "open", "feat: the rule"));
             await sync();
             const pr = session().linear?.prs[url_of("backend", 7)]?.identifier ?? "";
-            expect(await link_ticket(deps, dir, pr, true)).toEqual({
+            expect(await link_ticket(deps, dir, pr)).toEqual({
                 error: `${pr} is already a ticket of this session.`,
             });
             expect(unlink_ticket(store, dir, pr)).toBe(

@@ -31,7 +31,7 @@ function link_status(error: string): 400 | 404 | 409 | 502 {
 }
 
 export interface LinearRouteDeps {
-    ctx: Pick<PluginContext, "enabled" | "log">;
+    log: PluginContext["log"];
     store: TicketStore;
     /** Linear, when the daemon has `LINEAR_API_KEY`. Undefined: linking is refused. */
     api: LinearApi | undefined;
@@ -56,8 +56,8 @@ async function link(deps: LinearRouteDeps, request: PluginRequest): Promise<Plug
     if (deps.api === undefined) {
         return { status: 409, error: LINEAR_NO_KEY };
     }
-    const sync: LinearSyncDeps = { store: deps.store, api: deps.api, log: deps.ctx.log };
-    const linked = await link_ticket(sync, dir, ticket, deps.ctx.enabled());
+    const sync: LinearSyncDeps = { store: deps.store, api: deps.api, log: deps.log };
+    const linked = await link_ticket(sync, dir, ticket);
     if ("error" in linked) {
         return { status: link_status(linked.error), error: linked.error };
     }

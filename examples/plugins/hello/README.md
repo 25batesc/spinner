@@ -1,0 +1,118 @@
+# The example plugin
+
+`@spinner/plugin-hello` keeps a note on a session. It does nothing useful: it exists to be
+copied. It uses each extension point that a small plugin needs, once, and imports nothing
+of Spinner but the public surface ([docs/PLUGINS.md](../../../docs/PLUGINS.md)). The last
+section lists the points it leaves out.
+
+The repository builds, lints and tests it, so it cannot fall behind the seam. The app does
+not load it: the daemon and the UI read `plugins/` only, and this directory is under
+`examples/`.
+
+## Start your own plugin from it
+
+```sh
+tools/new-plugin.sh greeter     # copies this directory to plugins/greeter, renamed
+pnpm install && pnpm -r build
+```
+
+Restart the daemon, open Settings › Integrations and switch `Greeter` on. The rail then
+has its icon, and the panel shows the note of the selected session. For work on the UI
+alone, `pnpm --filter @spinner/ui fixture` and `pnpm --filter @spinner/ui dev` serve the
+plugin from its fixture part.
+
+`tools/check-plugin-template.sh` runs these steps in a temporary copy of the checkout and
+calls the new plugin on a daemon over an empty home. Run it after a change to this example.
+
+## The files, in the order to write them
+
+### 1. `package.json`: the manifest
+
+The base finds a plugin by the `spinner.plugin` key:
+
+```json
+"spinner": { "plugin": {
+    "api": 1,
+    "daemon": "./dist/daemon/index.js",
+    "fixture": "./fixture/index.ts",
+    "default_enabled": false
+} }
+```
+
+`api` is the plugin API the plugin is built for; a Spinner with another number lists the
+plugin as failed and runs without it. `daemon` is the built daemon entry. `fixture` is
+optional. `default_enabled` is the switch while `settings.yaml` does not state
+`integrations.hello.enabled`; leave it `false` so that a person turns a new plugin on.
+
+The dependencies are `@spinner/protocol`, `@spinner/ui` (for its two kit entries) and, for
+the tests, `@spinner/daemon` (for its test kit). `tsconfig.json` compiles `protocol/` and
+`daemon/` to `dist/` for Node; `tsconfig.ui.json` checks `ui/` and `fixture/`, which Vite
+and Node run from source.
+
+### 2. `protocol/hello.ts`: the blocks
+
+Decide what the plugin stores before you write a hook. A plugin owns the key named by its
+id in three files: `hello` in `session.yaml`, `integrations.hello` in `settings.yaml`, and
+`pipeline.hello` in a project's `spinner.yaml`. This plugin has no third one. This file has the
+id, the type of each block and a reader for each. The base hands a block over as parsed
+JSON and checks nothing in it, so a reader fills in defaults and never throws.
+
+### 3. `daemon/index.ts`: the daemon half
+
+It exports `plugin`, a `DaemonPlugin`: `id`, `label`, `env` (the environment variables the
+plugin reads; it is handed no other), `check_settings` and `start`. `start(ctx)` is called
+once and answers the hooks. The context is all the plugin has of the daemon.
+
+| Hook | Here it |
+|---|---|
+| `check_settings(block, source)` | checks `greeting`, the plugin's one setting |
+| `after_pr_sync(round)` | counts each session's pull requests into the block |
+| `routes` | `POST /sessions/:dir/hello/note` sets the note |
+| `integration_status()` | answers the line of the row in Settings |
+| `session_view(session)` | answers the block, which reaches the UI as `view.plugins.hello` |
+
+Three things to copy from it. It writes through `ctx.write_block` and never opens
+`session.yaml`. Its route answers an error sentence or names a session, and the base
+answers that session's view. Its poll hook bounds its work with a named constant and
+writes only when something changed.
+
+The base reads the switch. While the plugin is off none of these is called, its route
+answers 409, and its data stays in the files.
+
+### 4. `daemon/index.test.ts`: tests on a real daemon
+
+`plugin_bed` of `@spinner/daemon/plugin-testing` makes a temporary home with the plugin.
+`serve` starts a real daemon on it. `adopt_pull_request` and `poll` run a poll round against
+a fake GitHub with one pull request. `session_file` reads the session file and `slices`
+the plugin's slice. The tests go through HTTP and the files, as a user would.
+
+### 5. `ui/hello.ts` and `ui/hello.test.ts`: the pure rules of the UI
+
+What each slot shows is computed by plain functions from `view.plugins.hello`. They are
+tested without a browser, on a view from `@spinner/ui/plugin-fixture`.
+
+### 6. `ui/HelloPanel.tsx`, `ui/HelloPrs.tsx`, `ui/HelloSettings.tsx`, `ui/hello.css`
+
+The components. They call the plugin's route with `pluginPost` of `@spinner/ui/plugin-kit`.
+They draw controls with the base's classes (`ui-input`, `ui-btn`, `ui-empty`) and its
+`SettingRow`. Every colour and space comes from the tokens of
+[docs/DESIGN.md](../../../docs/DESIGN.md). The stylesheet holds layout only.
+
+### 7. `ui/index.ts`: the UI half
+
+It exports `plugin`, a `UiPlugin`, with the slots this plugin fills: `panels`, `PrsSection`,
+`searchTerms` and `SettingsSection`. The UI's build finds the file by its path.
+
+### 8. `fixture/index.ts`: the fixture part
+
+The slice of a seeded session, the status line and the route, in memory. With it you can
+work on the UI half and take screenshots without a daemon.
+
+## What this example leaves out
+
+The seam has more points than a note needs. `plugins/linear` uses them:
+
+- badges on a pull-request row and a group headline (`prChips`, `groupChips`);
+- a chip and a line for a project (`projectChips`, `projectFacts`, `project_summary`);
+- a block in a project's `spinner.yaml` (`ctx.spec_block`);
+- an environment variable, and a `DELETE` route.

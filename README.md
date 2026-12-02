@@ -198,6 +198,12 @@ Where things live:
 
 Your harness configuration carries over: pi runs with your own agent directory, so your skills, extensions and `AGENTS.md` files apply. Spinner shows each agent's context chain, the `AGENTS.md` files from user level down to its working directory. You can edit any of them in the tab.
 
+## Plugins
+
+An integration lives outside the base app, as a plugin: one package under `plugins/`. Spinner ships with one, [Linear](plugins/linear/README.md), which keeps Linear tickets for a session's pull requests. A bundled plugin starts switched off; turn it on in Settings › Integrations. A plugin runs with the daemon's full rights, so read one before you add it.
+
+To write a plugin, copy the example with `tools/new-plugin.sh <id>` and read [docs/PLUGINS.md](docs/PLUGINS.md). The guide has the extension points, the data rule, the public surface a plugin builds on, and how to test one.
+
 ## Requirements
 
 - macOS 14 or newer (Linux can work; untested).
@@ -233,6 +239,8 @@ A local daemon (`spinnerd`) owns sessions, stacks, agent processes and the pipel
 - [docs/stacks/](docs/stacks/README.md): recipes by stack shape. A service on the host, a secrets injector, Supabase, a webpack dev server, cloud APIs with fixed origins, worktree dependencies.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): daemon, pipeline tracker, CLI, UI, agent adapter, stack runner, hostnames, web vs desktop.
 - [docs/DAEMON_API.md](docs/DAEMON_API.md): every route of the daemon, the two WebSockets, settings, themes and usage.
+- [docs/PLUGINS.md](docs/PLUGINS.md): how to write a plugin: the extension points, the data rule, the public surface and the plugin API version.
+- [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and send a change.
 - [docs/ROADMAP.md](docs/ROADMAP.md): milestones, in order, with exit criteria.
 - [docs/STATUS.md](docs/STATUS.md): what exists, what is proven, what is open, and what it cost. Updated when a session closes.
 - [docs/HANDOFF.md](docs/HANDOFF.md): how to pick the work up in a fresh session: what runs, where the state lives, the open decisions.
@@ -241,6 +249,7 @@ A local daemon (`spinnerd`) owns sessions, stacks, agent processes and the pipel
 - [docs/DESIGN.md](docs/DESIGN.md): the design language, the tokens, the shared components and how to check a visual change.
 - [docs/audits/](docs/audits/): dated reviews of the docs against outside yardsticks.
 - [examples/sample-stack/](examples/sample-stack/): a tiny API + web + Postgres stack anyone can run; the test vehicle for the stack runner.
+- [examples/plugins/hello/](examples/plugins/hello/README.md): the example plugin, written to be copied. The app does not load it.
 - [examples/sessions/](examples/sessions/): the session templates, one per building session. Spinner builds Spinner.
 - `local/` (gitignored): your private stack specs, such as `local/<project>/spinner.yaml`.
 

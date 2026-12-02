@@ -5,15 +5,13 @@ import { useEffect, useState } from "react";
 
 import type { SessionView } from "@spinner/protocol";
 
-import { postFailure } from "@spinner/ui/src/events-client.ts";
-import { fetchIntegrations } from "@spinner/ui/src/remote.ts";
+import { fetchIntegration, pluginDelete, pluginPost } from "@spinner/ui/plugin-kit";
 
 import { LINEAR_ID } from "../protocol/linear.ts";
 import "./session-tickets.css";
 import { sessionTicketRows, stateTone, type SessionTicketRow } from "./session-tickets.ts";
 
 const FOLD_KEY = "spinner.tickets.folded";
-const OFF = "Linear is off. Turn it on in Settings › Integrations.";
 const NO_KEY = "Linear has no API key. Put LINEAR_API_KEY in ~/.spinner/env.";
 
 function readFolded(): boolean {
@@ -36,30 +34,16 @@ function sentence(failure: unknown): string {
     return failure instanceof Error ? failure.message : String(failure);
 }
 
-async function send(method: "POST" | "DELETE", path: string, body?: unknown): Promise<void> {
-    const response = await fetch(path, {
-        method,
-        headers: { "content-type": "application/json" },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    if (!response.ok) {
-        throw new Error(postFailure(path, response.status, await response.text()));
-    }
-}
-
-/** Linear is on, but the daemon has no API key. A failed read is not an error. */
-function useNoKey(off: boolean): boolean {
+/** The daemon has no API key. A failed read is not an error. */
+function useNoKey(): boolean {
     const [noKey, setNoKey] = useState(false);
     useEffect(() => {
-        if (off) {
-            return;
-        }
         const controller = new AbortController();
         let live = true;
-        fetchIntegrations(controller.signal).then(
-            (listed) => {
+        fetchIntegration(LINEAR_ID, controller.signal).then(
+            (row) => {
                 if (live) {
-                    setNoKey(listed.find((row) => row.id === LINEAR_ID)?.state === "no-key");
+                    setNoKey(row?.state === "no-key");
                 }
             },
             () => {
@@ -72,7 +56,7 @@ function useNoKey(off: boolean): boolean {
             live = false;
             controller.abort();
         };
-    }, [off]);
+    }, []);
     return noKey;
 }
 
@@ -140,7 +124,7 @@ function LinkControl({ dir, empty, onError }: {
             return;
         }
         onError("");
-        send("POST", `/sessions/${dir}/linear/link`, { ticket }).then(
+        pluginPost(LINEAR_ID, dir, "link", { ticket }).then(
             () => {
                 setText("");
                 setOpen(false);
@@ -174,21 +158,12 @@ function LinkControl({ dir, empty, onError }: {
     );
 }
 
-export interface SessionTicketsProps {
-    view: SessionView;
-    /** Settings turned Linear off. The section is one line, not an error. */
-    off: boolean;
-}
-
-export function SessionTickets({ view, off }: SessionTicketsProps) {
+export function SessionTickets({ view }: { view: SessionView }) {
     const dir = view.summary.dir;
     const rows = sessionTicketRows(view);
-    const noKey = useNoKey(off);
+    const noKey = useNoKey();
     const [folded, setFolded] = useState(readFolded);
     const [error, setError] = useState<string | null>(null);
-    if (off) {
-        return <p className="session-tickets-note">{OFF}</p>;
-    }
     if (noKey) {
         return <p className="session-tickets-note">{NO_KEY}</p>;
     }
@@ -202,7 +177,7 @@ export function SessionTickets({ view, off }: SessionTicketsProps) {
             return;
         }
         const id = encodeURIComponent(row.face.identifier);
-        send("DELETE", `/sessions/${dir}/linear/link/${id}`).catch(
+        pluginDelete(LINEAR_ID, dir, `link/${id}`).catch(
             (failure: unknown) => setError(sentence(failure)),
         );
     };

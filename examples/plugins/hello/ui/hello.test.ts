@@ -1,0 +1,52 @@
+// Goal: what the plugin answers the base's slots, from a view whose `plugins.hello` is the
+// session's block as the daemon half sends it. Method: the pure functions on a view of the
+// fixture kit, `@spinner/ui/plugin-fixture`.
+import { describe, expect, it } from "vitest";
+import type { SessionView } from "@spinner/protocol";
+import { fixtureView } from "@spinner/ui/plugin-fixture";
+
+import type { SessionHello } from "../protocol/hello.ts";
+import { countLine, noteOf, searchTerms, withGreeting } from "./hello.ts";
+import { plugin } from "./index.ts";
+
+function view_with(hello?: SessionHello): SessionView {
+    const base = fixtureView("s17-refund", "Refund flow");
+    return hello === undefined ? base : { ...base, plugins: { hello } };
+}
+
+describe("the session's note", () => {
+    it("is read from the plugin's slice, and is the session's search word", () => {
+        const view = view_with({ note: "ship on Friday", pull_requests: 0 });
+        expect(noteOf(view)).toBe("ship on Friday");
+        expect(searchTerms(view)).toEqual(["ship on Friday"]);
+    });
+
+    it("is empty without the slice, as when the plugin is off", () => {
+        expect(noteOf(view_with())).toBe("");
+        expect(searchTerms(view_with())).toEqual([]);
+    });
+});
+
+describe("the line of the PRs panel", () => {
+    it("counts in words, and is absent when there is nothing to count", () => {
+        expect(countLine(view_with({ note: "", pull_requests: 1 }))).toBe("1 pull request counted");
+        expect(countLine(view_with({ note: "", pull_requests: 3 })))
+            .toBe("3 pull requests counted");
+        expect(countLine(view_with({ note: "mine", pull_requests: 0 }))).toBeNull();
+        expect(countLine(view_with())).toBeNull();
+    });
+});
+
+describe("the greeting setting", () => {
+    it("is stored trimmed, and removed by an empty box", () => {
+        expect(withGreeting({}, "  Hi ")).toEqual({ greeting: "Hi" });
+        expect(withGreeting({ greeting: "Hi" }, "  ")).toEqual({});
+    });
+});
+
+describe("the plugin", () => {
+    it("adds one panel and states the id its daemon half states", () => {
+        expect(plugin.id).toBe("hello");
+        expect(plugin.panels?.map((panel) => panel.id)).toEqual(["hello"]);
+    });
+});

@@ -1,8 +1,8 @@
 // Goal: the seam holds whatever a plugin does (docs/PLUGINS.md). A plugin's hooks are called
-// where the document says, with its own block and its declared variables only; a plugin that
-// is off is not asked for work or for a slice; one that throws, takes too long or cannot be
-// started never stops a round, a request or another plugin. Method: a small plugin named
-// `tracker`, written here, on a real daemon over a temporary home.
+// where the document says, with its own block and its declared variables only; the switch is
+// the base's, and a plugin that is off is asked for nothing; one that throws, takes too long
+// or cannot be started never stops a round, a request or another plugin. Method: a small
+// plugin named `tracker`, written here, on a real daemon over a temporary home.
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
     DaemonPlugin,
     IntegrationsResponse,
+    LoadedPlugin,
     PluginBlock,
     PluginContext,
     PluginHooks,
@@ -50,7 +51,7 @@ interface Tracker {
     ctx: () => PluginContext;
 }
 
-/** A plugin that counts its tickets in its block and is on unless `enabled: false`. */
+/** A plugin that counts its tickets in its block, with one setting of its own, `team`. */
 function tracker(id = "tracker", change: Partial<PluginHooks> = {}): Tracker {
     const rounds: (readonly string[])[] = [];
     let context: PluginContext | undefined;
@@ -59,10 +60,9 @@ function tracker(id = "tracker", change: Partial<PluginHooks> = {}): Tracker {
         label: "Tracker",
         env: ["TRACKER_KEY"],
         check_settings: (block) =>
-            block !== null && typeof block === "object" && !Array.isArray(block)
-                ? { enabled: block["enabled"] !== false }
-                : `\`integrations.${id}\` must be a mapping`,
-        enabled: (block) => block?.["enabled"] !== false,
+            typeof block["team"] === "string" || block["team"] === undefined
+                ? block
+                : `\`integrations.${id}.team\` must be a string`,
         start: (ctx) => {
             context = ctx;
             return {
@@ -81,9 +81,7 @@ function tracker(id = "tracker", change: Partial<PluginHooks> = {}): Tracker {
                         return { status: 200, session: dir };
                     },
                 }],
-                integration_status: () => ({
-                    id, name: "Tracker", enabled: ctx.enabled(), state: "on", detail: "fine",
-                }),
+                integration_status: () => ({ state: "on", detail: "fine" }),
                 session_view: (session) => session.block,
                 project_summary: (block) => block,
                 ...change,
@@ -102,7 +100,12 @@ function tracker(id = "tracker", change: Partial<PluginHooks> = {}): Tracker {
     };
 }
 
-function host_of(plugins: DaemonPlugin[], round_budget_ms?: number): PluginHost {
+/** The plugins as discovery hands them, each on by its manifest unless `default_off`. */
+function loaded(plugins: DaemonPlugin[], default_off: readonly string[] = []): LoadedPlugin[] {
+    return plugins.map((plugin) => ({ plugin, default_enabled: !default_off.includes(plugin.id) }));
+}
+
+function host_of(plugins: LoadedPlugin[], round_budget_ms?: number): PluginHost {
     const env = { TRACKER_KEY: "k", OTHER_SECRET: "s", EMPTY: "" };
     return new PluginHost({
         home, cwd: root, log: (line) => logged.push(line), env,
@@ -110,13 +113,19 @@ function host_of(plugins: DaemonPlugin[], round_budget_ms?: number): PluginHost 
     }, plugins);
 }
 
-async function serve(plugins: DaemonPlugin[]): Promise<string> {
+async function serve(plugins: LoadedPlugin[]): Promise<string> {
     daemon = await start_daemon({
         home, port: 0, log: (line) => logged.push(line), poll_seconds: 0,
         notify: async () => undefined, ui_dir: null, observe_interval_ms: 60_000,
         pi: "/bin/false", cwd: root, plugins: { plugins, failures: [] },
     });
     return `http://127.0.0.1:${daemon.port}`;
+}
+
+async function rows_of(base: string): Promise<IntegrationsResponse["integrations"]> {
+    // SAFETY: `GET /integrations` answers an `IntegrationsResponse`.
+    return ((await (await fetch(`${base}/integrations`)).json()) as IntegrationsResponse)
+        .integrations;
 }
 
 function send(url: string, method: string, body?: PluginBlock): Promise<Response> {
@@ -137,7 +146,7 @@ function set_switch(id: string, enabled: boolean): void {
 describe("the context", () => {
     it("hands a plugin its declared variables, its own block, and its project's block", () => {
         const one = tracker();
-        host_of([one.plugin]);
+        host_of(loaded([one.plugin]));
         expect(one.ctx().env).toEqual({ TRACKER_KEY: "k" });
         const created = create_session(home, { title: "With a block" });
         expect(one.ctx().session(created.dir)?.block).toBeUndefined();
@@ -160,15 +169,101 @@ describe("the context", () => {
         expect(one.ctx().session(created.dir)?.block).toBeUndefined();
     });
 
-    it("reads the switch from the settings, and as absent when they do not load", () => {
+    it("hands a plugin its own settings, without the base's switch", () => {
         const one = tracker();
-        host_of([one.plugin]);
-        expect(one.ctx().enabled()).toBe(true);
-        set_switch("tracker", false);
-        expect(one.ctx().enabled()).toBe(false);
+        host_of(loaded([one.plugin]));
+        expect(one.ctx().settings()).toEqual({});
+        writeFileSync(
+            join(home.root, "settings.yaml"),
+            "theme: system\nintegrations:\n  tracker: { enabled: true, team: GKA }\n",
+        );
+        expect(one.ctx().settings()).toEqual({ team: "GKA" });
         writeFileSync(join(home.root, "settings.yaml"), "theme: [not, a, theme]\n");
-        expect(one.ctx().enabled()).toBe(true);
+        expect(one.ctx().settings()).toEqual({});
         expect(logged.join("\n")).toContain("plugin tracker: the settings did not load");
+    });
+});
+
+describe("the switch", () => {
+    it("is the settings' when they state it, else the manifest's default", async () => {
+        const on = tracker("tracker");
+        const off = tracker("muted");
+        const plugins = host_of(loaded([on.plugin, off.plugin], ["muted"]));
+        const round = async (): Promise<number[]> => {
+            await plugins.after_pr_sync(["s1"]);
+            return [on.rounds.length, off.rounds.length];
+        };
+        // No settings file: each plugin is as its manifest says.
+        expect(await round()).toEqual([1, 0]);
+        writeFileSync(join(home.root, "settings.yaml"), [
+            "theme: system", "integrations:",
+            "  tracker: { enabled: false }", "  muted: { enabled: true }", "",
+        ].join("\n"));
+        expect(await round()).toEqual([1, 1]);
+        // A file that does not load reads as one without the key.
+        writeFileSync(join(home.root, "settings.yaml"), "theme: [not, a, theme]\n");
+        expect(await round()).toEqual([2, 1]);
+    });
+
+    it("asks a plugin that is off for nothing, and its row says only that it is off",
+        async () => {
+            const calls: string[] = [];
+            const said = <Value>(name: string, value: Value): Value => {
+                calls.push(name);
+                return value;
+            };
+            const one = tracker("tracker", {
+                integration_status: () => said("status", { state: "on", detail: "fine" }),
+                session_view: (session) => said("view", session.block),
+                project_summary: (block) => said("project", block),
+            });
+            const base = await serve(loaded([one.plugin], ["tracker"]));
+            const dir = create_session(home, { title: "Quiet" }).dir;
+            one.ctx().write_block(dir, { count: 4 });
+            const project = join(home.root, "projects", "acme");
+            mkdirSync(project, { recursive: true });
+            writeFileSync(join(project, "spinner.yaml"), [
+                "name: acme", "base: main", "repos: {}", "services: {}",
+                "pipeline:", "  tracker: { team: GKA }", "",
+            ].join("\n"));
+            const sessions = async (): Promise<SessionsResponse> =>
+                // SAFETY: `GET /sessions` answers a `SessionsResponse`.
+                (await (await fetch(`${base}/sessions`)).json()) as SessionsResponse;
+            const projects = async (): Promise<ProjectsResponse> =>
+                // SAFETY: `GET /projects` answers a `ProjectsResponse`.
+                (await (await fetch(`${base}/projects`)).json()) as ProjectsResponse;
+            expect(await rows_of(base)).toEqual([
+                { id: "tracker", name: "Tracker", enabled: false, state: "off", detail: "" },
+            ]);
+            expect((await sessions()).sessions[0]?.plugins).toBeUndefined();
+            expect((await projects()).projects.every((row) => row.plugins === undefined))
+                .toBe(true);
+            const refused = await send(`${base}/sessions/${dir}/tracker/count`, "POST", {});
+            expect(refused.status).toBe(409);
+            expect(await refused.json()).toEqual({
+                error: "Tracker is off. Turn it on in Settings \u203a Integrations.",
+            });
+            expect(calls).toEqual([]);
+            // On: the same daemon answers with the block the file kept.
+            set_switch("tracker", true);
+            expect((await rows_of(base))[0]).toMatchObject({ enabled: true, detail: "fine" });
+            expect((await sessions()).sessions[0]?.plugins).toEqual({ tracker: { count: 4 } });
+        });
+
+    it("runs a plugin that states no hook at all", async () => {
+        const bare: DaemonPlugin = { id: "bare", label: "Bare", env: [], start: () => ({}) };
+        const base = await serve(loaded([bare]));
+        expect(await rows_of(base)).toEqual([
+            { id: "bare", name: "Bare", enabled: true, state: "on", detail: "" },
+        ]);
+        const dir = create_session(home, { title: "Bare" }).dir;
+        expect((await fetch(`${base}/sessions/${dir}`)).status).toBe(200);
+        // It has no key of its own: a request that names one is refused.
+        const typo = await send(`${base}/settings`, "PUT", {
+            theme: "system", integrations: { bare: { enable: true } },
+        });
+        expect(await typo.json())
+            .toEqual({ error: 'unknown key "integrations.bare.enable" (known: enabled)' });
     });
 });
 
@@ -185,7 +280,8 @@ describe("a poll round", () => {
             const off = tracker("muted");
             const dir = create_session(home, { title: "Polled" }).dir;
             set_switch("muted", false);
-            await poll_once(home, { ...options, plugins: host_of([on.plugin, off.plugin]) });
+            const plugins = host_of(loaded([on.plugin, off.plugin]));
+            await poll_once(home, { ...options, plugins });
             expect(on.rounds).toEqual([[dir]]);
             expect(off.rounds).toEqual([]);
         });
@@ -196,7 +292,7 @@ describe("a poll round", () => {
         });
         const fine = tracker("tracker");
         create_session(home, { title: "Polled" });
-        const plugins = host_of([broken.plugin, fine.plugin]);
+        const plugins = host_of(loaded([broken.plugin, fine.plugin]));
         const report = await poll_once(home, { ...options, plugins });
         expect(report.errors).toEqual([]);
         expect(fine.rounds).toHaveLength(1);
@@ -216,7 +312,7 @@ describe("a poll round", () => {
                 },
             });
             const fine = tracker("tracker");
-            const plugins = host_of([slow.plugin, fine.plugin], 20);
+            const plugins = host_of(loaded([slow.plugin, fine.plugin]), 20);
             await plugins.after_pr_sync(["s1"]);
             expect(logged.join("\n")).toContain("plugin slow: its round passed");
             expect(fine.rounds).toEqual([["s1"]]);
@@ -235,7 +331,7 @@ describe("a poll round", () => {
 describe("a daemon with plugins", () => {
     it("mounts a plugin's route, answers the session's view with the plugin's slice",
         async () => {
-            const base = await serve([tracker().plugin]);
+            const base = await serve(loaded([tracker().plugin]));
             const dir = create_session(home, { title: "Counted" }).dir;
             const counted = await send(`${base}/sessions/${dir}/tracker/count`, "POST", { n: 3 });
             expect(counted.status).toBe(200);
@@ -267,9 +363,8 @@ describe("a daemon with plugins", () => {
             }),
         };
         const taken: DaemonPlugin = { ...tracker().plugin, id: "title" };
-        const base = await serve([tracker().plugin, outside, taken]);
-        const rows = (await (await fetch(`${base}/integrations`)).json()) as IntegrationsResponse;
-        expect(rows.integrations).toEqual([
+        const base = await serve(loaded([tracker().plugin, outside, taken]));
+        expect(await rows_of(base)).toEqual([
             { id: "tracker", name: "Tracker", enabled: true, state: "on", detail: "fine" },
             {
                 id: "stray", name: "stray", enabled: false, state: "failed",
@@ -296,15 +391,15 @@ describe("a daemon with plugins", () => {
                     handle: () => Promise.reject(new Error("no answer")),
                 }],
             });
-            const base = await serve([broken.plugin]);
+            const base = await serve(loaded([broken.plugin]));
             const failed = await send(`${base}/sessions/x/tracker/count`, "POST");
             expect(failed.status).toBe(500);
             expect(await failed.json()).toEqual({ error: "The tracker plugin failed: no answer" });
             expect((await fetch(`${base}/health`)).status).toBe(200);
         });
 
-    it("checks a plugin's settings block with the plugin, and reads it back", async () => {
-        const base = await serve([tracker().plugin]);
+    it("checks the switch, and a plugin's own keys with the plugin", async () => {
+        const base = await serve(loaded([tracker().plugin]));
         const bad = await send(`${base}/settings`, "PUT", {
             theme: "system", integrations: { tracker: 3 },
         });
@@ -315,14 +410,27 @@ describe("a daemon with plugins", () => {
         });
         expect(((await stranger.json()) as { error: string }).error)
             .toBe('unknown key "integrations.godot" (known: tracker)');
-        const off = { theme: "system", integrations: { tracker: { enabled: false } } };
+        const yes = await send(`${base}/settings`, "PUT", {
+            theme: "system", integrations: { tracker: { enabled: "yes" } },
+        });
+        expect(await yes.json())
+            .toEqual({ error: "`integrations.tracker.enabled` must be a boolean when given" });
+        const team = await send(`${base}/settings`, "PUT", {
+            theme: "system", integrations: { tracker: { team: 3 } },
+        });
+        expect(await team.json())
+            .toEqual({ error: "`integrations.tracker.team` must be a string" });
+        const off = {
+            theme: "system", integrations: { tracker: { team: "GKA", enabled: false } },
+        };
         expect((await send(`${base}/settings`, "PUT", off)).status).toBe(200);
+        // SAFETY: `GET /settings` answers a `SettingsResponse`.
         const read = (await (await fetch(`${base}/settings`)).json()) as SettingsResponse;
         expect(read.settings).toEqual(off);
     });
 
     it("puts what a plugin says of a project's block on the project's row", async () => {
-        const base = await serve([tracker().plugin]);
+        const base = await serve(loaded([tracker().plugin]));
         const dir = join(home.root, "projects", "acme");
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "spinner.yaml"), [

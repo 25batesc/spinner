@@ -5,6 +5,10 @@
     "description": "Spinner web UI (React + Vite): sessions, agent tabs and previews.",
     "license": "MIT",
     "type": "module",
+    "exports": {
+        "./plugin-kit": "./src/plugin-kit.ts",
+        "./plugin-fixture": "./fixture/plugin-fixture.ts"
+    },
     "scripts": {
         "dev": "vite",
         "fixture": "node fixture/server.ts",

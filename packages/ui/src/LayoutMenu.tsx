@@ -20,6 +20,7 @@ import {
 } from "./dock.ts";
 import { putSettings } from "./events-client.ts";
 import { IconButton } from "./PaneHead.tsx";
+import { panelsOff } from "./plugins.ts";
 import { useMenu } from "./useMenu.ts";
 
 export interface LayoutButtonProps {
@@ -37,6 +38,8 @@ export function LayoutButton(props: LayoutButtonProps) {
     const [saving, setSaving] = useState(false);
     const [deleting, setDeleting] = useState<string | null>(null);
     const saved = props.settings?.layouts ?? [];
+    // A plugin that is switched off has no panel to open.
+    const off = panelsOff(props.settings);
     const applySaved = (entry: LayoutSetting) => {
         menu.close();
         const stored = parseState(entry.tree);
@@ -59,7 +62,7 @@ export function LayoutButton(props: LayoutButtonProps) {
             {menu.open && (
                 <div className="menu" role="menu" aria-label="Layout">
                     <p className="ui-label">Panels</p>
-                    {globalPanels().map((panel) => (
+                    {globalPanels().filter((panel) => !off.includes(panel)).map((panel) => (
                         <button
                             key={panel}
                             type="button"

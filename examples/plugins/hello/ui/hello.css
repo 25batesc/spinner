@@ -1,0 +1,13 @@
+/* The example plugin's own rules. A plugin writes layout here and takes every colour, size
+   and space from the base's tokens (docs/DESIGN.md): no literal colour and no radius. The
+   base's colour-count test reads this file as it reads its own. Controls use the base's
+   `ui-` classes in the markup, so they follow the theme with no rule here. */
+.hello-pane { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.hello-title {
+    margin: 0; font-size: var(--text-body); font-weight: 600;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.hello-form { display: flex; gap: var(--space-2); min-width: 0; }
+.hello-form .ui-input { flex: 1; min-width: 0; }
+.hello-error { margin: 0; color: var(--fail); font-size: var(--text-meta); }
+.hello-count { margin: 0 0 var(--space-2); color: var(--text-2); font-size: var(--text-meta); }

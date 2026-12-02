@@ -13,8 +13,11 @@ import {
     EVENTS_PATH,
     type ExtractResponse,
     SESSION_TITLE_MAX,
+    PLUGIN_STATE_OFF,
+    PLUGIN_SWITCH_KEY,
     SETTINGS_DEFAULT,
     THEME_SYSTEM,
+    plugin_enabled,
     validate_palette,
     type IntegrationView,
     type Job,
@@ -24,6 +27,7 @@ import {
     type PluginBlock,
     type PluginJson,
     type ProjectDetailResponse,
+    type ProjectView,
     type SessionView,
     type ServiceUsage,
     type SessionUsage,
@@ -41,7 +45,7 @@ import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
-import { loadFixturePlugins, type FixturePlugin } from "./plugins.ts";
+import { loadFixturePlugins, type LoadedFixturePlugin } from "./plugins.ts";
 import {
     chromeSessions, FIXTURE_PORT, initialWorkSessions, setupDemoSessions,
     initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
@@ -143,7 +147,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class FixtureDaemon {
     /** The plugins of the build (`plugins.ts`); `seed` puts their slices on the fixture's data. */
-    plugins: readonly FixturePlugin[] = [];
+    plugins: readonly LoadedFixturePlugin[] = [];
     sessions = new Map<string, SessionView>();
     jobs = new Map<string, Job>();
     sockets = new Set<WebSocket>();
@@ -356,32 +360,61 @@ class FixtureDaemon {
         sendJson(response, this.settingsResponse());
     }
 
-    /** The view as the UI gets it: a plugin that is off hides its slice. The store keeps it. */
-    presented(view: SessionView): SessionView {
-        if (view.plugins === undefined) {
-            return view;
-        }
-        const slices: Record<string, PluginJson> = {};
-        for (const plugin of this.plugins) {
-            const slice = view.plugins[plugin.id];
-            if (slice !== undefined && plugin.enabled(this.settings)) {
-                slices[plugin.id] = slice;
-            }
-        }
-        const shown = { ...view };
-        delete shown.plugins;
-        return Object.keys(slices).length === 0 ? shown : { ...shown, plugins: slices };
+    /** The plugin's switch, by the rule the daemon decides by. */
+    pluginOn(loaded: LoadedFixturePlugin): boolean {
+        const block = this.settings.integrations?.[loaded.plugin.id];
+        return plugin_enabled(block, loaded.default_enabled);
     }
 
+    /** The slices of the plugins that are on. A plugin that is off hides its own. */
+    shownSlices(
+        slices: Record<string, PluginJson> | undefined,
+    ): Record<string, PluginJson> | undefined {
+        const shown: Record<string, PluginJson> = {};
+        for (const loaded of this.plugins) {
+            const slice = slices?.[loaded.plugin.id];
+            if (slice !== undefined && this.pluginOn(loaded)) {
+                shown[loaded.plugin.id] = slice;
+            }
+        }
+        return Object.keys(shown).length === 0 ? undefined : shown;
+    }
+
+    /** The view as the UI gets it, without the slices of the plugins that are off. */
+    presented(view: SessionView): SessionView {
+        const shown = { ...view };
+        delete shown.plugins;
+        const plugins = this.shownSlices(view.plugins);
+        return plugins === undefined ? shown : { ...shown, plugins };
+    }
+
+    /** A project's row as the UI gets it, as `presented`. */
+    presentedProject(project: ProjectView): ProjectView {
+        const shown = { ...project };
+        delete shown.plugins;
+        const plugins = this.shownSlices(project.plugins);
+        return plugins === undefined ? shown : { ...shown, plugins };
+    }
+
+    /** One row per plugin, as the daemon's host answers them. */
     integrations(): IntegrationView[] {
         const projects = [...this.projects.values()].map((item) => item.project);
-        return this.plugins.map((plugin) => plugin.integration(this.settings, projects));
+        return this.plugins.map((loaded) => {
+            const { id, label } = loaded.plugin;
+            if (!this.pluginOn(loaded)) {
+                return { id, name: label, enabled: false, state: PLUGIN_STATE_OFF, detail: "" };
+            }
+            const own = { ...this.settings.integrations?.[id] };
+            delete own[PLUGIN_SWITCH_KEY];
+            const { state, detail } = loaded.plugin.status(projects, own);
+            return { id, name: label, enabled: true, state, detail };
+        });
     }
 
     /** Puts each plugin's slice on the sessions and the projects it seeds. */
-    seed(plugins: readonly FixturePlugin[]): void {
+    seed(plugins: readonly LoadedFixturePlugin[]): void {
         this.plugins = plugins;
-        for (const plugin of plugins) {
+        for (const { plugin } of plugins) {
             for (const [dir, view] of this.sessions) {
                 const slice = plugin.sessions[view.summary.session.id];
                 if (slice !== undefined) {
@@ -672,7 +705,8 @@ class FixtureDaemon {
         path: string,
     ): Promise<boolean> {
         if (path === "/projects" && method === "GET") {
-            sendJson(response, { projects: [...this.projects.values()].map((p) => p.project) });
+            const projects = [...this.projects.values()];
+            sendJson(response, { projects: projects.map((p) => this.presentedProject(p.project)) });
             return true;
         }
         if (path === "/projects/help" && method === "GET") {
@@ -762,7 +796,13 @@ class FixtureDaemon {
                 dir: item.summary.dir, id: item.summary.session.id,
                 title: item.summary.session.title, stack: item.stack.state,
             }));
-        return { ...found, sessions };
+        const project = this.presentedProject(found.project);
+        const summary = { ...found.summary };
+        delete summary.plugins;
+        const detail = { ...found, project, summary, sessions };
+        return project.plugins === undefined
+            ? detail
+            : { ...detail, summary: { ...summary, plugins: project.plugins } };
     }
 
     /** The repos of the project a body names, by name or by spec path; none without one. */
@@ -876,9 +916,15 @@ class FixtureDaemon {
         request: IncomingMessage, response: ServerResponse, method: string, path: string,
     ): Promise<boolean> {
         const match = /^\/sessions\/([^/]+)\/([^/]+)\/(.+)$/.exec(path);
-        const plugin = this.plugins.find((entry) => entry.id === match?.[2]);
-        if (match === null || plugin === undefined) {
+        const loaded = this.plugins.find((entry) => entry.plugin.id === match?.[2]);
+        if (match === null || loaded === undefined) {
             return false;
+        }
+        const { plugin } = loaded;
+        if (!this.pluginOn(loaded)) {
+            const error = `${plugin.label} is off. Turn it on in Settings \u203a Integrations.`;
+            sendJson(response, { error }, 409);
+            return true;
         }
         const dir = match[1] ?? "";
         const view = this.sessions.get(dir);
@@ -893,7 +939,6 @@ class FixtureDaemon {
             // SAFETY: `readBody` answers the parsed JSON object of the request.
             body: body as PluginBlock,
             slice: view.plugins?.[plugin.id],
-            settings: this.settings,
         });
         if (answer.stored !== undefined) {
             const plugins = { ...view.plugins };
@@ -1037,7 +1082,7 @@ class FixtureDaemon {
 
 export function startFixture(
     port: number = FIXTURE_PORT,
-    plugins: readonly FixturePlugin[] = [],
+    plugins: readonly LoadedFixturePlugin[] = [],
 ) {
     const daemon = new FixtureDaemon();
     daemon.seed(plugins);

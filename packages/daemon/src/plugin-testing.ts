@@ -1,0 +1,207 @@
+// The test kit of the plugin seam (docs/PLUGINS.md, "Testing a plugin"): what a plugin's
+// own tests have of the daemon. A bed is a temporary home with a given list of plugins. It
+// starts a real daemon on that home, runs a poll round against a fake GitHub that serves
+// one pull request, and reads and edits a session as the base would. A plugin's tests
+// import this file as `@spinner/daemon/plugin-testing` and nothing else of the daemon, so
+// the daemon's internals can change under them. Nothing here reaches the operator's home,
+// the network, or a variable of the machine's environment that the test did not pass.
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { parse } from "yaml";
+import type {
+    DaemonPlugin,
+    LoadedPlugin,
+    PluginBlock,
+    PluginContext,
+    PluginJson,
+    Session,
+} from "@spinner/protocol";
+import { resolve_home, type SpinnerHome } from "./home.js";
+import { adopt_prs } from "./pipeline/adopt.js";
+import { poll_once, type PollReport } from "./pipeline/poller.js";
+import { PluginHost } from "./plugins/host.js";
+import { start_daemon, type Daemon } from "./server.js";
+import { create_session, read_session, write_session } from "./store/session-store.js";
+
+export type { SpinnerHome } from "./home.js";
+export type { PollReport } from "./pipeline/poller.js";
+// The base's own rules for shaping a session, so that the session a test builds is one the
+// base could have written.
+export { start_change } from "./pipeline/changes.js";
+export { assign_group, hold_group } from "./pipeline/groups.js";
+
+/** `packages/daemon/test/fixtures`, from `packages/daemon/{src,dist}/plugin-testing.{ts,js}`. */
+const FIXTURES = resolve(dirname(fileURLToPath(import.meta.url)), "..", "test", "fixtures");
+/** A pi that speaks the RPC protocol and calls no model. */
+const FAKE_PI = join(FIXTURES, "fake-pi.ts");
+
+/** The pull request the fake GitHub serves: open, green, in the repository `backend`. */
+export const FAKE_PR_URL = "https://github.com/acme/backend/pull/4812";
+const FAKE_PR_BRANCH = "devin/example-feature";
+
+const PROJECT_SPEC = [
+    "name: acme",
+    "base: develop",
+    "repos:",
+    "  backend: { path: ../code/backend }",
+    "services: {}",
+    "pipeline:",
+    "  github:",
+    "    bot_logins: [\"devin-ai-integration[bot]\", \"sonarqubecloud[bot]\"]",
+    '    approval_check: "Independent Approval"',
+    "    approval_policy: { human_author: [peer], bot_author: [peer, owner] }",
+    "    merge_queue: github",
+    "",
+].join("\n");
+
+export interface PluginBedOptions {
+    /** The plugins of the daemon, each with the default its manifest would state. */
+    plugins: readonly LoadedPlugin[];
+    /** The environment the plugins see; empty when absent. A plugin gets what it declared. */
+    env?: Readonly<Record<string, string>>;
+    /** What a plugin has for one round, in milliseconds; the daemon's own when absent. */
+    round_budget_ms?: number;
+}
+
+/** A session made from the fake pull request. */
+export interface AdoptedSession {
+    dir: string;
+    /** The project's `spinner.yaml`; a test adds its `pipeline.<id>` block to it. */
+    spec_path: string;
+    /** The session's own copy of that spec, which a poll round reads. */
+    session_spec_path: string;
+}
+
+export interface PluginBed {
+    /** The temporary directory; the home is `<root>/home`. `close` removes it. */
+    root: string;
+    home: SpinnerHome;
+    /** Every line the daemon and the plugins logged. */
+    logged: string[];
+    /** A new session; answers its directory name. */
+    create_session(title: string): string;
+    /** A project, a repository and a session that follows `FAKE_PR_URL`. */
+    adopt_pull_request(): Promise<AdoptedSession>;
+    /** Changes the base's fields of `session.yaml` through the base's own write. */
+    edit_session(dir: string, change: (session: Session) => Session | void): void;
+    /** `session.yaml` as the file holds it: the base's fields and every plugin's block. */
+    session_file(dir: string): PluginBlock;
+    /** `SessionView.plugins` of the session: what each plugin that is on says of it. */
+    slices(dir: string): Record<string, PluginJson> | undefined;
+    /** The context the daemon hands `plugin`, for a test of a part that takes one. */
+    context(plugin: DaemonPlugin): PluginContext;
+    /** One poll round: the fake GitHub is read, then each plugin's `after_pr_sync` runs. */
+    poll(): Promise<PollReport>;
+    /** Starts the daemon once, without a poller; answers its address, as `http://…`. */
+    serve(): Promise<string>;
+    /** Stops the daemon and removes the directory. */
+    close(): Promise<void>;
+}
+
+/** The fake `gh`: one login, no other pull request, and the one fixture pull request. */
+async function fake_gh(args: string[]): Promise<string> {
+    if (args[0] === "api" && args[1] === "user") {
+        return "owner-1\n";
+    }
+    if (args[0] === "pr" && args[1] === "list") {
+        return "[]";
+    }
+    return readFileSync(join(FIXTURES, "github", "pr-approving.json"), "utf8");
+}
+
+function git(cwd: string, ...args: string[]): void {
+    execFileSync("git", ["-C", cwd, ...args], { stdio: "ignore" });
+}
+
+/** A bare origin with `develop` and the pull request's branch, cloned where the spec says. */
+function make_backend(root: string): void {
+    const seed = join(root, "seed");
+    execFileSync("git", ["init", "--quiet", "--initial-branch", "develop", seed]);
+    git(seed, "config", "user.email", "t@example.com");
+    git(seed, "config", "user.name", "t");
+    writeFileSync(join(seed, "README.md"), "hi\n");
+    git(seed, "add", "README.md");
+    git(seed, "commit", "--quiet", "-m", "init");
+    git(seed, "branch", FAKE_PR_BRANCH, "develop");
+    const origin = join(root, "origin.git");
+    execFileSync("git", ["clone", "--quiet", "--bare", seed, origin]);
+    execFileSync("git", ["clone", "--quiet", origin, join(root, "code", "backend")]);
+}
+
+function summary_of(home: SpinnerHome, dir: string) {
+    const read = read_session(home, dir);
+    if (!read.ok) {
+        throw new Error(read.error);
+    }
+    return read.summary;
+}
+
+/** A temporary home with the plugins given. The caller closes it after each test. */
+export function plugin_bed(options: PluginBedOptions): PluginBed {
+    const root = mkdtempSync(join(tmpdir(), "spinner-plugin-bed-"));
+    const home = resolve_home({
+        SPINNER_HOME: join(root, "home"),
+        SPINNER_PROXY_DIR: join(root, "proxy"),
+        SPINNER_SESSION_IDS: "home",
+    });
+    mkdirSync(home.root, { recursive: true });
+    const logged: string[] = [];
+    const log = (line: string): void => {
+        logged.push(line);
+    };
+    const env = options.env ?? {};
+    const { round_budget_ms } = options;
+    const budget = round_budget_ms === undefined ? {} : { round_budget_ms };
+    const host = new PluginHost({ home, cwd: root, log, env, ...budget }, options.plugins);
+    const notify = async (): Promise<void> => undefined;
+    let daemon: Daemon | null = null;
+    return {
+        root,
+        home,
+        logged,
+        create_session: (title) => create_session(home, { title }).dir,
+        adopt_pull_request: async () => {
+            const project = join(root, "acme");
+            mkdirSync(project, { recursive: true });
+            writeFileSync(join(project, "spinner.yaml"), PROJECT_SPEC);
+            make_backend(root);
+            const input = { urls: [FAKE_PR_URL], project, cwd: root, gh: fake_gh };
+            const { dir, path } = await adopt_prs(home, input);
+            return {
+                dir,
+                spec_path: join(project, "spinner.yaml"),
+                session_spec_path: join(path, "stack", "spinner.yaml"),
+            };
+        },
+        edit_session: (dir, change) => {
+            const summary = summary_of(home, dir);
+            write_session({ ...summary, session: change(summary.session) ?? summary.session });
+        },
+        session_file: (dir) => {
+            // SAFETY: the base wrote the file, and a `session.yaml` is a mapping.
+            return parse(readFileSync(join(home.sessions, dir, "session.yaml"), "utf8")) as
+                PluginBlock;
+        },
+        slices: (dir) => host.session_slices(summary_of(home, dir)),
+        context: (plugin) => host.context(plugin),
+        poll: () => poll_once(home, { gh: fake_gh, notify, cwd: root, log, plugins: host }),
+        serve: async () => {
+            daemon ??= await start_daemon({
+                home, port: 0, log, cwd: root, gh: fake_gh, notify, pi: FAKE_PI,
+                poll_seconds: 0, sync_seconds: 0, ui_dir: null,
+                observe_interval_ms: 60_000, usage_interval_ms: 60_000,
+                plugins: { plugins: [...options.plugins], failures: [] },
+                plugin_env: env,
+            });
+            return `http://127.0.0.1:${daemon.port}`;
+        },
+        close: async () => {
+            await daemon?.close();
+            daemon = null;
+            rmSync(root, { recursive: true, force: true });
+        },
+    };
+}

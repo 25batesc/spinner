@@ -2,20 +2,20 @@
 // under `plugins/<id>/` whose `ui/index.ts` exports one `UiPlugin`; `plugin-loader.ts` finds
 // them at build time and `main.tsx` registers them here before the first render. The base
 // draws each slot below and knows nothing of its content. Without a plugin every slot is
-// empty. This file names no plugin and imports no React at run time.
+// empty. The switch is the base's (`pluginOn`): no slot of a plugin that is off is drawn.
+// This file names no plugin and imports no React at run time.
 import type { ComponentType } from "react";
 
 import type {
-    ChangePr, ChangeView, ProjectSummary, ProjectView, SessionView, Settings,
+    ChangePr, ChangeView, PluginBlock, ProjectSummary, ProjectView, SessionView, Settings,
 } from "@spinner/protocol";
+import { PLUGIN_SWITCH_KEY, plugin_enabled } from "@spinner/protocol";
 
 /** What a plugin's dock panel is drawn with. */
 export interface UiPanelProps {
     sessions: readonly [string, SessionView][];
     selected: string | undefined;
     onSelect: (dir: string) => void;
-    /** The plugin is switched off in Settings. */
-    off: boolean;
 }
 
 /**
@@ -43,65 +43,115 @@ export interface UiChip {
     icon: string;
 }
 
+/** What a plugin's own settings are drawn with, under its row of Settings, Integrations. */
+export interface UiSettingsProps {
+    /** The plugin's own keys of `integrations.<id>`; the base's switch is not among them. */
+    block: PluginBlock;
+    /** Stores the plugin's own keys. The base keeps the switch as it is. */
+    save: (next: PluginBlock) => void;
+}
+
+/** What a plugin adds to the UI. It states the points it uses; the base skips the others. */
 export interface UiPlugin {
+    /** The plugin's id, as its daemon half states it. */
     id: string;
-    /** True when the settings leave the plugin on. */
-    enabled(settings: Settings): boolean;
-    panels: UiPanel[];
+    panels?: UiPanel[];
     /** A section at the top of the PRs panel, about the open session. */
-    PrsSection: ComponentType<{ view: SessionView; off: boolean }>;
+    PrsSection?: ComponentType<{ view: SessionView }>;
     /**
      * The badges of one row of the PR table: `line` among the row's quiet facts, `after`
      * at their end. `pr` is null for a change without a pull request.
      */
-    prChips(view: SessionView, change: ChangeView, pr: ChangePr | null): {
+    prChips?(view: SessionView, change: ChangeView, pr: ChangePr | null): {
         line: UiChip[];
         after: UiChip[];
     };
     /** The badges of a group's headline. */
-    groupChips(view: SessionView, group: string): UiChip[];
+    groupChips?(view: SessionView, group: string): UiChip[];
     /** More words the sessions search finds the session by. */
-    searchTerms(view: SessionView): string[];
-    /** The control of the plugin's row in Settings, Integrations. */
-    SettingsControl: ComponentType<{ settings: Settings; save: (next: Settings) => void }>;
+    searchTerms?(view: SessionView): string[];
+    /** The plugin's own settings, drawn under its row in Settings while it is on. */
+    SettingsSection?: ComponentType<UiSettingsProps>;
     /** Chips on a project's card. */
-    projectChips(project: ProjectView): string[];
+    projectChips?(project: ProjectView): string[];
     /** Lines of the Integrations list on a project's page. */
-    projectFacts(summary: ProjectSummary): { label: string; text: string }[];
+    projectFacts?(summary: ProjectSummary): { label: string; text: string }[];
 }
 
 let registered: readonly UiPlugin[] = [];
+/** The ids of the registered plugins whose manifest says `default_enabled`. */
+let onByDefault: readonly string[] = [];
 
-/** Called once before the first render, and by a test that needs a plugin. */
-export function setUiPlugins(plugins: readonly UiPlugin[]): void {
+/**
+ * Called once before the first render, and by a test that needs a plugin. `defaultOn` names
+ * the plugins that are on while the settings do not say.
+ */
+export function setUiPlugins(
+    plugins: readonly UiPlugin[],
+    defaultOn: readonly string[] = [],
+): void {
     registered = plugins;
+    onByDefault = defaultOn;
 }
 
 export function uiPlugins(): readonly UiPlugin[] {
     return registered;
 }
 
-/** Every panel the plugins of this build add, in plugin order. */
+/** Every panel the plugins of this build add, in plugin order, on or off. */
 export function pluginPanels(): UiPanel[] {
-    return registered.flatMap((plugin) => plugin.panels);
+    return registered.flatMap((plugin) => plugin.panels ?? []);
 }
 
-/** True when the settings are loaded and switch the plugin off. */
-export function pluginOff(plugin: UiPlugin, settings: Settings | null): boolean {
-    return settings !== null && !plugin.enabled(settings);
+/**
+ * The plugin's switch: `integrations.<id>.enabled`, else its manifest's default, which also
+ * holds before the settings load.
+ */
+export function pluginOn(plugin: UiPlugin, settings: Settings | null): boolean {
+    return plugin_enabled(settings?.integrations?.[plugin.id], onByDefault.includes(plugin.id));
 }
 
-/** The ids of the panels whose plugin is switched off: the rail and the `+` leave them out. */
+/** The plugins the settings leave on: the ones whose slots the base draws. */
+export function pluginsOn(settings: Settings | null): UiPlugin[] {
+    return registered.filter((plugin) => pluginOn(plugin, settings));
+}
+
+/** The ids of the panels whose plugin is switched off: the dock, the rail and `+` omit them. */
 export function panelsOff(settings: Settings | null): string[] {
     return registered
-        .filter((plugin) => pluginOff(plugin, settings))
-        .flatMap((plugin) => plugin.panels.map((panel) => panel.id));
+        .filter((plugin) => !pluginOn(plugin, settings))
+        .flatMap((plugin) => (plugin.panels ?? []).map((panel) => panel.id));
 }
 
+/** The settings with the plugin's switch set, and every other key as it was. */
+export function withPluginSwitch(settings: Settings, id: string, enabled: boolean): Settings {
+    const block = { ...settings.integrations?.[id], [PLUGIN_SWITCH_KEY]: enabled };
+    return { ...settings, integrations: { ...settings.integrations, [id]: block } };
+}
+
+/** The plugin's own keys of its block: the block without the base's switch. */
+export function pluginOwnBlock(settings: Settings, id: string): PluginBlock {
+    const own = { ...settings.integrations?.[id] };
+    delete own[PLUGIN_SWITCH_KEY];
+    return own;
+}
+
+/** The settings with the plugin's own keys replaced, and its switch as it was. */
+export function withPluginBlock(settings: Settings, id: string, own: PluginBlock): Settings {
+    const enabled = settings.integrations?.[id]?.[PLUGIN_SWITCH_KEY];
+    const block = enabled === undefined ? own : { ...own, [PLUGIN_SWITCH_KEY]: enabled };
+    return { ...settings, integrations: { ...settings.integrations, [id]: block } };
+}
+
+/**
+ * A session's search words from the plugins. The daemon sends no slice of a plugin that is
+ * off, so such a plugin has nothing to answer from.
+ */
 export function pluginSearchTerms(view: SessionView): string[] {
-    return registered.flatMap((plugin) => plugin.searchTerms(view));
+    return registered.flatMap((plugin) => plugin.searchTerms?.(view) ?? []);
 }
 
+/** A project's chips from the plugins; as with the search, none from a plugin that is off. */
 export function pluginProjectChips(project: ProjectView): string[] {
-    return registered.flatMap((plugin) => plugin.projectChips(project));
+    return registered.flatMap((plugin) => plugin.projectChips?.(project) ?? []);
 }

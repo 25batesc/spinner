@@ -1,31 +1,28 @@
-// Goal: the Linear row's four state lines, and a count of stored tickets that does not
-// depend on a live Linear call. Method: the pure function, with the facts passed in.
+// Goal: the Linear row's three state lines while the plugin is on, and a count of stored
+// tickets that does not depend on a live Linear call. Method: the pure function, with the
+// facts passed in.
 import { describe, expect, it } from "vitest";
 import type { SessionLinear } from "../protocol/linear.js";
 import {
-    LINEAR_KEY_HINT, LINEAR_NO_PROJECT, LINEAR_OFF, linear_row, synced_tickets,
+    LINEAR_KEY_HINT, LINEAR_NO_PROJECT, linear_status, synced_tickets,
 } from "./integration.js";
 
-const ON = { enabled: true, api_key: true, teams: ["GKA"], tickets: 3 };
+const ON = { api_key: true, teams: ["GKA"], tickets: 3 };
 
-describe("linear_row", () => {
-    it("names the four states, and off wins over a missing key", () => {
-        expect(linear_row({ ...ON, enabled: false, api_key: false }).detail).toBe(LINEAR_OFF);
-        expect(linear_row({ ...ON, api_key: false })).toMatchObject({
-            enabled: true, state: "no-key", detail: LINEAR_KEY_HINT,
+describe("linear_status", () => {
+    it("names the three states, and a missing key wins over a project with no block", () => {
+        expect(linear_status({ ...ON, api_key: false, teams: [] })).toEqual({
+            state: "no-key", detail: LINEAR_KEY_HINT,
         });
-        expect(linear_row({ ...ON, teams: [] })).toMatchObject({
+        expect(linear_status({ ...ON, teams: [] })).toEqual({
             state: "no-project", detail: LINEAR_NO_PROJECT,
         });
-        expect(linear_row(ON)).toEqual({
-            id: "linear", name: "Linear", enabled: true, state: "on",
-            detail: "on: team GKA, 3 tickets synced",
-        });
+        expect(linear_status(ON)).toEqual({ state: "on", detail: "team GKA, 3 tickets synced" });
     });
 
     it("pluralises teams and a single ticket", () => {
-        expect(linear_row({ ...ON, teams: ["GKA", "WEB"], tickets: 1 }).detail)
-            .toBe("on: teams GKA, WEB, 1 ticket synced");
+        expect(linear_status({ ...ON, teams: ["GKA", "WEB"], tickets: 1 }).detail)
+            .toBe("teams GKA, WEB, 1 ticket synced");
     });
 });
 

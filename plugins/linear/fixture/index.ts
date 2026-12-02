@@ -1,14 +1,13 @@
 // The Linear plugin in the UI's fixture server: the tickets of the seeded sessions, the
 // Linear block of the seeded projects, the integrations row and the two link routes, all in
 // memory. No call to Linear is ever made here.
-import type { IntegrationView, PluginJson, ProjectView, Settings } from "@spinner/protocol";
+import type { PluginJson, PluginStatus, ProjectView } from "@spinner/protocol";
 import type {
     FixtureAnswer, FixturePlugin, FixtureRequest,
-} from "@spinner/ui/fixture/plugins.ts";
+} from "@spinner/ui/plugin-fixture";
 
 import {
     LINEAR_ID,
-    linear_enabled,
     parse_linear_ref,
     project_linear,
     session_linear,
@@ -69,15 +68,7 @@ const LINKABLE: Record<string, Omit<LinearLinked, "identifier" | "linked_by" | "
     },
 };
 
-function enabled(settings: Settings): boolean {
-    return linear_enabled(settings.integrations?.[LINEAR_ID]);
-}
-
-function integration(settings: Settings, projects: readonly ProjectView[]): IntegrationView {
-    const row = { id: LINEAR_ID, name: "Linear", enabled: enabled(settings) };
-    if (!row.enabled) {
-        return { ...row, state: "off", detail: "off" };
-    }
+function status(projects: readonly ProjectView[]): PluginStatus {
     const teams: string[] = [];
     for (const project of projects) {
         const team = project_linear(project.plugins)?.team;
@@ -86,10 +77,10 @@ function integration(settings: Settings, projects: readonly ProjectView[]): Inte
         }
     }
     if (teams.length === 0) {
-        return { ...row, state: "no-project", detail: "no project has a linear block" };
+        return { state: "no-project", detail: "no project has a linear block" };
     }
     const label = teams.length === 1 ? "team" : "teams";
-    return { ...row, state: "on", detail: `on: ${label} ${teams.join(", ")}, 1 ticket synced` };
+    return { state: "on", detail: `${label} ${teams.join(", ")}, 1 ticket synced` };
 }
 
 function refuse(status: number, error: string): FixtureAnswer {
@@ -140,9 +131,6 @@ function link(linear: SessionLinear, raw: PluginJson | undefined): FixtureAnswer
 
 /** `POST link` and `DELETE link/:identifier`. A known extra id can be linked. */
 function route(request: FixtureRequest): FixtureAnswer {
-    if (!enabled(request.settings)) {
-        return refuse(409, "Linear is off. Turn it on in Settings \u203a Integrations.");
-    }
     const linear = session_linear(request.slice) ?? { prs: {}, parents: {} };
     if (request.method === "DELETE" && request.rest.startsWith("link/")) {
         return unlink(linear, decodeURIComponent(request.rest.slice("link/".length)));
@@ -161,7 +149,7 @@ export const plugin: FixturePlugin = {
         atlas: "pipeline:\n  linear:\n    team: GKA\n",
         relay: "pipeline:\n  linear:\n    team: WEB\n",
     },
-    enabled,
-    integration,
+    label: "Linear",
+    status,
     route,
 };

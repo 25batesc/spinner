@@ -262,16 +262,11 @@ export function text_names_ticket(text: string, identifier: string): boolean {
     return linear_ids_in(text, team).includes(identifier.toUpperCase());
 }
 
-/** `integrations.linear` of `settings.yaml`. */
+/** `integrations.linear` of `settings.yaml`. The plugin has no key of its own in it. */
 export type LinearSettings = {
-    /** Absent means on. */
+    /** The switch, which the base reads. Absent means on: the manifest's `default_enabled`. */
     enabled?: boolean;
 };
-
-/** Absent, or anything but false, means on: a settings file without the key keeps syncing. */
-export function linear_enabled(block: PluginBlock | undefined): boolean {
-    return block?.["enabled"] !== false;
-}
 
 /** What a project's card and page show of its `pipeline.linear`. */
 export type ProjectLinear = {

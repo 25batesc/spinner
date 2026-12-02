@@ -17,6 +17,7 @@ import type {
     LayoutJson,
     LayoutSetting,
     PluginBlock,
+    PluginJson,
     Settings,
     SettingsResponse,
     ThemeEntry,
@@ -24,6 +25,7 @@ import type {
 } from "@spinner/protocol";
 import {
     BUILTIN_THEMES,
+    PLUGIN_SWITCH_KEY,
     SETTINGS_DEFAULT,
     THEME_BUILTIN_NAMES,
     THEME_NAME_PATTERN,
@@ -386,9 +388,8 @@ function read_defaults(record: Record<string, unknown>): Partial<Settings> | str
 }
 
 /**
- * `integrations`, or undefined when the block is absent, or the first problem. Each block
- * is its plugin's to check; a block no loaded plugin owns is refused here, and one in the
- * file never reaches this (`known_keys`).
+ * `integrations`, or undefined when the block is absent, or the first problem. A block no
+ * loaded plugin owns is refused here, and one in the file never reaches this (`known_keys`).
  */
 function read_integrations(
     input: unknown,
@@ -408,13 +409,45 @@ function read_integrations(
             const known = plugins.map((entry) => entry.id).join(", ");
             return `unknown key "integrations.${id}" (known: ${known})`;
         }
-        const stored = plugin.check_settings(block, source);
+        const stored = check_block(plugin, block, source);
         if (typeof stored === "string") {
             return stored;
         }
         checked[id] = stored;
     }
     return checked;
+}
+
+/**
+ * One plugin's block, or the problem: the switch, which is the base's, then the plugin's
+ * own keys as the plugin checked them. A plugin without a check has no key of its own: one
+ * in the file is dropped so the file loads, and one in a request is refused.
+ */
+function check_block(
+    plugin: SettingsPlugin,
+    block: PluginJson,
+    source: "file" | "request",
+): PluginBlock | string {
+    const name = `integrations.${plugin.id}`;
+    if (!is_block(block)) {
+        return `\`${name}\` must be a mapping`;
+    }
+    const { [PLUGIN_SWITCH_KEY]: enabled, ...own } = block;
+    if (enabled !== undefined && typeof enabled !== "boolean") {
+        return `\`${name}.${PLUGIN_SWITCH_KEY}\` must be a boolean when given`;
+    }
+    let kept: PluginBlock = {};
+    if (plugin.check_settings !== undefined) {
+        const checked = plugin.check_settings(own, source);
+        if (typeof checked === "string") {
+            return checked;
+        }
+        kept = checked;
+    } else if (source === "request" && Object.keys(own).length > 0) {
+        return `unknown key "${name}.${Object.keys(own)[0]}" (known: ${PLUGIN_SWITCH_KEY})`;
+    }
+    // The switch is written last, so a plugin's check cannot answer another one.
+    return enabled === undefined ? kept : { ...kept, [PLUGIN_SWITCH_KEY]: enabled };
 }
 
 /**
