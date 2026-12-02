@@ -337,7 +337,9 @@ function Integrations({ settings, save }: {
             {rows.map((row) => (
                 <IntegrationRow key={row.id} row={row} settings={settings} save={save} />
             ))}
-            <p className="muted set-more">An integration is a plugin. docs/PLUGINS.md says how to add one.</p>
+            <p className="muted set-more">
+                An integration is a plugin. docs/PLUGINS.md says how to add one.
+            </p>
         </section>
     );
 }
