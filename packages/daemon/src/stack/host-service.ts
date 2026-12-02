@@ -470,6 +470,15 @@ export function write_agent_pid(
     writeFileSync(path, `${body}\n`);
 }
 
+/** The record `write_agent_pid` left for this agent in this session directory, or null. */
+export function read_agent_pid(session_dir: string, name: string): AgentPidRecord | null {
+    try {
+        return parse_agent_pid(readFileSync(agent_pid_path(session_dir, name), "utf8"));
+    } catch {
+        return null;
+    }
+}
+
 export function remove_agent_pid(session_dir: string, name: string): void {
     const path = agent_pid_path(session_dir, name);
     if (existsSync(path)) {

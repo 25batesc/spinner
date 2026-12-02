@@ -34,6 +34,7 @@ import type { SpinnerHome } from "../home.js";
 import {
     is_spinner_leader,
     process_start_time,
+    read_agent_pid,
     remove_agent_pid,
     write_agent_pid,
 } from "../stack/host-service.js";
@@ -687,7 +688,7 @@ export class AgentManager {
                 if (spec.process === "exited") {
                     continue;
                 }
-                await this.stop_leftover(name, spec);
+                await this.stop_leftover(summary.path, name, spec);
                 try {
                     const request: AddAgentRequest = { name };
                     if (spec.repo !== undefined) {
@@ -705,9 +706,23 @@ export class AgentManager {
         return resumed;
     }
 
-    /** SIGTERM, then SIGKILL, to a pi the previous daemon left, when its identity still matches. */
-    private async stop_leftover(name: string, spec: AgentSpec): Promise<void> {
+    /**
+     * SIGTERM, then SIGKILL, to a pi the previous daemon OF THIS HOME left, when its identity
+     * still matches. `session.yaml` alone does not prove that: a copy of the file in another
+     * home names the same pid, and a daemon started on such a copy stopped every agent of
+     * the real home (2026-12-01). The proof is the pid record the daemon writes beside the
+     * agent's transcripts, in this home's session directory.
+     */
+    private async stop_leftover(session_dir: string, name: string, spec: AgentSpec): Promise<void> {
         if (spec.pid === undefined || spec.started === undefined) {
+            return;
+        }
+        const own = read_agent_pid(session_dir, name);
+        if (own === null || own.pid !== spec.pid || own.started !== spec.started) {
+            this.log(
+                `adopt ${name}: session.yaml names pi ${spec.pid}, which this home did not ` +
+                "start; left alone",
+            );
             return;
         }
         const identity = { pid: spec.pid, started: spec.started };

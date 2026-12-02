@@ -150,6 +150,47 @@ describe("a daemon restart", () => {
     }, 30_000);
 });
 
+describe("a daemon started on a copy of a session", () => {
+    // What went wrong on 2026-12-01: a scratch daemon was started on a temp home that held
+    // copies of the real `session.yaml` files. Each named the pid of a live agent, and the
+    // scratch daemon stopped all of them as "left by the previous daemon". Method: a second
+    // real daemon on a second home that holds only the copied file.
+    it("does not stop the agent that the real daemon hosts", async () => {
+        const summary = with_brief("Real", "ui");
+        const added = await call("POST", `/sessions/${summary.dir}/agents`, { name: "ui" });
+        expect(added.status).toBe(201);
+        const real = session_yaml(summary.path).agents["ui"];
+        const pid = real?.pid ?? 0;
+        expect(pid).toBeGreaterThan(1);
+
+        const copy_home = resolve_home({ SPINNER_HOME: join(root, "copy") });
+        mkdirSync(join(copy_home.sessions, summary.dir), { recursive: true });
+        writeFileSync(
+            join(copy_home.sessions, summary.dir, "session.yaml"),
+            readFileSync(join(summary.path, "session.yaml"), "utf8"),
+        );
+        const logged: string[] = [];
+        const other = await start_daemon({
+            ...options(), home: copy_home, log: (line) => logged.push(line),
+        });
+        try {
+            // The real agent's process is alive, and the real daemon still hosts it.
+            expect(() => process.kill(pid, 0)).not.toThrow();
+            expect(daemon.agents.running(summary.dir)).toContain("ui");
+            expect(session_yaml(summary.path).agents["ui"]?.pid).toBe(pid);
+            expect(logged.some((line) => line.includes("left alone"))).toBe(true);
+            expect(logged.some((line) => line.includes("stopping it before resume"))).toBe(false);
+            const prompted = await call("POST", `/sessions/${summary.dir}/agents/ui/prompt`, {
+                text: "still here",
+            });
+            expect(prompted.status).toBe(200);
+        } finally {
+            await other.close();
+        }
+        expect(() => process.kill(pid, 0)).not.toThrow();
+    }, 30_000);
+});
+
 describe("a resume", () => {
     it("that names no repo runs in the worktree the agent ran in before", async () => {
         const summary = with_brief("Resume in place", "ui");
