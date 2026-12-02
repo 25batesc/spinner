@@ -569,9 +569,12 @@ function RefreshLine({ summary }: { summary: StatusCount[] }) {
             {summary.length > 0 && (
                 <p className="pr-summary">
                     {summary.map((item, index) => (
+                        // The dot follows its item: a wrapped line then never starts with one.
                         <span key={item.text}>
-                            {index > 0 && <span className="pr-summary-sep"> · </span>}
                             <span data-tone={item.tone}>{item.count} {item.text}</span>
+                            {index < summary.length - 1 && (
+                                <span className="pr-summary-sep"> · </span>
+                            )}
                         </span>
                     ))}
                 </p>
@@ -581,7 +584,7 @@ function RefreshLine({ summary }: { summary: StatusCount[] }) {
                     {refresh.reason}
                 </span>
             ) : (
-                <span className="muted pr-refresh-note">{note}</span>
+                <span className="muted pr-refresh-note" title={note}>{note}</span>
             )}
             <button
                 type="button"
