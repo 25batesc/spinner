@@ -1,8 +1,10 @@
-// `GET /sessions/:dir/files/site/<path>`: the bytes of a listed file, so an HTML page an agent
-// wrote can load the JS, CSS and media beside it. The page is never a document of the daemon's
-// origin. `Content-Security-Policy: sandbox` without `allow-same-origin` gives it an opaque
-// origin, and the rest of the policy names this route's prefix: `'self'` is that opaque origin
-// (CSP §6.6.1.6), so it matches nothing the daemon serves. The raw route is unchanged.
+// `GET /sessions/:dir/files/site/<token>/<path>`: the bytes of a listed file, so an HTML
+// page an agent wrote can load the JS, CSS and media beside it. The token is the capability
+// (`site-key.ts`). The page is never a document of the daemon's origin.
+// `Content-Security-Policy: sandbox` without `allow-same-origin` gives it an opaque origin,
+// and the rest of the policy names this route's prefix, token included: `'self'` is that
+// opaque origin (CSP §6.6.1.6), so it matches nothing the daemon serves. The raw route is
+// unchanged.
 import { closeSync, openSync, readSync, statSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { SESSION_FILE_PATH_CHARS_MAX } from "@spinner/protocol";
@@ -66,9 +68,9 @@ export function site_is_media(path: string): boolean {
  * The path under `files/site/`, decoded once. The caller still runs `resolve_session_file`:
  * this only splits the URL.
  */
-export function path_under_site(dir: string, request_url: string): string {
+export function path_under_site(dir: string, token: string, request_url: string): string {
     const pathname = new URL(request_url).pathname;
-    const prefix = `/sessions/${encodeURIComponent(dir)}/files/site/`;
+    const prefix = `/sessions/${encodeURIComponent(dir)}/files/site/${token}/`;
     if (!pathname.startsWith(prefix)) {
         throw new FileRefusal("the site path is not a file of the session", 400);
     }
@@ -88,12 +90,12 @@ export function path_under_site(dir: string, request_url: string): string {
  * this origin, so the policy names it. Characters that could break out of the header are a
  * refusal: the value is copied into `Content-Security-Policy`.
  */
-export function site_prefix(request_url: string, dir: string): string {
+export function site_prefix(request_url: string, dir: string, token: string): string {
     const url = new URL(request_url);
     if ((url.protocol !== "http:" && url.protocol !== "https:") || /[\s;,]/.test(url.host)) {
         throw new FileRefusal("the site host is not one the page can use", 400);
     }
-    return `${url.origin}/sessions/${encodeURIComponent(dir)}/files/site/`;
+    return `${url.origin}/sessions/${encodeURIComponent(dir)}/files/site/${token}/`;
 }
 
 /**
@@ -263,26 +265,10 @@ export function site_headers(
         "cache-control": "no-store",
         "accept-ranges": "bytes",
         "content-security-policy": site_policy(path, prefix),
+        // The token is the capability. `*` lets the artifact's own fetch read a sibling.
+        // No other route sends `*`.
+        "access-control-allow-origin": "*",
         ...extra,
     };
 }
 
-/**
- * True when this request comes from a sandboxed artifact and is not a read of the site route.
- * `Origin: null` is the opaque origin. A `Referer` that names the site route is the same page
- * when a browser still sends one. The desktop app, the Vite proxy and the CLI do not send
- * either: the app and the dev server are same-origin to the page, and the CLI sends no Origin.
- */
-export function artifact_blocked(
-    method: string,
-    path: string,
-    headers: { origin?: string | undefined; referer?: string | undefined },
-): boolean {
-    const from_artifact = headers.origin === "null"
-        || (headers.referer ?? "").includes("/files/site/");
-    if (!from_artifact) {
-        return false;
-    }
-    const read = method === "GET" || method === "HEAD";
-    return !(read && /^\/sessions\/[^/]+\/files\/site\//.test(path));
-}

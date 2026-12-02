@@ -1,8 +1,9 @@
 // The HTTP and WebSocket surface of spinnerd. Routes are the ones listed in
 // `@spinner/protocol` `ROUTES`; the WebSocket at `EVENTS_PATH` forwards every bus event as one
 // JSON message. Reads return `SessionView`s; writes start a job and answer 202. The server
-// binds to loopback only and has no authentication (v1, single user). Route handlers parse,
-// look up and answer; the work is in `actions.ts`, which the CLI calls too.
+// binds to loopback only. Every request and both sockets pass `gate_request` before a handler
+// runs: Spinner's own page, a named dev origin, or a caller with no Origin that is not
+// cross-site. Route handlers parse, look up and answer; the work is in `actions.ts`.
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import type { IncomingMessage, Server } from "node:http";
@@ -13,18 +14,21 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
-import { cors } from "hono/cors";
 import { WebSocketServer, type WebSocket } from "ws";
 import { parse } from "yaml";
-import { artifact_blocked } from "./files/site.js";
+import {
+    CORS_ALLOW_HEADERS,
+    CORS_ALLOW_METHODS,
+    extra_origins,
+    gate_request,
+    is_terminal_http,
+    RefusalLog,
+    terminal_socket_path,
+} from "./gate.js";
 import {
     bind_terminals,
-    extra_origins,
-    gate_terminal,
-    is_terminal_http,
     mount_terminal_routes,
     TerminalHost,
-    terminal_socket_path,
     type PtyLoader,
 } from "./terminals/index.js";
 import type {
@@ -98,6 +102,7 @@ import { EventBus } from "./event-bus.js";
 import type { SpinnerHome } from "./home.js";
 import { read_home_build } from "./home-build.js";
 import { JobRunner, type JobWork } from "./jobs/jobs.js";
+import { load_site_key } from "./files/site-key.js";
 import { mount_file_routes, type FileHooks } from "./files/routes.js";
 import {
     GoldfishWatcher,
@@ -276,6 +281,8 @@ export interface Daemon {
      * operator notices use the same path with a per-session bound.
      */
     notify: Notifier;
+    /** The Hono app, so a test can see every registered route. */
+    app: Hono;
     close(): Promise<void>;
 }
 
@@ -325,6 +332,12 @@ export interface AppDeps {
     terminals?: TerminalHost;
     /** The port the server is bound to. 0 until it listens. */
     listen_port?: () => number;
+    /** `SPINNER_UI_ORIGINS`, read once at start. The process env when absent. */
+    ui_origins?: readonly string[];
+    /** Shared with the WebSocket upgrade so one origin is logged once a minute. */
+    refusals?: RefusalLog;
+    /** The home's site-file key. The site route 404s a token that is not this key's. */
+    site_key: Buffer;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -339,46 +352,30 @@ export function create_app(deps: AppDeps): Hono {
     const app = new Hono();
     const { plugins } = deps;
     const slices = plugins === undefined ? undefined : plugins.project_slices.bind(plugins);
-    // The Vite dev server proxies REST calls, but a built UI served from another origin or a
-    // curl from a browser extension still benefits from permissive CORS on a loopback daemon.
-    const open_cors = cors();
-    // Terminal routes do not use this open CORS. A page on another host must not
-    // be told it may call them. The gate below is the only allowance they get.
+    const ui_origins = deps.ui_origins ?? extra_origins(process.env);
+    const refusals = deps.refusals ?? new RefusalLog();
+    // One gate for every route, including /health. OPTIONS is answered here and never
+    // reaches a handler. A named page origin is echoed; `*` is never sent.
     app.use("*", async (c, next) => {
-        if (!is_terminal_http(c.req.path)) {
-            return open_cors(c, next);
-        }
-        const gate = gate_terminal({
+        const gate = gate_request({
             method: c.req.method,
+            path: c.req.path,
             origin: c.req.header("origin"),
             host: c.req.header("host"),
+            referer: c.req.header("referer"),
             content_type: c.req.header("content-type"),
+            sec_fetch_site: c.req.header("sec-fetch-site"),
             port: deps.listen_port?.() ?? 0,
-            extra_origins: extra_origins(process.env),
+            extra_origins: ui_origins,
+            require_json: is_terminal_http(c.req.path),
         });
         if (!gate.ok) {
+            log_refusal(deps.log, refusals, gate.log_key, gate.error);
             return c.json(error_body(gate.error), gate.status);
         }
-        if (gate.origin !== undefined) {
-            c.header("Access-Control-Allow-Origin", gate.origin);
-            c.header("Vary", "Origin");
-            c.header("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS");
-            c.header("Access-Control-Allow-Headers", "content-type");
-        }
+        cors_headers(c, gate.origin);
         if (c.req.method === "OPTIONS") {
             return c.body(null, 204);
-        }
-        await next();
-    });
-    // A sandboxed artifact has origin `null`. It may read its own site files. It must not
-    // call the API: CSP is the first gate, and this is the one a `no-cors` request cannot
-    // skip if the browser still sends `Origin: null`.
-    app.use("*", async (c, next) => {
-        if (artifact_blocked(c.req.method, c.req.path, {
-            origin: c.req.header("origin"),
-            referer: c.req.header("referer"),
-        })) {
-            return c.json(error_body("a sandboxed page cannot call the daemon"), 403);
         }
         await next();
     });
@@ -1030,7 +1027,12 @@ export function create_app(deps: AppDeps): Hono {
         cwd: deps.ctx.cwd,
         ...(deps.ctx.env === undefined ? {} : { env: deps.ctx.env }),
     });
-    mount_file_routes(app, { home: deps.home, log: deps.log, files: deps.files });
+    mount_file_routes(app, {
+        home: deps.home,
+        log: deps.log,
+        files: deps.files,
+        site_key: deps.site_key,
+    });
     app.post("/sessions/:dir/setup/retry", (c) => {
         const dir = c.req.param("dir");
         if (find_session(deps.home, dir) === null) {
@@ -1311,9 +1313,11 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             }
         },
     });
+    const site_key = load_site_key(home.root);
     const view_ctx: ViewContext = {
         home,
         cwd,
+        site_key,
         observation: (dir) => observer?.get(dir) ?? null,
         usage: (dir) => usage?.get(dir) ?? null,
         cost: (dir) =>
@@ -1509,6 +1513,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     // A crash leaves `setup.state: running` with no process. Mark it before anyone reads.
     const interrupted = interrupt_setups(home, clock());
     const listening = { port: 0 };
+    const ui_origins = extra_origins(process.env);
+    const refusals = new RefusalLog();
     const terminals = new TerminalHost({
         home,
         log,
@@ -1550,6 +1556,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             ? {}
             : { archive_walk_max: options.archive_walk_max }),
         plugins,
+        ui_origins,
+        refusals,
+        site_key,
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             costs?.refold();
@@ -1581,6 +1590,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const sockets = attach_events_socket(server, bus, desktop, log, {
         terminals,
         port: () => listening.port,
+        ui_origins,
+        refusals,
     });
     poller = start_github_poller(options, poll_options, log);
     syncer = start_worktree_syncer(options, options.writer?.git ?? git_runner, log);
@@ -1604,6 +1615,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         waits: must_waits(waits),
         watcher,
         notify: raw_notify,
+        app,
         close: async () => {
             setup_host.close();
             stop_notices();
@@ -1785,15 +1797,16 @@ interface DesktopClients {
 const SOCKET_BUFFER_BYTES_MAX = 32 * 1024 * 1024;
 
 /**
- * Upgrades requests for `EVENTS_PATH` to WebSockets and forwards bus events to each client.
- * Any `Origin` is accepted: the UI dev server and the built UI run on different origins and
- * the daemon only listens on loopback. A socket opened with `?client=desktop` counts in
- * `desktop` until it closes, so a notification skips the `osascript` banner meanwhile. Any
- * other path is a 404.
+ * Upgrades requests for `EVENTS_PATH` and the terminal sockets. Both use `gate_request`.
+ * A refused upgrade is `HTTP/1.1 403` and the sentence, then the socket closes. A socket
+ * opened with `?client=desktop` counts in `desktop` until it closes, so a notification
+ * skips the `osascript` banner meanwhile. Any other path is a 404.
  */
 interface TerminalUpgrade {
     terminals: TerminalHost;
     port: () => number;
+    ui_origins: readonly string[];
+    refusals: RefusalLog;
 }
 
 interface EventSockets extends WebSocketServer {
@@ -1811,10 +1824,21 @@ function attach_events_socket(
     const terminal_sockets = new WebSocketServer({ noServer: true });
     server.on("upgrade", (request, socket, head) => {
         const path = new URL(request.url ?? "/", "http://localhost").pathname;
-        // The events socket accepts any page origin. An opaque artifact origin is not one.
-        if (request.headers["origin"] === "null") {
-            socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
-            socket.destroy();
+        const gate = gate_request({
+            method: "GET",
+            path,
+            origin: header_one(request.headers["origin"]),
+            host: header_one(request.headers["host"]),
+            referer: header_one(request.headers["referer"]),
+            content_type: undefined,
+            sec_fetch_site: header_one(request.headers["sec-fetch-site"]),
+            port: terminal.port(),
+            extra_origins: terminal.ui_origins,
+            require_json: false,
+        });
+        if (!gate.ok) {
+            log_refusal(log, terminal.refusals, gate.log_key, gate.error);
+            refuse_upgrade(socket, gate.error);
             return;
         }
         const shell = terminal_socket_path(path);
@@ -1870,7 +1894,49 @@ function header_one(value: string | string[] | undefined): string | undefined {
     return Array.isArray(value) ? value[0] : value;
 }
 
-/** Refuses a foreign origin or host before the pty is touched. A missing id is a 404. */
+/** Echoes a named page origin. Never `*`, and never credentials. */
+function cors_headers(c: Context, origin: string | undefined): void {
+    if (origin === undefined) {
+        return;
+    }
+    c.header("Access-Control-Allow-Origin", origin);
+    c.header("Vary", "Origin");
+    c.header("Access-Control-Allow-Methods", CORS_ALLOW_METHODS);
+    c.header("Access-Control-Allow-Headers", CORS_ALLOW_HEADERS);
+}
+
+function log_refusal(
+    log: (line: string) => void,
+    refusals: RefusalLog,
+    key: string | undefined,
+    sentence: string,
+): void {
+    if (key === undefined) {
+        return;
+    }
+    const line = refusals.note(key, sentence);
+    if (line !== null) {
+        log(line);
+    }
+}
+
+/** `HTTP/1.1 403` and the sentence, then the socket closes. The body is not a request. */
+function refuse_upgrade(socket: Duplex, sentence: string): void {
+    const body = Buffer.from(sentence);
+    const head = [
+        "HTTP/1.1 403 Forbidden",
+        "Content-Type: text/plain; charset=utf-8",
+        `Content-Length: ${body.length}`,
+        "Connection: close",
+        "",
+        "",
+    ].join("\r\n");
+    socket.write(head);
+    socket.write(body);
+    socket.destroy();
+}
+
+/** The gate already ran. A missing id is a 404; the pty is not touched before that. */
 function upgrade_terminal(
     request: IncomingMessage,
     socket: Duplex,
@@ -1879,19 +1945,6 @@ function upgrade_terminal(
     terminal: TerminalUpgrade,
     sockets: WebSocketServer,
 ): void {
-    const gate = gate_terminal({
-        method: "GET",
-        origin: header_one(request.headers["origin"]),
-        host: header_one(request.headers["host"]),
-        content_type: undefined,
-        port: terminal.port(),
-        extra_origins: extra_origins(process.env),
-    });
-    if (!gate.ok) {
-        socket.write(`HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n\r\n${gate.error}`);
-        socket.destroy();
-        return;
-    }
     if (!terminal.terminals.has(shell.dir, shell.id)) {
         const missing = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\n\r\n";
         socket.write(`${missing}No terminal with that id.`);

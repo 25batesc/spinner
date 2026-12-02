@@ -40,6 +40,8 @@ Long-running local process. Responsibilities:
 - **API**: REST for commands, WebSocket for events. Single-user, local only, no auth in v1 (bind to loopback).
 - **Home build**: `<home>/build.json` remembers the newest build that has run on that home. At start the daemon refuses when that commit is not an ancestor of its own, so an older checkout or a side branch cannot rewrite settings and sessions through an older schema. The mtime of `dist/main.js` is not an order: a stale checkout can be built later. Git ancestry is the order. Version, then commit time, is the fallback when git cannot answer. `SPINNER_ALLOW_OLDER_BUILD=1` starts anyway and leaves the record.
 
+The daemon binds to `127.0.0.1`. Every HTTP route and both WebSockets pass one gate before a handler runs. The gate accepts Spinner's own page, an origin named in `SPINNER_UI_ORIGINS`, or a caller with no `Origin` that the browser has not marked cross-site. A page on another origin gets 403 and one sentence. The Vite dev server proxies to the daemon and rewrites only its own page's `Origin`, so a dev setup needs no extra variable. The rule, the callers, and the artifact exception are in [DAEMON_API.md](DAEMON_API.md).
+
 ### Pipeline tracker (packages/daemon/src/pipeline)
 
 The part that answers "what does each session need from me right now". It is a fact collector plus a pure function from facts to `stage` and `needs_human` ([stage table](SESSION_PROTOCOL.md#lifecycle-and-pipeline-stages)), so it is testable without GitHub: feed it a facts fixture, assert the stage.

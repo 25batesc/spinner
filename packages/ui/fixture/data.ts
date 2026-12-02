@@ -19,6 +19,7 @@ import {
 } from "@spinner/protocol";
 
 import { sessionCost } from "./costs.ts";
+import { FIXTURE_SITE_TOKEN } from "./files.ts";
 import { crowdGoldfish, fixtureGoldfish } from "./goldfish.ts";
 import { fixturePort } from "./port.ts";
 
@@ -413,6 +414,7 @@ export function view(
         agents_running: agentsRunning,
         cost: sessionCost(base),
         changes: fixtureChanges(base, prs),
+        files_site_token: FIXTURE_SITE_TOKEN,
     };
 }
 

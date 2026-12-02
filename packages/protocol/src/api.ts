@@ -721,6 +721,12 @@ export interface SessionView {
      * carries a slice and reads nothing inside. Absent when no plugin has one.
      */
     plugins?: Record<string, PluginJson>;
+    /**
+     * 32 hex characters for `/files/site/<token>/`. The daemon always sets it. Absent on
+     * a fixture written before the token existed. It is not a secret from the session's
+     * own page: that page is who the token is for.
+     */
+    files_site_token?: string;
 }
 
 /** What an in-turn agent is waiting on, or that the watchdog gave up. */

@@ -38,6 +38,7 @@ import "./file-browser.css";
 
 export interface FileBrowserProps {
     entries: SessionFileEntry[] | undefined;
+    siteToken: string;
     error: string | null;
     truncated: boolean;
     query: string;
@@ -330,6 +331,7 @@ function BrowserBody(props: Parameters<typeof BrowserMain>[0]) {
                     rows={rows.rows}
                     selected={browser.selected}
                     dir={browser.dir}
+                    siteToken={browser.siteToken}
                     onChoose={props.choose}
                     onOpen={props.openRow}
                     onContext={props.onContext}

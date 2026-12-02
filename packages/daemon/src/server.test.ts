@@ -74,11 +74,11 @@ afterEach(async () => {
     rmSync(home.root, { recursive: true, force: true });
 });
 
-/** Opens a WebSocket client and resolves once the connection is open. */
-function connect(origin: string, query = ""): Promise<WebSocket> {
+/** Opens a WebSocket as the daemon's own page. A foreign origin is refused by the gate. */
+function connect(query = ""): Promise<WebSocket> {
     return new Promise((resolve, reject) => {
         const client = new WebSocket(`ws://127.0.0.1:${daemon.port}/events${query}`, {
-            headers: { origin },
+            headers: { origin: `http://127.0.0.1:${daemon.port}` },
         });
         client.once("open", () => resolve(client));
         client.once("error", reject);
@@ -173,7 +173,7 @@ describe("REST", () => {
     });
 
     it("POST /sessions creates a session as a job and rejects a bad body", async () => {
-        const client = await connect("http://localhost:5173");
+        const client = await connect();
         const events: SpinnerEvent[] = [];
         client.on("message", (raw) => events.push(JSON.parse(String(raw)) as SpinnerEvent));
         const created = await fetch(`${base}/sessions`, {
@@ -271,12 +271,13 @@ describe("REST", () => {
         rmSync(ui_dir, { recursive: true, force: true });
     });
 
-    it("answers CORS preflight", async () => {
+    it("refuses a preflight from a page that is not Spinner's", async () => {
         const response = await fetch(`${base}/sessions`, {
             method: "OPTIONS",
             headers: { origin: "http://localhost:5173", "access-control-request-method": "GET" },
         });
-        expect(response.headers.get("access-control-allow-origin")).toBe("*");
+        expect(response.status).toBe(403);
+        expect(response.headers.get("access-control-allow-origin")).toBeNull();
     });
 });
 
@@ -299,7 +300,7 @@ describe("agents", () => {
 
         mkdirSync(join(summary.path, "agents", "backend"), { recursive: true });
         writeFileSync(join(summary.path, "agents", "backend", "BRIEF.md"), "# backend\n");
-        const client = await connect("http://localhost:5173");
+        const client = await connect();
         const events: SpinnerEvent[] = [];
         client.on("message", (raw) => events.push(JSON.parse(String(raw)) as SpinnerEvent));
         const added = await post("/sessions/s001/agents", { name: "backend" });
@@ -396,7 +397,7 @@ describe("agents", () => {
 
 describe("WebSocket /events", () => {
     it("emits session.created when a session directory appears", async () => {
-        const client = await connect("http://localhost:5173");
+        const client = await connect();
         const pending = next_event(client);
         create_session(home, { title: "Watched" });
         const event = await pending;
@@ -409,7 +410,7 @@ describe("WebSocket /events", () => {
     });
 
     it("emits session.updated and session.closed as the file changes", async () => {
-        const client = await connect("http://example.com");
+        const client = await connect();
         const created = next_event(client);
         const summary = create_session(home, { title: "Edited" });
         expect((await created).type).toBe("session.created");
@@ -427,8 +428,8 @@ describe("WebSocket /events", () => {
     });
 
     it("sends notify to every client; the banner runs only without a desktop app", async () => {
-        const page = await connect("http://localhost:5173");
-        const app = await connect("http://localhost", "?client=desktop");
+        const page = await connect();
+        const app = await connect("?client=desktop");
         const to_page = next_event(page);
         const to_app = next_event(app);
         await daemon.notify("Pay", "s7: merged", "s007-pay");
@@ -449,7 +450,7 @@ describe("WebSocket /events", () => {
     });
 
     it("raises notify when a job fails", async () => {
-        const client = await connect("http://localhost");
+        const client = await connect();
         const pending = next_event(client);
         const finished = "2026-11-30T12:00:01.000Z";
         daemon.bus.publish({

@@ -26,6 +26,9 @@ export interface FilesHost {
 
 export const FILES_ROUTE = /^\/sessions\/([^/]+)\/(files|comments)(\/.*)?$/;
 
+/** The token the fixture puts in every session view and accepts on the site route. */
+export const FIXTURE_SITE_TOKEN = "0123456789abcdef0123456789abcdef";
+
 /** The home the fixture's absolute paths name. */
 const HOME = "/home/fixture/.spinner/sessions";
 const SEEDED_AT = "2026-10-20T10:00:00.000Z";
@@ -696,8 +699,12 @@ export class FilesFixture {
             response.end(body);
             return true;
         }
+        const site_prefix = `/site/${FIXTURE_SITE_TOKEN}/`;
+        if (method === "GET" && rest.startsWith(site_prefix)) {
+            return this.site(dir, rest.slice(site_prefix.length), response);
+        }
         if (method === "GET" && rest.startsWith("/site/")) {
-            return this.site(dir, rest.slice("/site/".length), response);
+            return sendJson(response, { error: "no file" }, 404);
         }
         const file = this.file(dir, asked);
         if (file === null) {

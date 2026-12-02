@@ -20,6 +20,7 @@ import { WebSocket } from "ws";
 import {
     chromeSessions, initialSessions, initialWorkSessions, setupDemoSessions,
 } from "./data.ts";
+import { FIXTURE_SITE_TOKEN } from "./files.ts";
 import { COMPACTED_PCT, startFixture } from "./server.ts";
 
 const servers: ReturnType<typeof startFixture>[] = [];
@@ -272,6 +273,20 @@ it("serves a fake terminal: a place, an echoed line and an exit", async () => {
     expect(frames.join("")).toContain("replay_done");
     expect(frames.join("")).toContain("\"type\":\"exit\"");
     socket.close();
+});
+
+it("serves a site file only under the fixture token", async () => {
+    const port = await start();
+    const dir = "s001-bootstrap";
+    const base = `http://127.0.0.1:${port}/sessions/${dir}/files/site`;
+    const view = (await (await fetch(`http://127.0.0.1:${port}/sessions/${dir}`)).json()) as {
+        session: { files_site_token?: string };
+    };
+    expect(view.session.files_site_token).toBe(FIXTURE_SITE_TOKEN);
+    const found = await fetch(`${base}/${FIXTURE_SITE_TOKEN}/MISSION.md`);
+    expect(found.status).toBe(200);
+    expect((await fetch(`${base}/MISSION.md`)).status).toBe(404);
+    expect((await fetch(`${base}/${"ab".repeat(16)}/MISSION.md`)).status).toBe(404);
 });
 
 /** The `YYYY-MM-DD` of the local day after `day`. */

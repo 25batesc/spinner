@@ -21,6 +21,7 @@ import type {
     StackView,
 } from "@spinner/protocol";
 import { setup_or_done } from "@spinner/protocol";
+import { site_token } from "../files/site-key.js";
 import type { SpinnerHome } from "../home.js";
 import { derive_stage } from "../pipeline/derive-stage.js";
 import { config_for } from "../pipeline/poller.js";
@@ -59,6 +60,8 @@ export interface ViewContext {
     /** In-turn activity, plus a pending wake on an idle agent. */
     activity?: (dir: string) => Record<string, AgentActivity>;
     waiting_on_operator?: (dir: string) => WaitingOnOperator | null;
+    /** Set by the daemon. The view then carries `files_site_token`. */
+    site_key?: Buffer;
 }
 
 const PROXY_PORT_DEFAULT = 80;
@@ -90,6 +93,9 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ...(summary.session.groups === undefined ? {} : { groups: summary.session.groups }),
         setup: setup_or_done(summary.session.setup, summary.session.created),
         ...(plugins === undefined ? {} : { plugins }),
+        ...(ctx.site_key === undefined
+            ? {}
+            : { files_site_token: site_token(ctx.site_key, summary.dir) }),
     };
 }
 

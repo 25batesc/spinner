@@ -1,10 +1,10 @@
 // URLs and the text-fetch rule for the Files viewers. `viewerOf` stays in `session-files.ts`.
 import { rawUrl, type FileViewer } from "./session-files.ts";
 
-/** The site route: relative links in an HTML artifact resolve beside the file. */
-export function siteUrl(dir: string, path: string): string {
+/** The site route. `token` is `SessionView.files_site_token`. Relative links stay under it. */
+export function siteUrl(dir: string, path: string, token: string): string {
     const encoded = path.split("/").map((part) => encodeURIComponent(part)).join("/");
-    return `/sessions/${encodeURIComponent(dir)}/files/site/${encoded}`;
+    return `/sessions/${encodeURIComponent(dir)}/files/site/${token}/${encoded}`;
 }
 
 /**
@@ -12,8 +12,8 @@ export function siteUrl(dir: string, path: string): string {
  * route would download them, so they use the site route. The tag is always `<img>`, never
  * the markup inlined into the page.
  */
-export function imageUrl(dir: string, path: string): string {
-    return /\.(svg|avif)$/i.test(path) ? siteUrl(dir, path) : rawUrl(dir, path);
+export function imageUrl(dir: string, path: string, token: string): string {
+    return /\.(svg|avif)$/i.test(path) ? siteUrl(dir, path, token) : rawUrl(dir, path);
 }
 
 /** True when the reader must load the file as text. A page does that only in source mode. */

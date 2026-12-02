@@ -52,6 +52,7 @@ export function FileBrowserIcons(props: {
     rows: readonly BrowserRow[];
     selected: readonly string[];
     dir: string;
+    siteToken: string;
     onChoose: (path: string, event: MouseEvent) => void;
     onOpen: (row: BrowserRow) => void;
     onContext: (event: MouseEvent, path: string) => void;
@@ -78,6 +79,7 @@ function Tile(props: {
     row: BrowserRow;
     selected: readonly string[];
     dir: string;
+    siteToken: string;
     onChoose: (path: string, event: MouseEvent) => void;
     onOpen: (row: BrowserRow) => void;
     onContext: (event: MouseEvent, path: string) => void;
@@ -115,7 +117,7 @@ function Tile(props: {
                     className="fb-thumb"
                     alt=""
                     loading="lazy"
-                    src={imageUrl(props.dir, row.entry.path)}
+                    src={imageUrl(props.dir, row.entry.path, props.siteToken)}
                 />
             ) : (
                 <span className="fb-glyph">

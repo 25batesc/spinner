@@ -6,6 +6,38 @@ below lists every route with its body and response type from `@spinner/protocol`
 sections document the WebSockets and the routes the Spinner pi extension calls, because
 those are not plain request and response pairs.
 
+## Who may call the daemon
+
+The daemon binds to `127.0.0.1` only. That is not the gate. A page in the browser can still call that address. Every HTTP route, including `GET /health`, and both WebSockets pass one function before a handler runs (`packages/daemon/src/gate.ts`).
+
+A request is accepted only when all of these hold:
+
+- `Host` is `127.0.0.1:<port>` or `localhost:<port>`, the port the daemon is listening on.
+- `Origin` is absent, and the browser has not marked the request `cross-site` or `same-site`; or `Origin` is exactly `http://127.0.0.1:<port>` or `http://localhost:<port>`; or `Origin` is an exact entry of `SPINNER_UI_ORIGINS`.
+- `Sec-Fetch-Site` is absent, `same-origin`, or `none`. `cross-site` is refused even with no `Origin` (an image, a script, a form GET, or a navigation from another site). `same-site` is refused unless the `Origin` rule passes. `web.s17.localhost` and `localhost` can count as one site, so `same-site` is not enough.
+
+`SPINNER_UI_ORIGINS` is comma-separated, trimmed, exact, and at most 8 entries. The daemon reads it once at start.
+
+A refusal is 403 and this sentence, with the caller's origin and the daemon's port: `This page (https://evil.example) is not Spinner's. The daemon answers its own page at http://127.0.0.1:7777 only; a dev server is named in SPINNER_UI_ORIGINS.` A bad `Host` gets its own sentence and names the two loopback names. The daemon logs one line per refused origin per minute. It does not log the body.
+
+An `OPTIONS` preflight from an allowed origin gets `Access-Control-Allow-Origin` set to that origin, never `*`, plus `Vary: Origin` and the methods and the `content-type` header the UI uses. There is no `Access-Control-Allow-Credentials`. Any other origin gets 403. A form POST of `text/plain` from another origin is refused before a handler runs, so no session is created.
+
+A refused WebSocket upgrade (`/events` and `/sessions/:dir/terminals/:id/socket`) is `HTTP/1.1 403` and the sentence, then the socket closes. Terminal `POST` and `DELETE` still require `content-type: application/json`, or the answer is 415.
+
+One read is exempt from the Origin and `Sec-Fetch-Site` checks: `GET` or `HEAD` of `/sessions/:dir/files/site/<token>/<path>`. The token is the proof, because a sandboxed page's stylesheet, image and script send no `Origin` and no `Referer`, and the browser marks them `cross-site`, which is also what an attacker's `<img>` sends. The `Host` check still applies. Any other method on that path is refused. `Origin: null` on any other path is refused, so the artifact still cannot call the API. No other route sends `Access-Control-Allow-Origin: *`. The site route does, so the artifact's own `fetch` of a sibling can read the body. The token and the key file are under Session files.
+
+Callers, and how each passes:
+
+- The built UI is served by the daemon on its own port. `fetch` uses relative URLs. The events socket is `ws://${location.host}/events`. The terminal socket uses that host too. The browser sends the daemon's origin, or no `Origin` on some GETs, and `Sec-Fetch-Site` `same-origin` or `none`. The gate accepts it.
+- The Vite dev server (`packages/ui/vite.config.ts`, port 5173) is what the browser talks to. Vite proxies REST and both WebSockets to the daemon. `changeOrigin` sets `Host` to `127.0.0.1:<daemon port>`. When the incoming `Origin` is `http://localhost:5173` or `http://127.0.0.1:5173`, the proxy rewrites `Origin` to the daemon's own page. A foreign `Origin` is forwarded unchanged and refused. `Sec-Fetch-Site` is forwarded, so a cross-site or same-site request that reached Vite is still refused. `pnpm --filter @spinner/ui dev` needs no `SPINNER_UI_ORIGINS`. Set `SPINNER_PORT` to the real daemon; unset, Vite talks to the UI fixture, which is a separate fake server and is not this gate. The rewrite is safe because the proxy is a local process the developer started, and it does not launder a page it did not serve.
+- A page that calls the daemon directly, not through that proxy, is named in `SPINNER_UI_ORIGINS`. The daemon echoes that origin. It does not echo `*`.
+- The desktop app's main process calls `GET /health` and `GET /sessions` with Node `fetch`, and opens `/events?client=desktop` with Node's `WebSocket`. Neither sends `Origin`. The windows load `http://127.0.0.1:<port>`, including pop-out panes. Preview views load the preview host, not the daemon. Devtools is Electron, not an API call.
+- The CLI (`spinner daemon`, `spinner doctor`) calls `GET /health` from Node, with no `Origin` and no extra headers.
+- The pi extension calls the daemon from Node with `content-type: application/json` and no `Origin`.
+- Session previews go through Traefik on their own port (`web.s17.localhost`) to the session's services, not to the daemon. Preview comments use `postMessage` to the Spinner page. No injected script calls the daemon. A preview page that fetched the daemon would be refused.
+- Plugin UI in the Spinner page uses the same relative `fetch` as the built UI. Plugin code in the daemon is in-process, not an HTTP caller.
+- Tests and curl send no `Origin`. The gate is not a login. A process on this machine can still call the API. The closed door is a browser page that is not Spinner's.
+
 ## Home build guard
 
 `<home>/build.json` records the newest build that has run on that home. The fields are the full commit, the package version, the commit time, and when the record was written.
@@ -83,7 +115,7 @@ WebSockets below.
 | `POST /sessions/:dir/files/trash` | `{ paths }` | `{ ok, trashed }` | Moves each path into `.trash/<stamp>/`. Never deletes. |
 | `POST /sessions/:dir/files/untrash` | `{ items }` | `{ ok, restored }` | Moves each pair back. `from` is under `.trash`; `to` must be the path that stamp recorded. Never overwrites. |
 | `POST /sessions/:dir/files/put` | `{ folder, name, data }` | `{ ok, path }` | 201. A new file, base64, at most 10 MB. 409 if the name exists. |
-| `GET /sessions/:dir/files/site/<path>` | | bytes | A listed file, so an HTML page can load the files beside it. Sandboxed. Below. |
+| `GET /sessions/:dir/files/site/<token>/<path>` | | bytes | A listed file, so an HTML page can load the files beside it. `token` is 32 hex characters. Sandboxed. Below. |
 | `GET /sessions/:dir/post` | | `PostResponse` | The composed Slack message. |
 | `POST /sessions/:dir/post` | `PostRequest` | `JobResponse` | `confirm: true` or 400. |
 | `GET /sessions/:dir/approve` | | `ApproveResponse` | Head, diff stat and open threads per PR. |
@@ -158,17 +190,9 @@ If `node-pty` does not load, the daemon still starts. The terminal routes answer
 `The terminal needs node-pty, which did not load: <reason>. Run pnpm install in the
 Spinner checkout.`
 
-These routes are stricter than the rest of the API, which stays as it was. A request
-is accepted only with no `Origin` header, or with the daemon's own page as origin:
-`http://127.0.0.1:<daemon port>` or `http://localhost:<daemon port>`, exactly. Another
-loopback port is refused: the app a session builds serves pages on this machine too
-(`http://localhost:3000`), and such a page must not open a shell. A preview is
-`web.s17.localhost`, which is not the host `localhost`, so it is refused, and so is
-`Origin: null`. A dev server in front of a real daemon is named in the daemon's
-environment: `SPINNER_UI_ORIGINS=http://127.0.0.1:5173` (comma-separated, exact).
-`Host` must be `127.0.0.1:<daemon port>` or `localhost:<daemon port>`. `POST` and
-`DELETE` require `content-type: application/json`. A refused upgrade is 403 before a
-pty is touched. CORS on these routes echoes only an allowed Origin, never `*`.
+These routes use the same gate as the rest of the API (above). `POST` and `DELETE`
+also require `content-type: application/json`. A refused upgrade is 403 before a pty
+is touched.
 
 `GET /sessions/:dir/terminals/:id/socket` upgrades to a WebSocket. On open the daemon
 sends the scrollback as binary frames, then a text frame `{ "type": "replay_done" }`.
@@ -180,8 +204,7 @@ Several sockets may attach to one terminal: all receive output, any may type.
 ## Events WebSocket
 
 `GET /events` upgrades to a WebSocket. Each message is one `SpinnerEvent` as JSON
-(`packages/protocol/src/events.ts`). The daemon accepts any `Origin`; it listens on loopback
-only.
+(`packages/protocol/src/events.ts`). The upgrade uses the same gate as the HTTP routes.
 
 The desktop app's main process opens its socket as `GET /events?client=desktop`. The daemon
 counts the open sockets that carry this query; the UI's socket does not carry it. Every local
@@ -573,7 +596,7 @@ agent is not told.
 | `GET …/files/text?path=` | `SessionFileResponse { path, absolute, text, bytes, mtime, editable }`. 413 past 2 MiB, 415 for a file with a NUL byte in its first 8 KiB. |
 | `PUT …/files/text` | Body `{ path, text, mtime }`; `mtime` is the one the read gave. 409 and nothing written when the file changed since, so an agent's edit is not lost. 409 for `session.yaml` and `MISSION.md`, which Spinner writes. The write is a temporary file and a rename. |
 | `GET …/files/raw?path=` | The bytes. `png`, `jpg`, `gif` and `webp` answer inline; any other file is `application/octet-stream` with `content-disposition: attachment`, so a file an agent wrote never runs as a page of the daemon's origin. HTML does not run here. |
-| `GET …/files/site/<path>` | The bytes of a listed file. A relative link in an HTML page resolves to a sibling on this route. |
+| `GET …/files/site/<token>/<path>` | The bytes of a listed file. `<token>` is 32 hex characters. A relative link in an HTML page resolves to a sibling under the same token. |
 | `POST …/files/reveal` | Body `{ path }`; `""` is the session directory. `open -R` on macOS; elsewhere the file's directory opens. |
 | `POST …/files/download` | Body `{ path }`. 201 with `{ saved }`, the copy's path in `~/Downloads`. A taken name gets ` (1)`, ` (2)`, …; nothing is overwritten. |
 | `POST …/files/move` | Body `{ from: string[], to: string }`. Moves each listed file or folder into `to` (`""` is the session root). 200 `{ ok: true, moved: [{ from, to }] }`. |
@@ -591,7 +614,9 @@ Every site response except a PDF sets `Content-Security-Policy` to `sandbox allo
 
 A PDF omits `sandbox`. Chrome's viewer is blank under it. The type is `application/pdf`, with `nosniff` and `script-src 'none'`, so the bytes do not run as HTML of the daemon's origin.
 
-The daemon refuses an API request whose `Origin` is `null`, and a WebSocket upgrade with that origin. A GET of the site route is the exception. The desktop app and the Vite server send the page origin, not `null`. The CLI sends no Origin.
+The daemon refuses an API request whose `Origin` is `null`, and a WebSocket upgrade with that origin. A GET or HEAD of the site route with the session's token is the exception, including when the browser marks that read `cross-site`. A wrong token, a missing token and the old URL without a token are 404, the same answer as an unknown file, and the token is not logged. `POST`, `PUT` and `DELETE` on the site path are refused. The desktop app and the CLI send no `Origin`. The Vite proxy rewrites the dev page's `Origin` to the daemon's page before the daemon sees it.
+
+The token is `HMAC-SHA256` of the session directory under a 32-byte key, cut to 128 bits and written as hex. The daemon makes the key once, at start, in `<home>/run/site-key` (the directory is mode 0700, the file is mode 0600). A missing or short file is replaced. The next start of the same home reuses the key, so the token does not change. `GET /sessions/:dir` carries it as `files_site_token`. The UI is the only caller that needs it. An artifact's own script can read `location.href` and therefore knows its session's token. That gives it nothing new: an artifact can already read its own session's listed files. The token stops a page that is not Spinner's from loading those files by URL. It is not a wall around a page's own data. The site route serves a live session. An archived session is not on this route.
 
 What the rule does not stop: a page can read the listed files of its own session, and it can navigate its own frame to another address (a sandbox has no flag for that), so it could carry what it read out in a URL. The rule protects the daemon's API from a page; it is not a wall around a page's data. The agent that wrote the page has a shell and the network already.
 

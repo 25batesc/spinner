@@ -47,16 +47,17 @@ describe("viewerOf", () => {
     });
 
     it("builds the site URL and still downloads a raw image by query", () => {
-        expect(siteUrl("s1-a", "artifacts/a b.html")).toBe(
-            "/sessions/s1-a/files/site/artifacts/a%20b.html",
+        const token = "0123456789abcdef0123456789abcdef";
+        expect(siteUrl("s1-a", "artifacts/a b.html", token)).toBe(
+            `/sessions/s1-a/files/site/${token}/artifacts/a%20b.html`,
         );
         expect(rawUrl("s1-a", "artifacts/a b.png")).toBe(
             "/sessions/s1-a/files/raw?path=artifacts%2Fa%20b.png",
         );
-        expect(imageUrl("s1-a", "artifacts/a.svg")).toBe(
-            "/sessions/s1-a/files/site/artifacts/a.svg",
+        expect(imageUrl("s1-a", "artifacts/a.svg", token)).toBe(
+            `/sessions/s1-a/files/site/${token}/artifacts/a.svg`,
         );
-        expect(imageUrl("s1-a", "artifacts/a.png")).toBe(
+        expect(imageUrl("s1-a", "artifacts/a.png", token)).toBe(
             "/sessions/s1-a/files/raw?path=artifacts%2Fa.png",
         );
         expect(readsAsText("page", false)).toBe(false);

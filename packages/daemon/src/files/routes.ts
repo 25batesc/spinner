@@ -1,7 +1,7 @@
 // The session file routes (docs/DAEMON_API.md "Session files"). `GET /sessions/:dir/files`
 // lists the tree; `GET …/files/text` and `PUT …/files/text` read and save a text file;
 // `GET …/files/raw` serves an image inline and anything else as a download; `GET
-// …/files/site/<path>` serves a listed file for a sandboxed HTML artifact; `POST
+// …/files/site/<token>/<path>` serves a listed file for a sandboxed HTML artifact; `POST
 // …/files/reveal` shows a file in the file manager of the machine the daemon runs on; `POST
 // …/files/download` copies one to the operator's Downloads folder. The daemon and the
 // operator share one machine, so both work from a browser tab as well as the desktop app.
@@ -18,6 +18,7 @@ import type {
 } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { find_session } from "../store/session-store.js";
+import { site_token_matches } from "./site-key.js";
 import {
     parse_byte_range,
     path_under_site,
@@ -51,6 +52,8 @@ export interface FileRouteDeps {
     home: SpinnerHome;
     log: (line: string) => void;
     files?: FileHooks | undefined;
+    /** The home's site key. A wrong token is a 404, the same as a missing file. */
+    site_key: Buffer;
 }
 
 /** The longest body of a save: the text limit as JSON, with room for escapes. */
@@ -115,8 +118,8 @@ export function mount_file_routes(app: Hono, deps: FileRouteDeps): void {
         }),
     );
 
-    app.get("/sessions/:dir/files/site/*", (c) =>
-        guarded(c, deps, (root) => site_response(c, root)),
+    app.on(["GET", "HEAD"], "/sessions/:dir/files/site/:token/*", (c) =>
+        guarded(c, deps, (root) => site_response(c, root, deps.site_key)),
     );
 
     app.put("/sessions/:dir/files/text", async (c) => {
@@ -161,11 +164,22 @@ export function mount_file_routes(app: Hono, deps: FileRouteDeps): void {
  * One listed file. A `Range` streams that slice only. A non-range read past
  * `SITE_FILE_BYTES_MAX` is a 413 and reads nothing: a media element seeks with a range.
  */
-function site_response(c: Context, root: string): Response {
+function site_response(c: Context, root: string, key: Buffer): Response {
     const dir = c.req.param("dir") ?? "";
-    const path = path_under_site(dir, c.req.url);
+    const token = c.req.param("token") ?? "";
+    const path = path_under_site(dir, token, c.req.url);
+    // A wrong token is the same 404 as a missing file. The token is not logged.
+    if (!site_token_matches(key, dir, token)) {
+        throw new FileRefusal(`no file ${path}`, 404);
+    }
     const file = stat_site_file(root, path);
-    const prefix = site_prefix(c.req.url, dir);
+    const prefix = site_prefix(c.req.url, dir, token);
+    if (c.req.method === "HEAD") {
+        return new Response(null, {
+            status: 200,
+            headers: site_headers(path, file.absolute, prefix, file.size, {}),
+        });
+    }
     const range = c.req.header("range");
     if (range === undefined) {
         if (file.size > SITE_FILE_BYTES_MAX) {

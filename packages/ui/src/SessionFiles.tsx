@@ -186,6 +186,7 @@ function useFilesKeys(
 export function SessionFiles(props: SessionFilesProps) {
     const { view, active, commentsRevision, request } = props;
     const dir = view.summary.dir;
+    const siteToken = view.files_site_token ?? "";
     const agents = useMemo(() => Object.keys(view.summary.session.agents ?? {}), [view]);
     const [tick, bump] = useFilesTick(active, dir);
     const [picked, setPicked] = useState<string | null>(null);
@@ -402,6 +403,7 @@ export function SessionFiles(props: SessionFilesProps) {
     const home = (
         <FileBrowser
             entries={entries}
+            siteToken={siteToken}
             error={listing.error}
             truncated={listing.value?.truncated === true}
             query={query}
@@ -549,12 +551,17 @@ export function SessionFiles(props: SessionFilesProps) {
                         <AllComments dir={dir} comments={comments} onShow={show} />
                     )}
                     {isFile && viewer === "image" && (
-                        <img className="sf-image" src={imageUrl(dir, shown)} alt={shown} />
+                        <img
+                            className="sf-image"
+                            src={imageUrl(dir, shown, siteToken)}
+                            alt={shown}
+                        />
                     )}
                     {isFile && entry !== undefined && (
                         <FileViewerPane
                             viewer={viewer}
                             dir={dir}
+                            siteToken={siteToken}
                             path={shown}
                             bytes={entry.bytes}
                             source={raw}
@@ -599,6 +606,7 @@ export function SessionFiles(props: SessionFilesProps) {
                     {file !== undefined && editing === null && (
                         <Document
                             dir={dir}
+                            siteToken={siteToken}
                             file={file}
                             raw={raw}
                             comments={fileComments}

@@ -75,7 +75,7 @@ export function selectedPassage(root: HTMLElement | null): Passage | null {
  * `html` with the document's relative images pointed at the daemon. The rewrite happens in
  * a `template`, which loads nothing, so the page never asks for the unresolved address.
  */
-function withSessionImages(html: string, dir: string, path: string): string {
+function withSessionImages(html: string, dir: string, path: string, token: string): string {
     const holder = document.createElement("template");
     holder.innerHTML = html;
     for (const image of holder.content.querySelectorAll("img")) {
@@ -88,7 +88,7 @@ function withSessionImages(html: string, dir: string, path: string): string {
             continue;
         }
         if (target !== null) {
-            image.setAttribute("src", imageUrl(dir, target));
+            image.setAttribute("src", imageUrl(dir, target, token));
         }
     }
     return holder.innerHTML;
@@ -123,6 +123,7 @@ function markComments(root: HTMLElement, comments: readonly Comment[]): void {
 
 export interface DocumentProps {
     dir: string;
+    siteToken: string;
     file: SessionFileResponse;
     /** True shows a Markdown file as its source. */
     raw: boolean;
@@ -143,11 +144,14 @@ export interface DocumentProps {
  * its text.
  */
 export function Document(props: DocumentProps) {
-    const { dir, file, raw, comments, focus, bodyRef, onOutline, onOpen, onSelect } = props;
+    const { dir, siteToken, file, raw, comments, focus, bodyRef, onOutline, onOpen, onSelect } =
+        props;
     const markdown = viewerOf(file.path) === "markdown" && !raw;
     const html = useMemo(
-        () => (markdown ? withSessionImages(renderMarkdown(file.text), dir, file.path) : ""),
-        [markdown, file.text, file.path, dir],
+        () => (markdown
+            ? withSessionImages(renderMarkdown(file.text), dir, file.path, siteToken)
+            : ""),
+        [markdown, file.text, file.path, dir, siteToken],
     );
     useEffect(() => {
         const root = bodyRef.current;

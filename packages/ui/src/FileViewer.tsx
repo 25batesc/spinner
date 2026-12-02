@@ -12,6 +12,8 @@ import "./file-viewers.css";
 export interface FileViewerProps {
     viewer: FileViewer;
     dir: string;
+    /** `SessionView.files_site_token`. The site URL is not served without it. */
+    siteToken: string;
     path: string;
     bytes: number;
     /** True shows an HTML file as source through the text viewer, not the iframe. */
@@ -36,9 +38,9 @@ function openSite(url: string): void {
  * reach the page and the page cannot read the daemon.
  */
 export function FileViewerPane(props: FileViewerProps) {
-    const { viewer, dir, path, bytes, source, onSource, onReveal, onDownload } = props;
+    const { viewer, dir, siteToken, path, bytes, source, onSource, onReveal, onDownload } = props;
     const [reload, setReload] = useState(0);
-    const url = `${siteUrl(dir, path)}?r=${reload}`;
+    const url = `${siteUrl(dir, path, siteToken)}?r=${reload}`;
     if (viewer === "page" && !source) {
         return (
             <div className="sf-view">
@@ -50,7 +52,7 @@ export function FileViewerPane(props: FileViewerProps) {
                     <button
                         type="button"
                         className="ui-btn"
-                        onClick={() => openSite(siteUrl(dir, path))}
+                        onClick={() => openSite(siteUrl(dir, path, siteToken))}
                     >
                         open in a window
                     </button>
@@ -94,7 +96,7 @@ export function FileViewerPane(props: FileViewerProps) {
     if (viewer === "pdf") {
         // No sandbox attribute: Chrome's PDF viewer stays blank inside one. The response is
         // `application/pdf` with `nosniff` and no script, so it is not a page of this origin.
-        return <iframe className="sf-frame" title={path} src={siteUrl(dir, path)} />;
+        return <iframe className="sf-frame" title={path} src={siteUrl(dir, path, siteToken)} />;
     }
     if (viewer === "model" || viewer === "binary") {
         const kind = viewer === "model" ? "3D model" : "Binary file";
