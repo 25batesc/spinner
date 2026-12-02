@@ -42,7 +42,7 @@ describe("a plugin's switch", () => {
         expect(panelsOff(flipped)).toEqual(["board"]);
     });
 
-    it("draws a plugin's main-view tab only while the plugin is on", () => {
+    it("draws a plugin's page only while the plugin is on", () => {
         const reserved: UiPlugin = {
             id: "quiet", mainTabs: [{ ...TAB, id: "settings" }, { ...TAB, id: "notes" }],
         };

@@ -1,6 +1,6 @@
-// The Tickets tab of the main view (the operator's asks of 2026-11-24 and 2026-12-01): every
-// ticket of the pull requests Spinner follows, across sessions, by unit of work. It was a
-// dock panel until the main view; it is about the app, not about one session. A unit with several
+// The Tickets page (the operator's asks of 2026-11-24 and 2026-12-01): every ticket of
+// the pull requests Spinner follows, across sessions, by unit of work. It was a dock
+// panel until 2026-12-01; it is about the app, not about one session. A unit with several
 // pull requests shows its parent ticket over them. Each ticket carries its Linear state and
 // where its pull request stands, so the list reads as the work being finished. A row enters
 // its session; the ticket id links to Linear and the pull request to GitHub.

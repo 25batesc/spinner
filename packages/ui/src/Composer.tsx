@@ -1,7 +1,6 @@
-// The composer (s038): a new session starts in the working area, as in Devin. The middle pane
-// holds one large box and nothing else; the activity drawer stays at the bottom, so the job
-// that `Start` posts shows where a session's jobs show. The App renders this pane for
-// `+ New session` and while no session is selected.
+// The composer (s038): a new session starts in the work area, as in Devin. The pane holds
+// one large box, centred, and nothing else. The App renders it as Home (`Pages.tsx`), and
+// for the creating view of a session that is being made.
 import type { ReactNode } from "react";
 
 export function ComposerPane(props: { label: string; form: ReactNode; children?: ReactNode }) {

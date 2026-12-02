@@ -48,7 +48,7 @@ hairline). `.ui-tabs` / `.ui-tab` (2 px accent underline). A dock group uses tha
 underline; the active tab of another group has a `--text` label and a `--line`
 underline. A tab shows a small `×` on hover and while it is active; middle-click and
 the tab menu's Close do the same. The session name in the title bar is a button with a
-chevron: the switcher ("The two levels"). Drop zones, while a tab is dragged, are translucent `--accent-select`
+chevron: the switcher ("The window"). Drop zones, while a tab is dragged, are translucent `--accent-select`
 overlays with a 1 px `--accent` outline: the centre and four edges of a group, and a
 thin band on each outer edge of the work area. `.ui-toolbar` (32 px).
 `.ui-row` (28 px; hover raised; selected is raised plus a 2 px accent edge).
@@ -76,84 +76,139 @@ header. A group's `+` lists each closed Terminal panel that holds shells
 (`Terminal 2 · web · vim`) and `New terminal panel`. Closing a panel ends
 nothing; the strip's `×` ends a shell, after a confirm.
 
-## The two levels
+## The window
 
-The window has two levels (the operator, 2026-12-01: "a context level of the app is
-outside of a session"). The address is the hash of the URL (`route.ts`): a reload restores
-the level, the session and the tab, and a launch opens the main view.
+The window is one level (the operator, 2026-12-02: "i want to be able to make new
+sessions from inside a session. I think we actually want to go back to the previous way we
+worked. it seems the fasted and best for multiple ai sessions and making new ones
+quickly"). It has two parts: the list of sessions at an edge, and beside it one work area.
+The work area shows Home, a session, or a page. The address is the hash of the URL
+(`route.ts`): a reload restores the place, and a launch shows Home. The two levels of
+2026-12-01 (a main view over the sessions) and the hub of cards of the morning of
+2026-12-02 are withdrawn. He took the shape from another tool's home: "can we take some
+inspiration from devins design", "each session is equally sized on the session list",
+and "clicking into a session brings up the session chat and the extra panels".
 
-**The main view** holds what is not about one session. It is one fixed page and does not
-dock. Its title row is `Spinner`, the tabs `Sessions n` and `Projects n`, a tab for each
-page a plugin that is on adds (`Tickets n`), then `+ New session`. Settings is a page of
-the main view too; the way to it is the icon in the window's bottom-left corner (below).
-One page shows at a time; each keeps its scroll position, its search and its filter while
-another page or a session shows. Sessions are rows grouped by who has to act: Needs you,
-Working, Quiet. A row is the session's card laid flat (`session-rows.ts` reads `cardFace`):
-Session (title, project), Now, Pull requests, Stack, Cost, Worked. The row of the session
-he was in last has the 2 px accent edge. Under 1280 px the Now sentence moves under the
-title, in the rows and in the column heads alike; no fact and no head is dropped. A click
-enters the session. The composer of a new session and the page of an archived session
-stand where the rows would be. A home without a session opens on the composer.
+**Home** is the start box of a new session, centred in the work area: `What should Spinner
+build?`, the box, the project chips, `Start`. It is the composer with its draft and its
+reading of pull-request links. Nothing else is on Home. `#/` shows it, and so does `#/new`,
+a link of the two levels. `+ New session` and `⌘N` show it from anywhere with the box
+focused. The session he was in stays in the list, one click away, and Escape in the empty
+box returns to it. `Start` enters the new session. A home without a session, live or
+archived, shows Home alone, without the drawer.
 
 **A session** is the dock with that session's panels: Agents, Library, Services, PRs,
-previews, the Terminal panels and the panels of the plugins. Projects, Settings, Tickets
-and the list of sessions do not dock. The title bar is the back-out, the session's name,
-the stack control, Layout and `…`. `Working` puts the Library in the dock's leftmost
-column, so it stands beside the sessions drawer.
+previews, the Terminal panels and the panels of the plugins. A click on its row shows it.
+The title bar is the session's name, which is the switcher, then the stack control, Layout
+and `…`. `Working` puts the Library in the dock's leftmost column, beside the drawer. The
+dock stays mounted under Home and under a page, so the way back finds the chat as he left
+it.
+
+**A page** is Projects (and one project), the page of each plugin that is on (`Tickets`),
+Settings, or the read-only page of an archived session. A page shows in the work area,
+with the list beside it, under a title bar that says its name. Projects and the plugins'
+pages keep their scroll position, search and filter while something else shows. Escape on
+a page returns to the session he was in; without one it goes to Home. Old links keep
+their meaning: `#/projects/<name>`, `#/settings/<section>`, `#/archive/<dir>`, `#/<plugin
+page>`, `#/s/<dir>` and its deep links.
 
 **The sessions drawer** is the list of sessions, pinned at the window's edge (the
 operator, 2026-12-01: "the sessions still need to be pinned [...] with the pullout menu,
-no matter what view"). It is a column of the window, beside the dock and outside it,
-under the title bar and above the status strip. It is not a panel: no preset, saved
+no matter what view"). It is a column of the window, beside the work area and outside the
+dock, under the title bar and above the status strip. It is not a panel: no preset, saved
 layout, `Reset to default`, close, minimize or maximize changes it, and a maximized
 group fills the dock area only. It has two states, remembered for the window in
 `localStorage` (`spinner.drawer.v1`) with its width and its side. A window without a
 stored choice starts with the list pulled out, at the left edge.
 
-- Closed, it is a strip 36 px wide. From the top: the button that pulls it out (the
-  sessions icon), the count of the OTHER sessions with a needs-you line he has not seen
-  (warn tone, not drawn at zero), then one mark per session: two letters of its title (`markInitials`), in the warn tone
-  when it needs him, plain when it is working and dim when it is quiet, in that order. A
-  bare dot said that a session needed him and not which one. A mark is a button 24 px
-  tall that switches to its session; its tooltip is the session's title and state. Marks that do not fit become `+n`, which pulls the drawer out. The mark of the
-  session he is in has the 2 px accent edge.
-- Open, it is the compact list: `+ New session` (in a session; the main view's title row
-  has its own), a search box, the sort and filter, and the cards. The card of the session
-  he is in has the accent edge. A click on a card switches the session and leaves the
-  drawer open, with its search text and its scroll position. A divider on its inner edge
-  sets the width between 220 and 420 px, by a drag or the arrow keys.
+- Open, it is the list (`SessionsPane.tsx`, rules in `session-list.ts`). Its head has the
+  toggle, the search box, the sort and filter behind one icon, and `…`. The first row is
+  `+ New session`. Then come the rows of the sessions in groups. At the foot are the
+  pages as quiet rows: `Projects n`, then each plugin's page. The row of what the work
+  area shows has the 2 px accent edge: a session's row, a page's row, or `+ New session`
+  on Home. A divider on the inner edge sets the width between 220 and 420 px, by a drag
+  or the arrow keys.
+- Closed, it is a strip 36 px wide. From the top: the toggle; `+`, which shows Home; the
+  count of the OTHER sessions with a needs-you line he has not seen (warn tone, not drawn
+  at zero); one mark per session; and at the bottom one button whose menu has the pages.
+  A mark is two letters of the title (`markInitials`), in the warn tone when the session
+  needs him, plain when it is working and dim when it is quiet, in that order. A mark is
+  a button 24 px tall that switches to its session; its tooltip is the session's title
+  and state. Marks that do not fit become `+n`, which pulls the drawer out. The strip is
+  the window's only rail.
 
-The open drawer pushes the dock; it does not cover it. A switch from the drawer brings no
-panel forward: the dock is one layout for every session. The drawer is at the left edge.
-The `…` on its head has `Move to the right edge` and `Move to the left edge`. A window
-under 900 px draws the strip whatever the stored choice is, and the wide window finds
-the choice as he left it. The drawer shows in every session. At the main view it shows on
-Projects, Settings, a plugin's tab, the composer and an archived session's page. It does
-not show on the Sessions tab, where the page is the list, or while there is no session.
-The count and the marks are the one place that says other sessions need him: the
-back-out has no count, and the Sessions tab has none.
+**A row** is one session in two lines at one height, 44 px (`ROW_PX`). A row has no box:
+a hover band, and the row of the session that shows is raised. Every row says the same
+kinds of fact in the same places, so the eye reads down the list.
 
-Keys in the open list: Tab reaches the search box and each card, the up and down arrows
+- Line 1 is the title on one line, cut with an ellipsis; the full title is its tooltip. A
+  ring before it marks a session that works. A warn dot after it marks a needs-you line he
+  has not seen (the `Seen` record); it clears when he enters the session.
+- Line 2, small, has one state text at the left, cut with an ellipsis. It is the first of
+  these that holds: why the session needs him (warn; a failed setup reads so too); a
+  warning about its agents, as a stall or a spend pause (warn); a failed stack (fail);
+  what it does now; its age by the last work (dim). The tooltip has the full text, and
+  under it each state that also holds and is not shown.
+- The right end of line 2 is fixed and never cut: a pull-request mark with the count of
+  the ones in flight, red when a check fails; the stack's dot while it is up or starting;
+  the cost, in the warn tone while the session is paused at its limit.
+- The row's name for a screen reader says the title, the state and the counts in words.
+- A right-click, or the `…` that shows on hover and on focus, opens the row's menu:
+  `Archive`, which asks first. Under the filter `Archived` the rows are the archived
+  sessions: a click opens the read-only page, and the menu has `Restore` and `Delete`.
+
+A card of the drawer said more than a row does. The counts by status (`2 open · 1 CI
+failing · 4 closed`) are in the tooltip of the right end and in the PRs panel. The cost's
+limit (`$8.50 / $10.00`) and the pause sentence are in that tooltip; the row shows the
+cost alone. The age is in the tooltip when the state text is something else. The lead's
+activity under a needs-you line is in the state's tooltip. A stack that is down says
+nothing on the row, as it said nothing on the card.
+
+The rows are in three groups by who has to act: Needs you, Working, Quiet, each with a
+small label and its count. A group without a session is not drawn. Inside a group the
+rows are in the order he last opened them, the most recent first. The operator,
+2026-12-02: "it should be ordered within the groups as last opened by the user so i can
+see the most recent stuff first". An opening is an entry into the session by any way: its
+row, a mark of the strip, the switcher, `⌘J`, a notification, a link, or a reload inside
+it. A session he never opened comes after the opened ones, by its last work.
+
+`opened.ts` keeps the time of the last entry for each session, in `localStorage` under
+`spinner.opened.v1`, so the order is there the next day and two windows share it. The
+record drops the sessions that no longer exist and holds at most 500 entries. The list
+is on screen while he opens a session from it. It keeps its order while the pointer or
+the focus is in it and takes the new one when he leaves it, so the row he pressed does
+not move away.
+
+A window without a stored choice sorts by `Last opened`. The menu also has `Last worked`,
+`Name` and `Cost`, and the groups hold for each of them. The sort `Needs you first` is
+gone: the groups say it. A window keeps the choice he made (`spinner.cards.v1`, per
+window); a stored `Needs you first` becomes `Last opened`.
+
+The open drawer pushes the work area; it does not cover it. A switch from the drawer
+brings no panel forward: the dock is one layout for every session. The `…` on its head
+has `Move to the right edge` and `Move to the left edge`. A window under 900 px draws
+the strip whatever the stored choice is, and the wide window finds the choice as he left
+it. The drawer shows beside Home, a session and a page alike. It does not show while
+there is no session at all, live or archived.
+
+Keys in the open list: Tab reaches the search box and each row, the up and down arrows
 move between them, Enter switches. Escape in the search box clears it; Escape again, or
-on a card, moves the focus back to the dock.
+on a row, moves the focus back to the work area.
 
 **Settings** has one control: a gear icon in the window's bottom-left corner (the
 operator, 2026-12-02: "settings should stay accessible in the bottom left always as well
 as a little icon"). It is the first item of the status strip, so it shows on every screen
-and no drawer state or layout removes it. It is as wide as the drawer's strip, so the two
-icons stand in one column while the drawer is at the left. It opens the main view's
-Settings page; Escape there returns to the session.
+and no drawer state or layout removes it. It is as wide as the drawer's strip, so the
+strip's icons and the gear stand in one column while the drawer is at the left.
 
-**The back-out** is at the far left of a session's title bar: `‹ Main view`, in words,
-because it is the one link between the levels. The dock stays mounted under the main
-view, so the way back in finds the chat as he left it.
-
-**Switching** does not need the main view. `⌘K` opens the switcher from anywhere in a
-session, also from the chat box and a terminal: a box that filters, the sessions in the
-same three groups with their one line, Enter to switch, Escape to close. At the main view
-`⌘K` goes to the Sessions search. `⌘J` goes to the next session that needs him, in list
-order, wrapping. `⌘⇧H` goes to the main view; Escape there returns to the session he came
-from. `⌘B` pulls the sessions drawer out and pushes it back, also from a terminal.
+**Keys.** `⌘N` shows Home with the start box focused. `⌘K` opens the switcher from
+anywhere in a session: a box that filters, the sessions in the same three groups with
+their one line, Enter to switch, Escape to close. On Home and on a page `⌘K` goes to the
+list's search box and pulls the drawer out for it. `⌘J` goes to the next session that
+needs him, in list order, wrapping. `⌘B` pulls the drawer out and pushes it back. The
+four hold in the chat box and in a terminal. `⌘⇧H` went with the main view and does
+nothing. A browser tab keeps `⌘N` for its own new window; the desktop app's menu does
+not bind it.
 
 ## How to check a change
 

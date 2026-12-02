@@ -10,7 +10,7 @@ export function noteOf(view: SessionView): string {
     return hello_of(view)?.note ?? "";
 }
 
-/** The sessions that have a note: the rows of the main-view tab, and its count. */
+/** The sessions that have a note: the rows of the plugin's page, and its count. */
 export function noted(sessions: readonly [string, SessionView][]): [string, SessionView][] {
     return sessions.filter(([, view]) => noteOf(view) !== "");
 }

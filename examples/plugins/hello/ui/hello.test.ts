@@ -50,7 +50,7 @@ describe("the plugin", () => {
         expect(plugin.panels?.map((panel) => panel.id)).toEqual(["hello"]);
     });
 
-    it("adds one tab of the main view, which lists and counts the sessions with a note", () => {
+    it("adds one page, which lists and counts the sessions with a note", () => {
         const sessions: [string, SessionView][] = [
             ["s17-refund", view_with({ note: "ship on Friday", pull_requests: 0 })],
             ["s18-quiet", view_with()],

@@ -1,7 +1,7 @@
-// What the window looks at, and the runner of its actions: the level and the place (the
-// hash of the URL, `route.ts`), the session the dock holds, the composer's draft, a session
-// that is being made, and the sessions that are leaving. `App` draws from what this
-// answers. A pop-out window (`?pane=`) shares it and has no levels.
+// What the window looks at, and the runner of its actions: the place (the hash of the URL,
+// `route.ts`), the session the dock holds, the start box's draft, a session that is being
+// made, and the sessions that are leaving. `App` draws from what this answers. A pop-out
+// window (`?pane=`) shares it and has no place of its own.
 import { useEffect, useState } from "react";
 
 import type { PaneName } from "@spinner/protocol";
@@ -9,15 +9,16 @@ import type { PaneName } from "@spinner/protocol";
 import { postAction } from "./events-client.ts";
 import { focusedDir, loadFocus, saveFocus, type Focus } from "./focus.ts";
 import {
-    formatRoute, MAIN_ROUTE, SESSIONS_PAGE,
-    type Level, type MainPage, type SessionOpen,
-} from "./route.ts";
+    loadOpened, mergeOpened, recordOpening, saveOpened, type Opened,
+} from "./opened.ts";
+import { formatRoute, HOME_ROUTE, type Page, type SessionOpen } from "./route.ts";
 import { daemonSentence } from "./session-cards.ts";
 import {
     EMPTY_DRAFT, loadLastProject, saveLastProject, type ComposeDraft,
 } from "./SessionForms.tsx";
 import { loadSeen, markSeen, saveSeen, type Seen } from "./sidebar.ts";
 import { needsHuman, runningJob, sortedSessions, type UiState } from "./state.ts";
+import { storageOrUndefined } from "./useDock.ts";
 import { useRoute } from "./useRoute.ts";
 
 export interface PaneRoute {
@@ -69,6 +70,15 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
             saveSeen(windowStorage(), seen);
         }
     }, [seen, inRoute]);
+    // When he last opened each session: the order of the list's rows.
+    const [opened, setOpened] = useState<Opened>(
+        () => (inRoute ? {} : loadOpened(storageOrUndefined())),
+    );
+    useEffect(() => {
+        if (!inRoute) {
+            saveOpened(storageOrUndefined(), opened);
+        }
+    }, [opened, inRoute]);
     const [watched, setWatched] = useState<string | undefined>(undefined);
     const [actionError, setActionError] = useState<string | null>(null);
     // The composer's text: it lives here, so a look at a session and back keeps it; the
@@ -94,18 +104,28 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
         }
     }, [failedClose]);
 
+    // Once the daemon closed it, a session is out of the lists by itself: it is forgotten
+    // here, so that a restore from the archive shows it again.
+    const closed = leaving.find((dir) => state.loaded && state.sessions[dir] === undefined);
+    useEffect(() => {
+        if (closed !== undefined) {
+            stay(closed);
+        }
+    }, [closed]);
+
     const sessions = sortedSessions(state).filter(([dir]) => !leaving.includes(dir));
     // Start was pressed: the window is inside the session that is being made, on its
     // creating view, before the session has a directory to name in the address.
     const starting = pending !== null;
-    const level: Level = inRoute || starting ? "session" : route.level;
-    // The session the dock holds. Under the main view it is the one he was in last, so the
-    // way back in finds the chat as he left it.
+    // The work area shows a session's dock; false on Home and on a page.
+    const inSession = inRoute || starting || route.show === "session";
+    // The session the dock holds. Under Home or a page it is the one he was in last, so
+    // the way back in finds the chat as he left it.
     const wanted = inRoute
         ? focusedDir(focus, sessions)
         : pending !== null
             ? pending.dir ?? undefined
-            : route.level === "session" ? route.dir : focus.session;
+            : route.show === "session" ? route.dir : focus.session;
     const selected = wanted !== undefined && sessions.some(([dir]) => dir === wanted)
         ? wanted
         : undefined;
@@ -113,39 +133,45 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     const enter = (dir: string, open?: SessionOpen) => {
         setFocus({ session: dir });
         if (!inRoute) {
-            go({ level: "session", dir, open });
+            go({ show: "session", dir, open });
         }
     };
-    // The page the main view shows, also while a session covers it: the last one he was on.
-    const [mainPage, setMainPage] = useState<MainPage>(
-        route.level === "main" ? route.page : SESSIONS_PAGE,
-    );
     const routeKey = formatRoute(route);
     useEffect(() => {
-        if (route.level === "main") {
-            setMainPage(route.page);
-        } else {
+        if (route.show === "session") {
             setFocus({ session: route.dir });
         }
         // `routeKey` stands for `route`, which is a new object at each move.
     }, [routeKey]);
-    const toMain = (page: MainPage = mainPage) => go({ level: "main", page });
+    const toPage = (page: Page) => go({ show: "page", page });
     // A session the address names that is not there (archived, deleted, a stale link)
-    // leaves for the main view once the sessions are known.
-    const gone = !inRoute && !starting && state.loaded && route.level === "session"
+    // leaves for Home once the sessions are known.
+    const gone = !inRoute && !starting && state.loaded && route.show === "session"
         && state.sessions[route.dir] === undefined;
     useEffect(() => {
         if (gone) {
-            go(MAIN_ROUTE);
+            go(HOME_ROUTE);
         }
     }, [gone]);
     // The session's needs-you line counts as seen while the operator is in the session.
-    const looking = level === "session" ? selected : undefined;
+    const looking = inSession ? selected : undefined;
     useEffect(() => {
         if (looking !== undefined) {
             setSeen((old) => markSeen(old, looking, view));
         }
     }, [looking, view === undefined ? null : needsHuman(view)]);
+    // An entry into a session, by any way (its row, the strip, the switcher, `⌘J`, a
+    // notification, a link, a reload inside it), is an opening. The list holds its order
+    // while his pointer or the focus is in it (`SessionsPane.tsx`), so the row he pressed
+    // does not move under him.
+    useEffect(() => {
+        if (looking !== undefined && !inRoute) {
+            setOpened((old) => recordOpening(
+                mergeOpened(old, loadOpened(storageOrUndefined())),
+                looking, new Date(), sessions.map(([dir]) => dir),
+            ));
+        }
+    }, [looking]);
     const busy = selected !== undefined && runningJob(state, selected) !== undefined;
     const job = watched === undefined ? undefined : state.jobs[watched];
 
@@ -158,8 +184,6 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
             return;
         }
         enter(dir);
-        // The composer did its work: the way back out leads to the rows, not to it.
-        setMainPage(SESSIONS_PAGE);
         if (!created.agents_running.includes("lead")) {
             return;
         }
@@ -172,8 +196,8 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
             return;
         }
         // A job that failed after it made the session leaves the window in the session: the
-        // Agents panel shows the error there. Without a session the window is back at the
-        // composer. His text stays in the draft either way.
+        // Agents panel shows the error there. Without a session the window is back at Home.
+        // His text stays in the draft either way.
         const dir = pending.dir;
         setPending(null);
         if (dir !== null && state.sessions[dir] !== undefined) {
@@ -214,11 +238,11 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
         setActionError(null);
     };
     // The confirmed `archive` (s038) runs the `close` job. Archiving the session he is in
-    // lands on the main view (his answer of 2026-12-01), with that row gone.
+    // lands on Home, with that row gone.
     const archive = (dir: string) => {
         setLeaving((old) => [...old, dir]);
-        if (dir === selected && level === "session" && !inRoute) {
-            go(MAIN_ROUTE);
+        if (dir === selected && inSession && !inRoute) {
+            go(HOME_ROUTE);
         }
         setActionError(null);
         postAction(`/sessions/${dir}/close`).then(
@@ -231,8 +255,8 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     };
     return {
         sessions, selected, view, busy, run, job, actionError, dismiss,
-        focus, level, route, mainPage, enter, toMain, starting,
-        setActionError, draft, setDraft, seen,
+        focus, inSession, route, enter, toPage, starting,
+        setActionError, draft, setDraft, seen, opened,
         agentPicked, setAgentPicked, archive,
         pending, startError, beginStart,
     };

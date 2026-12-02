@@ -1,6 +1,6 @@
 // Goal: the lists group a session by who has to act; `⌘J` walks the sessions that need him
 // in list order; the window's three shortcuts hold everywhere with `⌘` and outside text
-// with Ctrl; Escape at the main view returns to the session he came from. Method: the pure
+// with Ctrl; Escape on Home or on a page returns to the session he came from. Method: the pure
 // functions over the fixture's sessions, with the fields under test set here.
 import { describe, expect, it } from "vitest";
 
@@ -80,7 +80,7 @@ describe("the next session that needs him", () => {
         expect(nextNeeding(LIST, "s5")).toBe("s2");
     });
 
-    it("is the first from the main view, and none when no other session needs him", () => {
+    it("is the first from Home or a page, and none when no other session needs him", () => {
         expect(nextNeeding(LIST, undefined)).toBe("s2");
         const one = listed(session("s1", "working"), session("s2", "needs"));
         expect(nextNeeding(one, "s2")).toBeUndefined();
@@ -97,15 +97,15 @@ describe("the window's shortcuts", () => {
         for (const typing of [false, true]) {
             expect(appShortcut({ ...none, meta: true, typing, key: "k" })).toBe("switcher");
             expect(appShortcut({ ...none, meta: true, typing, key: "j" })).toBe("next-needs");
-            expect(appShortcut({ ...none, meta: true, typing, shift: true, key: "H" }))
-                .toBe("main-view");
+            expect(appShortcut({ ...none, meta: true, typing, key: "n" })).toBe("new-session");
         }
     });
 
     it("answers the same keys with Ctrl only outside a text box, a terminal and a dialog", () => {
         expect(appShortcut({ ...none, ctrl: true, key: "k" })).toBe("switcher");
         expect(appShortcut({ ...none, ctrl: true, key: "j" })).toBe("next-needs");
-        expect(appShortcut({ ...none, ctrl: true, shift: true, key: "h" })).toBe("main-view");
+        expect(appShortcut({ ...none, ctrl: true, key: "n" })).toBe("new-session");
+        expect(appShortcut({ ...none, ctrl: true, typing: true, key: "n" })).toBeNull();
         expect(appShortcut({ ...none, ctrl: true, typing: true, key: "k" })).toBeNull();
         expect(appShortcut({ ...none, ctrl: true, typing: true, key: "j" })).toBeNull();
     });
@@ -113,6 +113,9 @@ describe("the window's shortcuts", () => {
     it("leaves every other key alone", () => {
         expect(appShortcut({ ...none, key: "k" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, key: "h" })).toBeNull();
+        // The key of the main view is gone with it; a new window's `⌘⇧N` is not ours.
+        expect(appShortcut({ ...none, meta: true, shift: true, key: "H" })).toBeNull();
+        expect(appShortcut({ ...none, meta: true, shift: true, key: "N" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, shift: true, key: "k" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, alt: true, key: "j" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, ctrl: true, key: "k" })).toBeNull();
@@ -120,26 +123,23 @@ describe("the window's shortcuts", () => {
     });
 });
 
-describe("Escape at the main view", () => {
-    const facts = {
-        composing: false, drafting: false, typing: false, cameFrom: "s1", hasSessions: true,
-    };
+describe("Escape on Home and on a page", () => {
+    const page = { home: false, drafting: false, typing: false, cameFrom: "s1" };
 
-    it("returns to the session he came from", () => {
-        expect(escapeGoes(facts)).toBe("session");
-        expect(escapeGoes({ ...facts, cameFrom: undefined })).toBeNull();
+    it("returns from a page to the session he came from, and to Home without one", () => {
+        expect(escapeGoes(page)).toBe("session");
+        expect(escapeGoes({ ...page, cameFrom: undefined })).toBe("home");
     });
 
     it("belongs to a text box, a menu or a dialog while he is in one", () => {
-        expect(escapeGoes({ ...facts, typing: true })).toBeNull();
+        expect(escapeGoes({ ...page, typing: true })).toBeNull();
     });
 
-    it("leaves an empty composer, and keeps one that holds a draft", () => {
-        const composing = { ...facts, composing: true, typing: true };
-        expect(escapeGoes(composing)).toBe("session");
-        expect(escapeGoes({ ...composing, cameFrom: undefined })).toBe("sessions");
-        expect(escapeGoes({ ...composing, drafting: true })).toBeNull();
-        // The first run has no session to show under the composer: Escape stays.
-        expect(escapeGoes({ ...composing, cameFrom: undefined, hasSessions: false })).toBeNull();
+    it("leaves an empty start box, and keeps one that holds a draft", () => {
+        const home = { ...page, home: true, typing: true };
+        expect(escapeGoes(home)).toBe("session");
+        expect(escapeGoes({ ...home, drafting: true })).toBeNull();
+        // Home is where Escape ends: without a session to return to it stays.
+        expect(escapeGoes({ ...home, cameFrom: undefined })).toBeNull();
     });
 });

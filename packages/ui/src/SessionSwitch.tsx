@@ -1,6 +1,6 @@
 // The session's name in the title bar, which is the switcher: the way to another session
-// without a trip to the main view. `⌘K` opens it from anywhere in a session. Its rows are
-// grouped as the main view's are and say the same one line, the box filters as he types,
+// by the keyboard alone. `⌘K` opens it from anywhere in a session. Its rows are grouped as
+// the sessions list's are and say its state in one line, the box filters as he types,
 // Enter switches and Escape closes.
 import { useEffect, useRef, useState } from "react";
 
@@ -135,7 +135,7 @@ export function SessionSwitch(props: SessionSwitchProps) {
                     </div>
                     <p className="sw-foot">
                         <span><kbd className="ui-kbd">⌘J</kbd>next session that needs you</span>
-                        <span><kbd className="ui-kbd">⌘⇧H</kbd>main view</span>
+                        <span><kbd className="ui-kbd">⌘N</kbd>new session</span>
                     </p>
                 </div>
             )}

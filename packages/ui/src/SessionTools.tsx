@@ -1,8 +1,7 @@
 // The row above a list of sessions: a search box, and the sort and the filter behind one
 // small icon (the operator's word of 2026-12-01: two selects took a row of their own for
 // choices he rarely changes). The icon is lit while a choice is not the default, so a
-// filtered list never looks like the whole list. The docked Sessions panel and the main
-// view's Sessions tab both draw it, each with the choices that are its own.
+// filtered list never looks like the whole list. The sessions list draws it in its head.
 import type { Ref } from "react";
 
 import { Icon, IconButton } from "./PaneHead.tsx";
@@ -12,7 +11,7 @@ import {
 import { useMenu } from "./useMenu.ts";
 
 const SORT_LABELS: Record<CardSort, string> = {
-    worked: "Last worked", name: "Name", cost: "Cost", needs: "Needs you first",
+    opened: "Last opened", worked: "Last worked", name: "Name", cost: "Cost",
 };
 const FILTER_LABELS: Record<CardFilter, string> = {
     active: "Active", up: "Stack up", needs: "Needs you", archived: "Archived",
@@ -27,7 +26,7 @@ export interface SessionToolsProps {
     filters: readonly CardFilter[];
     onSort: (sort: CardSort) => void;
     onFilter: (filter: CardFilter) => void;
-    /** The search box, for the caller that moves the focus to it (`⌘K` at the main view). */
+    /** The search box, for the caller that moves the focus to it (`⌘K` outside a session). */
     inputRef?: Ref<HTMLInputElement>;
 }
 

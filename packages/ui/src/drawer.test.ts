@@ -1,6 +1,6 @@
 // Goal: the sessions drawer is the window's, pinned: its choice (open, width, side) survives
 // storage and bad input; a narrow window draws the strip and does not overwrite the choice;
-// it shows in every session and on every main-view page but the Sessions tab; the strip
+// it shows beside Home, a session and a page, while there is a session to list; the strip
 // counts the OTHER sessions that newly need the operator and marks the ones that need him
 // or are working, bounded by its height. Method: the pure functions over the fixture's
 // sessions, with the fields under test set here.
@@ -134,22 +134,21 @@ describe("the narrow window", () => {
 });
 
 describe("where the drawer shows", () => {
-    it("shows in a session whatever the main view's page is", () => {
-        expect(drawerShows("session", "sessions", 3)).toBe(true);
-        // The first session is being made: its creating view is a session already.
-        expect(drawerShows("session", "new", 0)).toBe(true);
+    it("shows while there is a session to list, whatever the work area holds", () => {
+        expect(drawerShows(3, 0, false)).toBe(true);
+        expect(drawerShows(1, 2, false)).toBe(true);
     });
 
-    it("shows on every page of the main view but the Sessions tab, which is the list", () => {
-        expect(drawerShows("main", "sessions", 3)).toBe(false);
-        for (const tab of ["projects", "settings", "plugin", "new", "archive"] as const) {
-            expect(drawerShows("main", tab, 3)).toBe(true);
-        }
+    it("shows for the archive alone: its filter is the way to an archived session", () => {
+        expect(drawerShows(0, 1, false)).toBe(true);
     });
 
-    it("does not show at the main view while there is no session to go into", () => {
-        expect(drawerShows("main", "projects", 0)).toBe(false);
-        expect(drawerShows("main", "sessions", 0)).toBe(false);
+    it("shows while the first session is being made", () => {
+        expect(drawerShows(0, 0, true)).toBe(true);
+    });
+
+    it("does not show in a home without any session: Home stands alone", () => {
+        expect(drawerShows(0, 0, false)).toBe(false);
     });
 });
 
@@ -157,7 +156,7 @@ describe("the count at the top of the strip", () => {
     it("counts the other sessions that need him, not the one he is in", () => {
         expect(stripCount(LIST, {}, "s1")).toBe(2);
         expect(stripCount(LIST, {}, "s2")).toBe(1);
-        // At the main view he is in none of them.
+        // On Home and on a page he is in none of them.
         expect(stripCount(LIST, {}, undefined)).toBe(2);
     });
 

@@ -88,19 +88,17 @@ describe("cardFace", () => {
         expect(cardFace(warm.view, NOW).costWarn).toBe(false);
     });
 
-    it("shows the title, the cost and the last worked time, and no stack word when down", () => {
+    it("shows the title and the cost, and no stack word", () => {
         const face = cardFace(listed("s001-a", "Maze robot").view, NOW);
         expect(face.title).toBe("Maze robot");
-        expect(face.stack).toBeNull();
         expect(face.cost).toBe("$0.00");
         expect(face.costWarn).toBe(false);
-        expect(face.ago).toBe("1 h ago");
         expect(face.working).toBe(false);
         expect(JSON.stringify(face)).not.toContain("planned");
         expect(JSON.stringify(face)).not.toContain("stack down");
     });
 
-    it("marks a stack only when it is up or failed, and a working agent", () => {
+    it("marks a working agent", () => {
         const up = listed("s002-up", "Up", {
             stack: stackView("s2", "up"),
             agents_running: ["lead"],
@@ -112,14 +110,7 @@ describe("cardFace", () => {
                 },
             },
         });
-        expect(cardFace(up.view, NOW).stack).toBe("up");
         expect(cardFace(up.view, NOW).working).toBe(true);
-        const failed = listed("s003-bad", "Bad", {
-            stack: { ...stackView("s3", "down"), state: "failed" },
-        });
-        expect(cardFace(failed.view, NOW).stack).toBe("failed");
-        const none = listed("s004-none", "None", { stack: stackView("s4", "none") });
-        expect(cardFace(none.view, NOW).stack).toBeNull();
     });
 
     it("counts pull requests in the PR view's words", () => {
@@ -144,7 +135,6 @@ describe("cardFace", () => {
             { text: "merged", count: 1, tone: "plain" },
         ]);
         expect(face.branch).toBe("feat/vendor");
-        expect(face.tooltip).toContain("verify the admin panel");
         const bare = cardFace(listed("s009-bare", "Bare").view, NOW);
         expect(bare.prs).toEqual([]);
     });
@@ -213,13 +203,21 @@ describe("visibleSessions", () => {
         }
     });
 
-    it("sorts by last worked, name, cost and needs you first", () => {
+    it("sorts by last worked, name and cost", () => {
         expect(visibleSessions(all, "active", "", "worked").map((item) => item.dir))
             .toEqual(["s010-live", "s011-needs", "s012-cost"]);
         expect(visibleSessions(all, "active", "", "name").map((item) => item.dir))
             .toEqual(["s012-cost", "s010-live", "s011-needs"]);
         expect(visibleSessions(all, "active", "", "cost")[0]?.dir).toBe("s012-cost");
-        expect(visibleSessions(all, "active", "", "needs")[0]?.dir).toBe("s011-needs");
+    });
+
+    it("sorts by the last opening, and by the last work where he opened none", () => {
+        const opened = { "s012-cost": "2026-12-02T10:00:00.000Z" };
+        expect(visibleSessions(all, "active", "", "opened", opened).map((item) => item.dir))
+            .toEqual(["s012-cost", "s010-live", "s011-needs"]);
+        // Without a record the sort is the last work.
+        expect(visibleSessions(all, "active", "", "opened").map((item) => item.dir))
+            .toEqual(["s010-live", "s011-needs", "s012-cost"]);
     });
 });
 
@@ -235,8 +233,22 @@ describe("loadCards", () => {
         saveCards(storage, { filter: "archived", sort: "cost" });
         expect(loadCards(storage)).toEqual({ filter: "archived", sort: "cost" });
         store["spinner.cards.v1"] = "{";
-        expect(loadCards(storage)).toEqual({ filter: "active", sort: "worked" });
-        expect(loadCards(undefined)).toEqual({ filter: "active", sort: "worked" });
+        expect(loadCards(storage)).toEqual({ filter: "active", sort: "opened" });
+        expect(loadCards(undefined)).toEqual({ filter: "active", sort: "opened" });
+    });
+
+    it("takes the fresh choice for a field the record does not say or no longer offers", () => {
+        const stored = (value: string): SidebarStorage => ({
+            getItem: () => value,
+            setItem: () => undefined,
+        });
+        expect(loadCards(stored("{\"filter\":\"up\"}"))).toEqual({ filter: "up", sort: "opened" });
+        // The groups replaced `Needs you first`: a window that stored it sorts afresh.
+        expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"needs\"}")))
+            .toEqual({ filter: "up", sort: "opened" });
+        // A stored choice the list still offers is kept.
+        expect(loadCards(stored("{\"filter\":\"active\",\"sort\":\"worked\"}")))
+            .toEqual({ filter: "active", sort: "worked" });
     });
 });
 
@@ -276,7 +288,7 @@ describe("card activity", () => {
                 since: "2026-11-30T11:00:00Z", agent: "lead", excerpt: "send me status",
             },
         });
-        expect(visibleSessions([item], "needs", "", "needs")).toHaveLength(1);
+        expect(visibleSessions([item], "needs", "", "worked")).toHaveLength(1);
     });
 });
 
@@ -348,7 +360,7 @@ describe("setup on the card", () => {
         expect(face.activity?.needsYou).toBe(true);
         const item = listed("s244", "Failed");
         item.view = withSetup(item, failed);
-        expect(visibleSessions([item], "needs", "", "needs")).toHaveLength(1);
+        expect(visibleSessions([item], "needs", "", "worked")).toHaveLength(1);
         const done: SessionSetup = { state: "done", started, steps: [] };
         expect(cardFace(withSetup(listed("s245", "Done"), done), NOW).activity).toBeNull();
     });
@@ -375,5 +387,6 @@ describe("pendingTitle and daemonSentence", () => {
         expect(cardsChanged(DEFAULT_CARDS)).toBe(false);
         expect(cardsChanged({ ...DEFAULT_CARDS, sort: "cost" })).toBe(true);
         expect(cardsChanged({ ...DEFAULT_CARDS, filter: "archived" })).toBe(true);
+        expect(cardsChanged({ filter: "active", sort: "worked" })).toBe(true);
     });
 });

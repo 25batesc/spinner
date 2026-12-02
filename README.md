@@ -14,7 +14,7 @@ change, and follows the feature's pull requests until they merge.
 - Each session runs its own copy of the **stack**: Docker services and host services from
   the project's `spinner.yaml`. A preview shows each service at its own hostname.
 - Spinner reads GitHub every minute for the session's pull requests: checks, reviews and
-  review threads. The PRs panel and the main view say what needs you.
+  review threads. The PRs panel and the list of sessions say what needs you.
 - The **Library** shows the session's files. An agent leaves documents and HTML pages
   there; you read them, edit them and comment on a passage.
 - Terminal panels are shells in the session's worktrees. You open as many as you want.
@@ -102,10 +102,12 @@ on the sample stack on every push.
 
 ## A tour
 
-![The main view](docs/images/main-view.png)
+![Home](docs/images/home.png)
 
-The main view: every session in three groups, Needs you, Working and Quiet, with its pull
-requests, its stack and its cost.
+Home, where the app starts: the box of a new session, and the list of sessions beside it.
+Every session is one row in three groups, Needs you, Working and Quiet, the last one you
+opened first. A row says what the session needs or does, its open pull requests, its stack
+and its cost. A click on a row shows the session: its chat and its panels.
 
 ![The Library](docs/images/library-artifact.png)
 
@@ -123,11 +125,12 @@ layout.
 
 ![Settings, Integrations](docs/images/settings-plugins.png)
 
-Settings, Integrations: the Linear plugin switched on. It adds the Tickets tab.
+Settings, Integrations: the Linear plugin switched on. It adds the Tickets page.
 
 Keys: `Cmd+K` opens the session switcher, `Cmd+J` goes to the next session that needs you,
-`Cmd+B` pulls the list of sessions out and pushes it back, and `Cmd+Shift+H` goes back to
-the main view. The gear in the bottom-left corner opens Settings from every screen.
+`Cmd+B` pulls the list of sessions out and pushes it back, and `Cmd+N` shows Home for a new
+session from anywhere. Projects and the pages of plugins are at the foot of the list. The
+gear in the bottom-left corner opens Settings from every screen.
 
 ## How it works
 

@@ -32,8 +32,8 @@ pnpm install && pnpm -r build
 ```
 
 1. Restart the daemon. Open Settings › Integrations. `Greeter` has a row, switched off.
-2. Switch it on. The main view gets its tab. Inside a session the Layout menu gets its
-   panel, which shows the session's note.
+2. Switch it on. The foot of the sessions list gets its page. Inside a session the Layout
+   menu gets its panel, which shows the session's note.
 3. Read `plugins/greeter/README.md`. It walks through each file in the order to write it.
 4. For UI work without a daemon: `pnpm --filter @spinner/ui fixture`, then
    `pnpm --filter @spinner/ui dev`.
@@ -100,8 +100,8 @@ While a plugin is off, the base calls none of its hooks and draws none of its sl
 
 - no poll work, no slice on a session or a project, and so no badge and no search word;
 - its routes answer 409 and `<Label> is off. Turn it on in Settings › Integrations.`;
-- its dock panel closes and leaves the `+` and the Layout menu, and its tab leaves the
-  main view;
+- its dock panel closes and leaves the `+` and the Layout menu, and its page leaves the
+  foot of the sessions list;
 - its row in Settings shows the label and the switch, and no status line.
 
 Nothing else says that the plugin is off. Its data stays in the files. Switched on again,
@@ -205,7 +205,7 @@ A plugin exports one `UiPlugin`. It states the slots it fills. The base draws ea
 | Point | The base draws it | What it is for |
 |---|---|---|
 | `panels` | the dock of a session, the Layout menu, each group's `+` | dock panels: id, label, content |
-| `mainTabs` | the title row of the main view, after Projects | tabs: id, label, an optional count, content |
+| `mainTabs` | the foot of the sessions list, after Projects; the page in the work area | pages: id, label, an optional count, content |
 | `PrsSection` | the top of the PRs panel | a section about the open session |
 | `prChips(view, change, pr)` | a pull-request row | badges on the row |
 | `groupChips(view, group)` | a group headline | badges on the headline |
@@ -217,15 +217,19 @@ A plugin exports one `UiPlugin`. It states the slots it fills. The base draws ea
 A plugin's data reaches its UI as `view.plugins.<id>`, which is what `session_view`
 answered.
 
-The window has two levels (DESIGN.md, "The two levels"). A page about the app, across the
-sessions, is a tab of the main view: `mainTabs`. Its id is its address, `#/<id>`, so it is
-not `s`, `sessions`, `projects`, `settings`, `new` or `archive`; the base leaves out a tab
-that takes one of those. Its component gets every session, the session the operator was in
+The window is one level (DESIGN.md, "The window"): the sessions list, and a work area that
+shows Home, a session or a page. A page about the app, across the sessions, is an entry of
+`mainTabs`. The name is from 2026-12-01, when such a page was a tab of a main view; the
+contract (`api: 1`) did not change when the main view went on 2026-12-02, and a plugin
+written for the tab builds and runs as it is. The base lists the page at the foot of the
+sessions list, by its label and count, and draws it in the work area beside the list. Its
+id is its address, `#/<id>`, so it is not `s`, `sessions`, `home`, `projects`, `settings`,
+`new` or `archive`; the base leaves out a page that takes one of those. Its component gets every session, the session the operator was in
 last, and `onSelect(dir)`, which enters a session. `count(sessions)` is the number beside
 the label. A view of the open session is a dock panel: `panels`. It opens as a tab of the
 largest group, and the operator moves it like the base's. A saved layout that names a panel
 the build does not have drops that panel and keeps the rest. `UiPanel.railLabel` and
-`UiPanel.icon` named the panel's icon on the rail; the rail went with the main view, the
+`UiPanel.icon` named the panel's icon on the rail; the rail went on 2026-12-01, the
 base reads neither, and both stay optional so that a plugin written with them still builds.
 
 ## The public surface
@@ -375,6 +379,7 @@ plugin that is present, and on the example.
 
 - 2026-12-01 Linear leaves the base app and becomes a plugin. The operator: "Can we have a bot encapsulate the Linear functionality into a separate plugin, so that the base Spinner app has no Linear in the main code, and we can release a 0.1 version of Spinner without the half baked Linear support." The rule: an integration is a package under `plugins/<id>/`; the base defines the seam above, finds the plugins that are present and names none; a plugin owns the key named by its id, and the base carries that key untouched. Slack and Godot are to use the same seam; nothing is built for them yet.
 - 2026-12-01 The seam becomes a base for contributors, for the 1.0 release. The operator: "We should ship with the plugin present, with a nice base and instructions for how to add more plugins for other open source contributors." A plugin imports four public entries and nothing else of the base, and states the plugin API it was built for (`api: 1`). The switch is the base's: `integrations.<id>.enabled`, else the manifest's `default_enabled`. A plugin that is off is asked for nothing and shows nothing but its row in Settings. `examples/plugins/hello` is the plugin to copy; it is built and tested with the repository and never loaded.
+- 2026-12-02 The main view went, and `mainTabs` stays as it is. The operator: "I think we actually want to go back to the previous way we worked." A plugin's page is now listed at the foot of the sessions list and drawn in the work area beside it, at the same address `#/<id>`, with the same props. The name, the type and `api: 1` do not change, so a plugin written for the tab builds and runs unchanged; `home` joins the ids a page cannot take. [DESIGN.md](DESIGN.md#the-window) has the window.
 - 2026-12-01 The window gets two levels, and the UI seam one more point: `mainTabs`, a tab of the main view. The operator: "a context level of the app is outside of a session, where you view projects, sessions, linear, settings." A plugin's page about the app is a tab there, with an optional count; Linear's Tickets moved from a dock panel to such a tab. A plugin's dock panel is a panel of a session, as every dock panel now is. The rail went, so `UiPanel.railLabel` and `UiPanel.icon` are optional and unread. The API stays `1`.
 - 2026-12-01 A bundled plugin ships switched off. The operator, asked if a fresh install starts with Linear off: "It can start with Linear off." Linear's manifest states `default_enabled: false`. A home that says `integrations.linear.enabled: true` stays on.
 - 2026-12-01 Three additions to the seam, which keep `api: 1`. `round.gh` hands a plugin the poll round's own `gh`, for read calls. `ctx.store` is one bounded JSON document per plugin at `<home>/plugins/<id>/state.json`, for what must outlive a session. The test kit takes a test's `gh` and can archive a session and restart. The first user is the bundled plugin, which finds a merged change on the production branch after the session was archived.

@@ -171,7 +171,7 @@ describe("what the plugin answers the base's other slots", () => {
         expect(projectFacts(page)).toEqual([{ label: "Linear", text: "No linear block" }]);
     });
 
-    it("adds one tab of the main view, Tickets, no dock panel and no setting of its own", () => {
+    it("adds one page, Tickets, no dock panel and no setting of its own", () => {
         expect(plugin.mainTabs?.map((tab) => [tab.id, tab.label]))
             .toEqual([["tickets", "Tickets"]]);
         expect(plugin.panels).toBeUndefined();

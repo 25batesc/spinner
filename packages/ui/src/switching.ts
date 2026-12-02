@@ -1,6 +1,6 @@
-// Moving between sessions without a trip to the main view: the three states the lists are
-// grouped by, the session `⌘J` goes to, and the rule of the window's shortcuts. Pure, so
-// the title bar and the main view only draw.
+// Moving between sessions: the three states the lists are grouped by, the session `⌘J`
+// goes to, and the rule of the window's shortcuts. Pure, so the title bar and the list
+// only draw.
 import type { SessionView } from "@spinner/protocol";
 
 import { matchesQuery } from "./session-cards.ts";
@@ -43,7 +43,7 @@ export function groupByState<T>(
 
 /**
  * The session `⌘J` goes to: the next one after `current` that needs the operator, in list
- * order, wrapping. From the main view (`current` undefined) it is the first. Undefined when
+ * order, wrapping. From Home or a page (`current` undefined) it is the first. Undefined when
  * no other session needs him.
  */
 export function nextNeeding(
@@ -55,7 +55,7 @@ export function nextNeeding(
     return order.find(([dir, view]) => dir !== current && sessionState(view) === "needs")?.[0];
 }
 
-export type AppShortcut = "switcher" | "next-needs" | "main-view";
+export type AppShortcut = "switcher" | "next-needs" | "new-session";
 
 export interface ShortcutKey {
     key: string;
@@ -68,7 +68,7 @@ export interface ShortcutKey {
 }
 
 /**
- * The window's shortcut for a key, or null. `⌘K`, `⌘J` and `⌘⇧H` are not text, so they hold
+ * The window's shortcut for a key, or null. `⌘K`, `⌘J` and `⌘N` are not text, so they hold
  * everywhere, also in the chat box and a terminal. The same keys with Ctrl are for a
  * keyboard without `⌘`; a shell and a text box use those, so they hold only outside them.
  */
@@ -86,37 +86,36 @@ export function appShortcut(input: ShortcutKey): AppShortcut | null {
     if (key === "j" && !input.shift) {
         return "next-needs";
     }
-    if (key === "h" && input.shift) {
-        return "main-view";
+    if (key === "n" && !input.shift) {
+        return "new-session";
     }
     return null;
 }
 
 export interface EscapeFacts {
-    /** The composer of a new session shows. */
-    composing: boolean;
-    /** The composer holds text: Escape must not throw a draft away by leaving it. */
+    /** Home shows: the start box of a new session. False on a page. */
+    home: boolean;
+    /** The start box holds text: Escape must not throw a draft away by leaving it. */
     drafting: boolean;
     /** As `ShortcutKey.typing`: Escape there belongs to the box, the menu or the dialog. */
     typing: boolean;
     /** The session the operator came from, if it still exists. */
     cameFrom: string | undefined;
-    hasSessions: boolean;
 }
 
 /**
- * Where Escape at the main view goes: back into the session the operator came from, else
- * out of the composer to the Sessions tab, else nowhere. The composer's own box does not
- * hold the key while it is empty, as before the two levels.
+ * Where Escape on Home or on a page goes: back into the session the operator came from;
+ * without one, from a page to Home; else nowhere. The start box does not hold the key
+ * while it is empty.
  */
-export function escapeGoes(facts: EscapeFacts): "session" | "sessions" | null {
-    if (facts.composing ? facts.drafting : facts.typing) {
+export function escapeGoes(facts: EscapeFacts): "session" | "home" | null {
+    if (facts.home ? facts.drafting : facts.typing) {
         return null;
     }
     if (facts.cameFrom !== undefined) {
         return "session";
     }
-    return facts.composing && facts.hasSessions ? "sessions" : null;
+    return facts.home ? null : "home";
 }
 
 /** The switcher's rows: the sessions the query finds, by state, in list order. */

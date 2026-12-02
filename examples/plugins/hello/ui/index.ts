@@ -2,7 +2,7 @@
 // this file as `plugins/<id>/ui/index.ts` and reads its `plugin` export. A plugin states
 // the slots it fills and the base skips the others. This one fills five:
 //   panels           a dock panel of a session, with its tab label
-//   mainTabs         a tab of the main view, with its label and its count
+//   mainTabs         a page of the work area, with its label and its count
 //   PrsSection       a section at the top of the PRs panel
 //   searchTerms      more words the sessions search finds a session by
 //   SettingsSection  its own setting, under its row in Settings, Integrations

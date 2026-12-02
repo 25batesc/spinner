@@ -1,0 +1,27 @@
+/* The window above the status strip, as a grid: a title bar, and under it the sessions
+   drawer at an edge (`drawer.css`; the columns are set inline, by the drawer's side and
+   width) and one work area beside it. The work area shows a session's dock, or a page
+   (`Pages.tsx`): Home, Projects, Settings, a plugin's page, an archived session. A page
+   lies over the session, which stays mounted beneath it, and never over the drawer.
+   Tokens and `ui-` classes only. */
+.window {
+    position: relative; flex: 1; min-height: 0; display: grid;
+    grid-template-rows: 36px minmax(0, 1fr);
+}
+.window-session, .window-pages { display: contents; }
+.window-pages[hidden] { display: none; }
+.context-bar { grid-row: 1; grid-column: 1 / -1; }
+.window-session > .layout, .page-body { grid-row: 2; grid-column: 1; min-height: 0; }
+.window[data-drawer="left"] > .window-session > .layout,
+.window[data-drawer="left"] > .window-pages > .page-body { grid-column: 2; }
+/* A home without a session has no drawer: the page takes its column too. */
+.window[data-drawer-hidden] > .window-pages > .page-body { grid-column: 1 / -1; }
+
+/* A page's title bar says its name, where a session's says the session's. */
+.page-bar { position: relative; z-index: 5; }
+
+/* One page at a time; each scrolls by itself, so a page keeps its place. */
+.page-body { position: relative; z-index: 5; background: var(--bg-pane); }
+.page { position: absolute; inset: 0; overflow: auto; }
+.page[hidden] { display: none; }
+.page > .pane { min-height: 100%; }

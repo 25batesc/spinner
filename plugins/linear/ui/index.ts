@@ -12,8 +12,8 @@ import { TicketsPane } from "./TicketsPane.tsx";
 
 export const plugin: UiPlugin = {
     id: LINEAR_ID,
-    // Every ticket across the sessions is about the app, not about one session: a tab of
-    // the main view, and no dock panel.
+    // Every ticket across the sessions is about the app, not about one session: a page
+    // of the work area, and no dock panel.
     mainTabs: [{ id: "tickets", label: "Tickets", count: openTicketCount, Tab: TicketsPane }],
     PrsSection: SessionTickets,
     prChips,

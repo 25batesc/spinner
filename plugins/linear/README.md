@@ -40,7 +40,7 @@ What is incomplete:
 |---|---|---|
 | `protocol/` | `linear.ts` | the types of the three blocks, and the pure rules the parts share |
 | `daemon/` | `index.ts`, `sync.ts`, `release.ts`, `github.ts`, `client.ts`, `routes.ts`, `integration.ts`, `config.ts`, `store.ts` | the `plugin` the daemon loads: the sync, the release finder and its three GitHub reads, the GraphQL client, the two routes, the integrations row |
-| `ui/` | `index.ts`, `TicketsPane.tsx`, `SessionTickets.tsx`, `tickets.ts` | the Tickets tab of the main view, the Tickets section of the PRs panel, the badges |
+| `ui/` | `index.ts`, `TicketsPane.tsx`, `SessionTickets.tsx`, `tickets.ts` | the Tickets page, the Tickets section of the PRs panel, the badges |
 | `fixture/` | `index.ts` | the same, in memory, for the UI's fixture server |
 | `schema/` | `session.json`, `project.json`, `settings.json` | the JSON schema of each block; `pnpm schema` writes them |
 | `test/` | `fake-linear.ts`, `fake-github.ts`, `fixtures/github/` | the in-memory Linear and the fake GitHub of the tests |
@@ -262,8 +262,8 @@ no rename. That is stricter than an adopted ticket, which the daemon may still m
 In the UI, the PR view has a Tickets section above the pull requests: linked tickets, then
 each pull request's own. Each row of the PR view still carries its ticket id, a link to Linear,
 and a group's headline carries the parent's. A row whose title or branch names a linked ticket
-shows that ticket's badge too. The Tickets tab of the main view lists every ticket across
-sessions, including linked ones, each with its session; a row enters its session. The session card's search matches a
+shows that ticket's badge too. The Tickets page, at the foot of the sessions list, lists every ticket across
+sessions, including linked ones, each with its session; a row enters its session. The sessions search matches a
 ticket's identifier and title.
 
 `SessionView.plugins.linear` is the session's block as the UI reads it; a project's row and

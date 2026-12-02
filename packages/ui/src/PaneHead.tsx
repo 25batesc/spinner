@@ -1,6 +1,5 @@
 // The chrome around the panes: the icon set (inline SVG, no dependency), the icon button, a
-// pane header, and the title bar of a session with its back-out to the main view. Chrome
-// shows icons with tooltips; the back-out alone is words.
+// pane header, and the title bar of a session. Chrome shows icons with tooltips.
 import type { ReactNode } from "react";
 
 import type { PaneName } from "@spinner/protocol";
@@ -197,13 +196,11 @@ export function PaneHead({ name, controls, leading }: PaneHeadProps) {
 }
 
 /**
- * The title bar of a session: the back-out to the main view, the session's name as the
- * switcher, then the stack control and the menus. The same facts stay on the card, in the
- * agent head and in the PR view, so the bar does not repeat them.
+ * The title bar of a session: the session's name as the switcher, then the stack control
+ * and the menus. The same facts stay on the session's row, in the agent head and in the PR
+ * view, so the bar does not repeat them.
  */
 export interface ContextBarProps {
-    /** The back-out (`BackOut`), at the far left. */
-    back: ReactNode;
     /** The session switcher. */
     title: ReactNode;
     /** The session's actions (`SessionToolbar`), at the right. */
@@ -213,29 +210,8 @@ export interface ContextBarProps {
 export function ContextBar(props: ContextBarProps) {
     return (
         <div className="context-bar" aria-label="Session">
-            {props.back}
-            <span className="context-rule" />
             {props.title}
             {props.toolbar}
         </div>
-    );
-}
-
-/**
- * The way out of a session, to the main view. Words, not an icon alone: the control is the
- * one link between the two levels. That other sessions need the operator is said by the
- * sessions drawer, which is on screen in every session.
- */
-export function BackOut({ onBack }: { onBack: () => void }) {
-    return (
-        <button
-            type="button"
-            className="back-out"
-            onClick={onBack}
-            title="Back to the main view (⌘⇧H)"
-        >
-            <Icon name="back" />
-            Main view
-        </button>
     );
 }

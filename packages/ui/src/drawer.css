@@ -1,12 +1,13 @@
-/* The window's sessions drawer: a column of the window's grid (`main-view.css`), beside the
+/* The window's sessions drawer: a column of the window's grid (`window.css`), beside the
    work and outside the dock. Closed it is a strip in the language of a minimized dock group:
-   chrome, 36 px, its control at the top. Open it is a head row and the list. The hairline at
-   its inner edge is a dock divider, which drags while the list is out. No literal colours. */
+   chrome, 36 px, its control at the top. Open it is the sessions list (`session-list.css`)
+   over the pages of its foot. The hairline at its inner edge is a dock divider, which drags
+   while the list is out. No literal colours. */
 .sessions-drawer {
     position: relative; grid-row: 2; grid-column: 2; display: flex; flex-direction: column;
     min-width: 0; min-height: 0; background: var(--bg-chrome);
 }
-.levels[data-drawer="left"] > .sessions-drawer { grid-column: 1; }
+.window[data-drawer="left"] > .sessions-drawer { grid-column: 1; }
 .sessions-drawer[hidden] { display: none; }
 .sessions-drawer[data-open] { background: var(--bg-pane); }
 
@@ -18,26 +19,21 @@
 .sessions-drawer[data-side="right"] > .drawer-divider { left: 0; }
 .sessions-drawer[data-side="right"] > .drawer-divider::after { left: 0; }
 
-/* The toggle keeps its place at the outer edge in both states, so a second click on the
-   same spot puts the drawer back. */
+/* The strip's head: the toggle, in the place it has in the open list's head, so a second
+   click on the same spot puts the drawer back. Under it the `+` of a new session. */
 .drawer-head {
-    display: flex; align-items: center; gap: var(--space-1); flex: none; height: 36px;
-    box-sizing: border-box; padding: 0 var(--space-1);
-}
-.sessions-drawer[data-open] .drawer-head {
-    background: var(--bg-chrome); box-shadow: inset 0 -1px 0 var(--line);
+    display: flex; align-items: center; flex: none; height: 36px; box-sizing: border-box;
+    padding: 0 var(--space-1);
 }
 /* Two classes, to win over `.icon-button`'s 24 px whatever the order of the style sheets. */
-.drawer-head .drawer-toggle { flex: none; width: 28px; height: 28px; }
+.sessions-drawer .drawer-toggle { flex: none; width: 28px; height: 28px; }
 .drawer-toggle[aria-expanded="true"] { color: var(--text); }
-.sessions-drawer[data-side="right"] .drawer-toggle { order: 3; }
-.drawer-new { flex: none; }
-.drawer-menu { margin-left: auto; }
-.sessions-drawer[data-side="left"] .drawer-new { margin-left: var(--space-1); }
-.sessions-drawer[data-side="right"] .drawer-new { margin-left: var(--space-2); }
+.sessions-drawer[data-side="right"] .sl-head > .drawer-toggle { order: 3; }
+.sessions-drawer[data-side="right"] .sl-head > .drawer-menu { order: -1; }
+.sessions-drawer .drawer-new { flex: none; align-self: center; width: 28px; height: 28px; }
 
 /* The strip: the count of the sessions that newly need him, then two letters per session.
-   Colour carries the state, as on a card: warn needs him, plain is working, dim is quiet. */
+   Colour carries the state, as on a row: warn needs him, plain is working, dim is quiet. */
 .drawer-count {
     flex: none; height: 20px; line-height: 20px; text-align: center; color: var(--warn);
     font-size: var(--text-dense); font-weight: 600; font-variant-numeric: tabular-nums;
@@ -58,11 +54,22 @@
 }
 .drawer-mark[aria-current] { box-shadow: inset 2px 0 0 var(--accent); }
 
-/* The list: the search stays and the cards scroll. The search row and the cards bring
-   their own side padding, so the pane adds none. */
+/* The list fills the drawer over the pages of its foot. */
 .drawer-list { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .drawer-list[hidden] { display: none; }
-.drawer-list > .sessions-pane {
-    flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden;
-    padding: var(--space-2) 0 0;
+.drawer-list > .sessions-pane { flex: 1; min-height: 0; }
+
+/* The pages of the work area at the drawer's foot: quiet rows under a hairline. The page
+   that shows takes the accent edge, as the row of the session that shows does. */
+.drawer-foot { flex: none; padding: var(--space-1) 0; box-shadow: inset 0 1px 0 var(--line); }
+.drawer-page { color: var(--text-2); font-size: var(--text-dense); }
+.drawer-page .sl-count { margin-left: auto; }
+.drawer-page[aria-current] {
+    color: var(--text); background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
 }
+/* On the strip the pages are one button, whose menu opens beside it. */
+.drawer-pages { flex: none; justify-content: center; padding: var(--space-1) 0; }
+.sessions-drawer .drawer-pages .menu { top: auto; right: auto; bottom: 0; left: 100%; }
+.sessions-drawer[data-side="right"] .drawer-pages .menu { left: auto; right: 100%; }
+.sessions-drawer .drawer-pages .menu button { justify-content: flex-start; }
+.drawer-pages .menu .sl-count { margin-left: auto; padding-left: var(--space-3); }

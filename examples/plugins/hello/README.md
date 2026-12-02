@@ -16,8 +16,8 @@ tools/new-plugin.sh greeter     # copies this directory to plugins/greeter, rena
 pnpm install && pnpm -r build
 ```
 
-Restart the daemon, open Settings › Integrations and switch `Greeter` on. The main view then
-has its tab, and inside a session the Layout menu has its panel, which shows the session's
+Restart the daemon, open Settings › Integrations and switch `Greeter` on. The foot of the
+sessions list then has its page, and inside a session the Layout menu has its panel, which shows the session's
 note. For work on the UI
 alone, `pnpm --filter @spinner/ui fixture` and `pnpm --filter @spinner/ui dev` serve the
 plugin from its fixture part.
@@ -102,7 +102,7 @@ They draw controls with the base's classes (`ui-input`, `ui-btn`, `ui-empty`) an
 ### 7. `ui/index.ts`: the UI half
 
 It exports `plugin`, a `UiPlugin`, with the slots this plugin fills: `panels` (a dock panel
-of a session), `mainTabs` (a tab of the main view), `PrsSection`, `searchTerms` and
+of a session), `mainTabs` (a page of the work area, listed at the foot of the sessions list), `PrsSection`, `searchTerms` and
 `SettingsSection`. The UI's build finds the file by its path.
 
 ### 8. `fixture/index.ts`: the fixture part

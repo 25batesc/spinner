@@ -1,21 +1,24 @@
-// What a session card says, and which cards the list shows. The PR words come from
-// `changeStatus`, the same function the PR view uses, counted per change. Pure, so the
-// pane only draws.
+// The facts of a session for a list (the sessions list, the switcher), and which sessions
+// a list shows, in which order. The PR words come from `changeStatus`, the same function
+// the PR view uses, counted per change. Pure, so the lists only draw. The names say `card`
+// because the list's rows were cards until 2026-12-02.
 import type { ChangeView, SessionSetup, SessionView, SetupStep } from "@spinner/protocol";
 
 import { changeStatus } from "./changes.ts";
 import { agentSentence, lineOf, wakeSentence, type ActivityLine } from "./chat.ts";
 import { commandBrief } from "./command-text.ts";
 import { formatUsd } from "./costs.ts";
+import { compareOpened, type Opened } from "./opened.ts";
 import { pluginSearchTerms } from "./plugins.ts";
 import type { SidebarStorage } from "./sidebar.ts";
 import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
-import { agentWorking, agoText, needsHuman, needsOperator } from "./state.ts";
+import { agentWorking, needsHuman, needsOperator } from "./state.ts";
 
-export type CardSort = "worked" | "name" | "cost" | "needs";
+export type CardSort = "opened" | "worked" | "name" | "cost";
 export type CardFilter = "active" | "up" | "needs" | "archived";
 
-export const CARD_SORTS: readonly CardSort[] = ["worked", "name", "cost", "needs"];
+/** The list is grouped by who has to act, so no sort puts the needing ones first. */
+export const CARD_SORTS: readonly CardSort[] = ["opened", "worked", "name", "cost"];
 export const CARD_FILTERS: readonly CardFilter[] = ["active", "up", "needs", "archived"];
 
 export const CARDS_KEY = "spinner.cards.v1";
@@ -25,7 +28,8 @@ export interface CardsChoice {
     sort: CardSort;
 }
 
-export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "worked" };
+/** A window without a stored choice: the active sessions, the last opened first. */
+export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "opened" };
 
 /** True when the list is sorted or filtered another way than a fresh one. */
 export function cardsChanged(choice: CardsChoice): boolean {
@@ -42,8 +46,6 @@ export interface CardPrBit {
 export interface CardFace {
     title: string;
     working: boolean;
-    /** Set only for a stack that is up or failed. Down and none say nothing. */
-    stack: "up" | "failed" | null;
     prs: CardPrBit[];
     /** The checked-out branch, or null when the session has none. */
     branch: string | null;
@@ -52,9 +54,6 @@ export interface CardFace {
     cost: string | null;
     /** True when line 3 is the pause sentence, drawn in the warn tone. */
     costWarn: boolean;
-    ago: string | null;
-    /** The needs-you sentence, for the card's tooltip. Empty when there is none. */
-    tooltip: string;
 }
 
 export interface ListedSession {
@@ -229,20 +228,6 @@ function branchOf(view: SessionView): string | null {
     return branch.length > 0 ? branch : null;
 }
 
-/** The needs-you sentence: the board's line, else a change's own line. */
-function tooltipOf(view: SessionView): string {
-    const own = needsHuman(view);
-    if (own !== null) {
-        return own;
-    }
-    for (const change of view.changes ?? []) {
-        if (change.needs_human !== null && change.needs_human.length > 0) {
-            return change.needs_human;
-        }
-    }
-    return "";
-}
-
 /** Line 3's cost: the pause sentence, the 80% ` / $limit`, or the plain cost. */
 function costLine(view: SessionView): { cost: string | null; costWarn: boolean } {
     const paused = view.summary.session.paused;
@@ -260,19 +245,15 @@ function costLine(view: SessionView): { cost: string | null; costWarn: boolean }
     return { cost: formatUsd(usd), costWarn: false };
 }
 
-/** The three lines of one card, and nothing the list used to shout. */
+/** The facts of one session that a list's line is made of. */
 export function cardFace(view: SessionView, now: Date): CardFace {
-    const stack = view.stack.state;
     return {
         title: view.summary.session.title,
         working: agentWorking(view),
-        stack: stack === "up" || stack === "failed" ? stack : null,
         prs: cardPrBits(view.changes ?? []),
         branch: branchOf(view),
         activity: cardActivityLine(view, now),
         ...costLine(view),
-        ago: agoText(view.summary.session.last_interaction, now),
-        tooltip: tooltipOf(view),
     };
 }
 
@@ -315,7 +296,8 @@ function passesFilter(item: ListedSession, filter: CardFilter): boolean {
     return true;
 }
 
-function workedAt(view: SessionView): string {
+/** The stamp of the last work: his last word to the session, else its creation. */
+export function workedAt(view: SessionView): string {
     return view.summary.session.last_interaction ?? view.summary.session.created;
 }
 
@@ -323,15 +305,24 @@ function compareWorked(a: ListedSession, b: ListedSession): number {
     return workedAt(b.view).localeCompare(workedAt(a.view));
 }
 
-/** The list after the filter, the query and the sort. Archived rows stay out of Active. */
+/**
+ * The list after the filter, the query and the sort. Archived rows stay out of Active.
+ * `opened` is read by the sort `opened` only: the sessions the operator opened, the most
+ * recent first, then the ones he never opened by their last work.
+ */
 export function visibleSessions(
     items: readonly ListedSession[],
     filter: CardFilter,
     query: string,
     sort: CardSort,
+    opened: Opened = {},
 ): ListedSession[] {
     const shown = items.filter((item) => passesFilter(item, filter) && matchesQuery(item, query));
     const copy = [...shown];
+    if (sort === "opened") {
+        copy.sort((a, b) => compareOpened(opened, a.dir, b.dir) || compareWorked(a, b));
+        return copy;
+    }
     if (sort === "name") {
         copy.sort((a, b) => a.view.summary.session.title.localeCompare(
             b.view.summary.session.title,
@@ -340,14 +331,6 @@ export function visibleSessions(
     }
     if (sort === "cost") {
         copy.sort((a, b) => (b.view.cost?.usd ?? 0) - (a.view.cost?.usd ?? 0));
-        return copy;
-    }
-    if (sort === "needs") {
-        copy.sort((a, b) => {
-            const aNeeds = needsOperator(a.view) ? 0 : 1;
-            const bNeeds = needsOperator(b.view) ? 0 : 1;
-            return aNeeds - bNeeds || compareWorked(a, b);
-        });
         return copy;
     }
     copy.sort(compareWorked);
@@ -359,16 +342,13 @@ function known<T extends string>(value: unknown, names: readonly T[]): T | null 
 }
 
 /**
- * A missing or broken record is the default: Active, last worked. The docked panel keeps
- * its choice under `CARDS_KEY`; the main view's rows keep theirs under a key of their own.
+ * The list's stored choice. A missing or broken record, or a field the list no longer
+ * offers (the sort `needs` of the ungrouped list), is the fresh choice.
  */
-export function loadCards(
-    storage: SidebarStorage | undefined,
-    key: string = CARDS_KEY,
-): CardsChoice {
+export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
     let parsed: unknown;
     try {
-        const raw = storage?.getItem(key);
+        const raw = storage?.getItem(CARDS_KEY);
         parsed = raw === null || raw === undefined ? undefined : JSON.parse(raw);
     } catch {
         parsed = undefined;
@@ -383,13 +363,9 @@ export function loadCards(
     };
 }
 
-export function saveCards(
-    storage: SidebarStorage | undefined,
-    choice: CardsChoice,
-    key: string = CARDS_KEY,
-): void {
+export function saveCards(storage: SidebarStorage | undefined, choice: CardsChoice): void {
     try {
-        storage?.setItem(key, JSON.stringify(choice));
+        storage?.setItem(CARDS_KEY, JSON.stringify(choice));
     } catch {
         // A full quota keeps the choice for this page only.
     }

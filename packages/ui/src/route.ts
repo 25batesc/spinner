@@ -1,16 +1,17 @@
-// The window's place, as the hash of its URL (the operator's ruling of 2026-12-01). The
-// window has two levels: the main view (everything that is not about one session) and a
-// session (the dock). A reload restores the hash, so it restores the level, the session and
-// the main view's tab. A launch has no hash and opens the main view. No React, no DOM.
+// The window's place, as the hash of its URL. The window is one level (the operator,
+// 2026-12-02: "I think we actually want to go back to the previous way we worked"): the
+// list of sessions at its edge, and beside it one work area that shows Home, a session or
+// a page. A reload restores the hash, so it restores the place. A launch has no hash and
+// shows Home. No React, no DOM.
 //
-//   #/                      the main view, Sessions
+//   #/                      Home: the start box of a new session
+//   #/new                   Home too (a link from before 2026-12-02)
 //   #/projects              Projects
 //   #/projects/<name>       one project's page
 //   #/settings              Settings
 //   #/settings/<section>    one section of Settings
-//   #/new                   the composer of a new session
 //   #/archive/<dir>         the read-only page of an archived session
-//   #/<tab>                 a main-view tab a plugin adds (`UiMainTab.id`)
+//   #/<tab>                 a page a plugin adds (`UiMainTab.id`)
 //   #/s/<dir>               a session
 //   #/s/<dir>/prs/<change>  a session, with the PRs panel on that change
 //   #/s/<dir>/file/<path>   a session, with the Library on that file
@@ -18,12 +19,11 @@
 // `#style` is the style guide (`StyleGuide.tsx`) and `?pane=` a pop-out window; neither is
 // a place of this table.
 
-/** A page of the main view. */
-export type MainPage =
-    | { tab: "sessions" }
+/** What the work area shows when it is not a session. */
+export type Page =
+    | { tab: "home" }
     | { tab: "projects"; project: string | undefined }
     | { tab: "settings"; section: string | undefined }
-    | { tab: "new" }
     | { tab: "archive"; dir: string }
     | { tab: "plugin"; id: string };
 
@@ -33,13 +33,11 @@ export type SessionOpen =
     | { kind: "file"; path: string };
 
 export type Route =
-    | { level: "main"; page: MainPage }
-    | { level: "session"; dir: string; open: SessionOpen | undefined };
+    | { show: "page"; page: Page }
+    | { show: "session"; dir: string; open: SessionOpen | undefined };
 
-export type Level = Route["level"];
-
-export const SESSIONS_PAGE: MainPage = { tab: "sessions" };
-export const MAIN_ROUTE: Route = { level: "main", page: SESSIONS_PAGE };
+export const HOME: Page = { tab: "home" };
+export const HOME_ROUTE: Route = { show: "page", page: HOME };
 
 /** Segments of one hash that are read; a real route has at most a path's worth. */
 const SEGMENTS_MAX = 64;
@@ -56,59 +54,57 @@ function decode(segment: string): string {
 function sessionRoute(dir: string, rest: readonly string[]): Route {
     const [kind, ...more] = rest;
     if (kind === "prs" && more.length === 1 && more[0] !== undefined) {
-        return { level: "session", dir, open: { kind: "pr", change: more[0] } };
+        return { show: "session", dir, open: { kind: "pr", change: more[0] } };
     }
     if (kind === "file" && more.length > 0) {
-        return { level: "session", dir, open: { kind: "file", path: more.join("/") } };
+        return { show: "session", dir, open: { kind: "file", path: more.join("/") } };
     }
-    return { level: "session", dir, open: undefined };
+    return { show: "session", dir, open: undefined };
 }
 
-/** The place a hash names. A hash outside the table is the main view's Sessions. */
+/** The place a hash names. A hash outside the table is Home. */
 export function parseRoute(hash: string): Route {
     if (!hash.startsWith("#/")) {
-        return MAIN_ROUTE;
+        return HOME_ROUTE;
     }
     const parts = hash.slice(2).split("/").slice(0, SEGMENTS_MAX)
         .filter((part) => part !== "").map(decode);
     const [head, second, ...rest] = parts;
     if (head === undefined) {
-        return MAIN_ROUTE;
+        return HOME_ROUTE;
     }
     if (head === "s") {
-        return second === undefined ? MAIN_ROUTE : sessionRoute(second, rest);
+        return second === undefined ? HOME_ROUTE : sessionRoute(second, rest);
     }
     if (head === "projects") {
-        return { level: "main", page: { tab: "projects", project: second } };
+        return { show: "page", page: { tab: "projects", project: second } };
     }
     if (head === "settings") {
-        return { level: "main", page: { tab: "settings", section: second } };
+        return { show: "page", page: { tab: "settings", section: second } };
     }
     if (head === "new") {
-        return { level: "main", page: { tab: "new" } };
+        return HOME_ROUTE;
     }
     if (head === "archive") {
         return second === undefined
-            ? MAIN_ROUTE
-            : { level: "main", page: { tab: "archive", dir: second } };
+            ? HOME_ROUTE
+            : { show: "page", page: { tab: "archive", dir: second } };
     }
-    return { level: "main", page: { tab: "plugin", id: head } };
+    return { show: "page", page: { tab: "plugin", id: head } };
 }
 
 function path(...segments: string[]): string {
     return `#/${segments.map(encodeURIComponent).join("/")}`;
 }
 
-function pageHash(page: MainPage): string {
+function pageHash(page: Page): string {
     switch (page.tab) {
-        case "sessions":
+        case "home":
             return "#/";
         case "projects":
             return page.project === undefined ? "#/projects" : path("projects", page.project);
         case "settings":
             return page.section === undefined ? "#/settings" : path("settings", page.section);
-        case "new":
-            return "#/new";
         case "archive":
             return path("archive", page.dir);
         case "plugin":
@@ -118,7 +114,7 @@ function pageHash(page: MainPage): string {
 
 /** The hash of a place. `parseRoute` reads it back to the same place. */
 export function formatRoute(route: Route): string {
-    if (route.level === "main") {
+    if (route.show === "page") {
         return pageHash(route.page);
     }
     const { dir, open } = route;
@@ -131,29 +127,29 @@ export function formatRoute(route: Route): string {
     return path("s", dir, "file", ...open.path.split("/"));
 }
 
-/** The ids a plugin's main-view tab may not take: the first segments of the table. */
+/** The ids a plugin's page may not take: the first segments of the table, old and new. */
 export const RESERVED_TABS: readonly string[] = [
-    "s", "sessions", "projects", "settings", "new", "archive",
+    "s", "sessions", "home", "projects", "settings", "new", "archive",
 ];
 
 export interface TabFacts {
-    /** The ids of the main-view tabs of the plugins that are on. */
+    /** The ids of the pages of the plugins that are on. */
     pluginTabs: readonly string[];
     /** The archived sessions' dirs. */
     archived: readonly string[];
 }
 
 /**
- * The page that is drawn for a page the hash names: a plugin tab that is not there (its
+ * The page that is drawn for a page the hash names: a plugin's page that is not there (its
  * plugin is off, or the link is from another build) and an archived session that is gone
- * fall back to Sessions.
+ * fall back to Home.
  */
-export function shownPage(page: MainPage, facts: TabFacts): MainPage {
+export function shownPage(page: Page, facts: TabFacts): Page {
     if (page.tab === "plugin" && !facts.pluginTabs.includes(page.id)) {
-        return SESSIONS_PAGE;
+        return HOME;
     }
     if (page.tab === "archive" && !facts.archived.includes(page.dir)) {
-        return SESSIONS_PAGE;
+        return HOME;
     }
     return page;
 }

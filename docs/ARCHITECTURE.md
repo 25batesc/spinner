@@ -261,12 +261,12 @@ Where agent tools run: on the host, in the worktree, in v1. v2 adds an optional 
 
 ### Web UI (packages/ui)
 
-React + Vite, served by the daemon at `http://localhost:7777`. The window has two levels
-(`route.ts`; [DESIGN.md](DESIGN.md#the-two-levels)): the main view, a fixed page with the
-Sessions, Projects and Settings pages and a tab for each plugin page about the app, and a
-session. The address is the hash: `#/` and `#/projects`, `#/settings`, `#/new`,
-`#/archive/<dir>`, `#/<plugin tab>` are the main view; `#/s/<dir>` is a session, and
-`#/s/<dir>/prs/<change>` and `#/s/<dir>/file/<path>` open its PRs panel or its Library.
+React + Vite, served by the daemon at `http://localhost:7777`. The window is one level
+(`route.ts`; [DESIGN.md](DESIGN.md#the-window)): the list of sessions at its edge, and
+beside it one work area that shows Home, a session or a page. The address is the hash.
+`#/` is Home, the start box of a new session; `#/new` reads as Home too. `#/projects`,
+`#/settings`, `#/archive/<dir>` and `#/<plugin page>` are pages. `#/s/<dir>` is a session,
+and `#/s/<dir>/prs/<change>` and `#/s/<dir>/file/<path>` open its PRs panel or its Library.
 
 A session's work area is a dock tree (`packages/ui/src/dock.ts`): splits of rows or
 columns, and tab groups. Six panels each exist at most once: `agents`, `library`,
@@ -275,11 +275,11 @@ the plugins join them. The tree holds the open ones only. A closed panel is open
 the Layout menu's Panels list or a group's `+`, in the group where it last was, or as a
 tab of the largest group. A move re-attaches the panel's host; the panel is not rendered
 again, so a draft and a scroll position survive a move, a close, a layout change and a
-trip to the main view, which covers the dock and does not unmount it. The creating view
-of a new session replaces the agents panel's content; the composer and an archived
-session are pages of the main view. The current dock state (version 4: tree, maximized,
+trip to Home or a page, which covers the dock and does not unmount it. The creating view
+of a new session replaces the agents panel's content; Home and an archived session's page
+show in the work area. The current dock state (version 4: tree, maximized,
 minimized, lastPlaces) is in `localStorage` (`spinner.dock.v1`). A version-2 state is
-from before the two levels and a version-3 state from before the sessions drawer:
+from before the pages left the dock and a version-3 state from before the sessions drawer:
 `projects`, `settings`, `tickets` and `sessions` are dropped from it and the rest of the
 tree is kept at its proportions, and a tree that held nothing else becomes the default
 (`withoutRetired`). Their `sideHidden` flag is not read. A revision-1 five-panel tree and
@@ -288,7 +288,7 @@ the older three-pane record load as the default tree at their widths. Named layo
 `{ root }` entry still loads.
 
 The list of sessions is not a dock panel. It is the window's drawer
-(`packages/ui/src/drawer.ts`, [DESIGN.md](DESIGN.md#the-two-levels)): a column of the
+(`packages/ui/src/drawer.ts`, [DESIGN.md](DESIGN.md#the-window)): a column of the
 window's grid beside the dock, a 36 px strip that pulls out into the list. `Cmd+B`
 toggles it. Its choice (open, width, side) is in `localStorage` (`spinner.drawer.v1`).
 The dock area gets narrower when it opens and announces its new frames, so the desktop

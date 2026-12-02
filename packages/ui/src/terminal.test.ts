@@ -62,15 +62,15 @@ describe("terminal panel rules", () => {
         expect(keyDecision({ ...cmd, key: "v" })).toBe("paste");
     });
 
-    it("hands the window its switcher, its next-needs jump and its way to the main view", () => {
+    it("hands the window its switcher, its next-needs jump and its key of a new session", () => {
         const none = { meta: false, ctrl: false, alt: false, shift: false, selection: false };
         const cmd = { ...none, meta: true };
         expect(keyDecision({ ...cmd, key: "k" })).toBe("app");
         expect(keyDecision({ ...cmd, key: "j" })).toBe("app");
-        expect(keyDecision({ ...cmd, key: "H", shift: true })).toBe("app");
-        // Without Shift, Cmd+H is the system's and never reaches the page; the rule
-        // leaves it to the shell all the same.
-        expect(keyDecision({ ...cmd, key: "h" })).toBe("terminal");
+        expect(keyDecision({ ...cmd, key: "n" })).toBe("app");
+        // The key of the main view went with it, and the window has none with Shift.
+        expect(keyDecision({ ...cmd, key: "H", shift: true })).toBe("terminal");
+        expect(keyDecision({ ...cmd, key: "N", shift: true })).toBe("terminal");
         // The same letters with Ctrl are the shell's: kill-line, newline, backspace.
         expect(keyDecision({ ...none, key: "k", ctrl: true })).toBe("terminal");
         expect(keyDecision({ ...none, key: "j", ctrl: true })).toBe("terminal");

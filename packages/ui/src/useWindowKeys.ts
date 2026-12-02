@@ -1,5 +1,5 @@
 // The window's keys: `⌘K` (the session switcher), `⌘J` (the next session that needs the
-// operator), `⌘⇧H` (the main view), `⌘B` (the sessions drawer) and Escape. The
+// operator), `⌘N` (Home, for a new session), `⌘B` (the sessions drawer) and Escape. The
 // rules are pure (`switching.ts`); this hook reads the event and calls what `App` hands it.
 import { useEffect, useRef } from "react";
 
@@ -17,13 +17,14 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 export interface WindowKeys {
-    /** False in a pop-out window, which has no levels and takes none of the keys. */
+    /** False in a pop-out window, which takes none of the keys. */
     enabled: boolean;
-    atMain: boolean;
-    composing: boolean;
+    /** The work area shows a session; false on Home and on a page. */
+    inSession: boolean;
+    /** The work area shows Home. */
+    home: boolean;
     drafting: boolean;
     cameFrom: string | undefined;
-    hasSessions: boolean;
     /** The dock's maximized group: Escape in a session restores it. */
     maximized: string | null;
     onRestore: (group: string) => void;
@@ -31,8 +32,10 @@ export interface WindowKeys {
     drawer: boolean;
     onToggleDrawer: () => void;
     onEnter: (dir: string) => void;
-    onSessions: () => void;
-    onMain: () => void;
+    /** Escape on a page with no session to return to. */
+    onHome: () => void;
+    /** `⌘N`: Home, with the start box focused. */
+    onNew: () => void;
     onNextNeeds: () => void;
     onSwitcher: () => void;
 }
@@ -49,7 +52,7 @@ export function useWindowKeys(keys: WindowKeys): void {
     latest.current = keys;
     useEffect(() => {
         const onEscape = (now: WindowKeys, event: KeyboardEvent) => {
-            if (!now.atMain) {
+            if (now.inSession) {
                 if (now.maximized !== null) {
                     now.onRestore(now.maximized);
                 }
@@ -58,8 +61,8 @@ export function useWindowKeys(keys: WindowKeys): void {
             const where = escapeGoes({ ...now, typing: isTyping(event.target) });
             if (where === "session" && now.cameFrom !== undefined) {
                 now.onEnter(now.cameFrom);
-            } else if (where === "sessions") {
-                now.onSessions();
+            } else if (where === "home") {
+                now.onHome();
             }
         };
         const onKey = (event: KeyboardEvent) => {
@@ -88,8 +91,8 @@ export function useWindowKeys(keys: WindowKeys): void {
                 return;
             }
             event.preventDefault();
-            if (shortcut === "main-view") {
-                now.onMain();
+            if (shortcut === "new-session") {
+                now.onNew();
             } else if (shortcut === "next-needs") {
                 now.onNextNeeds();
             } else {

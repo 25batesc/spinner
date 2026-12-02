@@ -8,7 +8,7 @@ import {
 
 import { ComposerPane } from "./Composer.tsx";
 import { terminal_slot_number, type PaneName } from "@spinner/protocol";
-import { BackOut, ContextBar, Icon } from "./PaneHead.tsx";
+import { ContextBar, Icon } from "./PaneHead.tsx";
 import {
     popOutPane,
     resumePoppedOut,
@@ -25,7 +25,7 @@ import {
     type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
 import { drawerColumns, drawerShows, stripCount } from "./drawer.ts";
-import { SessionsDrawer } from "./SessionsDrawer.tsx";
+import { SessionsDrawer, type DrawerPage } from "./SessionsDrawer.tsx";
 import { useDrawer } from "./useDrawer.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
 import { ServiceTable } from "./ServiceTable.tsx";
@@ -42,14 +42,13 @@ import { SessionsPane } from "./SessionsPane.tsx";
 import { daemonSentence, memoryPastWarn, type ListedSession } from "./session-cards.ts";
 import { machineLine } from "./usage.ts";
 import { ComposeForm, SessionStarting, setupStep } from "./SessionForms.tsx";
-import { SessionRows } from "./SessionRows.tsx";
 import { SessionSwitch } from "./SessionSwitch.tsx";
 import { SessionToolbar } from "./SessionToolbar.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { preselectedProject } from "./settings-page.ts";
-import { MainView } from "./MainView.tsx";
+import { Pages, type PluginPage } from "./Pages.tsx";
 import { mainTabsOn, panelsOff, pluginsOn } from "./plugins.ts";
-import { formatRoute, SESSIONS_PAGE, shownPage } from "./route.ts";
+import { formatRoute, HOME, shownPage } from "./route.ts";
 import { nextNeeding } from "./switching.ts";
 import { paneRouteOf, useAppState } from "./useAppState.ts";
 import { useWindowKeys } from "./useWindowKeys.ts";
@@ -96,11 +95,10 @@ export function App() {
         view: entry.view,
         archived: true,
     }));
-    const { sessions, selected, view, busy, run, seen, level, enter, toMain, starting } = app;
-    const atMain = level === "main";
+    const { sessions, selected, view, busy, run, seen, inSession, enter, toPage, starting } = app;
     const openArchive = (dir: string) => {
         setArchiveError(null);
-        toMain({ tab: "archive", dir });
+        toPage({ tab: "archive", dir });
     };
     const dock = useDock();
     const drawer = useDrawer();
@@ -113,9 +111,11 @@ export function App() {
     const [fileAsk, setFileAsk] = useState<{ path: string; seq: number } | undefined>();
     const [prFocus, setPrFocus] = useState<{ change: string; seq: number } | undefined>();
     // `⌘K`: a count that moves when the switcher of a session is asked for, and one for
-    // the search box of the main view.
+    // the search box of the sessions list, which is its place on Home and on a page.
     const [switcherAsk, setSwitcherAsk] = useState(0);
     const [searchAsk, setSearchAsk] = useState(0);
+    // A count that moves when `+ New session` or `⌘N` asks for the start box.
+    const [homeAsk, setHomeAsk] = useState(0);
     const shownPreview = useRef<PopOutRequest["preview"]>(undefined);
     const inRoute = route !== undefined;
     const { agentPicked, setAgentPicked } = app;
@@ -208,50 +208,50 @@ export function App() {
         if (project !== app.draft.project) {
             app.setDraft({ ...app.draft, project });
         }
-        toMain({ tab: "new" });
+        toPage(HOME);
+        setHomeAsk((old) => old + 1);
     };
-    // The session he came from: Escape at the main view returns to it, and its row is marked.
+    // The session he came from: Escape on Home or on a page returns to it.
     const cameFrom = app.focus.session !== undefined
         && sessions.some(([dir]) => dir === app.focus.session)
         ? app.focus.session
         : undefined;
     const pluginTabs = mainTabsOn(state.settings);
-    const page = shownPage(app.mainPage, {
+    // The page the work area shows; undefined while it shows a session.
+    const page = inSession || app.route.show !== "page" ? undefined : shownPage(app.route.page, {
         pluginTabs: pluginTabs.map((tab) => tab.id),
         archived: archived.map((entry) => entry.view.summary.dir),
     });
-    // The composer is the empty state too: a home without a session opens on it.
-    const firstRun = state.loaded && sessions.length === 0 && archived.length === 0
-        && page.tab === "sessions";
-    const composing = page.tab === "new" || firstRun;
-    const drawerShown = drawerShows(level, page.tab, sessions.length);
+    const drawerShown = drawerShows(sessions.length, archived.length, starting);
     useWindowKeys({
         enabled: route === undefined,
-        atMain,
-        composing: page.tab === "new",
+        inSession,
+        home: page?.tab === "home",
         drafting: app.draft.text !== "",
         cameFrom,
-        hasSessions: sessions.length > 0,
         maximized: dock.maximized,
         onRestore: dock.toggleMax,
         drawer: drawerShown,
         onToggleDrawer: drawer.toggle,
         // The way back in finds the dock as he left it: no panel is brought forward.
         onEnter: enter,
-        onSessions: () => toMain(SESSIONS_PAGE),
-        onMain: () => toMain(),
+        onHome: () => toPage(HOME),
+        onNew: composeNew,
         onNextNeeds: () => {
-            const next = nextNeeding(sessions, atMain ? undefined : selected);
+            const next = nextNeeding(sessions, inSession ? selected : undefined);
             if (next !== undefined) {
                 openSession(next);
             }
         },
         onSwitcher: () => {
-            if (atMain) {
-                toMain(SESSIONS_PAGE);
-                setSearchAsk((old) => old + 1);
-            } else {
+            if (inSession) {
                 setSwitcherAsk((old) => old + 1);
+            } else if (drawerShown) {
+                // The list is the switcher of Home and of a page: its search, pulled out.
+                if (!drawer.open) {
+                    drawer.toggle();
+                }
+                setSearchAsk((old) => old + 1);
             }
         },
     });
@@ -268,7 +268,7 @@ export function App() {
         dock.activate("library");
     };
     // A deep link into a session opens its panel once, when the address names it.
-    const deepLink = app.route.level === "session" ? app.route.open : undefined;
+    const deepLink = app.route.show === "session" ? app.route.open : undefined;
     useEffect(() => {
         if (deepLink === undefined || inRoute) {
             return;
@@ -390,16 +390,17 @@ export function App() {
             project,
             text: app.draft.text === "" ? "Set up a project." : app.draft.text,
         });
-        toMain({ tab: "new" });
+        toPage(HOME);
+        setHomeAsk((old) => old + 1);
     };
-    const projectName = page.tab === "projects" ? page.project : undefined;
+    const projectName = page?.tab === "projects" ? page.project : undefined;
     const hub = projectName === undefined ? (
         <ProjectsHub
             projects={projects}
             sessions={sessions}
             error={projectsLoaded.error}
             now={new Date()}
-            onOpen={(name) => toMain({ tab: "projects", project: name })}
+            onOpen={(name) => toPage({ tab: "projects", project: name })}
             onAsk={askForProject}
         />
     ) : (
@@ -407,7 +408,7 @@ export function App() {
             <ProjectsProject
                 name={projectName}
                 revision={projectsKey}
-                onBack={() => toMain({ tab: "projects", project: undefined })}
+                onBack={() => toPage({ tab: "projects", project: undefined })}
                 onSession={openSession}
             />
         </PluginSettings.Provider>
@@ -420,11 +421,11 @@ export function App() {
             onChange={async (next) => {
                 await putSettings(next);
             }}
-            section={page.tab === "settings" ? page.section : undefined}
-            onSection={(section) => toMain({ tab: "settings", section })}
+            section={page?.tab === "settings" ? page.section : undefined}
+            onSection={(section) => toPage({ tab: "settings", section })}
         />
     );
-    const archiveDir = page.tab === "archive" ? page.dir : undefined;
+    const archiveDir = page?.tab === "archive" ? page.dir : undefined;
     const archiveEntry = archived.find((entry) => entry.view.summary.dir === archiveDir);
     const archivePage = archiveEntry === undefined ? undefined : (
         <SessionArchivePage
@@ -438,7 +439,8 @@ export function App() {
             onRestore={() => {
                 const dir = archiveEntry.view.summary.dir;
                 restoreArchive(dir).then(() => {
-                    toMain(SESSIONS_PAGE);
+                    // The page is gone with the archive entry; the session is in the list.
+                    toPage(HOME);
                     reloadArchive();
                 }, (failure: unknown) => setArchiveError(daemonSentence(failure)));
             }}
@@ -503,8 +505,8 @@ export function App() {
         machine.mem_total_bytes,
     );
     // The one way to Settings, in the window's bottom-left corner on every screen (the
-    // operator, 2026-12-02): the status strip is outside the levels, so no drawer state,
-    // layout or maximize removes it. A pop-out window has no main view to show the page.
+    // operator, 2026-12-02): the status strip is outside the work area, so no drawer
+    // state, layout or maximize removes it. A pop-out window has no work area for the page.
     const status = (
         <footer className="status" data-connection={state.connection}>
             {route === undefined && (
@@ -513,8 +515,8 @@ export function App() {
                     className="status-settings"
                     aria-label="Settings"
                     title="Settings"
-                    aria-current={atMain && page.tab === "settings" ? "page" : undefined}
-                    onClick={() => toMain({ tab: "settings", section: undefined })}
+                    aria-current={page?.tab === "settings" ? "page" : undefined}
+                    onClick={() => toPage({ tab: "settings", section: undefined })}
                 >
                     <Icon name="gear" />
                 </button>
@@ -546,43 +548,48 @@ export function App() {
     const deletingEntry = deleting === undefined
         ? undefined
         : archiveEntryOf(archived, deleting);
-    const mainSessions = (
-        <SessionRows
-            sessions={sessions}
-            archived={archivedRows}
-            selected={cameFrom}
-            onSelect={openSession}
-            onOpenArchive={openArchive}
-            onRestore={restore}
-            onDelete={(dir) => setDeleting(dir)}
-            onArchive={app.archive}
-            searchAsk={searchAsk}
-        />
-    );
-    const composer = (
+    const home = (
         <ComposerPane
-            label="Composer"
+            label="New session"
             form={
                 <ComposeForm
                     draft={app.draft}
                     onDraft={app.setDraft}
                     onStart={app.beginStart}
                     error={app.startError}
+                    focusAsk={homeAsk}
                 />
             }
         />
     );
+    const pluginPages: PluginPage[] = pluginTabs.map((tab) => ({
+        id: tab.id,
+        label: tab.label,
+        count: tab.count?.(sessions),
+        page: <tab.Tab sessions={sessions} selected={cameFrom} onSelect={openSession} />,
+    }));
+    const drawerPages: DrawerPage[] = [
+        {
+            id: "projects", label: "Projects", count: projects.length,
+            current: page?.tab === "projects",
+            onOpen: () => toPage({ tab: "projects", project: undefined }),
+        },
+        ...pluginPages.map((plugin) => ({
+            id: plugin.id, label: plugin.label, count: plugin.count,
+            current: page?.tab === "plugin" && page.id === plugin.id,
+            onOpen: () => toPage({ tab: "plugin", id: plugin.id }),
+        })),
+    ];
     return (
-        <div className="shell" data-level={level}>
+        <div className="shell">
             <div
-                className="levels"
+                className="window"
                 data-drawer={drawer.side}
                 data-drawer-hidden={drawerShown ? undefined : ""}
                 style={{ gridTemplateColumns: drawerColumns(drawer.side, drawer.space) }}
             >
-                <div className="level-session" inert={atMain}>
+                <div className="window-session" inert={!inSession}>
                     <ContextBar
-                        back={<BackOut onBack={() => toMain()} />}
                         title={
                             <SessionSwitch
                                 title={view?.summary.session.title ?? app.pending?.title}
@@ -627,7 +634,7 @@ export function App() {
                                 maximized={dock.maximized}
                                 focused={focusedGroup}
                                 minimized={dock.minimized}
-                                covered={atMain}
+                                covered={!inSession}
                                 onToggleMin={dock.toggleMin}
                                 addable={[
                                     ...allPanels().filter((panel) => (
@@ -663,44 +670,38 @@ export function App() {
                         </div>
                     </div>
                 </div>
-                <MainView
-                    hidden={!atMain}
+                <Pages
                     page={page}
-                    onPage={toMain}
-                    onNew={composeNew}
-                    sessionsCount={sessions.length}
-                    projectsCount={projects.length}
-                    pluginTabs={pluginTabs.map((tab) => ({
-                        id: tab.id,
-                        label: tab.label,
-                        count: tab.count?.(sessions),
-                        page: (
-                            <tab.Tab
-                                sessions={sessions}
-                                selected={cameFrom}
-                                onSelect={openSession}
-                            />
-                        ),
-                    }))}
-                    sessions={mainSessions}
-                    composer={composing ? composer : undefined}
+                    home={home}
                     archive={archivePage}
                     projects={hub}
                     settings={settingsPage}
+                    plugins={pluginPages}
                 />
                 <SessionsDrawer
                     drawer={drawer}
                     hidden={!drawerShown}
                     sessions={sessions}
-                    current={atMain ? cameFrom : selected}
-                    needs={stripCount(sessions, seen, atMain ? undefined : selected)}
+                    current={inSession ? selected : undefined}
+                    opened={app.opened}
+                    seen={seen}
+                    needs={stripCount(sessions, seen, inSession ? selected : undefined)}
                     // The dock is one layout for every session: a switch from the drawer
                     // brings no panel forward.
                     onSelect={(dir) => enter(dir)}
                     onArchive={app.archive}
+                    archive={{
+                        items: archivedRows,
+                        onOpen: openArchive,
+                        onRestore: restore,
+                        onDelete: (dir) => setDeleting(dir),
+                    }}
                     pendingTitle={pendingTitle}
-                    onNew={atMain ? undefined : composeNew}
-                    onLeave={() => focusWork(atMain)}
+                    onNew={composeNew}
+                    atHome={page?.tab === "home"}
+                    pages={drawerPages}
+                    onLeave={() => focusWork(inSession)}
+                    searchAsk={searchAsk}
                 />
             </div>
             {status}
@@ -713,7 +714,7 @@ export function App() {
                         deleteArchive(dir).then(() => {
                             setDeleting(undefined);
                             if (archiveDir === dir) {
-                                toMain(SESSIONS_PAGE);
+                                toPage(HOME);
                             }
                             reloadArchive();
                         }, (failure: unknown) => {
@@ -735,13 +736,19 @@ function panelActive(tree: DockTree, panel: PanelId): boolean {
     return groupNode(tree, id)?.active === panel;
 }
 
-/** Moves the focus from the drawer back to the work: the dock's tab, or the main view's. */
-function focusWork(atMain: boolean): void {
+/**
+ * Moves the focus from the drawer back to the work: the dock's tab in a session, else the
+ * first control of the page that shows (on Home, the start box).
+ */
+function focusWork(inSession: boolean): void {
     const tab = "[role=\"tab\"]";
-    const place = atMain ? ".mv-bar" : ".dock-group[data-focused]";
-    const rest = atMain ? ".mv-bar" : ".dock-group";
-    const goal = document.querySelector<HTMLElement>(`${place} ${tab}[aria-selected="true"]`)
-        ?? document.querySelector<HTMLElement>(`${rest} ${tab}`);
+    const goal = inSession
+        ? document.querySelector<HTMLElement>(
+            `.dock-group[data-focused] ${tab}[aria-selected="true"]`,
+        ) ?? document.querySelector<HTMLElement>(`.dock-group ${tab}`)
+        : document.querySelector<HTMLElement>(
+            ".page:not([hidden]) :is(textarea, input, button, a[href])",
+        );
     goal?.focus();
 }
 

@@ -174,7 +174,7 @@ export function DockArea(props: DockAreaProps) {
     // tree or the frames is announced and the preview measures again. The frames follow the
     // area's width, so the window's drawer opening beside the dock is announced too.
     const framesKey = JSON.stringify([tree, frames]);
-    // The main view covering the dock, and leaving it, is such a change too.
+    // Home or a page covering the dock, and leaving it, is such a change too.
     useEffect(() => {
         window.dispatchEvent(new Event(DOCK_LAYOUT_EVENT));
     }, [framesKey, maximized, covered]);

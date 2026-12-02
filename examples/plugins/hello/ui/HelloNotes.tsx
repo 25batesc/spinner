@@ -1,5 +1,5 @@
-// The plugin's tab of the main view: every session that has a note. A tab of the main view
-// is for what is about the app, not about one session; a click on a row enters its session.
+// The plugin's page (`mainTabs`): every session that has a note. A page is for what is
+// about the app, not about one session; a click on a row enters its session.
 import type { UiMainTabProps } from "@spinner/ui/plugin-kit";
 
 import { noted, noteOf } from "./hello.ts";

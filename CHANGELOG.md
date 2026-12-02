@@ -4,10 +4,18 @@
 
 **The window**
 
-- The list of sessions is a drawer pinned at the window's left edge, outside the dock. Closed, it is a 36 px strip: a count of the sessions that newly need you and two letters per session, toned by whether it needs you, is working or is quiet. Open, it is the list with search and filter, at a width you drag. `Cmd+B` toggles it, and its `…` menu moves it to the right edge. It shows in every session and on every main-view page except the Sessions tab.
+- The window is one level again. The list of sessions is at the left, and beside it one work area shows Home, a session or a page. The main view, its tabs and its `‹ Main view` button are gone.
+- Home is the box of a new session, centred in the work area. The app starts there. `+ New session`, the first row of the list, and `Cmd+N` show it from anywhere, also from inside a session; the session you were in stays in the list, and Escape in the empty box returns to it.
+- Every session is one row of the same height in the list: the title, then one line with what it needs from you or what it does now, its open pull requests, its stack and its cost. A dot marks a session that needs you with a line you have not seen. The tooltips have the rest.
+- The rows are in the groups Needs you, Working and Quiet. Inside a group they are in the order you last opened them, the most recent first; the order is kept across a restart. `Last opened` is a choice of the sort menu beside `Last worked`, `Name` and `Cost`. `Needs you first` is gone, because the groups say it.
+- Projects and the pages of plugins are rows at the foot of the list, and show beside it. With the list closed to its strip, one button at the strip's foot has them, and `+` shows Home.
+- The filter `Archived` of the list shows the archived sessions. A click on one opens its read-only page; `Restore` and `Delete` are on the row's menu (right-click, or `…` on hover) and on the page. Archiving the session you are in lands on Home.
+- A session that was archived and restored in the same window shows again without a reload.
+- `Cmd+Shift+H` does nothing now. Links of the earlier window still open: `#/new` is Home.
+- The list of sessions is a drawer pinned at the window's left edge, outside the dock. Closed, it is a 36 px strip: a count of the sessions that newly need you and two letters per session, toned by whether it needs you, is working or is quiet. Open, it is the list with search and filter, at a width you drag. `Cmd+B` toggles it, and its `…` menu moves it to the right edge. It shows beside Home, a session and a page alike.
 - The Sessions dock panel is gone, and so is the side column that `Cmd+B` used to hide. A stored dock state or a saved layout that names the panel loads without it and keeps the rest. `Working` now has the Library in the dock's leftmost column, beside the drawer.
-- Settings has one control: a gear in the window's bottom-left corner, on every screen. The gear in the main view's title row and `Settings` in a session's `…` menu are gone.
-- The count of the sessions that need you is on the drawer's strip only. The back-out and the Sessions tab no longer show one.
+- Settings has one control: a gear in the window's bottom-left corner, on every screen. `Settings` in a session's `…` menu is gone.
+- The count of the sessions that need you is on the drawer's strip only.
 
 ## 1.0.0 (2026-12-01)
 

@@ -37,19 +37,21 @@ export interface UiPanel {
     Panel: ComponentType<UiPanelProps>;
 }
 
-/** What a plugin's tab of the main view is drawn with. */
+/** What a plugin's page is drawn with. */
 export interface UiMainTabProps {
     sessions: readonly [string, SessionView][];
     /** The session the operator was in last, if any: its rows may be marked. */
     selected: string | undefined;
-    /** Enters a session: the window leaves the main view for it. */
+    /** Enters a session: the work area leaves the page for it. */
     onSelect: (dir: string) => void;
 }
 
 /**
- * A tab a plugin adds to the main view, after Projects: a page about the app, not about
- * one session. Its id is the page's address (`#/<id>`), so it is not one of the base's
- * (`RESERVED_TABS` in `route.ts`).
+ * A page a plugin adds to the work area: a page about the app, not about one session.
+ * The drawer's foot lists it after Projects, by its label and count. It keeps the name
+ * `main tab` of the seam (`api: 1`), from when the pages were tabs of a main view. Its id
+ * is the page's address (`#/<id>`), so it is not one of the base's (`RESERVED_TABS` in
+ * `route.ts`).
  */
 export interface UiMainTab {
     id: string;
@@ -83,7 +85,7 @@ export interface UiPlugin {
     /** The plugin's id, as its daemon half states it. */
     id: string;
     panels?: UiPanel[];
-    /** Tabs of the main view. */
+    /** Pages of the work area, listed at the drawer's foot. */
     mainTabs?: UiMainTab[];
     /** A section at the top of the PRs panel, about the open session. */
     PrsSection?: ComponentType<{ view: SessionView }>;
@@ -146,7 +148,7 @@ export function pluginsOn(settings: Settings | null): UiPlugin[] {
 }
 
 /**
- * The main-view tabs of the plugins that are on, in plugin order. A tab that takes an
+ * The pages of the plugins that are on, in plugin order. A page that takes an
  * address of the base is left out: the base's page would answer its link.
  */
 export function mainTabsOn(settings: Settings | null): UiMainTab[] {

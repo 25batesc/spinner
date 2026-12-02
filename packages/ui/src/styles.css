@@ -190,11 +190,12 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .icon-button.icon-on { color: var(--text); }
 .icon { display: block; }
-/* The window: its two levels (main-view.css), then the status strip. */
+/* The window: the drawer and the work area (window.css), then the status strip. */
 .shell { display: flex; flex-direction: column; height: 100%; }
 .pane-title { display: flex; align-items: center; gap: 4px; min-width: 0; }
-/* A session's title bar, on one line: the back-out to the main view, the session's name as
-   the switcher (truncated first), then the stack control and the menus at the right. */
+/* A session's title bar, on one line: the session's name as the switcher (truncated
+   first), then the stack control and the menus at the right. A page's bar is the same
+   bar with the page's name (`window.css`). */
 .context-bar {
     display: flex; align-items: center; gap: var(--space-2); height: 36px; flex: none;
     padding: 0 var(--space-2) 0 var(--space-3); box-sizing: border-box;
@@ -210,16 +211,6 @@ button.context-title {
     border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
     display: inline-flex; align-items: center; gap: 4px; text-align: left; padding: 0;
 }
-/* The back-out: words, because it is the one link between the two levels. */
-.back-out {
-    display: inline-flex; align-items: center; gap: var(--space-1); height: var(--control-row);
-    flex: none; margin-left: calc(-1 * var(--space-1));
-    padding: 0 var(--space-2) 0 var(--space-1); border: 0;
-    border-radius: var(--radius-control); background: none; color: var(--text-2);
-    font: inherit; cursor: pointer;
-}
-.back-out:hover { background: var(--bg-raised); color: var(--text); }
-.context-rule { width: 1px; height: var(--space-4); flex: none; background: var(--line); }
 .session-switch { position: relative; min-width: 0; }
 .context-title .icon { flex: none; color: var(--text-2); }
 /* The switcher (`⌘K`): a box that filters, the sessions by state with their one line, and

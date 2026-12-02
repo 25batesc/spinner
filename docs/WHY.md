@@ -55,7 +55,7 @@ one worktree. Spinner starts from the other end.
 1. **The session is the unit, not the agent.** Several agents share one set of worktrees
    and one mission.
 2. **It follows pull requests to the merge.** It reads checks, bot reviews and peer
-   comments. The lead answers what it can. The main view says when a session needs you.
+   comments. The lead answers what it can. The list of sessions says when a session needs you.
 3. **The whole stack runs for each session.** The frontends, the API and a seeded database
    run, not only the repo under edit.
 4. **A feature can touch several repos.** A change carries one branch name across the

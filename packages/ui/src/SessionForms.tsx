@@ -1,8 +1,7 @@
 // The form that starts a session: one large box for the paste, the PRs the daemon pulled out
-// of the paste as checkboxes, the project, and `Start`. It fills the working area (s038) as
-// the composer: `+ New session` opens it, and the middle pane shows it while no session is
-// selected. The App clears the draft once the job that creates the session finishes and
-// selects the session.
+// of the paste as checkboxes, the project, and `Start`. It is Home, centred in the work
+// area: a launch shows it, and `+ New session` and `⌘N` show it from anywhere. The App
+// clears the draft once the job that creates the session finishes and selects the session.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import type { ProjectView } from "@spinner/protocol";
@@ -186,6 +185,8 @@ export interface ComposeFormProps {
     onStart: (body: unknown, title: string) => void;
     /** The daemon's sentence when the last start failed. */
     error: string | null;
+    /** Moves when `+ New session` or `⌘N` asks for the box while it already shows. */
+    focusAsk: number;
 }
 
 export interface ComposeDraft {
@@ -201,13 +202,18 @@ function grow(area: HTMLTextAreaElement): void {
 }
 
 /** The new-session box: a heading, the paste, the project, and Start. */
-export function ComposeForm({ draft, onDraft, onStart, error }: ComposeFormProps) {
+export function ComposeForm({ draft, onDraft, onStart, error, focusAsk }: ComposeFormProps) {
     const projects = useProjects();
     const { text, project } = draft;
     const setText = (next: string) => onDraft({ ...draft, text: next });
     const setProject = (next: string) => onDraft({ ...draft, project: next });
     const [extraction, toggle] = useExtraction(text, project);
     const area = useRef<HTMLTextAreaElement>(null);
+    useEffect(() => {
+        if (focusAsk > 0) {
+            area.current?.focus();
+        }
+    }, [focusAsk]);
 
     const submit = () => {
         if (text.trim() === "") {

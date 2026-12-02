@@ -1,0 +1,92 @@
+/* The sessions list (`SessionsPane.tsx`): a head, the row of a new session, then one flat
+   row per session, all of one height (`ROW_PX`, set inline). No box around a row: a hover
+   band, and the row of the session that shows is raised with the 2 px accent edge. Colour
+   says state only: the warn line and dot of a session that needs him, the fail of a stack
+   or a check, the dot of a stack that runs. Tokens and `ui-` classes. */
+.pane.sessions-pane {
+    display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden;
+}
+
+/* The head: the drawer's toggle, the search, the sort and filter, the drawer's menu. */
+.sl-head {
+    display: flex; align-items: center; gap: var(--space-1); flex: none; height: 36px;
+    box-sizing: border-box; padding: 0 var(--space-1); background: var(--bg-chrome);
+    box-shadow: inset 0 -1px 0 var(--line);
+}
+.sl-head .sc-tools { flex: 1 1 0; padding: 0; }
+.sl-head .sc-sort-menu { right: 0; }
+
+.sl-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: var(--space-2); }
+
+/* `+ New session`: the first row, in the list's look. */
+.sl-new {
+    display: flex; align-items: center; gap: var(--space-2); width: 100%; height: 36px;
+    box-sizing: border-box; padding: 0 var(--space-3); border: 0; border-radius: 0;
+    background: none; color: var(--text); font: inherit; font-size: var(--text-dense);
+    font-weight: 600; text-align: left; cursor: pointer;
+    box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+.sl-new:hover { background: var(--bg-raised); }
+.sl-new[aria-current] {
+    background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
+}
+.sl-new .icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
+
+.sl-group {
+    display: flex; align-items: center; gap: var(--space-2); height: 28px;
+    box-sizing: border-box; padding: var(--space-2) var(--space-3) 0;
+}
+.sl-count {
+    color: var(--text-3); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
+}
+.sl-list { list-style: none; margin: 0; padding: 0; }
+.sl-item { position: relative; }
+.sl-none {
+    margin: 0; padding: var(--space-3); color: var(--text-2); font-size: var(--text-dense);
+}
+.sl-item > .sc-confirm { margin: var(--space-1) var(--space-2); }
+
+.sl-row {
+    display: flex; flex-direction: column; justify-content: center; gap: 2px; width: 100%;
+    box-sizing: border-box; padding: 0 var(--space-3); border: 0; border-radius: 0;
+    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.sl-row:hover, .sl-item:focus-within > .sl-row { background: var(--bg-raised); }
+.sl-row[data-selected] { background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent); }
+.sl-pending { cursor: default; }
+
+.sl-line { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }
+.sl-title {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap; font-size: var(--text-dense); font-weight: 600; line-height: 18px;
+}
+/* The working mark stands after the title, so every title starts at the same edge. */
+.sl-row .session-working { flex: none; margin-right: 0; }
+.sl-row .sl-unseen { flex: none; background: var(--warn); box-shadow: none; }
+.sl-second { font-size: var(--text-meta); line-height: 16px; color: var(--text-2); }
+.sl-state {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sl-state[data-tone="warn"] { color: var(--warn); }
+.sl-state[data-tone="fail"] { color: var(--fail); }
+.sl-state[data-tone="dim"] { color: var(--text-3); }
+/* The right end is never cut: the state text beside it gives way. */
+.sl-facts {
+    flex: none; display: flex; align-items: center; gap: var(--space-2); color: var(--text-3);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.sl-prs { display: inline-flex; align-items: center; gap: 2px; }
+.sl-prs .icon { width: 12px; height: 12px; }
+.sl-facts [data-tone="fail"] { color: var(--fail); }
+.sl-facts [data-tone="warn"] { color: var(--warn); }
+
+/* The row's menu: drawn while the pointer or the focus is on the row. The first line makes
+   room for it, so it covers neither the title's end nor the dot. */
+.sl-item > .sl-more {
+    position: absolute; top: 3px; right: var(--space-2); display: none; width: 20px;
+    height: 20px;
+}
+.sl-item:hover > .sl-more, .sl-item:focus-within > .sl-more { display: inline-flex; }
+.sl-item:hover .sl-line:first-child, .sl-item:focus-within .sl-line:first-child {
+    padding-right: 24px; box-sizing: border-box;
+}

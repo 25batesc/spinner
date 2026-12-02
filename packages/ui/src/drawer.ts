@@ -7,7 +7,6 @@
 import type { SessionView } from "@spinner/protocol";
 
 import type { DockStorage } from "./dock.ts";
-import type { Level, MainPage } from "./route.ts";
 import { needsCount, type Seen } from "./sidebar.ts";
 import { sessionState, type SessionState } from "./switching.ts";
 
@@ -130,16 +129,17 @@ export function draggedWidth(side: DrawerSide, start: number, delta: number): nu
 }
 
 /**
- * Where the drawer shows. In a session: always. At the main view: on every page but the
- * Sessions tab, which is the list itself, and only while there is a session to go into.
+ * Where the drawer shows: beside Home, a session and a page alike. Only a home without a
+ * session, live or archived, has nothing to list: Home stands alone there. A first session
+ * that is being made counts as one.
  */
-export function drawerShows(level: Level, tab: MainPage["tab"], sessions: number): boolean {
-    return level === "session" || (tab !== "sessions" && sessions > 0);
+export function drawerShows(live: number, archived: number, starting: boolean): boolean {
+    return live > 0 || archived > 0 || starting;
 }
 
 /**
  * The count at the top of the strip: the sessions with a needs-you line he has not seen,
- * without the one he is in. The open list does not draw it, because its cards say it.
+ * without the one he is in. The open list does not draw it, because its rows say it.
  */
 export function stripCount(
     sessions: readonly [string, SessionView][],
