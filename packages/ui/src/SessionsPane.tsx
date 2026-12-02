@@ -1,8 +1,10 @@
 // The sessions list: the one list of the window. A head with the search and the sort and
-// filter, the row `+ New session`, then one row of the same height per session, grouped by
-// who has to act. The window's drawer draws it beside the work (`SessionsDrawer.tsx`), and
-// a pop-out window draws it alone (`?pane=sessions`). What a row says and in which order
-// is decided in `session-list.ts`.
+// filter, the row `+ New session`, then one flat list: a row of the same height per
+// session, in the order the sort menu says (asked on 2026-12-02 whether the list should
+// be one flat list instead of three groups, the operator said: "yes"). The window's drawer
+// draws it beside the work (`SessionsDrawer.tsx`), and a pop-out window draws it alone
+// (`?pane=sessions`). What a row says is decided in `session-list.ts`, which rows show and
+// in which order in `session-cards.ts`.
 import {
     useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode,
 } from "react";
@@ -18,11 +20,12 @@ import {
     DEFAULT_CARDS,
     loadCards,
     saveCards,
+    visibleSessions,
     type CardFilter,
     type CardSort,
     type ListedSession,
 } from "./session-cards.ts";
-import { listGroups, listRow, ROW_PX } from "./session-list.ts";
+import { listRow, ROW_PX } from "./session-list.ts";
 import { SessionTools } from "./SessionTools.tsx";
 import type { Seen } from "./sidebar.ts";
 
@@ -255,7 +258,9 @@ export function SessionsPane(props: SessionsPaneProps) {
     const live: ListedSession[] = props.sessions.map(([dir, view]) => ({
         dir, view, archived: false,
     }));
-    const groups = listGroups([...live, ...(archive?.items ?? [])], choice, query, opened);
+    const rows = visibleSessions(
+        [...live, ...(archive?.items ?? [])], choice.filter, query, choice.sort, opened,
+    );
     const setFilter = (filter: CardFilter) => setChoice((old) => ({ ...old, filter }));
     const setSort = (sort: CardSort) => setChoice((old) => ({ ...old, sort }));
     // The keys of the search box and the rows. The filter's menu and an archive question
@@ -369,59 +374,47 @@ export function SessionsPane(props: SessionsPaneProps) {
                         </span>
                     </div>
                 )}
-                {groups.map((group) => (
-                    <div key={group.label} role="group" aria-label={group.label}>
-                        <div className="sl-group">
-                            <span className="ui-label">{group.label}</span>
-                            <span className="sl-count">{group.items.length}</span>
-                        </div>
-                        <ul className="sl-list">
-                            {group.items.map((item) => (asking === item.dir ? (
-                                <li key={item.dir} className="sl-item" data-dir={item.dir}>
-                                    <div
-                                        className="sc-confirm"
-                                        role="group"
-                                        aria-label="Confirm archive"
+                <ul className="sl-list">
+                    {rows.map((item) => (asking === item.dir ? (
+                        <li key={item.dir} className="sl-item" data-dir={item.dir}>
+                            <div className="sc-confirm" role="group" aria-label="Confirm archive">
+                                <p>{ARCHIVE_QUESTION}</p>
+                                <span className="sc-confirm-actions">
+                                    <button
+                                        type="button"
+                                        className="danger"
+                                        onClick={() => {
+                                            setAsking(null);
+                                            props.onArchive(item.dir);
+                                        }}
                                     >
-                                        <p>{ARCHIVE_QUESTION}</p>
-                                        <span className="sc-confirm-actions">
-                                            <button
-                                                type="button"
-                                                className="danger"
-                                                onClick={() => {
-                                                    setAsking(null);
-                                                    props.onArchive(item.dir);
-                                                }}
-                                            >
-                                                archive
-                                            </button>
-                                            <button
-                                                type="button"
-                                                onClick={() => setAsking(null)}
-                                                autoFocus
-                                            >
-                                                cancel
-                                            </button>
-                                        </span>
-                                    </div>
-                                </li>
-                            ) : (
-                                <Row
-                                    key={item.dir}
-                                    item={item}
-                                    now={now}
-                                    seen={props.seen ?? NONE_SEEN}
-                                    selected={!item.archived && item.dir === props.selected}
-                                    onOpen={() => (item.archived
-                                        ? archive?.onOpen(item.dir)
-                                        : props.onSelect(item.dir))}
-                                    onMenu={(x, y) => setMenu({ item, x, y })}
-                                />
-                            )))}
-                        </ul>
-                    </div>
-                ))}
-                {groups.length === 0 && (
+                                        archive
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onClick={() => setAsking(null)}
+                                        autoFocus
+                                    >
+                                        cancel
+                                    </button>
+                                </span>
+                            </div>
+                        </li>
+                    ) : (
+                        <Row
+                            key={item.dir}
+                            item={item}
+                            now={now}
+                            seen={props.seen ?? NONE_SEEN}
+                            selected={!item.archived && item.dir === props.selected}
+                            onOpen={() => (item.archived
+                                ? archive?.onOpen(item.dir)
+                                : props.onSelect(item.dir))}
+                            onMenu={(x, y) => setMenu({ item, x, y })}
+                        />
+                    )))}
+                </ul>
+                {rows.length === 0 && (
                     <p className="sl-none">
                         {choice.filter === "archived" ? "No archived sessions." : "No sessions."}
                     </p>

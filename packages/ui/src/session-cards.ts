@@ -14,11 +14,10 @@ import type { SidebarStorage } from "./sidebar.ts";
 import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
 import { agentWorking, needsHuman, needsOperator } from "./state.ts";
 
-export type CardSort = "opened" | "worked" | "name" | "cost";
+export type CardSort = "opened" | "worked" | "name" | "cost" | "needs";
 export type CardFilter = "active" | "up" | "needs" | "archived";
 
-/** The list is grouped by who has to act, so no sort puts the needing ones first. */
-export const CARD_SORTS: readonly CardSort[] = ["opened", "worked", "name", "cost"];
+export const CARD_SORTS: readonly CardSort[] = ["opened", "worked", "name", "cost", "needs"];
 export const CARD_FILTERS: readonly CardFilter[] = ["active", "up", "needs", "archived"];
 
 export const CARDS_KEY = "spinner.cards.v1";
@@ -306,9 +305,10 @@ function compareWorked(a: ListedSession, b: ListedSession): number {
 }
 
 /**
- * The list after the filter, the query and the sort. Archived rows stay out of Active.
- * `opened` is read by the sort `opened` only: the sessions the operator opened, the most
- * recent first, then the ones he never opened by their last work.
+ * The list after the filter, the query and the sort: one flat list. Archived rows stay out
+ * of Active. `opened` is read by the sort `opened` only: the sessions the operator opened,
+ * the most recent first, then the ones he never opened by their last work. The sort
+ * `needs` puts the sessions that need him first, each part by the last work.
  */
 export function visibleSessions(
     items: readonly ListedSession[],
@@ -333,6 +333,12 @@ export function visibleSessions(
         copy.sort((a, b) => (b.view.cost?.usd ?? 0) - (a.view.cost?.usd ?? 0));
         return copy;
     }
+    if (sort === "needs") {
+        copy.sort((a, b) => (
+            Number(needsOperator(b.view)) - Number(needsOperator(a.view)) || compareWorked(a, b)
+        ));
+        return copy;
+    }
     copy.sort(compareWorked);
     return copy;
 }
@@ -342,8 +348,8 @@ function known<T extends string>(value: unknown, names: readonly T[]): T | null 
 }
 
 /**
- * The list's stored choice. A missing or broken record, or a field the list no longer
- * offers (the sort `needs` of the ungrouped list), is the fresh choice.
+ * The list's stored choice. A missing or broken record, or a field the list does not
+ * offer, is the fresh choice.
  */
 export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
     let parsed: unknown;

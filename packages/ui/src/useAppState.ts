@@ -11,7 +11,7 @@ import { focusedDir, loadFocus, saveFocus, type Focus } from "./focus.ts";
 import {
     loadOpened, mergeOpened, recordOpening, saveOpened, type Opened,
 } from "./opened.ts";
-import { formatRoute, HOME_ROUTE, type Page, type SessionOpen } from "./route.ts";
+import { formatRoute, HOME_ROUTE, liveRoute, type Page, type SessionOpen } from "./route.ts";
 import { daemonSentence } from "./session-cards.ts";
 import {
     EMPTY_DRAFT, loadLastProject, saveLastProject, type ComposeDraft,
@@ -50,7 +50,17 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     // keeps its place in the hash of its URL (`route.ts`) and remembers the session it was
     // in last across a reload (`focus.ts`); a pane route takes its session from its URL.
     const inRoute = paneRoute !== undefined;
-    const [route, go] = useRoute();
+    // When he last opened each session: the order of the list's rows, and where a launch
+    // starts.
+    const [opened, setOpened] = useState<Opened>(
+        () => (inRoute ? {} : loadOpened(storageOrUndefined())),
+    );
+    useEffect(() => {
+        if (!inRoute) {
+            saveOpened(storageOrUndefined(), opened);
+        }
+    }, [opened, inRoute]);
+    const [route, go] = useRoute(inRoute ? undefined : opened);
     const [focus, setFocus] = useState<Focus>(() =>
         paneRoute === undefined
             ? loadFocus(windowStorage())
@@ -70,15 +80,6 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
             saveSeen(windowStorage(), seen);
         }
     }, [seen, inRoute]);
-    // When he last opened each session: the order of the list's rows.
-    const [opened, setOpened] = useState<Opened>(
-        () => (inRoute ? {} : loadOpened(storageOrUndefined())),
-    );
-    useEffect(() => {
-        if (!inRoute) {
-            saveOpened(storageOrUndefined(), opened);
-        }
-    }, [opened, inRoute]);
     const [watched, setWatched] = useState<string | undefined>(undefined);
     const [actionError, setActionError] = useState<string | null>(null);
     // The composer's text: it lives here, so a look at a session and back keeps it; the
@@ -145,12 +146,13 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     }, [routeKey]);
     const toPage = (page: Page) => go({ show: "page", page });
     // A session the address names that is not there (archived, deleted, a stale link)
-    // leaves for Home once the sessions are known.
-    const gone = !inRoute && !starting && state.loaded && route.show === "session"
-        && state.sessions[route.dir] === undefined;
+    // leaves for Home once the sessions are known. So does a launch into a session that
+    // is gone. The stale address is replaced: Back must not return to it.
+    const gone = !inRoute && !starting && state.loaded
+        && liveRoute(route, Object.keys(state.sessions)) !== route;
     useEffect(() => {
         if (gone) {
-            go(HOME_ROUTE);
+            go(HOME_ROUTE, true);
         }
     }, [gone]);
     // The session's needs-you line counts as seen while the operator is in the session.

@@ -264,7 +264,9 @@ Where agent tools run: on the host, in the worktree, in v1. v2 adds an optional 
 React + Vite, served by the daemon at `http://localhost:7777`. The window is one level
 (`route.ts`; [DESIGN.md](DESIGN.md#the-window)): the list of sessions at its edge, and
 beside it one work area that shows Home, a session or a page. The address is the hash.
-`#/` is Home, the start box of a new session; `#/new` reads as Home too. `#/projects`,
+`#/new` is Home, the start box of a new session. An address without a place (no hash, `#`
+or `#/`) is a launch: it shows the session the operator opened last, and Home when there is
+none. `#/projects`,
 `#/settings`, `#/archive/<dir>` and `#/<plugin page>` are pages. `#/s/<dir>` is a session,
 and `#/s/<dir>/prs/<change>` and `#/s/<dir>/file/<path>` open its PRs panel or its Library.
 

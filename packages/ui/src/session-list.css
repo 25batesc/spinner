@@ -1,5 +1,5 @@
 /* The sessions list (`SessionsPane.tsx`): a head, the row of a new session, then one flat
-   row per session, all of one height (`ROW_PX`, set inline). No box around a row: a hover
+   list with one row per session, all of one height (`ROW_PX`, set inline). No box around a row: a hover
    band, and the row of the session that shows is raised with the 2 px accent edge. Colour
    says state only: the warn line and dot of a session that needs him, the fail of a stack
    or a check, the dot of a stack that runs. Tokens and `ui-` classes. */
@@ -32,10 +32,6 @@
 }
 .sl-new .icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
 
-.sl-group {
-    display: flex; align-items: center; gap: var(--space-2); height: 28px;
-    box-sizing: border-box; padding: var(--space-2) var(--space-3) 0;
-}
 .sl-count {
     color: var(--text-3); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
 }

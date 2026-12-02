@@ -83,19 +83,33 @@ sessions from inside a session. I think we actually want to go back to the previ
 worked. it seems the fasted and best for multiple ai sessions and making new ones
 quickly"). It has two parts: the list of sessions at an edge, and beside it one work area.
 The work area shows Home, a session, or a page. The address is the hash of the URL
-(`route.ts`): a reload restores the place, and a launch shows Home. The two levels of
-2026-12-01 (a main view over the sessions) and the hub of cards of the morning of
-2026-12-02 are withdrawn. He took the shape from another tool's home: "can we take some
-inspiration from devins design", "each session is equally sized on the session list",
-and "clicking into a session brings up the session chat and the extra panels".
+(`route.ts`): a reload restores the place, and a launch starts in the session he opened
+last. The two levels of 2026-12-01 (a main view over the sessions) and the hub of cards
+of the morning of 2026-12-02 are withdrawn. He took the shape from another tool's home:
+"can we take some inspiration from devins design", "each session is equally sized on the
+session list", and "clicking into a session brings up the session chat and the extra
+panels".
 
 **Home** is the start box of a new session, centred in the work area: `What should Spinner
 build?`, the box, the project chips, `Start`. It is the composer with its draft and its
-reading of pull-request links. Nothing else is on Home. `#/` shows it, and so does `#/new`,
-a link of the two levels. `+ New session` and `⌘N` show it from anywhere with the box
+reading of pull-request links. Nothing else is on Home. Its address is `#/new`, so a
+reload on Home stays on Home. `+ New session` and `⌘N` show it from anywhere with the box
 focused. The session he was in stays in the list, one click away, and Escape in the empty
 box returns to it. `Start` enters the new session. A home without a session, live or
 archived, shows Home alone, without the drawer.
+
+**A launch** is a load with no place in the address: no hash, `#` or `#/`. It shows the
+session he opened most recently, the latest entry of the record of `opened.ts`. Asked on
+2026-12-02 "Should launch open the session you were in last, instead of Home?", the
+operator said: "yes". The window decides before its first render, from the stored record
+alone, and writes the session's address over the launch's in the same history entry. So
+Home's box is not drawn on the way in, and Back does not return to the launch. With an
+empty record the launch shows Home, and the address becomes `#/new`. When the last session
+is gone or archived, the window learns it once the sessions have loaded and shows Home
+then, as for any link to a session that is not there; it does not pick an older session.
+That fallback replaces the stale address too. The dock is drawn empty for that moment, as
+it is at a reload inside a session. `+ New session`, the strip's `+`, `⌘N`, archiving the
+session he is in and every fallback go to `#/new`.
 
 **A session** is the dock with that session's panels: Agents, Library, Services, PRs,
 previews, the Terminal panels and the panels of the plugins. A click on its row shows it.
@@ -110,7 +124,8 @@ with the list beside it, under a title bar that says its name. Projects and the 
 pages keep their scroll position, search and filter while something else shows. Escape on
 a page returns to the session he was in; without one it goes to Home. Old links keep
 their meaning: `#/projects/<name>`, `#/settings/<section>`, `#/archive/<dir>`, `#/<plugin
-page>`, `#/s/<dir>` and its deep links.
+page>`, `#/s/<dir>` and its deep links. `#/`, which was Home until 2026-12-02, is a
+launch.
 
 **The sessions drawer** is the list of sessions, pinned at the window's edge (the
 operator, 2026-12-01: "the sessions still need to be pinned [...] with the pullout menu,
@@ -123,10 +138,10 @@ stored choice starts with the list pulled out, at the left edge.
 
 - Open, it is the list (`SessionsPane.tsx`, rules in `session-list.ts`). Its head has the
   toggle, the search box, the sort and filter behind one icon, and `…`. The first row is
-  `+ New session`. Then come the rows of the sessions in groups. At the foot are the
-  pages as quiet rows: `Projects n`, then each plugin's page. The row of what the work
-  area shows has the 2 px accent edge: a session's row, a page's row, or `+ New session`
-  on Home. A divider on the inner edge sets the width between 220 and 420 px, by a drag
+  `+ New session`. Then come the rows of the sessions, as one flat list. At the foot are
+  the pages as quiet rows: `Projects n`, then each plugin's page. The row of what the
+  work area shows has the 2 px accent edge: a session's row, a page's row, or
+  `+ New session` on Home. A divider on the inner edge sets the width between 220 and 420 px, by a drag
   or the arrow keys.
 - Closed, it is a strip 36 px wide. From the top: the toggle; `+`, which shows Home; the
   count of the OTHER sessions with a needs-you line he has not seen (warn tone, not drawn
@@ -164,13 +179,16 @@ cost alone. The age is in the tooltip when the state text is something else. The
 activity under a needs-you line is in the state's tooltip. A stack that is down says
 nothing on the row, as it said nothing on the card.
 
-The rows are in three groups by who has to act: Needs you, Working, Quiet, each with a
-small label and its count. A group without a session is not drawn. Inside a group the
-rows are in the order he last opened them, the most recent first. The operator,
-2026-12-02: "it should be ordered within the groups as last opened by the user so i can
-see the most recent stuff first". An opening is an entry into the session by any way: its
-row, a mark of the strip, the switcher, `⌘J`, a notification, a link, or a reload inside
-it. A session he never opened comes after the opened ones, by its last work.
+The rows are one flat list, with no group and no label: after `+ New session` come the
+rows, in the order of the sort. Asked on 2026-12-02 "Should the list be one flat "Recent"
+list [...] instead of three groups?", the operator said: "yes". The groups Needs you,
+Working and Quiet of that morning are gone from the list; the switcher keeps them, and
+the strip's marks keep their order by state. A row says its state itself, in its second
+line and its dot. Without a stored choice the rows are in the order he last opened them,
+the most recent first, whatever their state. An opening is an entry into the session by
+any way: its row, a mark of the strip, the switcher, `⌘J`, a notification, a link, a
+launch, or a reload inside it. A session he never opened comes after the opened ones, by
+its last work. The row of the session he is in has the accent edge wherever it stands.
 
 `opened.ts` keeps the time of the last entry for each session, in `localStorage` under
 `spinner.opened.v1`, so the order is there the next day and two windows share it. The
@@ -180,9 +198,11 @@ the focus is in it and takes the new one when he leaves it, so the row he presse
 not move away.
 
 A window without a stored choice sorts by `Last opened`. The menu also has `Last worked`,
-`Name` and `Cost`, and the groups hold for each of them. The sort `Needs you first` is
-gone: the groups say it. A window keeps the choice he made (`spinner.cards.v1`, per
-window); a stored `Needs you first` becomes `Last opened`.
+`Name`, `Cost` and `Needs you first`. The last one puts the sessions that need him before
+the others, each part by its last work; it was removed while the list had groups and is
+back with the flat list. The menu says the order, so the list has no heading. The filter
+`Archived` is a flat list too. A window keeps the choice he made (`spinner.cards.v1`, per
+window).
 
 The open drawer pushes the work area; it does not cover it. A switch from the drawer
 brings no panel forward: the dock is one layout for every session. The `…` on its head
@@ -202,8 +222,8 @@ and no drawer state or layout removes it. It is as wide as the drawer's strip, s
 strip's icons and the gear stand in one column while the drawer is at the left.
 
 **Keys.** `⌘N` shows Home with the start box focused. `⌘K` opens the switcher from
-anywhere in a session: a box that filters, the sessions in the same three groups with
-their one line, Enter to switch, Escape to close. On Home and on a page `⌘K` goes to the
+anywhere in a session: a box that filters, the sessions in three groups by who has to act
+(Needs you, Working, Quiet) with their one line, Enter to switch, Escape to close. On Home and on a page `⌘K` goes to the
 list's search box and pulls the drawer out for it. `⌘J` goes to the next session that
 needs him, in list order, wrapping. `⌘B` pulls the drawer out and pushes it back. The
 four hold in the chat box and in a terminal. `⌘⇧H` went with the main view and does

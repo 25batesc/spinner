@@ -1,45 +1,16 @@
-// The rules of the sessions list, the one list of the window (the operator, 2026-12-02:
-// "each session is equally sized on the session list"): the groups and the order of its
-// rows, and what one row says in its two lines. A row is the title, then one state text
-// and at most three facts; the rest of what is known is in its tooltips. Pure, so
-// `SessionsPane.tsx` only draws.
+// The rules of a row of the sessions list, the one list of the window (the operator,
+// 2026-12-02: "each session is equally sized on the session list"): what one row says in
+// its two lines. A row is the title, then one state text and at most three facts; the rest
+// of what is known is in its tooltips. Which rows the list shows, in which order, is
+// `visibleSessions` (`session-cards.ts`). Pure, so `SessionsPane.tsx` only draws.
 import { formatUsd } from "./costs.ts";
-import type { Opened } from "./opened.ts";
-import {
-    cardFace, visibleSessions, workedAt,
-    type CardPrBit, type CardsChoice, type ListedSession,
-} from "./session-cards.ts";
+import { cardFace, workedAt, type CardPrBit, type ListedSession } from "./session-cards.ts";
 import { rowCells } from "./session-rows.ts";
 import type { Seen } from "./sidebar.ts";
 import { agoText, needsHuman } from "./state.ts";
-import { groupByState, STATE_LABELS } from "./switching.ts";
 
 /** The height of every row of the list, in pixels: two lines. */
 export const ROW_PX = 44;
-
-export interface ListGroup {
-    label: string;
-    items: ListedSession[];
-}
-
-/**
- * The rows the list shows: filtered, searched and sorted, then grouped by who has to act.
- * The sort holds inside each group, and a group without a session is left out. Archived
- * sessions are one group.
- */
-export function listGroups(
-    items: readonly ListedSession[],
-    choice: CardsChoice,
-    query: string,
-    opened: Opened,
-): ListGroup[] {
-    const shown = visibleSessions(items, choice.filter, query, choice.sort, opened);
-    if (choice.filter === "archived") {
-        return shown.length === 0 ? [] : [{ label: "Archived", items: shown }];
-    }
-    return groupByState(shown, (item) => item.view)
-        .map((group) => ({ label: STATE_LABELS[group.state], items: group.items }));
-}
 
 /** `dim` is the age, which says only that nothing else is to say. */
 export type RowTone = "warn" | "fail" | "plain" | "dim";

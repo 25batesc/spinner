@@ -1,6 +1,6 @@
 // The form that starts a session: one large box for the paste, the PRs the daemon pulled out
 // of the paste as checkboxes, the project, and `Start`. It is Home, centred in the work
-// area: a launch shows it, and `+ New session` and `⌘N` show it from anywhere. The App
+// area: `+ New session` and `⌘N` show it from anywhere, and a first launch shows it. The App
 // clears the draft once the job that creates the session finishes and selects the session.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 

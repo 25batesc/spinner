@@ -1,4 +1,4 @@
-// Goal: the lists group a session by who has to act; `⌘J` walks the sessions that need him
+// Goal: the switcher groups a session by who has to act; `⌘J` walks the sessions that need him
 // in list order; the window's three shortcuts hold everywhere with `⌘` and outside text
 // with Ctrl; Escape on Home or on a page returns to the session he came from. Method: the pure
 // functions over the fixture's sessions, with the fields under test set here.

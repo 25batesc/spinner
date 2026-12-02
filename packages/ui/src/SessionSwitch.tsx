@@ -1,6 +1,6 @@
 // The session's name in the title bar, which is the switcher: the way to another session
-// by the keyboard alone. `⌘K` opens it from anywhere in a session. Its rows are grouped as
-// the sessions list's are and say its state in one line, the box filters as he types,
+// by the keyboard alone. `⌘K` opens it from anywhere in a session. Its rows are grouped by
+// who has to act and say the session's state in one line, the box filters as he types,
 // Enter switches and Escape closes.
 import { useEffect, useRef, useState } from "react";
 

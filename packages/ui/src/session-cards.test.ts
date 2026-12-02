@@ -211,6 +211,15 @@ describe("visibleSessions", () => {
         expect(visibleSessions(all, "active", "", "cost")[0]?.dir).toBe("s012-cost");
     });
 
+    it("sorts the sessions that need him first, each part by the last work", () => {
+        expect(visibleSessions(all, "active", "", "needs").map((item) => item.dir))
+            .toEqual(["s011-needs", "s010-live", "s012-cost"]);
+        // An opening does not move a row of this sort.
+        const opened = { "s012-cost": "2026-12-02T10:00:00.000Z" };
+        expect(visibleSessions(all, "active", "", "needs", opened).map((item) => item.dir))
+            .toEqual(["s011-needs", "s010-live", "s012-cost"]);
+    });
+
     it("sorts by the last opening, and by the last work where he opened none", () => {
         const opened = { "s012-cost": "2026-12-02T10:00:00.000Z" };
         expect(visibleSessions(all, "active", "", "opened", opened).map((item) => item.dir))
@@ -237,16 +246,17 @@ describe("loadCards", () => {
         expect(loadCards(undefined)).toEqual({ filter: "active", sort: "opened" });
     });
 
-    it("takes the fresh choice for a field the record does not say or no longer offers", () => {
+    it("takes the fresh choice for a field the record does not say or the list lacks", () => {
         const stored = (value: string): SidebarStorage => ({
             getItem: () => value,
             setItem: () => undefined,
         });
         expect(loadCards(stored("{\"filter\":\"up\"}"))).toEqual({ filter: "up", sort: "opened" });
-        // The groups replaced `Needs you first`: a window that stored it sorts afresh.
-        expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"needs\"}")))
+        expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"oldest\"}")))
             .toEqual({ filter: "up", sort: "opened" });
-        // A stored choice the list still offers is kept.
+        // The flat list offers `Needs you first` again: a window that stored it keeps it.
+        expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"needs\"}")))
+            .toEqual({ filter: "up", sort: "needs" });
         expect(loadCards(stored("{\"filter\":\"active\",\"sort\":\"worked\"}")))
             .toEqual({ filter: "active", sort: "worked" });
     });

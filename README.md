@@ -104,10 +104,11 @@ on the sample stack on every push.
 
 ![Home](docs/images/home.png)
 
-Home, where the app starts: the box of a new session, and the list of sessions beside it.
-Every session is one row in three groups, Needs you, Working and Quiet, the last one you
-opened first. A row says what the session needs or does, its open pull requests, its stack
-and its cost. A click on a row shows the session: its chat and its panels.
+Home: the box of a new session, and the list of sessions beside it. The app starts in the
+session you opened last, and on Home the first time. Every session is one row of one flat
+list, the last one you opened first. A row says what the session needs or does, its open
+pull requests, its stack and its cost. A click on a row shows the session: its chat and its
+panels.
 
 ![The Library](docs/images/library-artifact.png)
 

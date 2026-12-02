@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 
+import { lastOpened } from "./opened.ts";
 import {
-    formatRoute, HOME_ROUTE, parseRoute, HOME, shownPage, type Route,
+    formatRoute, HOME_ROUTE, isLaunch, launchRoute, liveRoute, parseRoute, HOME, shownPage,
+    type Route,
 } from "./route.ts";
 
 const ROUTES: [string, Route][] = [
-    ["#/", HOME_ROUTE],
+    ["#/new", HOME_ROUTE],
     ["#/projects", { show: "page", page: { tab: "projects", project: undefined } }],
     ["#/projects/webshop", { show: "page", page: { tab: "projects", project: "webshop" } }],
     ["#/settings", { show: "page", page: { tab: "settings", section: undefined } }],
@@ -31,10 +33,18 @@ describe("the window's route", () => {
         expect(formatRoute(route)).toBe(hash);
     });
 
-    it("shows Home for a launch without a hash and for the style guide's", () => {
+    it("reads an address without a place, and the style guide's, as Home", () => {
         expect(parseRoute("")).toEqual(HOME_ROUTE);
         expect(parseRoute("#")).toEqual(HOME_ROUTE);
+        expect(parseRoute("#/")).toEqual(HOME_ROUTE);
         expect(parseRoute("#style")).toEqual(HOME_ROUTE);
+    });
+
+    it("gives Home an address of its own, so a reload on Home is not a launch", () => {
+        const hash = formatRoute(HOME_ROUTE);
+        expect(hash).toBe("#/new");
+        expect(isLaunch(hash)).toBe(false);
+        expect(parseRoute(hash)).toEqual(HOME_ROUTE);
     });
 
     it("reads a session link without a dir, or an archive link without one, as Home", () => {
@@ -43,12 +53,6 @@ describe("the window's route", () => {
         expect(parseRoute("#/archive")).toEqual(HOME_ROUTE);
     });
 
-    it("still reads the links of the two levels: the composer and Sessions are Home", () => {
-        expect(parseRoute("#/new")).toEqual(HOME_ROUTE);
-        expect(parseRoute("#/")).toEqual(HOME_ROUTE);
-        // A link is written back in today's form.
-        expect(formatRoute(parseRoute("#/new"))).toBe("#/");
-    });
 
     it("enters the session of a deep link whose tail it does not know", () => {
         expect(parseRoute("#/s/s201/later/thing"))
@@ -60,6 +64,38 @@ describe("the window's route", () => {
     it("keeps a stray percent sign as written", () => {
         expect(parseRoute("#/projects/50%"))
             .toEqual({ show: "page", page: { tab: "projects", project: "50%" } });
+    });
+});
+
+describe("a launch", () => {
+    const opened = { a: "2026-12-02T09:00:00.000Z", b: "2026-12-02T09:05:00.000Z" };
+    const inB: Route = { show: "session", dir: "b", open: undefined };
+
+    it("is an address that names no place", () => {
+        expect(["", "#", "#/"].map(isLaunch)).toEqual([true, true, true]);
+        expect(["#/new", "#/s/a", "#/settings", "#style"].map(isLaunch))
+            .toEqual([false, false, false, false]);
+    });
+
+    it("starts on Home while he opened no session", () => {
+        expect(launchRoute(lastOpened({}))).toEqual(HOME_ROUTE);
+    });
+
+    it("starts in the session he opened most recently, and stays while it is live", () => {
+        const start = launchRoute(lastOpened(opened));
+        expect(start).toEqual(inB);
+        expect(liveRoute(start, ["a", "b"])).toBe(start);
+    });
+
+    it("falls back to Home, not to an older session, when the last one is archived or gone", () => {
+        expect(liveRoute(launchRoute(lastOpened(opened)), ["a"])).toEqual(HOME_ROUTE);
+        expect(liveRoute(launchRoute(lastOpened(opened)), [])).toEqual(HOME_ROUTE);
+    });
+
+    it("leaves a page and a live session of any address where they are", () => {
+        const settings = parseRoute("#/settings");
+        expect(liveRoute(settings, [])).toBe(settings);
+        expect(liveRoute(parseRoute("#/s/gone/prs/c4"), ["a"])).toEqual(HOME_ROUTE);
     });
 });
 

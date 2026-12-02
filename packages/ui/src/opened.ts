@@ -1,6 +1,7 @@
 // When the operator last opened each session, so the sessions list can show the most
 // recently opened first (his word of 2026-12-02: "ordered within the groups as last opened
-// by the user so i can see the most recent stuff first"). Remembered in `localStorage`, as
+// by the user so i can see the most recent stuff first"; the groups went the same day, the
+// order stayed) and a launch can start in the last one. Remembered in `localStorage`, as
 // the dock's layout is: the order must be there when he starts the app the next day, and
 // `sessionStorage` ends with the window. Two windows share the one record. No React, no DOM.
 import type { SidebarStorage } from "./sidebar.ts";
@@ -63,6 +64,11 @@ export function compareOpened(opened: Opened, a: string, b: string): number {
         return Number(first === undefined) - Number(second === undefined);
     }
     return second.localeCompare(first);
+}
+
+/** The session he opened most recently: where a launch starts. Undefined for an empty record. */
+export function lastOpened(opened: Opened): string | undefined {
+    return Object.entries(opened).sort(([, a], [, b]) => b.localeCompare(a))[0]?.[0];
 }
 
 /** Reads the record. A missing or broken record, or an entry that is not a time, is dropped. */

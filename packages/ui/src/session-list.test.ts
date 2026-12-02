@@ -1,7 +1,8 @@
-// Goal: the sessions list groups its rows by who has to act and orders them inside a
-// group by when the operator last opened each session; a row says the title, one state
+// Goal: the sessions list is one flat list in the order of its sort, by default by when
+// the operator last opened each session; a row says the title, one state
 // text and at most three facts, and names all of it in words for a screen reader. Method:
-// the pure rules of `session-list.ts` on built views and on the fixture's.
+// `visibleSessions` and the pure rules of `session-list.ts` on built views and on the
+// fixture's.
 import { describe, expect, it } from "vitest";
 
 import type { ChangeView, SessionView } from "@spinner/protocol";
@@ -10,8 +11,11 @@ import {
     chromeSessions, initialSessions, initialWorkSessions, session, setupDemoSessions, stackView,
     stallViews, view,
 } from "../fixture/data.ts";
-import { CARD_SORTS, DEFAULT_CARDS, type ListedSession } from "./session-cards.ts";
-import { listGroups, listRow, ROW_PX } from "./session-list.ts";
+import {
+    CARD_SORTS, DEFAULT_CARDS, visibleSessions,
+    type CardsChoice, type CardSort, type ListedSession,
+} from "./session-cards.ts";
+import { listRow, ROW_PX } from "./session-list.ts";
 import { needsHuman } from "./state.ts";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
@@ -54,7 +58,7 @@ function fixture(dir: string): ListedSession {
     return live(dir, found);
 }
 
-describe("the groups of the list", () => {
+describe("the rows of the list", () => {
     const items: ListedSession[] = [
         { dir: "s1", view: made("s1", { title: "B", agents: RUNNING }), archived: false },
         { dir: "s2", view: made("s2", { title: "C", needs_human: "look" }), archived: false },
@@ -62,42 +66,35 @@ describe("the groups of the list", () => {
         { dir: "s4", view: made("s4", { title: "A2", agents: RUNNING }), archived: false },
         { dir: "s0", view: made("s0", { title: "Old" }), archived: true },
     ];
-    const dirs = (groups: ReturnType<typeof listGroups>) =>
-        groups.map((group) => [group.label, group.items.map((item) => item.dir)]);
+    const dirs = (choice: CardsChoice, query = "") => (
+        visibleSessions(items, choice.filter, query, choice.sort, {}).map((item) => item.dir)
+    );
 
-    it("are Needs you, Working and Quiet, without the archived sessions", () => {
-        expect(dirs(listGroups(items, DEFAULT_CARDS, "", {}))).toEqual([
-            ["Needs you", ["s2"]], ["Working", ["s1", "s4"]], ["Quiet", ["s3"]],
-        ]);
+    it("are one flat list, without the archived sessions and without a group by state", () => {
+        // A working, a needing, a quiet and a working session, in the order of the sort.
+        expect(dirs(DEFAULT_CARDS)).toEqual(["s1", "s2", "s3", "s4"]);
     });
 
-    it("keep the sort inside each group", () => {
-        const byName = listGroups(items, { filter: "active", sort: "name" }, "", {});
-        expect(dirs(byName)[1]).toEqual(["Working", ["s4", "s1"]]);
+    it("are in the order of the sort across the states", () => {
+        expect(dirs({ filter: "active", sort: "name" })).toEqual(["s3", "s4", "s1", "s2"]);
     });
 
-    it("follow the search and the filter, and show the archive as one group", () => {
-        expect(dirs(listGroups(items, DEFAULT_CARDS, "title of s3", {}))).toEqual([]);
-        expect(dirs(listGroups(items, DEFAULT_CARDS, "a2", {}))).toEqual([["Working", ["s4"]]]);
-        expect(dirs(listGroups(items, { filter: "needs", sort: "worked" }, "", {})))
-            .toEqual([["Needs you", ["s2"]]]);
-        expect(dirs(listGroups(items, { filter: "archived", sort: "worked" }, "", {})))
-            .toEqual([["Archived", ["s0"]]]);
-        expect(listGroups([], { filter: "archived", sort: "worked" }, "", {})).toEqual([]);
+    it("follow the search and the filter, and the archive is a flat list too", () => {
+        expect(dirs(DEFAULT_CARDS, "title of s3")).toEqual([]);
+        expect(dirs(DEFAULT_CARDS, "a2")).toEqual(["s4"]);
+        expect(dirs({ filter: "needs", sort: "worked" })).toEqual(["s2"]);
+        expect(dirs({ filter: "archived", sort: "worked" })).toEqual(["s0"]);
+        expect(visibleSessions([], "archived", "", "worked", {})).toEqual([]);
     });
 
-    it("hold for every sort the menu offers; none of them puts the needing ones first", () => {
-        expect(CARD_SORTS).toEqual(["opened", "worked", "name", "cost"]);
-        for (const sort of CARD_SORTS) {
-            const labels = dirs(listGroups(items, { filter: "active", sort }, "", {}))
-                .map(([label]) => label);
-            expect(labels).toEqual(["Needs you", "Working", "Quiet"]);
-        }
+    it("have five sorts; only `Needs you first` puts the needing ones first", () => {
+        expect(CARD_SORTS).toEqual(["opened", "worked", "name", "cost", "needs"]);
+        expect(dirs({ filter: "active", sort: "needs" })).toEqual(["s2", "s1", "s3", "s4"]);
         expect(DEFAULT_CARDS).toEqual({ filter: "active", sort: "opened" });
     });
 });
 
-describe("the order inside a group", () => {
+describe("the order of the list", () => {
     const worked = (dir: string, at: string) => live(dir, made(dir, { last_interaction: at }));
     const items: ListedSession[] = [
         worked("a", "2026-12-01T10:00:00Z"),
@@ -106,29 +103,28 @@ describe("the order inside a group", () => {
         worked("d", "2026-12-01T08:00:00Z"),
         live("n", made("n", { needs_human: "look", last_interaction: "2026-11-01T00:00:00Z" })),
     ];
-    const quiet = (opened: Record<string, string>) => listGroups(items, DEFAULT_CARDS, "", opened)
-        .find((group) => group.label === "Quiet")?.items.map((item) => item.dir);
+    const order = (sort: CardSort, opened: Record<string, string>) => (
+        visibleSessions(items, "active", "", sort, opened).map((item) => item.dir)
+    );
 
     it("is the last work while he opened none of them", () => {
-        expect(quiet({})).toEqual(["b", "a", "c", "d"]);
+        expect(order("opened", {})).toEqual(["b", "a", "c", "d", "n"]);
     });
 
     it("puts the sessions he opened first, the most recent opening first", () => {
         const opened = { d: "2026-12-02T09:00:00.000Z", c: "2026-12-02T09:05:00.000Z" };
-        expect(quiet(opened)).toEqual(["c", "d", "b", "a"]);
+        expect(order("opened", opened)).toEqual(["c", "d", "b", "a", "n"]);
     });
 
-    it("holds inside each group: an opening does not move a session to another group", () => {
+    it("holds across the states: a session that needs him stands where its opening puts it", () => {
         const opened = { d: "2026-12-02T09:00:00.000Z", n: "2026-12-02T08:00:00.000Z" };
-        expect(listGroups(items, DEFAULT_CARDS, "", opened).map((group) => [
-            group.label, group.items.map((item) => item.dir),
-        ])).toEqual([["Needs you", ["n"]], ["Quiet", ["d", "b", "a", "c"]]]);
+        expect(order("opened", opened)).toEqual(["d", "n", "b", "a", "c"]);
     });
 
     it("leaves the other sorts as they were", () => {
         const opened = { d: "2026-12-02T09:00:00.000Z" };
-        const byWork = listGroups(items, { filter: "active", sort: "worked" }, "", opened);
-        expect(byWork[1]?.items.map((item) => item.dir)).toEqual(["b", "a", "c", "d"]);
+        expect(order("worked", opened)).toEqual(["b", "a", "c", "d", "n"]);
+        expect(order("needs", opened)).toEqual(["n", "b", "a", "c", "d"]);
     });
 });
 

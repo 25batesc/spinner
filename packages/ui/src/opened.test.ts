@@ -4,8 +4,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
-    compareOpened, loadOpened, mergeOpened, OPENED_KEY, OPENED_MAX, pruneOpened, recordOpening,
-    saveOpened,
+    compareOpened, lastOpened, loadOpened, mergeOpened, OPENED_KEY, OPENED_MAX, pruneOpened,
+    recordOpening, saveOpened,
     type Opened,
 } from "./opened.ts";
 
@@ -69,6 +69,18 @@ describe("the order by the last opening", () => {
         expect(compareOpened(opened, "a", "never")).toBeLessThan(0);
         expect(compareOpened(opened, "never", "a")).toBeGreaterThan(0);
         expect(compareOpened(opened, "never", "other")).toBe(0);
+    });
+});
+
+describe("the session he opened last", () => {
+    it("is the one with the latest opening, whatever the order of the record", () => {
+        expect(lastOpened({ a: at(5).toISOString(), b: at(9).toISOString() })).toBe("b");
+        expect(lastOpened({ b: at(9).toISOString(), a: at(5).toISOString() })).toBe("b");
+        expect(lastOpened(recordOpening({ b: at(9).toISOString() }, "a", at(10), []))).toBe("a");
+    });
+
+    it("is none for an empty record", () => {
+        expect(lastOpened({})).toBeUndefined();
     });
 });
 

@@ -1,4 +1,4 @@
-// Moving between sessions: the three states the lists are grouped by, the session `⌘J`
+// Moving between sessions: the three states the switcher is grouped by, the session `⌘J`
 // goes to, and the rule of the window's shortcuts. Pure, so the title bar and the list
 // only draw.
 import type { SessionView } from "@spinner/protocol";

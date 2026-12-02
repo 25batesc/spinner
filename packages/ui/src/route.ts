@@ -1,11 +1,12 @@
 // The window's place, as the hash of its URL. The window is one level (the operator,
 // 2026-12-02: "I think we actually want to go back to the previous way we worked"): the
 // list of sessions at its edge, and beside it one work area that shows Home, a session or
-// a page. A reload restores the hash, so it restores the place. A launch has no hash and
-// shows Home. No React, no DOM.
+// a page. A reload restores the hash, so it restores the place. A launch has no place in
+// its address and starts in the session he opened last (asked on 2026-12-02 whether launch
+// should open it instead of Home, he said: "yes"). No React, no DOM.
 //
-//   #/                      Home: the start box of a new session
-//   #/new                   Home too (a link from before 2026-12-02)
+//   (none), #, #/           a launch: the session he opened last, else Home
+//   #/new                   Home: the start box of a new session
 //   #/projects              Projects
 //   #/projects/<name>       one project's page
 //   #/settings              Settings
@@ -93,6 +94,27 @@ export function parseRoute(hash: string): Route {
     return { show: "page", page: { tab: "plugin", id: head } };
 }
 
+/** True for an address that names no place: the window was launched, not reloaded. */
+export function isLaunch(hash: string): boolean {
+    return hash === "" || hash === "#" || hash === "#/";
+}
+
+/**
+ * Where a launch starts: in the session he opened most recently (`last`), on Home when he
+ * opened none. Whether that session still exists is known later (`liveRoute`).
+ */
+export function launchRoute(last: string | undefined): Route {
+    return last === undefined ? HOME_ROUTE : { show: "session", dir: last, open: undefined };
+}
+
+/**
+ * The place once the live sessions are known: a session that is not among them (archived,
+ * deleted, a stale link, the last one of a launch) is Home.
+ */
+export function liveRoute(route: Route, live: readonly string[]): Route {
+    return route.show === "session" && !live.includes(route.dir) ? HOME_ROUTE : route;
+}
+
 function path(...segments: string[]): string {
     return `#/${segments.map(encodeURIComponent).join("/")}`;
 }
@@ -100,7 +122,7 @@ function path(...segments: string[]): string {
 function pageHash(page: Page): string {
     switch (page.tab) {
         case "home":
-            return "#/";
+            return "#/new";
         case "projects":
             return page.project === undefined ? "#/projects" : path("projects", page.project);
         case "settings":
