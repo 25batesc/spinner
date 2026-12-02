@@ -3,7 +3,10 @@
 // the base's, and a plugin that is off is asked for nothing; one that throws, takes too long
 // or cannot be started never stops a round, a request or another plugin. Method: a small
 // plugin named `tracker`, written here, on a real daemon over a temporary home.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync,
+    writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parse } from "yaml";
@@ -20,11 +23,13 @@ import type {
     SessionsResponse,
     SettingsResponse,
 } from "@spinner/protocol";
+import { PLUGIN_STORE_BYTES_MAX } from "@spinner/protocol";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { poll_once } from "../pipeline/poller.js";
 import { start_daemon, type Daemon } from "../server.js";
-import { create_session } from "../store/session-store.js";
+import { create_session, write_session } from "../store/session-store.js";
 import { PluginHost } from "./host.js";
+import { plugin_store_dir } from "./store.js";
 
 let root: string;
 let home: SpinnerHome;
@@ -136,6 +141,9 @@ function send(url: string, method: string, body?: PluginBlock): Promise<Response
     });
 }
 
+/** A round over one session, with a `gh` that no plugin of these tests calls. */
+const ROUND = { dirs: ["s1"], gh: () => Promise.reject(new Error("no gh in this test")) };
+
 function set_switch(id: string, enabled: boolean): void {
     writeFileSync(
         join(home.root, "settings.yaml"),
@@ -184,13 +192,168 @@ describe("the context", () => {
     });
 });
 
+/** A project in the home, whose spec gives the plugin `tracker` the block `{ team }`. */
+function write_project(name: string, team: string): string {
+    const file = join(home.root, "projects", name, "spinner.yaml");
+    mkdirSync(join(home.root, "projects", name), { recursive: true });
+    writeFileSync(file, [
+        "name: acme", "base: main", "repos: {}", "services: {}",
+        "pipeline:", `  tracker: { team: ${team} }`, "",
+    ].join("\n"));
+    return file;
+}
+
+/** A session of `project`, with its own copy of a spec whose block is `{ team: COPY }`. */
+function session_of(project: string, title: string): string {
+    const created = create_session(home, { title });
+    write_session({ ...created, session: { ...created.session, project } });
+    mkdirSync(join(created.path, "stack"), { recursive: true });
+    writeFileSync(join(created.path, "stack", "spinner.yaml"), [
+        "name: acme", "base: main", "repos: {}", "services: {}",
+        "pipeline:", "  tracker: { team: COPY }", "",
+    ].join("\n"));
+    return created.dir;
+}
+
+describe("a plugin's block of a project", () => {
+    function block_of(one: Tracker, dir: string): PluginBlock | undefined {
+        const session = one.ctx().session(dir);
+        // SAFETY: the specs of these tests give the plugin a mapping.
+        return session === null ? undefined : one.ctx().spec_block(session) as PluginBlock;
+    }
+
+    it("is read from the project's spec as it is now, not from the session's copy", () => {
+        const one = tracker();
+        host_of(loaded([one.plugin]));
+        const file = write_project("acme", "GKA");
+        const dir = session_of("acme", "Made before the change");
+        expect(block_of(one, dir)).toEqual({ team: "GKA" });
+        // The project's file changes after the session was made: the session follows.
+        write_project("acme", "WEB");
+        expect(block_of(one, dir)).toEqual({ team: "WEB" });
+        expect(logged).toEqual([]);
+        // The file is gone, then does not parse: the copy is read, and it is said once.
+        rmSync(file);
+        expect(block_of(one, dir)).toEqual({ team: "COPY" });
+        writeFileSync(file, "name: [not, a, spec\n");
+        expect(block_of(one, dir)).toEqual({ team: "COPY" });
+        expect(block_of(one, dir)).toEqual({ team: "COPY" });
+        expect(logged).toEqual([
+            `${dir}: the spec of project "acme" did not load (it was not found); the ` +
+                "plugins read the session's own copy of it",
+        ]);
+        // The file is back: the project's spec is read again.
+        write_project("acme", "GKA");
+        expect(block_of(one, dir)).toEqual({ team: "GKA" });
+    });
+
+    it("reads a project's spec once in a poll round, for every session of the project",
+        async () => {
+            const seen: (PluginBlock | undefined)[] = [];
+            const one = tracker("tracker", {
+                after_pr_sync: async (round) => {
+                    for (const dir of round.dirs) {
+                        seen.push(block_of(one, dir));
+                        // The file changes in the middle of the round.
+                        write_project("acme", "LATER");
+                    }
+                },
+            });
+            const plugins = host_of(loaded([one.plugin]));
+            write_project("acme", "GKA");
+            session_of("acme", "First");
+            session_of("acme", "Second");
+            const options = {
+                gh: () => Promise.reject(new Error("no gh in this test")),
+                notify: async () => undefined, cwd: "/", plugins,
+            };
+            await poll_once(home, options);
+            // Both sessions got the spec the round read first.
+            expect(seen).toEqual([{ team: "GKA" }, { team: "GKA" }]);
+            write_project("acme", "NEXT");
+            await poll_once(home, options);
+            expect(seen.slice(2)).toEqual([{ team: "NEXT" }, { team: "NEXT" }]);
+        });
+});
+
+describe("a plugin's store", () => {
+    it("keeps one document across a daemon restart, in a directory of the operator's alone",
+        () => {
+            const first = tracker();
+            host_of(loaded([first.plugin]));
+            const dir = plugin_store_dir(home, "tracker");
+            // A read makes nothing: a plugin that stores nothing leaves no directory.
+            expect(first.ctx().store.read()).toEqual({});
+            expect(existsSync(join(home.root, "plugins"))).toBe(false);
+            first.ctx().store.write({ waiting: [{ ticket: "T-1" }], seen: 2 });
+            expect(statSync(dir).mode & 0o777).toBe(0o700);
+            expect(readdirSync(dir)).toEqual(["state.json"]);
+            // The daemon starts again: another host, the plugin started anew.
+            const second = tracker();
+            const other = tracker("other");
+            host_of(loaded([second.plugin, other.plugin]));
+            expect(second.ctx().store.read()).toEqual({ waiting: [{ ticket: "T-1" }], seen: 2 });
+            // Each plugin has its own document.
+            expect(other.ctx().store.read()).toEqual({});
+        });
+
+    it("is left as it was by a daemon without the plugin", async () => {
+        const one = tracker();
+        host_of(loaded([one.plugin]));
+        one.ctx().store.write({ seen: 1 });
+        const file = join(plugin_store_dir(home, "tracker"), "state.json");
+        const before = readFileSync(file, "utf8");
+        const stranger = tracker("stranger");
+        create_session(home, { title: "Polled" });
+        const plugins = host_of(loaded([stranger.plugin]));
+        await poll_once(home, {
+            gh: () => Promise.reject(new Error("no gh in this test")),
+            notify: async () => undefined, cwd: "/", plugins,
+        });
+        expect(stranger.rounds).toHaveLength(1);
+        expect(readFileSync(file, "utf8")).toBe(before);
+        expect(readdirSync(join(home.root, "plugins"))).toEqual(["tracker"]);
+    });
+
+    it("moves a file that does not parse aside, says so once, and starts empty", () => {
+        const one = tracker();
+        host_of(loaded([one.plugin]));
+        const dir = plugin_store_dir(home, "tracker");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "state.json"), "{ not json");
+        expect(one.ctx().store.read()).toEqual({});
+        expect(one.ctx().store.read()).toEqual({});
+        const said = logged.filter((line) => line.includes("its store did not load"));
+        expect(said).toHaveLength(1);
+        const kept = readdirSync(dir);
+        expect(kept).toHaveLength(1);
+        expect(kept[0]).toMatch(/^state\.bad-\d+\.json$/);
+        expect(readFileSync(join(dir, kept[0] ?? ""), "utf8")).toBe("{ not json");
+        // A list is no document either.
+        writeFileSync(join(dir, "state.json"), "[1]");
+        expect(one.ctx().store.read()).toEqual({});
+        one.ctx().store.write({ seen: 3 });
+        expect(one.ctx().store.read()).toEqual({ seen: 3 });
+    });
+
+    it("refuses a document over its bound and keeps the one it has", () => {
+        const one = tracker();
+        host_of(loaded([one.plugin]));
+        one.ctx().store.write({ seen: 1 });
+        const large = { text: "x".repeat(PLUGIN_STORE_BYTES_MAX) };
+        expect(() => one.ctx().store.write(large)).toThrow(/over 1048576/);
+        expect(one.ctx().store.read()).toEqual({ seen: 1 });
+        expect(readdirSync(plugin_store_dir(home, "tracker"))).toEqual(["state.json"]);
+    });
+});
+
 describe("the switch", () => {
     it("is the settings' when they state it, else the manifest's default", async () => {
         const on = tracker("tracker");
         const off = tracker("muted");
         const plugins = host_of(loaded([on.plugin, off.plugin], ["muted"]));
         const round = async (): Promise<number[]> => {
-            await plugins.after_pr_sync(["s1"]);
+            await plugins.after_pr_sync(ROUND);
             return [on.rounds.length, off.rounds.length];
         };
         // No settings file: each plugin is as its manifest says.
@@ -286,6 +449,34 @@ describe("a poll round", () => {
             expect(off.rounds).toEqual([]);
         });
 
+    it("hands a plugin the round's own `gh`, and goes on when that call fails", async () => {
+        const asked: string[][] = [];
+        const answers: string[] = [];
+        const reader = tracker("reader", {
+            after_pr_sync: async (round) => {
+                answers.push(await round.gh(["api", "user"]));
+                await round.gh(["api", "rate_limit"]);
+            },
+        });
+        const fine = tracker("tracker");
+        create_session(home, { title: "Polled" });
+        const plugins = host_of(loaded([reader.plugin, fine.plugin]));
+        const gh = (args: string[]): Promise<string> => {
+            asked.push(args);
+            return args[1] === "user"
+                ? Promise.resolve("owner-1\n")
+                : Promise.reject(new Error("API rate limit exceeded"));
+        };
+        const report = await poll_once(home, { ...options, gh, plugins });
+        expect(answers).toEqual(["owner-1\n"]);
+        expect(asked).toEqual([["api", "user"], ["api", "rate_limit"]]);
+        // The failed call is the plugin's to handle; unhandled, it costs that plugin its
+        // round and nothing else.
+        expect(report.errors).toEqual([]);
+        expect(logged).toContain("plugin reader: API rate limit exceeded");
+        expect(fine.rounds).toHaveLength(1);
+    });
+
     it("goes on past a plugin that throws, and says so in one line", async () => {
         const broken = tracker("broken", {
             after_pr_sync: () => Promise.reject(new Error("the service is down")),
@@ -313,16 +504,16 @@ describe("a poll round", () => {
             });
             const fine = tracker("tracker");
             const plugins = host_of(loaded([slow.plugin, fine.plugin]), 20);
-            await plugins.after_pr_sync(["s1"]);
+            await plugins.after_pr_sync(ROUND);
             expect(logged.join("\n")).toContain("plugin slow: its round passed");
             expect(fine.rounds).toEqual([["s1"]]);
-            await plugins.after_pr_sync(["s1"]);
+            await plugins.after_pr_sync(ROUND);
             expect(calls).toBe(1);
             expect(logged)
                 .toContain("plugin slow: its last round has not ended; skipped this round");
             finish();
             await new Promise((resolve) => setTimeout(resolve, 5));
-            await plugins.after_pr_sync(["s1"]);
+            await plugins.after_pr_sync(ROUND);
             expect(calls).toBe(2);
             finish();
         });

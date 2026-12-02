@@ -1,0 +1,40 @@
+{
+  "_source": "written by hand after GET /repos/{owner}/{repo}/commits of GitHub's REST reference, 2026-12-01; not recorded",
+  "_shape": "a production branch after a release by cherry-picks: the picked squash commit keeps its subject with the pull request's number and has another sha than the merge commit on the development branch; a release branch was merged, so one commit has two parents",
+  "commits": [
+    {
+      "sha": "e7d6c5b4a3928170f6e5d4c3b2a1908f7e6d5c4b",
+      "commit": {
+        "author": { "name": "human-1", "date": "2026-12-01T09:02:11Z" },
+        "committer": { "name": "human-2", "date": "2026-12-01T16:40:03Z" },
+        "message": "Merge branch 'release/2026-12-01' into main"
+      },
+      "parents": [
+        { "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" },
+        { "sha": "c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7" }
+      ]
+    },
+    {
+      "sha": "c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7",
+      "commit": {
+        "author": { "name": "human-1", "date": "2026-11-28T10:15:00Z" },
+        "committer": { "name": "human-2", "date": "2026-12-01T16:31:47Z" },
+        "message": "fix(survey): the quota bar counts screened-out replies [GKA-3547] (#10010)\n\n(cherry picked from commit 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c)"
+      },
+      "parents": [
+        { "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" }
+      ]
+    },
+    {
+      "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "commit": {
+        "author": { "name": "human-2", "date": "2026-11-27T12:00:00Z" },
+        "committer": { "name": "human-2", "date": "2026-11-27T12:00:00Z" },
+        "message": "chore: release notes for 2026-11-27"
+      },
+      "parents": [
+        { "sha": "0918273645a6b7c8d9e0f1a2b3c4d5e6f7089a1b" }
+      ]
+    }
+  ]
+}

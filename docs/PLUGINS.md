@@ -15,7 +15,9 @@ README says what it does. `examples/plugins/hello/` is a small plugin to copy.
 - **Trusted code.** A plugin's daemon half runs inside the daemon with the daemon's full
   rights: your files, your `gh` login, your network. Its UI half runs inside the app's
   page. Spinner does not sandbox a plugin. Read a plugin before you add it, as you read
-  any code you run.
+  any code you run. A poll round hands a plugin `round.gh`, which is your own authenticated
+  `gh`. The rule for a plugin: it makes read calls with it in a round. It writes to GitHub
+  only when that write is its purpose and the operator turned it on.
 - **Optional.** The base names no plugin and runs without any. A plugin is off or on by one
   switch, and it ships off. A plugin that fails is listed as failed while the daemon runs
   on.
@@ -116,7 +118,30 @@ A plugin owns the key named by its id, in three files:
 | `settings.yaml` | `integrations.<id>`, apart from `enabled`, which is the base's |
 | a project's `spinner.yaml` | `pipeline.<id>` |
 
-The base is the only writer of these files. **A plugin never opens them.** It reads its
+A plugin also has one file of its own, outside the sessions:
+
+| File | What it is |
+|---|---|
+| `<home>/plugins/<id>/state.json` | the plugin's store: one JSON document, read and written with `ctx.store` |
+
+The store is for what must outlive a session, for example work that waits after its session
+was archived. It is one document of at most 1 MiB (`PLUGIN_STORE_BYTES_MAX`), and the plugin
+bounds what it puts in it. The base writes it to a temporary file and renames that, so a
+crash leaves the old document or the new one. The directory is made on the first write,
+with mode 0700. A read answers the empty document when the file is absent. A file that does
+not parse is renamed to `state.bad-<time>.json` beside it, the log says so once, and the
+read answers the empty document. A daemon without the plugin never opens the directory, so
+the file waits there untouched.
+
+**A plugin's project block is read from the project's current spec.** `ctx.spec_block`
+answers `pipeline.<id>` of the project's `spinner.yaml` as the file is now. A session keeps
+a copy of the spec from the day it was made. A plugin's block is the project's policy. So a
+change to the project's file holds for every session of the project at the next round. The
+session's copy is read only when the project or its file is gone or does not load. The log
+says so once per session. A session that names no project reads its copy. In a poll
+round the base reads each spec file once, whatever the number of sessions and plugins.
+
+The base is the only writer of the three files. **A plugin never opens them.** It reads its
 block through the context and stores it with `ctx.write_block`. The base never reads inside
 a plugin's key. It hands the block over as parsed JSON (`PluginJson`), and the plugin
 checks it. A person can edit the files, so a reader takes what is there and does not throw.
@@ -144,7 +169,7 @@ A plugin exports one `DaemonPlugin` (`packages/protocol/src/plugin.ts`). The bas
 | `env` | the host, at start: the variable names the plugin reads. It gets no other. |
 | `check_settings(block, source)` | `settings.ts`, on each read and each `PUT` of the settings: the plugin's own keys to store, or the problem |
 | `start(ctx)` | `start_daemon`, once |
-| `after_pr_sync(round)` | the poller, at the end of each round, after GitHub was read |
+| `after_pr_sync(round)` | the poller, at the end of each round, after GitHub was read. `round.dirs` lists the sessions; `round.gh(args)` is the round's `gh` |
 | `routes` | `create_app` mounts them under `/sessions/:dir/<id>/`; a request calls `handle` |
 | `integration_status()` | `GET /integrations`, which Settings reads on each visit |
 | `session_view(session)` | `build_session_view`, for each session's view and each event that carries one |
@@ -152,8 +177,8 @@ A plugin exports one `DaemonPlugin` (`packages/protocol/src/plugin.ts`). The bas
 
 The context is what a plugin has of the daemon. Every member is bound to the plugin's key:
 `env`, `log(line)`, `settings()`, `sessions()`, `session(dir)`, `write_block(dir, block)`,
-`spec_block(session)` and `project_summaries()`. The reference at the end says what each
-answers.
+`spec_block(session)`, `project_summaries()` and `store`. The reference at the end says what
+each answers.
 
 A route answers an error sentence, or names a session. The base then answers that
 session's view and tells the open windows, as its own routes do.
@@ -164,6 +189,9 @@ session's view and tells the open windows, as its own routes do.
   the other plugins go on. A route that throws answers 500 and one sentence.
 - `after_pr_sync` has 120 seconds per plugin per round (`PLUGIN_ROUND_BUDGET_MS`). A plugin
   that passes it is left to end by itself, and is skipped while it has not.
+- A `round.gh` call that fails throws: a rate limit, no network. That is an operating
+  condition. A plugin catches it, logs one sentence and asks again at the next round. One
+  it does not catch costs that plugin its round and nothing else.
 - A plugin that cannot load or start is listed `failed`: its file is missing, its `api`
   is another, its id is a base key, or a route is outside its prefix.
 - A settings file that does not load reads as one without the plugin's block.
@@ -220,11 +248,16 @@ default its manifest states. Close it after each test.
 |---|---|
 | `serve()` | starts a real daemon on the home, with a fake pi and no poller |
 | `poll()` | one poll round against a fake GitHub, then each plugin's `after_pr_sync` |
+| `archive_session(dir)` | moves a session to the archive, as closing it does |
+| `restart()` | the daemon stopped and started on the same home: each plugin's `start` is called again |
 | `adopt_pull_request()` | a project, a repository and a session that follows `FAKE_PR_URL` |
 | `create_session(title)`, `edit_session(dir, change)` | a session, and a change to the base's fields of it |
 | `session_file(dir)`, `slices(dir)` | `session.yaml` as it is, and `SessionView.plugins` |
 | `context(plugin)` | the context the daemon hands the plugin |
 | `home`, `root`, `logged` | the home, the temporary directory, the log lines |
+
+`plugin_bed({ plugins, gh })` takes the test's own answers of `gh`. The bed asks them first,
+for its own poll and for `round.gh`; null leaves a call to the bed's fake GitHub.
 
 A bed's plugins see the environment the test passes and no variable of the machine. Test
 through HTTP and the files. Test a UI half's pure functions on `fixtureView(dir, title)`
@@ -247,6 +280,8 @@ A plugin's UI follows [DESIGN.md](DESIGN.md), as the base's does.
 - **Add text to an agent's prompt, or a tool to the pi extension.** The seam has no such
   point. The operator pays for prompt tokens. A point that adds prompt text must be asked
   for and must show what it adds.
+- **Write to GitHub with `round.gh`**, unless that write is the plugin's purpose and the
+  operator turned it on.
 - **Call a service from `session_view`, `project_summary` or `integration_status`.** The
   base calls them often and waits for them. Call a service from `after_pr_sync` or a
   route, and keep what the views need in the plugin's block.
@@ -295,8 +330,16 @@ plugin that is present, and on the example.
 | `sessions()` | every live session, read now |
 | `session(dir)` | one session: its summary, its changes, the plugin's block; null when gone |
 | `write_block(dir, block)` | stores the block in `session.yaml` as the file is now; undefined removes the key |
-| `spec_block(session)` | `pipeline.<id>` of the spec the session runs on |
+| `spec_block(session)` | `pipeline.<id>` of the session's project, from the project's spec as it is now. The session's own copy when that spec is gone or does not load |
 | `project_summaries()` | what `project_summary` answered for each listed project |
+| `store.read()`, `store.write(document)` | the plugin's one JSON document at `<home>/plugins/<id>/state.json`; a write over 1 MiB throws |
+
+### The round
+
+| Member | What it is |
+|---|---|
+| `dirs` | the session directories the round listed |
+| `gh(args)` | the `gh` the round read GitHub with: the operator's own login. It answers the command's output and throws when the command fails |
 
 ### The UI kit
 
@@ -322,3 +365,5 @@ plugin that is present, and on the example.
 - 2026-12-01 Linear leaves the base app and becomes a plugin. The operator: "Can we have a bot encapsulate the Linear functionality into a separate plugin, so that the base Spinner app has no Linear in the main code, and we can release a 0.1 version of Spinner without the half baked Linear support." The rule: an integration is a package under `plugins/<id>/`; the base defines the seam above, finds the plugins that are present and names none; a plugin owns the key named by its id, and the base carries that key untouched. Slack and Godot are to use the same seam; nothing is built for them yet.
 - 2026-12-01 The seam becomes a base for contributors, for the 1.0 release. The operator: "We should ship with the plugin present, with a nice base and instructions for how to add more plugins for other open source contributors." A plugin imports four public entries and nothing else of the base, and states the plugin API it was built for (`api: 1`). The switch is the base's: `integrations.<id>.enabled`, else the manifest's `default_enabled`. A plugin that is off is asked for nothing and shows nothing but its row in Settings. `examples/plugins/hello` is the plugin to copy; it is built and tested with the repository and never loaded.
 - 2026-12-01 A bundled plugin ships switched off. The operator, asked if a fresh install starts with Linear off: "It can start with Linear off." Linear's manifest states `default_enabled: false`. A home that says `integrations.linear.enabled: true` stays on.
+- 2026-12-01 Three additions to the seam, which keep `api: 1`. `round.gh` hands a plugin the poll round's own `gh`, for read calls. `ctx.store` is one bounded JSON document per plugin at `<home>/plugins/<id>/state.json`, for what must outlive a session. The test kit takes a test's `gh` and can archive a session and restart. The first user is the bundled plugin, which finds a merged change on the production branch after the session was archived.
+- 2026-12-01 A plugin's project block is read from the project's current spec. The operator changed his project's file, and nothing changed for the sessions that were open. Each read the copy of the spec it took when it was made. `ctx.spec_block` now answers the project's spec as it is at each round, for every plugin. It reads the session's copy only when the project or its file is gone or does not load, and says so once per session. This changes what `spec_block` answers and keeps its signature. The number stays 1. The change is made before the 1.0 release, from which the promise above holds. No plugin in this repository relied on the copy.

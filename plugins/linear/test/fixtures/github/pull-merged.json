@@ -1,0 +1,15 @@
+{
+  "_source": "written by hand after GET /repos/{owner}/{repo}/pulls/{number} of GitHub's REST reference, 2026-12-01; not recorded",
+  "_shape": "a pull request squash-merged into the development branch `develop`",
+  "url": "https://api.github.com/repos/acme/backend/pulls/6265",
+  "html_url": "https://github.com/acme/backend/pull/6265",
+  "number": 6265,
+  "state": "closed",
+  "title": "fix(feasibility): the report reads the price plan",
+  "draft": false,
+  "merged": true,
+  "merged_at": "2026-11-28T10:15:00Z",
+  "merge_commit_sha": "5c1f0a3d9e2b4c6f8a7d1e0b3c5f7a9d2e4b6c81",
+  "head": { "ref": "feat/price-plan", "sha": "9b8a7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b" },
+  "base": { "ref": "develop", "sha": "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b" }
+}

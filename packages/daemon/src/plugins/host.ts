@@ -16,6 +16,7 @@ import type {
     PluginContext,
     PluginHooks,
     PluginJson,
+    PluginRound,
     PluginRoute,
     PluginSession,
     SessionSummary,
@@ -30,11 +31,12 @@ import {
 } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { changes_view } from "../pipeline/changes.js";
-import { load_pipeline_block, pipeline_block } from "../pipeline/config.js";
+import { pipeline_block } from "../pipeline/config.js";
 import { list_projects } from "../projects.js";
 import { read_settings, type SettingsPlugin } from "../settings.js";
+import { plugin_store } from "./store.js";
 import { SESSION_SPEC } from "../stack/runner.js";
-import { load_spec } from "../stack/spec.js";
+import { find_spec, load_spec } from "../stack/spec.js";
 import {
     is_session_key,
     list_sessions,
@@ -46,6 +48,17 @@ import {
 
 /** What one plugin has for its work in one poll round, in milliseconds. */
 export const PLUGIN_ROUND_BUDGET_MS = 120_000;
+
+/**
+ * Sessions the host says a fallback of once: a project whose spec did not load, so the
+ * session's own copy was read. Past it a fallback is silent; no home has this many.
+ */
+const SPEC_FALLBACK_NOTES_MAX = 10_000;
+
+/** One spec file as the host read it: its `pipeline`, or why it did not load. */
+type SpecRead =
+    | { ok: true; spec: Pick<StackSpec, "pipeline"> }
+    | { ok: false; error: string };
 
 /** A plugin the daemon found and could not load or start. */
 export interface PluginFailure {
@@ -77,6 +90,10 @@ function message_of(error: unknown): string {
 export class PluginHost {
     private readonly started: Started[] = [];
     private readonly failed: PluginFailure[];
+    /** The spec files read in the poll round that runs now, by path; null outside a round. */
+    private round_specs: Map<string, SpecRead> | null = null;
+    /** The sessions whose fallback to their own copy of the spec was said. */
+    private readonly fallbacks_said = new Set<string>();
 
     constructor(
         private readonly deps: PluginHostDeps,
@@ -153,6 +170,7 @@ export class PluginHost {
             write_block: (dir, block) => write_session_block(home, dir, id, block),
             spec_block: (session) => this.spec_block(session.summary, id),
             project_summaries: () => this.project_summaries(id),
+            store: plugin_store(home, id, log),
         };
     }
 
@@ -167,13 +185,74 @@ export class PluginHost {
         return sessions;
     }
 
-    /** The session's own copy of the spec when it has one, else its project's. */
+    /**
+     * One spec file. During a poll round a file is read once, whatever the number of
+     * sessions and plugins that ask for it; outside a round each call reads it.
+     */
+    private read_spec(path: string): SpecRead {
+        const known = this.round_specs?.get(path);
+        if (known !== undefined) {
+            return known;
+        }
+        let read: SpecRead;
+        try {
+            read = { ok: true, spec: load_spec(path).spec };
+        } catch (error) {
+            read = { ok: false, error: message_of(error) };
+        }
+        this.round_specs?.set(path, read);
+        return read;
+    }
+
+    /** The spec `project` names as it is now; null when `find_spec` finds no such file. */
+    private project_spec(project: string | undefined): SpecRead | null {
+        let path: string;
+        try {
+            path = find_spec(project, this.deps.home, this.deps.cwd);
+        } catch {
+            return null;
+        }
+        return this.read_spec(path);
+    }
+
+    /**
+     * `pipeline.<id>` of the session's project as its spec is now: what a plugin reads of a
+     * project is the project's policy, and holds for every session of it at once. The
+     * session's own copy, taken when the session was made, is read only when the project
+     * or its file is gone or does not load; that is said once per session. A session that
+     * names no project reads its copy, else the spec of the daemon's directory.
+     */
     private spec_block(summary: SessionSummary, id: string): PluginJson | undefined {
+        const { project } = summary.session;
         const copy = join(summary.path, SESSION_SPEC);
-        if (existsSync(copy)) {
+        if (project === undefined && existsSync(copy)) {
             return pipeline_block(load_spec(copy).spec, id);
         }
-        return load_pipeline_block(summary.session.project, this.deps.home, this.deps.cwd, id);
+        const current = this.project_spec(project);
+        if (current?.ok === true) {
+            return pipeline_block(current.spec, id);
+        }
+        if (project === undefined || !existsSync(copy)) {
+            if (current === null) {
+                return undefined;
+            }
+            throw new Error(current.error);
+        }
+        this.say_fallback(summary.dir, project, current?.error ?? "it was not found");
+        const own = this.read_spec(copy);
+        if (!own.ok) {
+            throw new Error(own.error);
+        }
+        return pipeline_block(own.spec, id);
+    }
+
+    private say_fallback(dir: string, project: string, why: string): void {
+        if (this.fallbacks_said.has(dir) || this.fallbacks_said.size >= SPEC_FALLBACK_NOTES_MAX) {
+            return;
+        }
+        this.fallbacks_said.add(dir);
+        this.deps.log(`${dir}: the spec of project "${project}" did not load (${why}); the ` +
+            "plugins read the session's own copy of it");
     }
 
     private project_summaries(id: string): PluginJson[] {
@@ -220,7 +299,16 @@ export class PluginHost {
      * that is off is not called. One that throws is logged. One that takes longer than its
      * budget is left to end by itself and is skipped while it has not.
      */
-    async after_pr_sync(dirs: readonly string[]): Promise<void> {
+    async after_pr_sync(round: PluginRound): Promise<void> {
+        this.round_specs = new Map();
+        try {
+            await this.run_round(round);
+        } finally {
+            this.round_specs = null;
+        }
+    }
+
+    private async run_round(round: PluginRound): Promise<void> {
         const budget = this.deps.round_budget_ms ?? PLUGIN_ROUND_BUDGET_MS;
         for (const entry of this.started) {
             const { id } = entry.plugin;
@@ -233,7 +321,7 @@ export class PluginHost {
             }
             entry.busy = true;
             const work = Promise.resolve()
-                .then(() => entry.hooks.after_pr_sync?.({ dirs }))
+                .then(() => entry.hooks.after_pr_sync?.(round))
                 .catch((error: unknown) => {
                     this.deps.log(`plugin ${id}: ${message_of(error)}`);
                 })

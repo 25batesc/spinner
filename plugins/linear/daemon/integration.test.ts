@@ -4,10 +4,11 @@
 import { describe, expect, it } from "vitest";
 import type { SessionLinear } from "../protocol/linear.js";
 import {
-    LINEAR_KEY_HINT, LINEAR_NO_PROJECT, linear_status, synced_tickets,
+    LINEAR_KEY_HINT, LINEAR_NO_PROJECT, linear_projects, linear_status, synced_tickets,
 } from "./integration.js";
 
-const ON = { api_key: true, teams: ["GKA"], tickets: 3 };
+const ON = { api_key: true, teams: ["GKA"], tickets: 3, mappings: [] };
+const KNIT = "working In Progress \u00b7 staged In Dev Env \u00b7 done Done \u00b7 production main";
 
 describe("linear_status", () => {
     it("names the three states, and a missing key wins over a project with no block", () => {
@@ -18,6 +19,26 @@ describe("linear_status", () => {
             state: "no-project", detail: LINEAR_NO_PROJECT,
         });
         expect(linear_status(ON)).toEqual({ state: "on", detail: "team GKA, 3 tickets synced" });
+    });
+
+    it("says the mapping of the projects in the same line, each mapping once", () => {
+        const knit = { team: "GKA", line: KNIT };
+        expect(linear_status({ ...ON, mappings: [knit] }).detail)
+            .toBe(`team GKA, 3 tickets synced \u00b7 ${KNIT}`);
+        const summaries = [
+            { team: "GKA", labels: {}, mapping: KNIT },
+            { team: "GKA", labels: { api: "API" }, mapping: KNIT },
+            // A summary of a build before 2026-12-01 has no mapping.
+            { team: "WEB", labels: {} },
+        ];
+        expect(linear_projects({ project_summaries: () => summaries }))
+            .toEqual({ teams: ["GKA", "WEB"], mappings: [knit] });
+        // Projects that differ: each mapping with its team.
+        const simple = { team: "WEB", line: "working Doing \u00b7 done Done" };
+        const both = { ...ON, teams: ["GKA", "WEB"], mappings: [knit, simple] };
+        expect(linear_status(both).detail).toBe(
+            `teams GKA, WEB, 3 tickets synced \u00b7 GKA: ${KNIT} \u00b7 WEB: ${simple.line}`,
+        );
     });
 
     it("pluralises teams and a single ticket", () => {

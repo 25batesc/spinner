@@ -7,7 +7,7 @@
 // own files load, and each write the base makes leaves the Linear blocks as they were.
 // Method: the daemon's test kit (`@spinner/daemon/plugin-testing`): a bed on a temporary
 // home, its fake GitHub with one pull request, an in-memory Linear; never the real one.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse, stringify } from "yaml";
@@ -68,13 +68,13 @@ function linear_of(dir: string): SessionLinear | undefined {
     return bed.session_file(dir)["linear"] as SessionLinear | undefined;
 }
 
-/** Names the project's Linear team, in the project's spec and in the session's copy. */
+/**
+ * Names the project's Linear team in the project's spec. The session's own copy of the
+ * spec, taken when the session was made, stays without it.
+ */
 function name_team(adopted: AdoptedSession): void {
     const spec = `${readFileSync(adopted.spec_path, "utf8")}  linear:\n    team: GKA\n`;
     writeFileSync(adopted.spec_path, spec);
-    if (existsSync(adopted.session_spec_path)) {
-        writeFileSync(adopted.session_spec_path, spec);
-    }
 }
 
 /** A Linear that makes `GKA-1` and records the name of every call. */
@@ -86,13 +86,13 @@ function fake_linear(calls: string[]): LinearApi {
     return {
         team: () => said("team", {
             id: "team-1", viewer_id: "user-1", labels: [],
-            states: [{ id: "s-review", name: "In Review", type: "started" }],
+            states: [{ id: "s-progress", name: "In Progress", type: "started" }],
         }),
         issue_for_url: () => said("issue_for_url", null),
         issue: () => said("issue", null),
         create_issue: (input) => said("create_issue", {
             id: "i1", identifier: "GKA-1", url: "https://linear.app/x/GKA-1",
-            title: input.title, state: { name: "In Review", type: "started" }, parent: null,
+            title: input.title, state: { name: "In Progress", type: "started" }, parent: null,
         }),
         update_issue: () => said("update_issue", undefined),
         link_pr: () => said("link_pr", undefined),
@@ -111,13 +111,14 @@ describe("the poll round with the plugin", () => {
             await bed.poll();
             expect(made()).toEqual([]);
             expect(linear_of(adopted.dir)).toBeUndefined();
-            // The session's snapshot of the spec is what the poll reads.
+            // The project's spec as it is now is what the poll reads, not the copy the
+            // session took of it before the team was named.
             name_team(adopted);
             const report = await bed.poll();
             expect(report.errors).toEqual([]);
             expect(made()).toHaveLength(1);
             expect(linear_of(adopted.dir)?.prs[FAKE_PR_URL]).toMatchObject({
-                identifier: "GKA-1", state: "In Review",
+                identifier: "GKA-1", state: "In Progress",
             });
             // The next round has nothing to send.
             await bed.poll();

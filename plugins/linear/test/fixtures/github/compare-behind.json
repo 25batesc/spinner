@@ -1,0 +1,10 @@
+{
+  "_source": "written by hand after GET /repos/{owner}/{repo}/compare/{basehead} of GitHub's REST reference, 2026-12-01; not recorded",
+  "_shape": "basehead `main...<merge commit>`: the commit is behind the branch, so the branch contains it (a release that merged the development branch)",
+  "status": "behind",
+  "ahead_by": 0,
+  "behind_by": 14,
+  "total_commits": 0,
+  "commits": [],
+  "files": []
+}

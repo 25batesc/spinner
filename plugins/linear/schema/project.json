@@ -18,7 +18,21 @@
                 },
                 "states": {
                     "$ref": "#/definitions/LinearStates",
-                    "description": "The name of the workflow state for each stage of a pull request."
+                    "description": "The name of the workflow state for each stage of a ticket."
+                },
+                "production": {
+                    "anyOf": [
+                        {
+                            "type": "string"
+                        },
+                        {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    ],
+                    "description": "The branch that is production: one name for every repo (`main`), or a name by repo key. Absent, or for a repo it does not name: a merged pull request is `done`."
                 }
             },
             "required": [
@@ -32,17 +46,17 @@
         "LinearStates": {
             "type": "object",
             "properties": {
-                "draft": {
+                "working": {
                     "type": "string",
-                    "description": "A draft pull request: the work is in progress."
+                    "description": "A draft or an open pull request: the work is in progress."
                 },
-                "open": {
+                "staged": {
                     "type": "string",
-                    "description": "An open pull request: it waits for review."
+                    "description": "Merged into a branch that is not production, and not found in production yet."
                 },
-                "merged": {
+                "done": {
                     "type": "string",
-                    "description": "A merged pull request. The ticket goes no further than this by itself."
+                    "description": "The change is in production."
                 },
                 "closed": {
                     "type": "string",
@@ -54,14 +68,14 @@
                 }
             },
             "required": [
-                "draft",
-                "open",
-                "merged",
+                "working",
+                "staged",
+                "done",
                 "closed",
                 "hold"
             ],
             "additionalProperties": false,
-            "description": "The team's workflow state names a ticket moves through, by the stage of its pull request."
+            "description": "The team's workflow state names a ticket moves through, by the stage of its work."
         }
     },
     "$id": "https://spinner.dev/schema/plugins/linear/project.json",

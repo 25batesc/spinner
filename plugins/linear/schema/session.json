@@ -84,6 +84,14 @@
                 "unlinked": {
                     "type": "boolean",
                     "description": "True while the ticket is made and the pull request is not attached to it yet: the attach call failed. The next round attaches it; the ticket is never made twice."
+                },
+                "merge": {
+                    "$ref": "#/definitions/LinearMerge",
+                    "description": "The merge of the ticket's pull request, once GitHub was asked. Only read for a project that names a production branch. Absent on a parent."
+                },
+                "released": {
+                    "type": "string",
+                    "description": "The commit of the production branch the change was found in. With it the ticket is `done`. Absent while the change waits, and on a parent."
                 }
             },
             "required": [
@@ -97,6 +105,30 @@
             ],
             "additionalProperties": false,
             "description": "One Linear ticket as `session.yaml` keeps it. The types of the session's block are type aliases, not interfaces: the compiler then accepts them as the JSON the base carries."
+        },
+        "LinearMerge": {
+            "type": "object",
+            "properties": {
+                "base": {
+                    "type": "string",
+                    "description": "The branch it was merged into."
+                },
+                "commit": {
+                    "type": "string",
+                    "description": "The merge commit on that branch."
+                },
+                "at": {
+                    "type": "string",
+                    "description": "ISO 8601, when it was merged."
+                }
+            },
+            "required": [
+                "base",
+                "commit",
+                "at"
+            ],
+            "additionalProperties": false,
+            "description": "What GitHub says of a merged pull request, read once and kept: the daemon's own poll stops at the merge and stores none of it."
         },
         "LinearLinked": {
             "type": "object",

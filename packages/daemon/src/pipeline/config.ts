@@ -97,25 +97,6 @@ export function pipeline_block(
     return spec.pipeline?.[key] as PluginJson | undefined;
 }
 
-/**
- * `pipeline.<key>` of the spec of `project`, found as `load_pipeline_config` finds it.
- * Undefined without a spec file; a spec that does not parse throws, as it does there.
- */
-export function load_pipeline_block(
-    project: string | undefined,
-    home: SpinnerHome,
-    cwd: string,
-    key: string,
-): PluginJson | undefined {
-    let path: string;
-    try {
-        path = find_spec(project, home, cwd);
-    } catch {
-        return undefined;
-    }
-    return pipeline_block(load_spec(path).spec, key);
-}
-
 function record(value: unknown): Record<string, unknown> {
     if (typeof value === "object" && value !== null && !Array.isArray(value)) {
         return value as Record<string, unknown>;

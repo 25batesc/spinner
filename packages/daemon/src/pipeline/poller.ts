@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import type {
     AutopilotState,
     PipelineConfig,
+    PluginRound,
     PrFacts,
     PrThreadsView,
     Session,
@@ -85,9 +86,10 @@ export interface PollOptions {
     found?: FoundState;
     /**
      * The plugins (`plugins/host.ts`). After the round read GitHub, each enabled plugin does
-     * its work on the sessions the round listed. No plugin is called when absent.
+     * its work on the sessions the round listed, with the round's `gh`. No plugin is called
+     * when absent.
      */
-    plugins?: { after_pr_sync(dirs: readonly string[]): Promise<void> };
+    plugins?: { after_pr_sync(round: PluginRound): Promise<void> };
 }
 
 export interface PollReport {
@@ -162,7 +164,8 @@ export async function poll_once(home: SpinnerHome, options: PollOptions): Promis
         }
     }
     // The host catches what a plugin throws and bounds its time: a plugin never stops a poll.
-    await options.plugins?.after_pr_sync(listed.sessions.map((entry) => entry.dir));
+    const dirs = listed.sessions.map((entry) => entry.dir);
+    await options.plugins?.after_pr_sync({ dirs, gh: options.gh });
     return report;
 }
 

@@ -91,6 +91,21 @@ export interface PluginSession {
     block: PluginJson | undefined;
 }
 
+/** The plugin's store holds at most this many bytes of JSON. A larger write is refused. */
+export const PLUGIN_STORE_BYTES_MAX = 1024 * 1024;
+
+/**
+ * One JSON document a plugin keeps outside the sessions, at `<home>/plugins/<id>/state.json`:
+ * what must outlive a session, as work that waits after the session was archived. The
+ * plugin bounds what it puts in it.
+ */
+export interface PluginStore {
+    /** The document as the file holds it now; the empty one when absent or unreadable. */
+    read(): PluginBlock;
+    /** Replaces the document. Throws for one larger than `PLUGIN_STORE_BYTES_MAX`. */
+    write(document: PluginBlock): void;
+}
+
 /** What a plugin has of the daemon. Every member is bound to the plugin's own key. */
 export interface PluginContext {
     /** The variables the plugin declared in `env` that are set and not empty. */
@@ -108,16 +123,29 @@ export interface PluginContext {
     session(dir: string): PluginSession | null;
     /** Stores the block in `session.yaml` as the file is now; undefined removes the key. */
     write_block(dir: string, block: PluginBlock | undefined): void;
-    /** `pipeline.<id>` of the spec the session runs on: its own copy, else its project's. */
+    /**
+     * `pipeline.<id>` of the session's project, from the project's spec as it is now: a
+     * change to that file holds for every session of the project at the next round. The
+     * session's own copy of the spec is read when the project or its file is gone or does
+     * not load, and for a session that names no project.
+     */
     spec_block(session: PluginSession): PluginJson | undefined;
     /** What `project_summary` answered for each project the daemon lists that has one. */
     project_summaries(): PluginJson[];
+    /** The plugin's own document outside the sessions. */
+    store: PluginStore;
 }
 
 /** One poll round, after the pull requests of every session were read. */
 export interface PluginRound {
     /** The session directories the round listed. A plugin reads each one again. */
     dirs: readonly string[];
+    /**
+     * The `gh` the round read GitHub with: the operator's own login. It answers the
+     * command's output and throws when the command fails. A plugin makes read calls with
+     * it, unless a write is its purpose and the operator turned that on.
+     */
+    gh(args: string[]): Promise<string>;
 }
 
 export interface PluginRequest {

@@ -30,158 +30,14 @@ import {
     ticket_mentions,
     unlink_ticket,
     wanted_tickets,
-    type LinearApi,
-    type LinearIssue,
-    type LinearIssueInput,
-    type LinearTeam,
 } from "./sync.js";
+import { FakeLinear } from "../test/fake-linear.js";
 
 const CONFIG: LinearConfig = {
     team: "GKA",
     labels: { backend: "Backend", admin: "Frontend" },
     states: LINEAR_STATES_DEFAULT,
 };
-
-const STATES = [
-    { id: "s-todo", name: "To Do", type: "unstarted" },
-    { id: "s-progress", name: "In Progress", type: "started" },
-    { id: "s-review", name: "In Review", type: "started" },
-    { id: "s-dev", name: "In Dev Env", type: "started" },
-    { id: "s-done", name: "Done", type: "completed" },
-    { id: "s-canceled", name: "Canceled", type: "canceled" },
-];
-
-/** An in-memory Linear: the issues, the links, and a count of every call by name. */
-class FakeLinear implements LinearApi {
-    issues = new Map<string, LinearIssue & { input: LinearIssueInput }>();
-    links: [string, string][] = [];
-    calls: string[] = [];
-    /** Write calls, with the issue id they named. A linked ticket must never appear. */
-    writes: { method: string; id: string }[] = [];
-    labels = [{ id: "l-backend", name: "Backend" }];
-    /** Tickets Linear links to a pull request on its own, by URL. */
-    linked = new Map<string, string>();
-    /** The next attach calls that fail, as a rate limit would. */
-    link_failures = 0;
-
-    private issue_named(identifier: string | null): LinearIssue | undefined {
-        return [...this.issues.values()].find((issue) => issue.identifier === identifier);
-    }
-
-    team(): Promise<LinearTeam> {
-        this.calls.push("team");
-        return Promise.resolve({
-            id: "team-1", viewer_id: "user-1", states: STATES, labels: this.labels,
-        });
-    }
-
-    issue_for_url(url: string): Promise<LinearIssue | null> {
-        this.calls.push("issue_for_url");
-        return Promise.resolve(this.issues.get(this.linked.get(url) ?? "") ?? null);
-    }
-
-    reads: string[] = [];
-
-    issue(id: string): Promise<LinearIssue | null> {
-        this.calls.push("issue");
-        this.reads.push(id);
-        const by_id = this.issues.get(id);
-        if (by_id !== undefined) {
-            return Promise.resolve(by_id);
-        }
-        return Promise.resolve(this.issue_named(id) ?? null);
-    }
-
-    create_issue(input: LinearIssueInput): Promise<LinearIssue> {
-        this.calls.push("create_issue");
-        const number = this.issues.size + 1;
-        const state = STATES.find((entry) => entry.id === input.state_id);
-        const issue = {
-            id: `i${number}`,
-            identifier: `GKA-${number}`,
-            url: `https://linear.app/knit/issue/GKA-${number}`,
-            title: input.title,
-            state: { name: state?.name ?? "?", type: state?.type ?? "?" },
-            parent: this.issues.get(input.parent_id ?? "")?.identifier ?? null,
-            input,
-        };
-        this.issues.set(issue.id, issue);
-        this.writes.push({ method: "create_issue", id: issue.id });
-        return Promise.resolve(issue);
-    }
-
-    /** An issue somebody else made, so a link or a find can read it. */
-    seed(identifier: string, title: string, state = "In Progress", type = "started"): LinearIssue {
-        const number = this.issues.size + 1;
-        const issue = {
-            id: `i${number}`,
-            identifier,
-            url: `https://linear.app/knit/issue/${identifier}`,
-            title,
-            state: { name: state, type },
-            parent: null,
-            assignee: "Sam",
-            input: {
-                team_id: "team-1", title, description: "", state_id: "s-progress",
-                assignee_id: "user-1", label_ids: [], parent_id: null,
-            },
-        };
-        this.issues.set(issue.id, issue);
-        return issue;
-    }
-
-    update_issue(id: string, change: Parameters<LinearApi["update_issue"]>[1]): Promise<void> {
-        this.calls.push("update_issue");
-        this.writes.push({ method: "update_issue", id });
-        const issue = this.issues.get(id);
-        if (issue === undefined) {
-            return Promise.reject(new Error("Entity not found: Issue"));
-        }
-        const state = STATES.find((entry) => entry.id === change.state_id);
-        if (state !== undefined) {
-            issue.state = { name: state.name, type: state.type };
-        }
-        issue.title = change.title ?? issue.title;
-        issue.parent = this.issues.get(change.parent_id ?? "")?.identifier ?? issue.parent;
-        return Promise.resolve();
-    }
-
-    link_pr(issue_id: string, url: string): Promise<void> {
-        this.calls.push("link_pr");
-        this.writes.push({ method: "link_pr", id: issue_id });
-        if (this.link_failures > 0) {
-            this.link_failures -= 1;
-            return Promise.reject(new Error("Linear: rate limited"));
-        }
-        this.links.push([this.issues.get(issue_id)?.identifier ?? "?", url]);
-        return Promise.resolve();
-    }
-
-    create_label(_team: string, name: string): Promise<string> {
-        this.calls.push("create_label");
-        this.writes.push({ method: "create_label", id: "" });
-        return Promise.resolve(`l-${name.toLowerCase()}`);
-    }
-
-    /** `GKA-1 In Review ^GKA-3 [Backend]`, by identifier. */
-    board(): string[] {
-        return [...this.issues.values()].map((issue) => {
-            const parent = issue.parent === null ? "" : ` ^${issue.parent}`;
-            const labels = issue.input.label_ids.length === 0
-                ? ""
-                : ` [${issue.input.label_ids.join(",")}]`;
-            return `${issue.identifier} ${issue.state.name}${parent}${labels} ${issue.title}`;
-        });
-    }
-
-    named(identifier: string): LinearIssue {
-        const issue = this.issue_named(identifier);
-        if (issue === undefined) {
-            throw new Error(`no ${identifier}`);
-        }
-        return issue;
-    }
-}
 
 let bed: PluginBed;
 /** The session files, through the context the daemon hands the plugin. */
@@ -260,11 +116,11 @@ function round(): Promise<void> {
 
 describe("the tickets a session wants", () => {
     it("wants one ticket for a change in one repo, and none before a pull request", () => {
-        expect(wanted_tickets(session())).toEqual([]);
+        expect(wanted_tickets(session(), CONFIG)).toEqual([]);
         set_pr("backend", pull("backend", 7, "draft", "feat: a price for every card"));
-        expect(wanted_tickets(session())).toEqual([{
+        expect(wanted_tickets(session(), CONFIG)).toEqual([{
             kind: "pr", key: url_of("backend", 7), unit: "c1", repo: "backend",
-            title: "feat: a price for every card", stage: "draft", child: false, create: true,
+            title: "feat: a price for every card", stage: "working", child: false, create: true,
             description: [
                 `Pull request: ${url_of("backend", 7)}`, "",
                 `Spinner session ${session().session.id}: Client-ready rule`,
@@ -275,13 +131,13 @@ describe("the tickets a session wants", () => {
     it("wants a parent over the tickets of a change in two repos", () => {
         set_pr("backend", pull("backend", 7, "open", "feat: the rule"));
         set_pr("admin", pull("admin", 3, "draft", "feat: show the rule"));
-        const wanted = wanted_tickets(session());
+        const wanted = wanted_tickets(session(), CONFIG);
         expect(wanted.map((ticket) => [ticket.kind, ticket.key, ticket.stage, ticket.child]))
             .toEqual([
-                // The parent first, and as far as its least advanced pull request.
-                ["parent", "c1", "draft", false],
-                ["pr", url_of("backend", 7), "open", true],
-                ["pr", url_of("admin", 3), "draft", true],
+                // The parent first. A draft and an open pull request are both in progress.
+                ["parent", "c1", "working", false],
+                ["pr", url_of("backend", 7), "working", true],
+                ["pr", url_of("admin", 3), "working", true],
             ]);
         // Without a group the parent is named after the change.
         expect(wanted[0]?.title).toBe("Client-ready rule");
@@ -298,7 +154,7 @@ describe("the tickets a session wants", () => {
             return assign_group(assign_group(second, "c1", group), "c2", group);
         });
         set_pr("admin", pull("admin", 3, "open", "feat: show the rule"));
-        const wanted = wanted_tickets(session());
+        const wanted = wanted_tickets(session(), CONFIG);
         expect(wanted.map((ticket) => [ticket.kind, ticket.unit, ticket.title])).toEqual([
             ["parent", "g1", "Price rule"],
             ["pr", "g1", "feat: the rule"],
@@ -310,9 +166,9 @@ describe("the tickets a session wants", () => {
 
     it("makes no ticket after the fact for a pull request that already ended", () => {
         set_pr("backend", pull("backend", 7, "merged", "feat: the rule"));
-        expect(wanted_tickets(session())).toEqual([]);
+        expect(wanted_tickets(session(), CONFIG)).toEqual([]);
         set_pr("backend", pull("backend", 7, "closed", "feat: the rule"));
-        expect(wanted_tickets(session())).toEqual([]);
+        expect(wanted_tickets(session(), CONFIG)).toEqual([]);
     });
 });
 
@@ -332,24 +188,37 @@ describe("the sync with Linear", () => {
         expect(linear_work(session(), CONFIG)).toEqual([]);
     });
 
-    it("moves the ticket as the pull request opens and merges; a done one stays", async () => {
-        set_pr("backend", pull("backend", 7, "draft", "feat: the rule"));
-        await sync();
-        set_pr("backend", pull("backend", 7, "open", "feat: the rule, with tests"));
-        expect(await sync()).toBe(1);
-        expect(linear.board()).toEqual([
-            "GKA-1 In Review [l-backend] feat: the rule, with tests",
-        ]);
-        set_pr("backend", pull("backend", 7, "merged", "feat: the rule, with tests"));
-        await sync();
-        expect(linear.named("GKA-1").state.name).toBe("In Dev Env");
-        // A person marks it done; a later change of the title does not pull it back.
-        linear.named("GKA-1").state = { name: "Done", type: "completed" };
-        set_pr("backend", pull("backend", 7, "merged", "feat: the rule (renamed)"));
-        await sync();
-        expect(linear.named("GKA-1").state.name).toBe("Done");
-        expect(session().linear?.prs[url_of("backend", 7)]?.state).toBe("Done");
-    });
+    it("keeps the ticket in progress from draft to open, and marks it done at the merge",
+        async () => {
+            set_pr("backend", pull("backend", 7, "draft", "feat: the rule"));
+            await sync();
+            // Ready for review is still work in progress: the title follows, no state is sent.
+            set_pr("backend", pull("backend", 7, "open", "feat: the rule, with tests"));
+            expect(await sync()).toBe(1);
+            expect(linear.board()).toEqual([
+                "GKA-1 In Progress [l-backend] feat: the rule, with tests",
+            ]);
+            expect(linear.moves()).toEqual([]);
+            // The project names no production branch: merged is done.
+            set_pr("backend", pull("backend", 7, "merged", "feat: the rule, with tests"));
+            await sync();
+            expect(linear.moves()).toEqual(["GKA-1 Done"]);
+            expect(session().linear?.prs[url_of("backend", 7)]?.state).toBe("Done");
+        });
+
+    it("leaves a ticket that a person ended where it is, whatever the pull request does",
+        async () => {
+            set_pr("backend", pull("backend", 7, "open", "feat: the rule"));
+            await sync();
+            linear.named("GKA-1").state = { name: "Done", type: "completed" };
+            // The pull request is dropped: the daemon wants Canceled, and the person's Done
+            // stays.
+            set_pr("backend", pull("backend", 7, "closed", "feat: the rule"));
+            expect(await sync()).toBe(1);
+            expect(linear.moves()).toEqual([]);
+            expect(linear.named("GKA-1").state.name).toBe("Done");
+            expect(session().linear?.prs[url_of("backend", 7)]?.state).toBe("Done");
+        });
 
     it("puts the tickets of two repos under a parent, with a label it makes when missing",
         async () => {
@@ -358,19 +227,17 @@ describe("the sync with Linear", () => {
             expect(await sync()).toBe(3);
             expect(linear.board()).toEqual([
                 "GKA-1 In Progress Client-ready rule",
-                "GKA-2 In Review ^GKA-1 [l-backend] feat: the rule",
+                "GKA-2 In Progress ^GKA-1 [l-backend] feat: the rule",
                 "GKA-3 In Progress ^GKA-1 [l-frontend] feat: show the rule",
             ]);
             // `Frontend` was not a label of the team.
             expect(linear.calls.filter((call) => call === "create_label")).toHaveLength(1);
             expect(session().linear?.parents["c1"]?.identifier).toBe("GKA-1");
-            // Both merge: the children, then the parent, are in the dev environment.
+            // Both merge: the parent, then the children, are done.
             set_pr("backend", pull("backend", 7, "merged", "feat: the rule"));
             set_pr("admin", pull("admin", 3, "merged", "feat: show the rule"));
             await sync();
-            expect(linear.board().map((line) => line.split(" ").slice(0, 4).join(" "))).toEqual([
-                "GKA-1 In Dev Env", "GKA-2 In Dev Env", "GKA-3 In Dev Env",
-            ]);
+            expect(linear.moves()).toEqual(["GKA-1 Done", "GKA-2 Done", "GKA-3 Done"]);
             linear.calls = [];
             expect(await sync()).toBe(0);
             expect(linear.calls).toEqual([]);
@@ -383,9 +250,9 @@ describe("the sync with Linear", () => {
         set_pr("admin", pull("admin", 3, "open", "feat: show the rule"));
         await sync();
         expect(linear.board()).toEqual([
-            "GKA-1 In Review ^GKA-2 [l-backend] feat: the rule",
-            "GKA-2 In Review Client-ready rule",
-            "GKA-3 In Review ^GKA-2 [l-frontend] feat: show the rule",
+            "GKA-1 In Progress ^GKA-2 [l-backend] feat: the rule",
+            "GKA-2 In Progress Client-ready rule",
+            "GKA-3 In Progress ^GKA-2 [l-frontend] feat: show the rule",
         ]);
     });
 
@@ -401,7 +268,7 @@ describe("the sync with Linear", () => {
         // The pull request is opened again: the daemon closed the ticket, so it may open it.
         set_pr("backend", pull("backend", 7, "open", "feat: the rule"));
         await sync();
-        expect(linear.named("GKA-1").state.name).toBe("In Review");
+        expect(linear.moves()).toEqual(["GKA-1 Canceled", "GKA-1 In Progress"]);
     });
 
     it("closes a held group's open tickets and its parent, and opens them on resume", async () => {
@@ -415,13 +282,13 @@ describe("the sync with Linear", () => {
         await sync();
         const states = () => linear.board().map((line) => line.split(" ^")[0]?.split(" [")[0]);
         expect(states()).toEqual([
-            "GKA-1 In Review Price rule", "GKA-2 In Review", "GKA-3 In Dev Env",
+            "GKA-1 In Progress Price rule", "GKA-2 In Progress", "GKA-3 Done",
         ]);
         edit((current) => hold_group(current, "g1", hold));
         await sync();
         // The merged ticket stays merged; the open one and the parent are closed.
         expect(states()).toEqual([
-            "GKA-1 Canceled Price rule", "GKA-2 Canceled", "GKA-3 In Dev Env",
+            "GKA-1 Canceled Price rule", "GKA-2 Canceled", "GKA-3 Done",
         ]);
         linear.calls = [];
         expect(await sync()).toBe(0);
@@ -429,7 +296,7 @@ describe("the sync with Linear", () => {
         edit((current) => hold_group(current, "g1", null));
         await sync();
         expect(states()).toEqual([
-            "GKA-1 In Review Price rule", "GKA-2 In Review", "GKA-3 In Dev Env",
+            "GKA-1 In Progress Price rule", "GKA-2 In Progress", "GKA-3 Done",
         ]);
     });
 
@@ -446,7 +313,7 @@ describe("the sync with Linear", () => {
         await sync();
         // Another pull request, or another person, may still carry that ticket.
         expect(linear.calls).not.toContain("update_issue");
-        expect(linear.named("GKA-1").state.name).toBe("In Review");
+        expect(linear.named("GKA-1").state.name).toBe("In Progress");
         linear.calls = [];
         expect(await sync()).toBe(0);
         expect(linear.calls).toEqual([]);
@@ -462,7 +329,7 @@ describe("the sync with Linear", () => {
         linear.calls = [];
         expect(await sync()).toBe(1);
         expect(linear.calls).not.toContain("create_issue");
-        expect(linear.board()).toEqual(["GKA-1 In Review [Bug] Cards show without a price"]);
+        expect(linear.board()).toEqual(["GKA-1 In Progress [Bug] Cards show without a price"]);
         expect(session().linear?.prs[url_of("backend", 7)]).toMatchObject({
             identifier: "GKA-1", adopted: true, title: "[Bug] Cards show without a price",
         });
@@ -499,8 +366,9 @@ describe("the configuration and the client", () => {
         expect(linear_config(block)).toEqual({
             team: "GKA",
             labels: { backend: "Backend" },
+            // `merged` is a key of a spec written before 2026-12-01: it names `staged`.
             states: {
-                draft: "In Progress", open: "In Review", merged: "Done", closed: "Canceled",
+                working: "In Progress", staged: "Done", done: "Done", closed: "Canceled",
                 hold: "Canceled",
             },
         });

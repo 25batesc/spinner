@@ -6,7 +6,9 @@
 // the daemon's internals can change under them. Nothing here reaches the operator's home,
 // the network, or a variable of the machine's environment that the test did not pass.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+    mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -64,6 +66,11 @@ export interface PluginBedOptions {
     env?: Readonly<Record<string, string>>;
     /** What a plugin has for one round, in milliseconds; the daemon's own when absent. */
     round_budget_ms?: number;
+    /**
+     * The test's own answers of `gh`, asked before the bed's fake GitHub. Null leaves the
+     * call to the fake. A plugin's round calls `gh` through this too.
+     */
+    gh?: (args: string[]) => Promise<string | null>;
 }
 
 /** A session made from the fake pull request. */
@@ -95,6 +102,16 @@ export interface PluginBed {
     context(plugin: DaemonPlugin): PluginContext;
     /** One poll round: the fake GitHub is read, then each plugin's `after_pr_sync` runs. */
     poll(): Promise<PollReport>;
+    /**
+     * Moves a session to the archive, as closing it does once its stack is down. The
+     * session is then no live session, and its directory is kept.
+     */
+    archive_session(dir: string): void;
+    /**
+     * The daemon stopped and started again on the same home: each plugin's `start` is
+     * called anew, so a plugin keeps only what it stored in a file.
+     */
+    restart(): Promise<void>;
     /** Starts the daemon once, without a poller; answers its address, as `http://…`. */
     serve(): Promise<string>;
     /** Stops the daemon and removes the directory. */
@@ -155,7 +172,11 @@ export function plugin_bed(options: PluginBedOptions): PluginBed {
     const env = options.env ?? {};
     const { round_budget_ms } = options;
     const budget = round_budget_ms === undefined ? {} : { round_budget_ms };
-    const host = new PluginHost({ home, cwd: root, log, env, ...budget }, options.plugins);
+    const start_host = (): PluginHost =>
+        new PluginHost({ home, cwd: root, log, env, ...budget }, options.plugins);
+    let host = start_host();
+    const gh = async (args: string[]): Promise<string> =>
+        (await options.gh?.(args)) ?? fake_gh(args);
     const notify = async (): Promise<void> => undefined;
     let daemon: Daemon | null = null;
     return {
@@ -187,10 +208,19 @@ export function plugin_bed(options: PluginBedOptions): PluginBed {
         },
         slices: (dir) => host.session_slices(summary_of(home, dir)),
         context: (plugin) => host.context(plugin),
-        poll: () => poll_once(home, { gh: fake_gh, notify, cwd: root, log, plugins: host }),
+        poll: () => poll_once(home, { gh, notify, cwd: root, log, plugins: host }),
+        archive_session: (dir) => {
+            mkdirSync(home.archive, { recursive: true });
+            renameSync(join(home.sessions, dir), join(home.archive, dir));
+        },
+        restart: async () => {
+            await daemon?.close();
+            daemon = null;
+            host = start_host();
+        },
         serve: async () => {
             daemon ??= await start_daemon({
-                home, port: 0, log, cwd: root, gh: fake_gh, notify, pi: FAKE_PI,
+                home, port: 0, log, cwd: root, gh, notify, pi: FAKE_PI,
                 poll_seconds: 0, sync_seconds: 0, ui_dir: null,
                 observe_interval_ms: 60_000, usage_interval_ms: 60_000,
                 plugins: { plugins: [...options.plugins], failures: [] },

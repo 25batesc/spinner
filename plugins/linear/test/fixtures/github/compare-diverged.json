@@ -1,0 +1,10 @@
+{
+  "_source": "written by hand after GET /repos/{owner}/{repo}/compare/{basehead} of GitHub's REST reference, 2026-12-01; not recorded",
+  "_shape": "basehead `main...<merge commit>`: the two have diverged, so the branch does not contain the commit (a release by cherry-picks, or no release yet)",
+  "status": "diverged",
+  "ahead_by": 212,
+  "behind_by": 340,
+  "total_commits": 212,
+  "commits": [],
+  "files": []
+}

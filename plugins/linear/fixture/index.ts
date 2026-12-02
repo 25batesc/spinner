@@ -16,13 +16,35 @@ import {
     type SessionLinear,
 } from "../protocol/linear.ts";
 
-/** The tickets of the fixture's `Refund flow` session. */
+/** The mapping of the fixture's projects, as `linear_mapping_line` says it. */
+const MAPPING =
+    "working In Progress \u00b7 staged In Dev Env \u00b7 done Done \u00b7 production main";
+
+/**
+ * The tickets of the fixture's `Refund flow` session, one in each stage of the work: two
+ * open pull requests in progress, one merged into the development branch, and one whose
+ * change was found on the production branch.
+ */
 const REFUND: SessionLinear = {
     prs: {
         "https://github.com/example/web/pull/412": {
             id: "lin-412", identifier: "GKA-9", title: "Refund button",
-            url: "https://linear.app/knit/issue/GKA-9", state: "In Review",
+            url: "https://linear.app/knit/issue/GKA-9", state: "In Progress",
             parent: null, synced: "",
+        },
+        "https://github.com/example/api/pull/64": {
+            id: "lin-64", identifier: "GKA-8", title: "Refund reasons list",
+            url: "https://linear.app/knit/issue/GKA-8", state: "In Dev Env",
+            parent: null, synced: "",
+            merge: { base: "dev", commit: "9e8d7c6b5a4f3e2d", at: "2026-10-14T16:30:00Z" },
+        },
+        "https://github.com/example/web/pull/41": {
+            id: "lin-41", identifier: "GKA-7",
+            title: "Earlier refund change 2: the quiet finished line",
+            url: "https://linear.app/knit/issue/GKA-7", state: "Done",
+            parent: null, synced: "",
+            merge: { base: "dev", commit: "3c2b1a0f9e8d7c6b", at: "2026-09-19T18:00:00Z" },
+            released: "5a4f3e2d1c0b9a8f",
         },
         "https://github.com/example/api/pull/87": {
             id: "lin-87", identifier: "GKA-10", title: "POST /refunds",
@@ -49,10 +71,19 @@ const REFUND: SessionLinear = {
 };
 
 const PROJECTS: Record<string, ProjectLinear> = {
-    webshop: { team: "GKA", labels: { web: "Web", api: "API" } },
-    atlas: { team: "GKA", labels: { api: "API" } },
-    relay: { team: "WEB", labels: {} },
+    webshop: { team: "GKA", labels: { web: "Web", api: "API" }, mapping: MAPPING },
+    atlas: { team: "GKA", labels: { api: "API" }, mapping: MAPPING },
+    relay: { team: "WEB", labels: {}, mapping: MAPPING },
 };
+
+/** A project's block with a development branch and a production branch, as a spec has it. */
+function specBlock(team: string): string {
+    return [
+        "pipeline:", "  linear:", `    team: ${team}`,
+        "    states: { working: In Progress, staged: In Dev Env, done: Done }",
+        "    production: main", "",
+    ].join("\n");
+}
 
 /** Issues the link box can attach. The session's own tickets are refused as already linked. */
 const LINKABLE: Record<string, Omit<LinearLinked, "identifier" | "linked_by" | "at">> = {
@@ -80,7 +111,8 @@ function status(projects: readonly ProjectView[]): PluginStatus {
         return { state: "no-project", detail: "no project has a linear block" };
     }
     const label = teams.length === 1 ? "team" : "teams";
-    return { state: "on", detail: `${label} ${teams.join(", ")}, 1 ticket synced` };
+    const detail = `${label} ${teams.join(", ")}, 4 tickets synced \u00b7 ${MAPPING}`;
+    return { state: "on", detail };
 }
 
 function refuse(status: number, error: string): FixtureAnswer {
@@ -145,10 +177,7 @@ export const plugin: FixturePlugin = {
     id: LINEAR_ID,
     sessions: { s17: REFUND },
     projects: PROJECTS,
-    specs: {
-        atlas: "pipeline:\n  linear:\n    team: GKA\n",
-        relay: "pipeline:\n  linear:\n    team: WEB\n",
-    },
+    specs: { atlas: specBlock("GKA"), relay: specBlock("WEB") },
     label: "Linear",
     status,
     route,

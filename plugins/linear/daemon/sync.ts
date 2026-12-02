@@ -1,9 +1,10 @@
 // The Linear tickets of a session (`../protocol/linear.ts`). `wanted_tickets` is the pure
-// half: from the session alone, the ticket each pull request should have and the parent of
-// each unit with several. `sync_linear` is the other half: it compares the wanted tickets
-// with the ones the session's `linear` block records and sends Linear only the difference,
-// so a round in which nothing moved makes no call. The plugin runs it after the poller read
-// GitHub (`index.ts`). Sessions are read and written through a `TicketStore` (`store.ts`).
+// half: from the session and the project's block, the ticket each pull request should have,
+// its stage, and the parent of each unit with several. `sync_linear` is the other half: it
+// compares the wanted tickets with the ones the session's `linear` block records and sends
+// Linear only the difference, so a round in which nothing moved makes no call. The plugin
+// runs it after the poller read GitHub and after the release round (`index.ts`,
+// `release.ts`). Sessions are read and written through a `TicketStore` (`store.ts`).
 //
 // A pull request's ticket is found before it is made: when Linear already links a ticket to
 // the pull request (its own GitHub link), the daemon adopts that ticket and never rewrites
@@ -16,10 +17,12 @@ import {
     LINEAR_CLOSING_STAGES,
     LINEAR_LINKED_MAX,
     LINEAR_MENTIONS_MAX,
+    LINEAR_PROGRESS_STAGES,
     LINEAR_SKIPPED_MAX,
     LINEAR_TICKETS_MAX,
     LINEAR_TITLE_CHARS_MAX,
     linear_ids_in,
+    linear_production,
     linear_signature,
     parse_linear_ref,
     type LinearConfig,
@@ -96,9 +99,9 @@ export const LINEAR_WRITES_PER_ROUND_MAX = 20;
 export const LINEAR_READS_PER_ROUND_MAX = 20;
 
 /** State types a ticket has left the work with. */
-const FINAL_STATE_TYPES: readonly string[] = ["completed", "canceled", "duplicate"];
+export const FINAL_STATE_TYPES: readonly string[] = ["completed", "canceled", "duplicate"];
 
-/** The state name the daemon last sent for a ticket; null before its first write. */
+/** The state name the daemon last wanted for a ticket; null before its first write. */
 function last_sent_state(ticket: LinearTicket): string | null {
     try {
         const parts: unknown = JSON.parse(ticket.synced);
@@ -128,19 +131,40 @@ interface UnitPr {
     pr: ChangePr & { url: string };
 }
 
+interface StagedPr extends UnitPr {
+    stage: LinearStage;
+}
+
 function is_open(pr: Pick<ChangePr, "state">): boolean {
     return pr.state === "open" || pr.state === "draft";
 }
 
 /**
  * Where a pull request's ticket stands. A hold on its group closes the ticket of an open
- * pull request for as long as it lasts; a merged or closed one keeps its own stage.
+ * pull request for as long as it lasts; a merged or closed one keeps its own stage. A merged
+ * pull request is `done` when the project names no production branch for its repo, when it
+ * was merged into that branch, or when its change was found there (`release.ts`); until
+ * then it is `staged`. Null: GitHub was not asked yet where it was merged.
  */
-function stage_of(pr: ChangePr, held: boolean): LinearStage {
-    if (held && is_open(pr)) {
-        return "hold";
+export function stage_of(
+    pr: ChangePr,
+    held: boolean,
+    ticket: LinearTicket | undefined,
+    production: string | null,
+): LinearStage | null {
+    if (is_open(pr)) {
+        return held ? "hold" : "working";
     }
-    return pr.state;
+    if (pr.state === "closed") {
+        return "closed";
+    }
+    if (production === null || ticket?.released !== undefined) {
+        return "done";
+    }
+    if (ticket?.merge === undefined) {
+        return null;
+    }
+    return ticket.merge.base === production ? "done" : "staged";
 }
 
 /**
@@ -150,7 +174,7 @@ function stage_of(pr: ChangePr, held: boolean): LinearStage {
  */
 function parent_stage(stages: readonly LinearStage[]): LinearStage {
     assert.ok(stages.length > 0, "a parent has at least one pull request");
-    for (const stage of ["hold", "draft", "open", "merged"] as const) {
+    for (const stage of ["hold", ...LINEAR_PROGRESS_STAGES] as const) {
         if (stages.includes(stage)) {
             return stage;
         }
@@ -166,9 +190,10 @@ function cut(title: string): string {
  * Pure: the tickets the session should have. A unit is a group of changes, or a change in
  * no group. Each pull request of a unit that is open, or that already has a ticket, wants a
  * ticket; a unit with two or more of those wants a parent over them. A pull request that
- * ended before it had a ticket gets none after the fact.
+ * ended before it had a ticket gets none after the fact. A unit with a merged pull request
+ * whose merge is not read yet wants nothing this round: no ticket is moved on a guess.
  */
-export function wanted_tickets(read: TicketSession): LinearWanted[] {
+export function wanted_tickets(read: TicketSession, config: LinearConfig): LinearWanted[] {
     const { session } = read;
     const stored: SessionLinear = read.linear ?? { prs: {}, parents: {} };
     const groups = session.groups ?? [];
@@ -195,10 +220,18 @@ export function wanted_tickets(read: TicketSession): LinearWanted[] {
         // A parent is made while the unit has an open pull request. Two tickets whose pull
         // requests both ended before they were one unit stay as they are.
         const child = live.length >= 2 && (opened || stored.parents[unit] !== undefined);
-        const stages: LinearStage[] = [];
+        const staged: StagedPr[] = [];
         for (const { change, pr } of live) {
-            const stage = stage_of(pr, held);
-            stages.push(stage);
+            const production = linear_production(config, pr.repo);
+            const stage = stage_of(pr, held, stored.prs[pr.url], production);
+            if (stage !== null) {
+                staged.push({ change, pr, stage });
+            }
+        }
+        if (staged.length < live.length) {
+            continue;
+        }
+        for (const { change, pr, stage } of staged) {
             wanted.push({
                 kind: "pr",
                 key: pr.url,
@@ -220,7 +253,7 @@ export function wanted_tickets(read: TicketSession): LinearWanted[] {
                 repo: null,
                 title: cut(group?.name ?? first.title),
                 description: [...purpose, footer].join("\n"),
-                stage: parent_stage(stages),
+                stage: parent_stage(staged.map((entry) => entry.stage)),
                 child: false,
                 create: opened,
             });
@@ -251,7 +284,7 @@ function signature_of(
 /** Pure: the wanted tickets that Linear does not have as wanted yet. */
 export function linear_work(read: TicketSession, config: LinearConfig): LinearWanted[] {
     const stored: SessionLinear = read.linear ?? { prs: {}, parents: {} };
-    return wanted_tickets(read).filter((wanted) => {
+    return wanted_tickets(read, config).filter((wanted) => {
         const ticket = ticket_of(stored, wanted);
         if (ticket === undefined) {
             return wanted.create;
@@ -311,7 +344,7 @@ export async function sync_linear(
     return written;
 }
 
-function state_id(team: LinearTeam, name: string): string {
+export function state_id(team: LinearTeam, name: string): string {
     const state = team.states.find((entry) => entry.name.toLowerCase() === name.toLowerCase());
     if (state === undefined) {
         const names = team.states.map((entry) => entry.name).join(", ");
@@ -413,9 +446,12 @@ async function write_ticket(
 }
 
 /**
- * Sends what differs. The state follows `state_kept`. A ticket under a parent that a person
- * gave it keeps that parent; one under a parent the daemon made moves when its unit changed
- * (a change that joined a group).
+ * Sends what differs. A state is sent when the state the daemon wants for the ticket is
+ * another than the one it last wanted: the stage changed, or the spec renamed the stage's
+ * state. It is never sent because a person moved the ticket since, so a state set by hand
+ * stays until the daemon wants a new one, and `state_kept` holds even then. A ticket under
+ * a parent that a person gave it keeps that parent; one under a parent the daemon made
+ * moves when its unit changed (a change that joined a group).
  */
 async function update_ticket(
     api: LinearApi,
@@ -433,7 +469,9 @@ async function update_ticket(
     const state_name = config.states[wanted.stage];
     const change: LinearIssueChange = {};
     const kept = state_kept(ticket, current, wanted.stage);
-    const moves = !kept && current.state.name.toLowerCase() !== state_name.toLowerCase();
+    const is_wanted = (name: string | null): boolean =>
+        name?.toLowerCase() === state_name.toLowerCase();
+    const moves = !kept && !is_wanted(last_sent_state(ticket)) && !is_wanted(current.state.name);
     if (moves) {
         change.state_id = wanted_state;
     }
@@ -458,7 +496,7 @@ async function update_ticket(
     const next: LinearTicket = {
         ...linked,
         title,
-        state: kept ? current.state.name : state_name,
+        state: moves ? state_name : current.state.name,
         parent: reparent ? parent_name : current.parent,
         synced: "",
     };
