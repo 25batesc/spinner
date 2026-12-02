@@ -5,15 +5,14 @@ import type { PluginBlock, SessionView } from "@spinner/protocol";
 
 import { GREETING_CHARS_MAX, hello_of } from "../protocol/hello.ts";
 
-/**
- * A speech bubble: the rail icon of the panel. An icon is the `d` of one path on a 16-unit
- * grid; the base strokes it as it strokes its own, so it takes the theme's colour.
- */
-export const HELLO_ICON = "M3 3.5h10v7H7.5L4.5 13v-2.5H3z";
-
 /** The session's note; empty when it has none, or while the plugin is off. */
 export function noteOf(view: SessionView): string {
     return hello_of(view)?.note ?? "";
+}
+
+/** The sessions that have a note: the rows of the main-view tab, and its count. */
+export function noted(sessions: readonly [string, SessionView][]): [string, SessionView][] {
+    return sessions.filter(([, view]) => noteOf(view) !== "");
 }
 
 /**

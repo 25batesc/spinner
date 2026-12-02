@@ -1,5 +1,5 @@
 // Goal: what the plugin puts in the base's slots. Each pull request gets its ticket's badge
-// and a group its parent's; the Tickets panel lists the tickets by unit of work; the
+// and a group its parent's; the Tickets tab lists the tickets by unit of work; the
 // sessions search gets a ticket's id and title; a project's card and page name its team.
 // Method: the plugin's pure functions on views whose `plugins.linear` is the session's
 // block. That the base draws what a slot answers is the base's own test, with a plugin of
@@ -11,8 +11,8 @@ import { fixtureView } from "@spinner/ui/plugin-fixture";
 import type { SessionLinear } from "../protocol/linear.ts";
 import { plugin } from "./index.ts";
 import {
-    groupChips, groupTicket, namedTicket, prChips, prTicket, projectChips, projectFacts,
-    searchTerms, ticketUnits,
+    TICKET_ICON, groupChips, groupTicket, namedTicket, openTicketCount, prChips, prTicket,
+    projectChips, projectFacts, searchTerms, ticketUnits,
 } from "./tickets.ts";
 
 function change(over: Partial<ChangeView>): ChangeView {
@@ -75,7 +75,7 @@ describe("the Linear tickets of the pull requests", () => {
         expect(prChips(view, both, OPEN_PR)).toEqual({
             line: [{
                 key: "GKA-2", text: "GKA-2", href: "https://linear.app/knit/issue/GKA-2",
-                title: "GKA-2 in Linear: In Review", icon: plugin.panels?.[0]?.icon,
+                title: "GKA-2 in Linear: In Review", icon: TICKET_ICON,
             }],
             after: [],
         });
@@ -85,8 +85,14 @@ describe("the Linear tickets of the pull requests", () => {
     });
 
     it("lists the tickets across sessions by unit of work, the open units first", () => {
-        const units = ticketUnits([["s9-exports", view], ["s1-none", view_with([both])]]);
+        const sessions: [string, SessionView][] = [
+            ["s9-exports", view], ["s1-none", view_with([both])],
+        ];
+        const units = ticketUnits(sessions);
         expect(units.open).toHaveLength(1);
+        // The number beside the Tickets tab: the tickets of the open units.
+        expect(openTicketCount(sessions)).toBe(2);
+        expect(openTicketCount([])).toBe(0);
         expect(units.open[0]).toMatchObject({
             dir: "s9-exports", session: "Exports", parent: { identifier: "GKA-1" }, done: false,
         });
@@ -165,9 +171,10 @@ describe("what the plugin answers the base's other slots", () => {
         expect(projectFacts(page)).toEqual([{ label: "Linear", text: "No linear block" }]);
     });
 
-    it("adds one dock panel, Tickets, and states no setting of its own", () => {
-        expect(plugin.panels?.map((panel) => [panel.id, panel.label]))
+    it("adds one tab of the main view, Tickets, no dock panel and no setting of its own", () => {
+        expect(plugin.mainTabs?.map((tab) => [tab.id, tab.label]))
             .toEqual([["tickets", "Tickets"]]);
+        expect(plugin.panels).toBeUndefined();
         expect(plugin.SettingsSection).toBeUndefined();
     });
 });

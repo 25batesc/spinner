@@ -11,12 +11,15 @@ import type { Settings } from "@spinner/protocol";
 import { loadUiPlugins } from "./plugin-loader.ts";
 import { EMPTY_PLUGIN } from "./plugin-stub.ts";
 import {
-    panelsOff, pluginOn, pluginOwnBlock, pluginsOn, setUiPlugins, withPluginBlock,
+    mainTabsOn, panelsOff, pluginOn, pluginOwnBlock, pluginsOn, setUiPlugins, withPluginBlock,
     withPluginSwitch, type UiPlugin,
 } from "./plugins.ts";
 
-const PANEL = { label: "Tickets", railLabel: "Tickets", icon: "M2 8h12", Panel: () => null };
-const TRACKER: UiPlugin = { ...EMPTY_PLUGIN, panels: [{ ...PANEL, id: "tickets" }] };
+const PANEL = { label: "Board", Panel: () => null };
+const TAB = { id: "tickets", label: "Tickets", Tab: () => null };
+const TRACKER: UiPlugin = {
+    ...EMPTY_PLUGIN, panels: [{ ...PANEL, id: "board" }], mainTabs: [TAB],
+};
 const QUIET: UiPlugin = { id: "quiet", panels: [{ ...PANEL, id: "notes" }] };
 
 function settings(integrations?: Settings["integrations"]): Settings {
@@ -36,7 +39,19 @@ describe("a plugin's switch", () => {
         expect(panelsOff(settings())).toEqual(["notes"]);
         const flipped = settings({ tracker: { enabled: false }, quiet: { enabled: true } });
         expect(pluginsOn(flipped).map((plugin) => plugin.id)).toEqual(["quiet"]);
-        expect(panelsOff(flipped)).toEqual(["tickets"]);
+        expect(panelsOff(flipped)).toEqual(["board"]);
+    });
+
+    it("draws a plugin's main-view tab only while the plugin is on", () => {
+        const reserved: UiPlugin = {
+            id: "quiet", mainTabs: [{ ...TAB, id: "settings" }, { ...TAB, id: "notes" }],
+        };
+        setUiPlugins([TRACKER, reserved], ["tracker"]);
+        expect(mainTabsOn(null).map((tab) => tab.id)).toEqual(["tickets"]);
+        expect(mainTabsOn(settings({ tracker: { enabled: false } }))).toEqual([]);
+        // A tab that takes an address of the base is left out: `#/settings` is the base's.
+        const both = settings({ quiet: { enabled: true } });
+        expect(mainTabsOn(both).map((tab) => tab.id)).toEqual(["tickets", "notes"]);
     });
 
     it("is written as one key, beside the plugin's own keys and the other plugins'", () => {

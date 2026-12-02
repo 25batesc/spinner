@@ -1,12 +1,9 @@
 // The chrome around the panes: the icon set (inline SVG, no dependency), the icon button, a
-// pane header, the strip of a collapsed or popped-out pane, the activity bar at the far left
-// and the context bar that names the active session. Chrome shows icons with tooltips, never
-// link text.
+// pane header, and the title bar of a session with its back-out to the main view. Chrome
+// shows icons with tooltips; the back-out alone is words.
 import type { ReactNode } from "react";
 
 import type { PaneName } from "@spinner/protocol";
-
-import { pluginPanels } from "./plugins.ts";
 
 export type IconName =
     | "sessions"
@@ -200,88 +197,14 @@ export function PaneHead({ name, controls, leading }: PaneHeadProps) {
 }
 
 /**
- * A view of the left panel, one icon each in the activity bar: the sessions, the panels of
- * the plugins, the projects, and settings at the bottom.
- */
-export interface PanelView {
-    id: string;
-    icon: IconName | IconPath;
-    label: string;
-    /** Drawn at the bottom of the bar, apart from the views above. */
-    bottom?: boolean;
-}
-
-export const PANEL_VIEWS: readonly PanelView[] = [
-    { id: "sessions", icon: "sessions", label: "Sessions" },
-    { id: "projects", icon: "projects", label: "Projects" },
-    { id: "settings", icon: "gear", label: "Settings", bottom: true },
-];
-
-export interface ActivityBarProps {
-    /** Icons whose panels are showing. More than one can be lit. */
-    shown: ReadonlySet<PanelView["id"]>;
-    /** Panels of plugins that are switched off: their icons are not drawn. */
-    hidden: readonly string[];
-    onPick: (view: PanelView["id"]) => void;
-    /** The needs-you count of the sessions view: a badge on its icon when not zero. */
-    needs: Record<"sessions", number>;
-}
-
-/**
- * The rail, always at the far left. A launcher, not a side panel: a click opens a closed
- * panel, shows one that is hidden, or closes the one that is showing.
- */
-export function ActivityBar(props: ActivityBarProps) {
-    const { shown, onPick, needs } = props;
-    const [first, ...rest] = PANEL_VIEWS;
-    const added: PanelView[] = pluginPanels()
-        .filter((panel) => !props.hidden.includes(panel.id))
-        .map((panel) => ({ id: panel.id, icon: { path: panel.icon }, label: panel.railLabel }));
-    const views = first === undefined ? rest : [first, ...added, ...rest];
-    return (
-        <nav className="activity-bar" aria-label="Views">
-            {views.map((view) => {
-                const on = shown.has(view.id);
-                const label = `${on ? "Hide" : "Show"} ${view.label.toLowerCase()}`;
-                const classes = [view.bottom === true ? "bar-bottom" : ""];
-                const button = (
-                    <IconButton
-                        key={view.id}
-                        icon={view.icon}
-                        label={label}
-                        active={on}
-                        className={classes.join(" ").trim() || undefined}
-                        onClick={() => onPick(view.id)}
-                    />
-                );
-                if (view.bottom === true) {
-                    return button;
-                }
-                const count = view.id === "sessions" ? needs.sessions : 0;
-                return (
-                    <span key={view.id} className="bar-item">
-                        {button}
-                        {count > 0 && (
-                            <span
-                                className="bar-badge ui-dot ui-dot-warn"
-                                data-section={view.id}
-                                title={count === 1 ? "1 needs you" : `${count} need you`}
-                            />
-                        )}
-                    </span>
-                );
-            })}
-        </nav>
-    );
-}
-
-/**
- * The bar above the panes: the session title, then the stack control and the menu. The
- * same facts stay on the card, in the agent head and in the PR view, so the bar does not
- * repeat them.
+ * The title bar of a session: the back-out to the main view, the session's name as the
+ * switcher, then the stack control and the menus. The same facts stay on the card, in the
+ * agent head and in the PR view, so the bar does not repeat them.
  */
 export interface ContextBarProps {
-    /** The session switcher, or the word Spinner when nothing is selected. */
+    /** The back-out (`BackOut`), at the far left. */
+    back: ReactNode;
+    /** The session switcher. */
     title: ReactNode;
     /** The session's actions (`SessionToolbar`), at the right. */
     toolbar?: ReactNode;
@@ -290,8 +213,46 @@ export interface ContextBarProps {
 export function ContextBar(props: ContextBarProps) {
     return (
         <div className="context-bar" aria-label="Session">
+            {props.back}
+            <span className="context-rule" />
             {props.title}
             {props.toolbar}
         </div>
+    );
+}
+
+export interface BackOutProps {
+    /** Other sessions that newly need the operator; the count is not drawn at zero. */
+    needs: number;
+    onBack: () => void;
+}
+
+/**
+ * The way out of a session, to the main view. Words, not an icon alone: the control is the
+ * one link between the two levels. It is also the one place inside a session that says
+ * other sessions need the operator.
+ */
+export function BackOut({ needs, onBack }: BackOutProps) {
+    const waiting = needs === 1
+        ? "1 other session needs you."
+        : `${needs} other sessions need you.`;
+    return (
+        <button
+            type="button"
+            className="back-out"
+            onClick={onBack}
+            title={needs > 0
+                ? `Back to the main view (⌘⇧H). ${waiting}`
+                : "Back to the main view (⌘⇧H)"}
+        >
+            <Icon name="back" />
+            Main view
+            {needs > 0 && (
+                <span className="back-needs">
+                    <span className="ui-dot ui-dot-warn" />
+                    {needs === 1 ? "1 needs you" : `${needs} need you`}
+                </span>
+            )}
+        </button>
     );
 }

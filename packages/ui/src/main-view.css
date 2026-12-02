@@ -1,0 +1,103 @@
+/* The main view: one fixed page over the window, above the status strip. It covers the
+   session level, which stays mounted beneath it. Tokens and `ui-` classes only. */
+.levels { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.level-session { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.main-view {
+    position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column;
+    background: var(--bg-pane);
+}
+.main-view[hidden] { display: none; }
+
+/* The title row: 36 px of chrome and one hairline, as a session's title bar. */
+.mv-bar {
+    display: flex; align-items: center; gap: var(--space-2); height: 36px; flex: none;
+    box-sizing: border-box; padding: 0 var(--space-2) 0 var(--space-3);
+    background: var(--bg-chrome); box-shadow: inset 0 -1px 0 var(--line);
+    white-space: nowrap; min-width: 0;
+}
+.mv-name { font-size: var(--text-body); font-weight: 600; margin-right: var(--space-3); }
+.mv-bar .ui-tab { gap: var(--space-2); }
+.mv-count { color: var(--text-3); font-weight: 400; font-variant-numeric: tabular-nums; }
+.mv-needs {
+    display: inline-flex; align-items: center; gap: var(--space-1); color: var(--warn);
+    font-weight: 400; font-variant-numeric: tabular-nums;
+}
+.mv-end { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); }
+
+/* One page at a time; each scrolls by itself, so a tab keeps its place. */
+.mv-body { position: relative; flex: 1; min-height: 0; }
+.mv-page { position: absolute; inset: 0; overflow: auto; }
+.mv-page[hidden] { display: none; }
+.mv-page > .pane { min-height: 100%; }
+
+/* Sessions: search and filter, then one row per session. Six facts, each said once. */
+.mv-tools {
+    position: sticky; top: 0; z-index: 1; display: flex; align-items: center;
+    gap: var(--space-2); height: 40px; padding: 0 var(--space-4);
+    background: var(--bg-pane); box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+.mv-tools .sc-tools { flex: 0 1 360px; padding: 0; }
+.mv-tools .sc-sort-menu { right: auto; left: 0; }
+.mv-rows { padding: 0 var(--space-2) var(--space-4); }
+.mv-head, .mv-row {
+    display: grid; align-items: center; column-gap: var(--space-4);
+    grid-template-columns: minmax(240px, 400px) minmax(260px, 1fr) 320px 76px 68px 76px;
+    grid-template-areas: "title now prs stack cost ago";
+    padding: 0 var(--space-3);
+}
+.mv-head { min-height: 28px; box-shadow: inset 0 -1px 0 var(--line-soft); }
+.mv-group {
+    display: flex; align-items: center; gap: var(--space-2); height: 32px;
+    box-sizing: border-box; padding: var(--space-2) var(--space-3) 0;
+}
+.mv-group .mv-count { font-size: var(--text-meta); }
+.mv-row {
+    width: 100%; min-height: 32px; box-sizing: border-box; border: 0; border-radius: 0;
+    background: none; color: inherit; text-align: left; cursor: pointer;
+    font: inherit; font-size: var(--text-dense);
+}
+.mv-row:hover { background: var(--bg-raised); }
+.mv-row[data-selected] { background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent); }
+.mv-title { grid-area: title; display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.mv-title strong {
+    font-weight: 600; font-size: var(--text-body); overflow: hidden; text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mv-title .muted { font-size: var(--text-meta); flex: none; }
+.mv-now {
+    grid-area: now; color: var(--text-2); min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}
+.mv-now[data-tone="warn"] { color: var(--warn); }
+.mv-prs { grid-area: prs; color: var(--text-2); min-width: 0; }
+.mv-prs [data-tone="fail"] { color: var(--fail); }
+.mv-stack {
+    grid-area: stack; display: flex; align-items: center; gap: var(--space-2);
+    color: var(--text-2);
+}
+.mv-stack[data-state="failed"] { color: var(--fail); }
+/* A long cost (`paused · $12.40 / $10.00`) keeps its right edge and grows to the left. */
+.mv-cost {
+    grid-area: cost; justify-self: end; text-align: right; color: var(--text-2);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.mv-cost[data-tone="warn"] { color: var(--warn); }
+.mv-ago {
+    grid-area: ago; text-align: right; color: var(--text-3);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.mv-none { padding: var(--space-4) var(--space-3); color: var(--text-2); }
+.mv-note { margin: var(--space-2) var(--space-4) 0; white-space: normal; }
+
+/* A narrow window: the Now sentence moves under the title, in the row and in the heads
+   alike. Nothing is dropped and every column keeps its head. */
+@media (max-width: 1280px) {
+    .mv-head, .mv-row {
+        grid-template-columns: minmax(0, 1fr) minmax(120px, 250px) 76px 68px 76px;
+        grid-template-areas: "title prs stack cost ago" "now now now now now";
+        align-items: start; row-gap: 0;
+        padding-top: var(--space-1); padding-bottom: var(--space-1);
+    }
+    .mv-row .mv-now:empty { display: none; }
+    .mv-row .mv-now { white-space: normal; }
+}

@@ -29,6 +29,11 @@ export type ConnectionStatus = "connecting" | "open" | "closed";
 
 export interface UiState {
     sessions: Record<string, SessionView>;
+    /**
+     * True once `GET /sessions` answered. Until then an empty `sessions` says nothing: the
+     * window neither opens the first run's composer nor leaves a session its address names.
+     */
+    loaded: boolean;
     /** Jobs by id, from `job.*` events and the jobs snapshot. */
     jobs: Record<string, Job>;
     /**
@@ -89,6 +94,7 @@ export type Action =
 
 export const initialState: UiState = {
     sessions: {},
+    loaded: false,
     jobs: {},
     chats: {},
     connection: "connecting",
@@ -228,7 +234,7 @@ function applySnapshot(state: UiState, views: SessionView[]): UiState {
     for (const view of views) {
         sessions[view.summary.dir] ??= view;
     }
-    return { ...state, sessions };
+    return { ...state, sessions, loaded: true };
 }
 
 function applyJobs(state: UiState, jobs: Job[]): UiState {
@@ -308,7 +314,7 @@ export function needsOperator(view: SessionView): boolean {
 /**
  * The session the operator spoke to last first (a prompt, a steer); a session he never
  * spoke to sorts by its creation. A session that needs
- * him keeps its line and the rail badge, not a place at the top (dogfooding, 2026-11-10).
+ * him keeps its line and its group, not a place at the top (dogfooding, 2026-11-10).
  */
 export function sortedSessions(state: UiState): [string, SessionView][] {
     const recency = (view: SessionView) =>

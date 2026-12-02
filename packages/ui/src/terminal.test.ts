@@ -53,18 +53,29 @@ describe("terminal panel rules", () => {
     });
 
     it("keeps the app's command keys and leaves Ctrl+C to the shell", () => {
-        expect(keyDecision({ key: "b", meta: true, ctrl: false, alt: false, selection: false }))
-            .toBe("app");
-        expect(keyDecision({ key: "c", meta: true, ctrl: false, alt: false, selection: true }))
-            .toBe("copy");
-        expect(keyDecision({ key: "c", meta: true, ctrl: false, alt: false, selection: false }))
-            .toBe("app");
-        expect(keyDecision({ key: "c", meta: false, ctrl: true, alt: false, selection: false }))
-            .toBe("terminal");
-        expect(keyDecision({ key: "v", meta: true, ctrl: false, alt: false, selection: false }))
-            .toBe("paste");
-        expect(keyDecision({ key: "k", meta: true, ctrl: false, alt: false, selection: false }))
-            .toBe("clear");
+        const none = { meta: false, ctrl: false, alt: false, shift: false, selection: false };
+        const cmd = { ...none, meta: true };
+        expect(keyDecision({ ...cmd, key: "b" })).toBe("app");
+        expect(keyDecision({ ...cmd, key: "c", selection: true })).toBe("copy");
+        expect(keyDecision({ ...cmd, key: "c" })).toBe("app");
+        expect(keyDecision({ ...none, key: "c", ctrl: true })).toBe("terminal");
+        expect(keyDecision({ ...cmd, key: "v" })).toBe("paste");
+    });
+
+    it("hands the window its switcher, its next-needs jump and its way to the main view", () => {
+        const none = { meta: false, ctrl: false, alt: false, shift: false, selection: false };
+        const cmd = { ...none, meta: true };
+        expect(keyDecision({ ...cmd, key: "k" })).toBe("app");
+        expect(keyDecision({ ...cmd, key: "j" })).toBe("app");
+        expect(keyDecision({ ...cmd, key: "H", shift: true })).toBe("app");
+        // Without Shift, Cmd+H is the system's and never reaches the page; the rule
+        // leaves it to the shell all the same.
+        expect(keyDecision({ ...cmd, key: "h" })).toBe("terminal");
+        // The same letters with Ctrl are the shell's: kill-line, newline, backspace.
+        expect(keyDecision({ ...none, key: "k", ctrl: true })).toBe("terminal");
+        expect(keyDecision({ ...none, key: "j", ctrl: true })).toBe("terminal");
+        expect(keyDecision({ ...none, key: "h", ctrl: true, shift: true })).toBe("terminal");
+        expect(keyDecision({ ...cmd, key: "k", alt: true })).toBe("terminal");
     });
 
     it("sends a resize only when the host is visible and the cells changed", () => {

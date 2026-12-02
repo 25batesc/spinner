@@ -11,6 +11,8 @@ import type {
 } from "@spinner/protocol";
 import { PLUGIN_SWITCH_KEY, plugin_enabled } from "@spinner/protocol";
 
+import { RESERVED_TABS } from "./route.ts";
+
 /** What a plugin's dock panel is drawn with. */
 export interface UiPanelProps {
     sessions: readonly [string, SessionView][];
@@ -19,18 +21,43 @@ export interface UiPanelProps {
 }
 
 /**
- * A dock panel a plugin adds. It is a view of the app, not of one session: the Layout menu
- * and the rail list it after Sessions, and it opens in the side column.
+ * A dock panel a plugin adds. It is a panel of the session level, as the base's are: the
+ * Layout menu and each group's `+` list it, and it opens as a tab of the largest group.
  */
 export interface UiPanel {
     id: string;
     /** The tab's label. */
     label: string;
-    /** The rail icon's name, as `Show <railLabel>`. */
-    railLabel: string;
-    /** The rail icon: the `d` of one path on a 16-unit grid, stroked like the base's. */
-    icon: string;
+    /**
+     * The name and the glyph of the panel's icon on the rail. The rail went on 2026-12-01
+     * and the base reads neither; a plugin written for it still compiles under `api: 1`.
+     */
+    railLabel?: string;
+    icon?: string;
     Panel: ComponentType<UiPanelProps>;
+}
+
+/** What a plugin's tab of the main view is drawn with. */
+export interface UiMainTabProps {
+    sessions: readonly [string, SessionView][];
+    /** The session the operator was in last, if any: its rows may be marked. */
+    selected: string | undefined;
+    /** Enters a session: the window leaves the main view for it. */
+    onSelect: (dir: string) => void;
+}
+
+/**
+ * A tab a plugin adds to the main view, after Projects: a page about the app, not about
+ * one session. Its id is the page's address (`#/<id>`), so it is not one of the base's
+ * (`RESERVED_TABS` in `route.ts`).
+ */
+export interface UiMainTab {
+    id: string;
+    /** The tab's label. */
+    label: string;
+    /** The number beside the label; none without it. */
+    count?(sessions: readonly [string, SessionView][]): number;
+    Tab: ComponentType<UiMainTabProps>;
 }
 
 /** A badge on a pull-request row or a group headline: an icon, a few characters, a link. */
@@ -56,6 +83,8 @@ export interface UiPlugin {
     /** The plugin's id, as its daemon half states it. */
     id: string;
     panels?: UiPanel[];
+    /** Tabs of the main view. */
+    mainTabs?: UiMainTab[];
     /** A section at the top of the PRs panel, about the open session. */
     PrsSection?: ComponentType<{ view: SessionView }>;
     /**
@@ -116,7 +145,17 @@ export function pluginsOn(settings: Settings | null): UiPlugin[] {
     return registered.filter((plugin) => pluginOn(plugin, settings));
 }
 
-/** The ids of the panels whose plugin is switched off: the dock, the rail and `+` omit them. */
+/**
+ * The main-view tabs of the plugins that are on, in plugin order. A tab that takes an
+ * address of the base is left out: the base's page would answer its link.
+ */
+export function mainTabsOn(settings: Settings | null): UiMainTab[] {
+    return pluginsOn(settings)
+        .flatMap((plugin) => plugin.mainTabs ?? [])
+        .filter((tab) => !RESERVED_TABS.includes(tab.id));
+}
+
+/** The ids of the panels whose plugin is switched off: the dock and each `+` omit them. */
 export function panelsOff(settings: Settings | null): string[] {
     return registered
         .filter((plugin) => !pluginOn(plugin, settings))

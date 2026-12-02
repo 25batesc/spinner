@@ -1,4 +1,5 @@
-// The projects page: a header and a grid of cards. A card opens the project's page.
+// The Projects tab of the main view: a grid of cards under a search box. A card opens the
+// project's page. The tab names the page and counts the projects, so the page does not.
 // Creating a project stays with Spinner; this page does not edit a spec.
 import { useState } from "react";
 
@@ -26,10 +27,9 @@ export function ProjectsHub(props: ProjectsHubProps) {
     return (
         <section className="hub-page" aria-label="Projects">
             <header className="hub-head ui-pane-head">
-                <h2>Projects</h2>
-                {props.projects.length > 0 && (
-                    <span className="muted hub-count">{props.projects.length}</span>
-                )}
+                <button type="button" className="ui-btn" onClick={props.onAsk}>
+                    Ask Spinner to set up a project
+                </button>
                 <input
                     className="hub-search ui-input"
                     type="search"
@@ -38,12 +38,6 @@ export function ProjectsHub(props: ProjectsHubProps) {
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
                 />
-                <p className="hub-ask muted">
-                    Ask Spinner to set up a project
-                    <button type="button" className="ui-btn" onClick={props.onAsk}>
-                        New session
-                    </button>
-                </p>
             </header>
             <div className="hub-body">
                 {props.error !== null && <p className="needs-human">{props.error}</p>}

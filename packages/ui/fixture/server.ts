@@ -196,6 +196,19 @@ class FixtureDaemon {
     archived = new Map<string, SessionView>();
 
     /**
+     * `POST /fixture/empty`: a home on its first run, with no session and no archive. The
+     * open pages are told of each session that went; a restart brings the seed back.
+     */
+    empty(): void {
+        const ts = new Date().toISOString();
+        for (const dir of this.sessions.keys()) {
+            this.emit({ type: "session.closed", ts, session: dir });
+        }
+        this.sessions.clear();
+        this.archived.clear();
+    }
+
+    /**
      * `GET /usage` and the `usage` event: each up session's stack total and services, nudged
      * per tick (the cpu by a whole percent, the memory by a few MB); the machine.
      */
@@ -985,6 +998,9 @@ class FixtureDaemon {
         const jobId = /^\/jobs\/([^/]+)$/.exec(path)?.[1];
         if (method === "POST" && path === "/fixture/fail-next") {
             this.failNextNew = true;
+            sendJson(response, { ok: true });
+        } else if (method === "POST" && path === "/fixture/empty") {
+            this.empty();
             sendJson(response, { ok: true });
         } else if (method === "GET" && path === "/archive") {
             sendJson(response, {

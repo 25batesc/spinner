@@ -7,90 +7,9 @@ import type { ServiceView, SessionView, StackStateName } from "@spinner/protocol
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import { IconButton } from "./PaneHead.tsx";
 import { setSpendLimit } from "./remote.ts";
-import { cardFace } from "./session-cards.ts";
 import type { RunAction } from "./SessionForms.tsx";
-import { needsHuman } from "./state.ts";
 import { SpendChoices } from "./SpendPause.tsx";
 import { useMenu } from "./useMenu.ts";
-
-/** The title-bar session switcher. The list matches the sessions panel. */
-export function SessionSwitch(props: {
-    title: string | undefined;
-    sessions: readonly [string, SessionView][];
-    current: string | undefined;
-    onPick: (dir: string) => void;
-    onNew: () => void;
-}) {
-    const menu = useMenu<HTMLSpanElement>();
-    const [query, setQuery] = useState("");
-    const many = props.sessions.length > 8;
-    const needle = query.trim().toLowerCase();
-    const rows = props.sessions.filter(([, view]) => (
-        !many || needle === ""
-        || view.summary.session.title.toLowerCase().includes(needle)
-    )).slice(0, 40);
-    return (
-        <span className="toolbar-menu session-switch" ref={menu.ref}>
-            <button
-                type="button"
-                className="context-title"
-                aria-haspopup="menu"
-                aria-expanded={menu.open}
-                onClick={menu.toggle}
-            >
-                {props.title ?? "Spinner"}
-                <span className="session-switch-chevron" aria-hidden="true">▾</span>
-            </button>
-            {menu.open && (
-                <div className="menu" role="menu" aria-label="Sessions">
-                    {many && (
-                        <input
-                            className="ui-input"
-                            aria-label="Filter sessions"
-                            value={query}
-                            onChange={(event) => setQuery(event.target.value)}
-                        />
-                    )}
-                    {rows.map(([dir, view]) => {
-                        const face = cardFace(view, new Date());
-                        const needs = needsHuman(view) !== null;
-                        return (
-                            <button
-                                key={dir}
-                                type="button"
-                                role="menuitemradio"
-                                aria-checked={dir === props.current}
-                                onClick={() => {
-                                    menu.close();
-                                    props.onPick(dir);
-                                }}
-                            >
-                                {dir === props.current ? "✓ " : ""}
-                                {face.working && (
-                                    <span
-                                        className="dot session-working"
-                                        title="An agent is working"
-                                    />
-                                )}
-                                {face.stack === "up" && (
-                                    <span className="dot dot-up" title="stack up" />
-                                )}
-                                {view.summary.session.title}
-                                {needs && <span className="sc-tone-warn"> needs you</span>}
-                            </button>
-                        );
-                    })}
-                    <button type="button" onClick={() => {
-                        menu.close();
-                        props.onNew();
-                    }}>
-                        + New session
-                    </button>
-                </div>
-            )}
-        </span>
-    );
-}
 
 export interface SessionToolbarProps {
     dir: string | undefined;
@@ -99,8 +18,10 @@ export interface SessionToolbarProps {
     /** True while a job runs on this session; the buttons wait. */
     busy: boolean;
     run: RunAction;
-    /** The confirmed `archive`: the caller runs `close` and moves the selection. */
+    /** The confirmed `archive`: the caller runs `close` and leaves the session. */
     onArchive: (dir: string) => void;
+    /** Opens Settings, a page of the main view. Escape there returns to the session. */
+    onSettings: () => void;
     /** The open session, so the limit dialog can name Raise. */
     view?: SessionView | undefined;
     /** The window's layout button, beside the session menu. */
@@ -293,6 +214,17 @@ export function SessionToolbar(props: SessionToolbarProps) {
                             />
                         )}
                         {end}
+                        <span className="toolbar-group">
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    menu.close();
+                                    props.onSettings();
+                                }}
+                            >
+                                Settings
+                            </button>
+                        </span>
                     </div>
                 )}
             </span>

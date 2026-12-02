@@ -7,8 +7,7 @@ import {
     MORE_TERMINALS,
     PRESETS,
     REVIEW_TREE,
-    UPGRADE_SIDE_PX,
-    UPGRADE_WINDOW_PX,
+    OLD_DEFAULT_TREE,
     WORKING_TREE,
     applyLayout,
     closePanel,
@@ -22,14 +21,13 @@ import {
     openPanel,
     openTerminals,
     parse,
-    railClick,
     parseState,
     resize,
     sameLayout,
     serializeState,
     setActive,
     allPanels,
-    globalPanels,
+    fromRevision2,
     panelLabel,
     sideColumn,
     toggleMaximize,
@@ -49,22 +47,27 @@ import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
 import { EMPTY_PLUGIN } from "./plugin-stub.ts";
 import { setUiPlugins } from "./plugins.ts";
 
-/** A build with one plugin, which adds the panel `tickets`. */
-const WITH_TICKETS = [{
+/** A build with one plugin, which adds the session panel `hello`. */
+const WITH_HELLO = [{
     ...EMPTY_PLUGIN,
-    panels: [{
-        id: "tickets", label: "Tickets", railLabel: "Tickets", icon: "M2 8h12",
-        Panel: () => null,
-    }],
+    panels: [{ id: "hello", label: "Hello", Panel: () => null }],
 }];
 
 beforeAll(() => {
-    setUiPlugins(WITH_TICKETS);
+    setUiPlugins(WITH_HELLO);
 });
 
 afterAll(() => {
     setUiPlugins([]);
 });
+
+/** A root row of three columns, for the cases that need a middle child: the old default. */
+const THREE_COLUMNS = OLD_DEFAULT_TREE;
+
+/** Each group of a tree as its id, its panels and its active panel. */
+function shape(tree: DockTree) {
+    return walk(tree).groups.map((entry) => [entry.id, entry.panels, entry.active]);
+}
 
 function group(id: string, panels: DockGroup["panels"], active?: DockGroup["active"]): DockGroup {
     return { kind: "group", id, panels, active: active ?? panels[0] ?? "agents" };
@@ -169,9 +172,9 @@ describe("normalize", () => {
                 group("g4", ["prs"]),
                 group("g5", ["previews"]),
                 group("g6", ["sessions"]),
-                group("g7", ["tickets"]),
-                group("g8", ["projects"]),
-                group("g9", ["settings"]),
+                group("g7", ["hello"]),
+                group("g8", []),
+                group("g9", []),
                 group("g10", []),
             ]),
         });
@@ -202,7 +205,7 @@ describe("movePanel", () => {
     });
 
     it("splits a group and the root, giving the panel half", () => {
-        const down = movePanel(DEFAULT_TREE, "previews", { group: "g-work", edge: "up" });
+        const down = movePanel(THREE_COLUMNS, "previews", { group: "g-work", edge: "up" });
         expect(down.reason).toBeUndefined();
         const left = down.tree.root.kind === "split" ? down.tree.root.children[1] : undefined;
         expect(left?.kind).toBe("split");
@@ -264,22 +267,19 @@ describe("setActive, resize, maximize", () => {
     });
 
     it("resizes a split by path and refuses a path that is not a split", () => {
-        const next = resize(DEFAULT_TREE, [], [0.2, 0.5, 0.3]);
+        const next = resize(THREE_COLUMNS, [], [0.2, 0.5, 0.3]);
         expect(next.root.kind).toBe("split");
         if (next.root.kind === "split") {
             expect(next.root.sizes[0]).toBeCloseTo(0.2);
             expect(next.root.sizes[1]).toBeCloseTo(0.5);
             expect(next.root.sizes[2]).toBeCloseTo(0.3);
         }
-        expect(resize(DEFAULT_TREE, [], [0.7, 0.3])).toBe(DEFAULT_TREE);
+        expect(resize(THREE_COLUMNS, [], [0.7, 0.3])).toBe(THREE_COLUMNS);
         expect(resize(DEFAULT_TREE, [0], [0.5, 0.5])).toBe(DEFAULT_TREE);
     });
 
     it("toggles maximize as a flag beside the tree", () => {
-        const stored: StoredDock = {
-            version: 2, tree: DEFAULT_TREE, maximized: null, sideHidden: false, minimized: [],
-            lastPlaces: {},
-        };
+        const stored: StoredDock = defaultState();
         const on = toggleMaximize(stored, "g-side");
         expect(on.tree).toBe(DEFAULT_TREE);
         expect(on.maximized).toBe("g-side");
@@ -289,8 +289,8 @@ describe("setActive, resize, maximize", () => {
 });
 
 describe("fit", () => {
-    it("gives the default tree three rectangles that fill a wide window", () => {
-        const frames = fit(DEFAULT_TREE, 1200, 800);
+    it("gives a tree of three columns three rectangles that fill a wide window", () => {
+        const frames = fit(THREE_COLUMNS, 1200, 800);
         expect(frames.groups).toHaveLength(3);
         expect(frames.groups.every((frame) => !frame.collapsed)).toBe(true);
         const width = frames.groups.reduce((total, frame) => total + frame.width, 0);
@@ -368,19 +368,12 @@ describe("dropTarget", () => {
 });
 
 describe("serialize, parse, fromLegacy", () => {
-    it("round-trips a version-2 state and turns garbage into the default", () => {
-        const stored: StoredDock = {
-            version: 2,
-            tree: BUILD_TREE,
-            maximized: null,
-            sideHidden: true,
-            minimized: [],
-            lastPlaces: {},
-        };
-        const back = parseState(serializeState(stored));
-        expect(sameLayout(back.tree, BUILD_TREE)).toBe(true);
-        expect(back.sideHidden).toBe(true);
-        expect(isOpen(back.tree, "sessions")).toBe(false);
+    it("round-trips a stored state and turns garbage into the default", () => {
+        const stored: StoredDock = { ...defaultState(), tree: BUILD_TREE, sideHidden: true };
+        const build = parseState(serializeState(stored));
+        expect(sameLayout(build.tree, BUILD_TREE)).toBe(true);
+        expect(build.sideHidden).toBe(true);
+        expect(isOpen(build.tree, "sessions")).toBe(false);
         expect(parse(null)).toEqual(normalize(DEFAULT_TREE));
         expect(parse("{")).toEqual(normalize(DEFAULT_TREE));
         expect(parse({ kind: "split", direction: "row", children: "nope" }))
@@ -428,10 +421,10 @@ describe("serialize, parse, fromLegacy", () => {
 
     it("drops a panel the build does not have, and keeps the rest of the saved tree", () => {
         const saved = {
-            version: 2,
+            version: 3,
             tree: {
                 root: split("s", "row", [0.2, 0.5, 0.3], [
-                    group("g-side", ["sessions", "tickets"], "tickets"),
+                    group("g-side", ["sessions", "hello"], "hello"),
                     group("g-work", ["agents", "notes", "prs"], "prs"),
                     group("g-gone", ["notes"]),
                 ]),
@@ -441,12 +434,10 @@ describe("serialize, parse, fromLegacy", () => {
             minimized: ["g-side"],
             lastPlaces: {},
         };
-        const shape = (tree: DockTree) =>
-            walk(tree).groups.map((entry) => [entry.id, entry.panels, entry.active]);
         // With the plugin: its panel stays; the panel nobody has goes, and its group with it.
         const kept = parseState(saved);
         expect(shape(kept.tree)).toEqual([
-            ["g-side", ["sessions", "tickets"], "tickets"],
+            ["g-side", ["sessions", "hello"], "hello"],
             ["g-work", ["agents", "prs"], "prs"],
         ]);
         expect(kept.maximized).toBe("g-work");
@@ -459,20 +450,19 @@ describe("serialize, parse, fromLegacy", () => {
                 ["g-side", ["sessions"], "sessions"],
                 ["g-work", ["agents", "prs"], "prs"],
             ]);
-            expect(isOpen(base.tree, "tickets")).toBe(false);
+            expect(isOpen(base.tree, "hello")).toBe(false);
             expect(base.maximized).toBe("g-work");
-            expect(allPanels()).not.toContain("tickets");
-            expect(globalPanels()).toEqual(["sessions", "projects", "settings"]);
+            expect(allPanels()).not.toContain("hello");
         } finally {
-            setUiPlugins(WITH_TICKETS);
+            setUiPlugins(WITH_HELLO);
         }
-        expect(globalPanels()).toEqual(["sessions", "tickets", "projects", "settings"]);
-        expect(allPanels().slice(0, 3)).toEqual(["sessions", "tickets", "projects"]);
-        expect(panelLabel("tickets")).toBe("Tickets");
+        // Every panel is a panel of the session: the base's, then the plugins'.
+        expect(allPanels().slice(0, PANELS.length + 1)).toEqual([...PANELS, "hello"]);
+        expect(panelLabel("hello")).toBe("Hello");
         expect(panelLabel("prs")).toBe("PRs");
     });
 
-    it("upgrades a revision-1 tree with a sessions column and the other globals closed", () => {
+    it("reads a revision-1 tree as it is: it never held a panel that left the dock", () => {
         const five = {
             root: split("s-main", "row", [640 / 1160, 520 / 1160], [
                 group("g-work", ["agents", "library", "services"], "agents"),
@@ -480,14 +470,9 @@ describe("serialize, parse, fromLegacy", () => {
             ]),
         };
         const tree = parse(five);
-        expect(isOpen(tree, "sessions")).toBe(true);
-        expect(isOpen(tree, "tickets")).toBe(false);
-        expect(isOpen(tree, "projects")).toBe(false);
-        expect(isOpen(tree, "settings")).toBe(false);
-        expect(sideColumn(tree)?.kind).toBe("group");
-        if (tree.root.kind === "split") {
-            expect(tree.root.sizes[0]).toBeCloseTo(UPGRADE_SIDE_PX / UPGRADE_WINDOW_PX);
-        }
+        expect(sameLayout(tree, DEFAULT_TREE)).toBe(true);
+        expect(isOpen(tree, "sessions")).toBe(false);
+        expect(sideColumn(tree)).toBeNull();
     });
 
     it("turns the old three-pane record into the default tree with those proportions", () => {
@@ -500,16 +485,14 @@ describe("serialize, parse, fromLegacy", () => {
             expanded: true,
         };
         const tree = fromLegacy(record);
-        const rest = (UPGRADE_WINDOW_PX - UPGRADE_SIDE_PX) / UPGRADE_WINDOW_PX;
         expect(groupOf(tree, "agents")).toBe(groupOf(DEFAULT_TREE, "agents"));
         expect(groupOf(tree, "previews")).toBe(groupOf(DEFAULT_TREE, "previews"));
-        expect(isOpen(tree, "sessions")).toBe(true);
-        expect(isOpen(tree, "settings")).toBe(false);
+        // The legacy record gains no Sessions column: the list is the main view's.
+        expect(isOpen(tree, "sessions")).toBe(false);
         expect(tree.root.kind).toBe("split");
         if (tree.root.kind === "split") {
-            expect(tree.root.sizes[0]).toBeCloseTo(UPGRADE_SIDE_PX / UPGRADE_WINDOW_PX);
-            expect(tree.root.sizes[1]).toBeCloseTo(rest * (640 / 1340));
-            expect(tree.root.sizes[2]).toBeCloseTo(rest * (700 / 1340));
+            expect(tree.root.sizes[0]).toBeCloseTo(640 / 1340);
+            expect(tree.root.sizes[1]).toBeCloseTo(700 / 1340);
         }
         expect(fromLegacy("nope")).toEqual(normalize(DEFAULT_TREE));
     });
@@ -540,7 +523,7 @@ describe("open, close, side column, presets", () => {
         const back = openPanel(closed.tree, "library", closed.lastPlace);
         expect(groupNode(back, "g-work")?.panels).toEqual(["agents", "library", "services"]);
 
-        const sessions = closePanel(DEFAULT_TREE, "sessions");
+        const sessions = closePanel(THREE_COLUMNS, "sessions");
         expect(groupNode(sessions.tree, "g-sessions")).toBeUndefined();
         expect(sideColumn(sessions.tree)).toBeNull();
         const restored = openPanel(sessions.tree, "sessions", sessions.lastPlace);
@@ -552,68 +535,28 @@ describe("open, close, side column, presets", () => {
     });
 
     it("opens a closed panel in the default place when it has no last place", () => {
-        const closed = closePanel(DEFAULT_TREE, "settings");
-        expect(closed.lastPlace).toBeNull();
-        const opened = openPanel(closed.tree, "projects", null);
-        const largest = groupNode(opened, "g-work");
-        expect(largest?.panels).toContain("projects");
-        const bare = normalize({ root: group("only", ["agents"]) });
-        const side = openPanel(bare, "tickets", null);
-        expect(side.root.kind).toBe("split");
+        // A plugin's panel is a session panel: a tab of the largest group, as the base's.
+        const opened = openPanel(DEFAULT_TREE, "hello", null);
+        expect(groupNode(opened, "g-work")?.panels).toContain("hello");
+        expect(groupNode(openPanel(DEFAULT_TREE, "terminal", null), "g-work")?.panels)
+            .toContain("terminal");
+        // Sessions alone opens as a side column at the left.
+        const side = openPanel(DEFAULT_TREE, "sessions", null);
+        expect(sideColumn(side)?.kind).toBe("group");
         if (side.root.kind === "split") {
             const first = side.root.children[0];
-            expect(first?.kind).toBe("group");
-            if (first?.kind === "group") {
-                expect(first.panels).toEqual(["tickets"]);
-            }
-        }
-        const withSessions = openPanel(side, "sessions", null);
-        expect(sideColumn(withSessions)?.kind).toBe("group");
-        expect(groupNode(withSessions, groupOf(withSessions, "tickets") ?? "")?.panels)
-            .toEqual(["tickets", "sessions"]);
-    });
-
-    it("a rail click opens, shows, hides the side column, or closes", () => {
-        const withProjects = openPanel(DEFAULT_TREE, "projects", null);
-        const closedProjects = closePanel(withProjects, "projects").tree;
-        const closedSessions = closePanel(DEFAULT_TREE, "sessions").tree;
-        const rows: {
-            tree: DockTree;
-            panel: "sessions" | "projects";
-            showing: boolean;
-            action: string;
-        }[] = [
-            { tree: closedProjects, panel: "projects", showing: false, action: "open" },
-            { tree: withProjects, panel: "projects", showing: false, action: "show" },
-            { tree: withProjects, panel: "projects", showing: true, action: "close" },
-            { tree: DEFAULT_TREE, panel: "sessions", showing: true, action: "hide-side" },
-            { tree: DEFAULT_TREE, panel: "sessions", showing: false, action: "show" },
-            { tree: closedSessions, panel: "sessions", showing: false, action: "open" },
-        ];
-        for (const row of rows) {
-            expect(
-                railClick({ tree: row.tree, panel: row.panel, showing: row.showing }),
-                row.action,
-            )
-                .toBe(row.action);
+            expect(first?.kind === "group" ? first.panels : []).toEqual(["sessions"]);
         }
     });
 
     it("applying a layout opens and closes panels and keeps a closed panel's place", () => {
-        const current = {
-            version: 2 as const,
-            tree: DEFAULT_TREE,
-            maximized: null,
-            sideHidden: false,
-            minimized: [],
-            lastPlaces: {},
-        };
+        const current = { ...defaultState(), tree: OLD_DEFAULT_TREE };
         const applied = applyLayout(current, { tree: BUILD_TREE, sideHidden: true });
         expect(isOpen(applied.tree, "sessions")).toBe(false);
         expect(isOpen(applied.tree, "previews")).toBe(true);
         expect(applied.sideHidden).toBe(true);
         expect(applied.lastPlaces.sessions?.group).toBe("g-sessions");
-        const back = applyLayout(applied, { tree: DEFAULT_TREE, sideHidden: false });
+        const back = applyLayout(applied, { tree: WORKING_TREE, sideHidden: false });
         expect(isOpen(back.tree, "sessions")).toBe(true);
         expect(isOpen(back.tree, "library")).toBe(true);
     });
@@ -623,9 +566,12 @@ describe("open, close, side column, presets", () => {
             const preset = PRESETS[name];
             expect(normalize(preset.tree)).toEqual(preset.tree);
         }
+        // Default holds no Sessions panel (his answer of 2026-12-01); Working docks it.
         expect(panelsOf(DEFAULT_TREE).sort()).toEqual(
-            ["agents", "library", "previews", "prs", "services", "sessions"],
+            ["agents", "library", "previews", "prs", "services"],
         );
+        expect(sideColumn(DEFAULT_TREE)).toBeNull();
+        expect(isOpen(WORKING_TREE, "sessions")).toBe(true);
         expect(sideColumn(WORKING_TREE)?.kind).toBe("split");
         expect(groupOf(WORKING_TREE, "library")).not.toBe(groupOf(WORKING_TREE, "sessions"));
         expect(groupOf(WORKING_TREE, "agents")).toBe(groupOf(WORKING_TREE, "services"));
@@ -796,9 +742,121 @@ describe("a closed panel comes back", () => {
     it("opens a closed panel as the last tab of the group whose + was pressed", () => {
         const closed = closePanel(DEFAULT_TREE, "library").tree;
         const opened = openIn(closed, "library", "g-side");
-        expect(names(opened)).toEqual(["sessions", "agents+services", "prs+previews+library"]);
+        expect(names(opened)).toEqual(["agents+services", "prs+previews+library"]);
         expect(walk(opened).groups.find((entry) => entry.id === "g-side")?.active)
             .toBe("library");
         expect(isOpen(openIn(closed, "library", "g-none"), "library")).toBe(true);
+    });
+});
+
+describe("a tree stored before the two levels (2026-12-01)", () => {
+    /** A version-2 record around a root, as the build before the main view wrote it. */
+    function stored(root: DockNode, more: Record<string, unknown> = {}) {
+        return {
+            version: 2, tree: { root }, maximized: null, sideHidden: false, minimized: [],
+            lastPlaces: {}, ...more,
+        };
+    }
+
+    it("maps the untouched old default to the new one, and keeps a resized one", () => {
+        const loaded = parseState(stored(OLD_DEFAULT_TREE.root, { sideHidden: true }));
+        expect(loaded.tree).toBe(DEFAULT_TREE);
+        expect(loaded.sideHidden).toBe(false);
+        expect(isOpen(loaded.tree, "sessions")).toBe(false);
+        // He dragged a divider: the tree is his arrangement and keeps its Sessions column.
+        const resized = resize(OLD_DEFAULT_TREE, [], [0.3, 0.4, 0.3]);
+        const kept = parseState(stored(resized.root));
+        expect(sameLayout(kept.tree, resized)).toBe(true);
+        expect(sideColumn(kept.tree)?.kind).toBe("group");
+    });
+
+    it("keeps Working, Build and Review as they are", () => {
+        for (const tree of [WORKING_TREE, BUILD_TREE, REVIEW_TREE]) {
+            expect(parseState(stored(tree.root)).tree).toEqual(tree);
+        }
+    });
+
+    it("drops the panels that left the dock from his window and keeps the rest", () => {
+        // tickets | sessions, projects | agents | prs, services, previews.
+        const loaded = parseState(stored(
+            split("s", "row", [0.2, 0.2, 0.3, 0.3], [
+                group("g-tickets", ["tickets"]),
+                group("g-list", ["sessions", "projects"], "projects"),
+                group("g-work", ["agents"]),
+                group("g-side", ["prs", "services", "previews"], "previews"),
+            ]),
+            {
+                maximized: "g-tickets",
+                minimized: ["g-tickets", "g-side"],
+                lastPlaces: {
+                    settings: { group: "g-list", index: 2, path: [1], edge: "left" },
+                    library: { group: "g-work", index: 1, path: [2], edge: "left" },
+                },
+            },
+        ));
+        expect(shape(loaded.tree)).toEqual([
+            ["g-list", ["sessions"], "sessions"],
+            ["g-work", ["agents"], "agents"],
+            ["g-side", ["prs", "services", "previews"], "previews"],
+        ]);
+        // The sizes of the columns that stay are rescaled to fill the row.
+        const sizes = loaded.tree.root.kind === "split" ? loaded.tree.root.sizes : [];
+        expect(sizes.map((size) => Math.round(size * 1000) / 1000)).toEqual([0.25, 0.375, 0.375]);
+        // The flags of the group that went go with it; a place of a retired panel goes too.
+        expect(loaded.maximized).toBeNull();
+        expect(loaded.minimized).toEqual(["g-side"]);
+        expect(Object.keys(loaded.lastPlaces)).toEqual(["library"]);
+    });
+
+    it("keeps a side column that held Sessions with Tickets as a tab", () => {
+        const loaded = parseState(stored(
+            split("s", "row", [0.2, 0.5, 0.3], [
+                group("g-side", ["sessions", "tickets"], "tickets"),
+                group("g-work", ["agents", "settings"], "settings"),
+                group("g-prs", ["prs"]),
+            ]),
+        ));
+        // The tab that went was the active one: the group shows the first that stays.
+        expect(shape(loaded.tree)).toEqual([
+            ["g-side", ["sessions"], "sessions"],
+            ["g-work", ["agents"], "agents"],
+            ["g-prs", ["prs"], "prs"],
+        ]);
+        expect(sideColumn(loaded.tree)?.kind).toBe("group");
+    });
+
+    it("removes a group in which a retired panel stood alone, also inside a column", () => {
+        const loaded = parseState(stored(
+            split("s", "row", [0.3, 0.7], [
+                split("s-left", "column", [0.5, 0.5], [
+                    group("g-projects", ["projects"]),
+                    group("g-library", ["library"]),
+                ]),
+                group("g-work", ["agents", "prs"]),
+            ]),
+        ));
+        expect(shape(loaded.tree)).toEqual([
+            ["g-library", ["library"], "library"],
+            ["g-work", ["agents", "prs"], "agents"],
+        ]);
+    });
+
+    it("gives the default for a tree that held nothing but retired panels", () => {
+        const only = stored(split("s", "row", [0.5, 0.5], [
+            group("g-a", ["projects", "settings"]),
+            group("g-b", ["tickets"]),
+        ]));
+        expect(parseState(only).tree).toBe(DEFAULT_TREE);
+        expect(fromRevision2({ root: { kind: "empty" } })).toBe(DEFAULT_TREE);
+    });
+
+    it("applies the same mapping to a saved layout, and none to one saved since", () => {
+        // `LayoutMenu` reads a saved layout of `settings.yaml` with `parseState`.
+        const saved = stored(OLD_DEFAULT_TREE.root);
+        expect(parseState(saved).tree).toBe(DEFAULT_TREE);
+        // Arranged in this build and equal to the old default: it is kept as he saved it.
+        const since = serializeState({ ...defaultState(), tree: OLD_DEFAULT_TREE });
+        expect(since["version"]).toBe(3);
+        expect(sideColumn(parseState(since).tree)?.kind).toBe("group");
     });
 });

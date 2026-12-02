@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { LayoutJson, LayoutSetting, Settings } from "@spinner/protocol";
 
 import {
-    globalPanels,
+    defaultState,
     openTerminals,
     panelLabel,
     PRESET_NAMES,
@@ -21,7 +21,7 @@ import {
 } from "./dock.ts";
 import { putSettings } from "./events-client.ts";
 import { IconButton } from "./PaneHead.tsx";
-import { panelsOff } from "./plugins.ts";
+import { panelsOff, pluginPanels } from "./plugins.ts";
 import { useMenu } from "./useMenu.ts";
 
 export interface LayoutButtonProps {
@@ -36,16 +36,20 @@ export interface LayoutButtonProps {
     onNewTerminal: () => void;
 }
 
-/** The session's panels the menu always lists. Terminal panels are listed while open. */
-const SESSION_PANELS: readonly PanelId[] = ["agents", "library", "services", "prs", "previews"];
+/** The base's panels the menu always lists. Terminal panels are listed while open. */
+const BASE_PANELS: readonly PanelId[] = [
+    "sessions", "agents", "library", "services", "prs", "previews",
+];
 
 export function LayoutButton(props: LayoutButtonProps) {
     const menu = useMenu<HTMLSpanElement>();
     const [saving, setSaving] = useState(false);
     const [deleting, setDeleting] = useState<string | null>(null);
     const saved = props.settings?.layouts ?? [];
-    // A plugin that is switched off has no panel to open.
+    // Every panel is a panel of the session. A plugin that is switched off has none to open.
     const off = panelsOff(props.settings);
+    const added = pluginPanels().map((panel) => panel.id).filter((id) => !off.includes(id));
+    const panels = [...BASE_PANELS, ...added, ...openTerminals(props.tree)];
     const applySaved = (entry: LayoutSetting) => {
         menu.close();
         const stored = parseState(entry.tree);
@@ -68,18 +72,7 @@ export function LayoutButton(props: LayoutButtonProps) {
             {menu.open && (
                 <div className="menu" role="menu" aria-label="Layout">
                     <p className="ui-label">Panels</p>
-                    {globalPanels().filter((panel) => !off.includes(panel)).map((panel) => (
-                        <button
-                            key={panel}
-                            type="button"
-                            role="menuitemcheckbox"
-                            aria-checked={isOpen(props.tree, panel)}
-                            onClick={() => props.onToggle(panel)}
-                        >
-                            {isOpen(props.tree, panel) ? "✓ " : ""}{panelLabel(panel)}
-                        </button>
-                    ))}
-                    {[...SESSION_PANELS, ...openTerminals(props.tree)].map((panel) => (
+                    {panels.map((panel) => (
                         <button
                             key={panel}
                             type="button"
@@ -234,12 +227,10 @@ function DeleteDialog(props: { settings: Settings; name: string; onClose: () => 
 
 function asLayout(layout: DockLayout): LayoutJson {
     const state = serializeState({
-        version: 2,
+        ...defaultState(),
         tree: layout.tree,
-        maximized: null,
         sideHidden: layout.sideHidden,
         minimized: [...(layout.minimized ?? [])],
-        lastPlaces: {},
     });
     // SAFETY: serializeState returns JSON; LayoutJson is that JSON.
     return JSON.parse(JSON.stringify(state)) as LayoutJson;

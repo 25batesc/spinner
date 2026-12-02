@@ -97,7 +97,7 @@ Add an agent from the `+` chip in the session's agents pane. An agent tab is a c
 
 ### 8. Settings and themes
 
-The gear at the bottom of the activity bar opens the settings view. It edits `~/.spinner/settings.yaml`: the theme and the default model. A change applies at once in every window.
+The gear at the top right of the main view opens Settings. It edits `~/.spinner/settings.yaml`: the theme and the default model. A change applies at once in every window.
 
 Themes are `system`, `light`, `dark` and `rainbow`, plus your own. A custom theme is a palette file at `~/.spinner/themes/<name>.json`. Copy `dark` as a starting point: the settings view has a download for it, or copy `packages/protocol/src/themes/dark.json`. A file with a missing key is listed under the select with the key named, and cannot be chosen.
 

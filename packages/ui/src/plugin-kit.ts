@@ -11,7 +11,9 @@ import { postAgent, sendJson } from "./events-client.ts";
 import { fetchIntegrations } from "./remote.ts";
 
 export { changeStatus, type ChangeStatus } from "./changes.ts";
-export type { UiChip, UiPanel, UiPanelProps, UiPlugin, UiSettingsProps } from "./plugins.ts";
+export type {
+    UiChip, UiMainTab, UiMainTabProps, UiPanel, UiPanelProps, UiPlugin, UiSettingsProps,
+} from "./plugins.ts";
 export { SettingRow } from "./SettingRow.tsx";
 
 function routePath(id: string, dir: string, rest: string): string {

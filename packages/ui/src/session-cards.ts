@@ -358,11 +358,17 @@ function known<T extends string>(value: unknown, names: readonly T[]): T | null 
     return names.find((name) => name === value) ?? null;
 }
 
-/** A missing or broken record is the default: Active, last worked. */
-export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
+/**
+ * A missing or broken record is the default: Active, last worked. The docked panel keeps
+ * its choice under `CARDS_KEY`; the main view's rows keep theirs under a key of their own.
+ */
+export function loadCards(
+    storage: SidebarStorage | undefined,
+    key: string = CARDS_KEY,
+): CardsChoice {
     let parsed: unknown;
     try {
-        const raw = storage?.getItem(CARDS_KEY);
+        const raw = storage?.getItem(key);
         parsed = raw === null || raw === undefined ? undefined : JSON.parse(raw);
     } catch {
         parsed = undefined;
@@ -377,9 +383,13 @@ export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
     };
 }
 
-export function saveCards(storage: SidebarStorage | undefined, choice: CardsChoice): void {
+export function saveCards(
+    storage: SidebarStorage | undefined,
+    choice: CardsChoice,
+    key: string = CARDS_KEY,
+): void {
     try {
-        storage?.setItem(CARDS_KEY, JSON.stringify(choice));
+        storage?.setItem(key, JSON.stringify(choice));
     } catch {
         // A full quota keeps the choice for this page only.
     }

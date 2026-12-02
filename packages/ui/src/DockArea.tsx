@@ -177,9 +177,10 @@ export function DockArea(props: DockAreaProps) {
     // desktop's native preview is placed from its box's rectangle, so every change of the
     // tree, the frames or the hidden side column is announced and the preview measures again.
     const framesKey = JSON.stringify([tree, props.sideHidden === true, frames]);
+    // The main view covering the dock, and leaving it, is such a change too.
     useEffect(() => {
         window.dispatchEvent(new Event(DOCK_LAYOUT_EVENT));
-    }, [framesKey, maximized]);
+    }, [framesKey, maximized, covered]);
     const maxGroup = maximized === null ? undefined : groupNode(tree, maximized);
 
     useEffect(() => {

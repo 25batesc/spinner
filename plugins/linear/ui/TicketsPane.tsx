@@ -1,11 +1,12 @@
-// The Linear tickets panel of the dock (the operator's ask of 2026-11-24): every ticket of
-// the pull requests Spinner follows, across sessions, by unit of work. A unit with several
+// The Tickets tab of the main view (the operator's asks of 2026-11-24 and 2026-12-01): every
+// ticket of the pull requests Spinner follows, across sessions, by unit of work. It was a
+// dock panel until the main view; it is about the app, not about one session. A unit with several
 // pull requests shows its parent ticket over them. Each ticket carries its Linear state and
-// where its pull request stands, so the list reads as the work being finished. A row opens
+// where its pull request stands, so the list reads as the work being finished. A row enters
 // its session; the ticket id links to Linear and the pull request to GitHub.
 import type { MouseEvent } from "react";
 
-import type { UiPanelProps } from "@spinner/ui/plugin-kit";
+import type { UiMainTabProps } from "@spinner/ui/plugin-kit";
 
 import type { TicketFace } from "./session-tickets.ts";
 import "./tickets.css";
@@ -95,7 +96,7 @@ function Unit({ unit, selected, onSelect }: {
     );
 }
 
-export function TicketsPane({ sessions, selected, onSelect }: UiPanelProps) {
+export function TicketsPane({ sessions, selected, onSelect }: UiMainTabProps) {
     const units = ticketUnits(sessions);
     const list = (items: TicketUnit[]) =>
         items.map((unit) => (

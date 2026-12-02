@@ -12,7 +12,7 @@ import {
 } from "../protocol/linear.ts";
 import { foundTie, namedLinked, type TicketFace } from "./session-tickets.ts";
 
-/** A circle cut by slanted lines, after Linear's mark: the rail icon and the badges' glyph. */
+/** A circle cut by slanted lines, after Linear's mark: the glyph of the badges. */
 export const TICKET_ICON =
     "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12M3.2 9.6l3.2 3.2M2.4 6.6l7 7M4.6 3.4l8 8";
 
@@ -185,4 +185,9 @@ export function ticketUnits(sessions: readonly [string, SessionView][]): {
         open: units.filter((unit) => !unit.done),
         done: units.filter((unit) => unit.done),
     };
+}
+
+/** The number beside the Tickets tab: the tickets whose unit still has an open pull request. */
+export function openTicketCount(sessions: readonly [string, SessionView][]): number {
+    return ticketUnits(sessions).open.reduce((sum, unit) => sum + unit.rows.length, 0);
 }

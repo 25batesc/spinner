@@ -1,6 +1,6 @@
-// What the operator has seen of each session, so the rail can count the sessions that
-// newly need him. Remembered per window in `sessionStorage`, as the focus record is
-// (`focus.ts`): a reload keeps it and two windows keep their own.
+// What the operator has seen of each session, so the back-out of a session can count the
+// other sessions that newly need him. Remembered per window in `sessionStorage`, as the
+// focus record is (`focus.ts`): a reload keeps it and two windows keep their own.
 import type { SessionView } from "@spinner/protocol";
 
 import { needsHuman } from "./state.ts";
@@ -13,7 +13,7 @@ export interface SidebarStorage {
 
 /**
  * The needs-you lines the operator has looked at, by session dir. A pick of a session marks
- * its current line seen; the badge counts a session again only when the line changes.
+ * its current line seen; the count takes a session again only when the line changes.
  */
 export type Seen = Readonly<Record<string, string>>;
 
@@ -30,7 +30,7 @@ export function markSeen(seen: Seen, dir: string, view: SessionView | undefined)
 
 /**
  * How many of `sessions` wait on the operator with a line the operator has not seen: the
- * rail badge. Without `seen`, every waiting session counts.
+ * count beside the back-out. Without `seen`, every waiting session counts.
  */
 export function needsCount(sessions: readonly [string, SessionView][], seen: Seen = {}): number {
     return sessions.filter(([dir, view]) => {

@@ -1,5 +1,5 @@
-// The work area as a tree of splits and tab groups. Each panel exists at most once: the
-// base's nine, and the panels of the plugins in this build (`plugins.ts`, registered
+// The work area of a session as a tree of splits and tab groups. Each panel exists at most
+// once: the base's seven, and the panels of the plugins in this build (`plugins.ts`, registered
 // before the first tree is read). The tree holds only the open ones. No React, no DOM.
 // `normalize` is the only place the bounds are applied, and it is idempotent. A move that
 // would pass a bound returns the same tree and a reason. Recursion is bounded: a trusted
@@ -10,8 +10,7 @@ import { pluginPanels } from "./plugins.ts";
 
 /** The base's panels. `allPanels` adds the plugins'. */
 export const PANELS = [
-    "sessions", "projects", "settings",
-    "agents", "library", "services", "prs", "previews", "terminal",
+    "sessions", "agents", "library", "services", "prs", "previews", "terminal",
 ] as const;
 
 export type BasePanelId = (typeof PANELS)[number];
@@ -19,35 +18,23 @@ export type BasePanelId = (typeof PANELS)[number];
 /** A base panel, or the id of a panel a plugin of this build adds. */
 export type PanelId = string;
 
-/** The base's views of the app, not of the selected session. */
-export const GLOBAL_PANELS = ["sessions", "projects", "settings"] as const;
-
 /** The Terminal panels after the first: `terminal-2` … up to the protocol's bound. */
 export const MORE_TERMINALS: readonly PanelId[] = terminal_slots().slice(1);
 
 /**
- * Every panel of this build: Sessions, the plugins' panels, the rest of the base's, then
- * the further Terminal panels. A stored layout that names a panel outside this list (a
- * `terminal-40` from a build with a higher bound) loses only that panel.
+ * Every panel of this build: the base's, the plugins' panels, then the further Terminal
+ * panels. All are panels of a session; what is not about one session is a page of the main
+ * view and does not dock. A stored layout that names a panel outside this list (`projects`,
+ * `settings` and `tickets` docked before 2026-12-01; a `terminal-40` is from a build with a
+ * higher bound) loses only that panel.
  */
 export function allPanels(): PanelId[] {
-    const [first, ...rest] = PANELS;
-    return [first, ...pluginPanels().map((panel) => panel.id), ...rest, ...MORE_TERMINALS];
+    return [...PANELS, ...pluginPanels().map((panel) => panel.id), ...MORE_TERMINALS];
 }
 
 /** The Terminal panels the tree shows, in slot order. */
 export function openTerminals(tree: DockTree): PanelId[] {
     return terminal_slots().filter((slot) => isOpen(tree, slot));
-}
-
-/** The views of the app, in the order the Layout menu and the rail list them. */
-export function globalPanels(): PanelId[] {
-    const [first, ...rest] = GLOBAL_PANELS;
-    return [first, ...pluginPanels().map((panel) => panel.id), ...rest];
-}
-
-function isPluginPanel(panel: PanelId): boolean {
-    return pluginPanels().some((entry) => entry.id === panel);
 }
 
 export type SplitDir = "row" | "column";
@@ -56,8 +43,6 @@ export type Edge = "left" | "right" | "up" | "down";
 
 export const PANEL_LABELS: Record<BasePanelId, string> = {
     sessions: "Sessions",
-    projects: "Projects",
-    settings: "Settings",
     agents: "Agents",
     library: "Library",
     services: "Services",
@@ -209,10 +194,8 @@ const MIN_FRACTION = 0.05;
 
 const AGENTS_W = 640;
 const PREVIEWS_W = 520;
-/** Sessions column of an upgraded revision-1 tree: 300 px of a 1,710 px window. */
-export const UPGRADE_SIDE_PX = 300;
-export const UPGRADE_WINDOW_PX = 1710;
-const SIDE_FRACTION = UPGRADE_SIDE_PX / UPGRADE_WINDOW_PX;
+/** A side column: 300 px of a 1,710 px window. */
+const SIDE_FRACTION = 300 / 1710;
 
 function group(id: string, panels: PanelId[], active?: PanelId): DockGroup {
     return { kind: "group", id, panels, active: active ?? panels[0] ?? "agents" };
@@ -221,8 +204,34 @@ function group(id: string, panels: PanelId[], active?: PanelId): DockGroup {
 const WORK_SHARE = AGENTS_W / (AGENTS_W + PREVIEWS_W);
 const PREVIEW_SHARE = PREVIEWS_W / (AGENTS_W + PREVIEWS_W);
 
-/** Sessions | agents, library, services | prs, previews. */
-export const DEFAULT_TREE: DockTree = {
+/** The work column and the preview column, at the given widths. */
+function workTree(agents: number, previews: number): DockTree {
+    const sum = agents + previews;
+    return {
+        root: {
+            kind: "split",
+            id: "s-main",
+            direction: "row",
+            sizes: [agents / sum, previews / sum],
+            children: [
+                group("g-work", ["agents", "library", "services"], "agents"),
+                group("g-side", ["prs", "previews"], "previews"),
+            ],
+        },
+    };
+}
+
+/**
+ * Agents, library, services | prs, previews. No Sessions panel: the other sessions are one
+ * key away (the title bar's switcher), and `Working` docks the list for who wants it.
+ */
+export const DEFAULT_TREE: DockTree = workTree(AGENTS_W, PREVIEWS_W);
+
+/**
+ * The default before 2026-12-01: Sessions | agents, library, services | prs, previews. A
+ * stored state that still equals it was never arranged, so it becomes the new default.
+ */
+export const OLD_DEFAULT_TREE: DockTree = {
     root: {
         kind: "split",
         id: "s-main",
@@ -457,20 +466,25 @@ function dedupe(node: DockNode, seen: Set<PanelId>, depth: number): DockNode | u
         const active = panels.includes(node.active) ? node.active : panels[0] ?? "agents";
         return { ...node, panels, active };
     }
+    // A child that goes takes its size with it, and `fixSizes` rescales the ones that
+    // stay: a column that is dropped must not reset the widths of the others.
+    const sized = node.sizes.length === node.children.length;
     const children: DockNode[] = [];
-    for (const child of node.children) {
+    const sizes: number[] = [];
+    node.children.forEach((child, index) => {
         const next = dedupe(child, seen, depth + 1);
         if (next !== undefined) {
             children.push(next);
+            sizes.push(node.sizes[index] ?? 0);
         }
-    }
+    });
     if (children.length === 0) {
         return undefined;
     }
     return {
         ...node,
         children,
-        sizes: fixSizes(node.sizes, children.length),
+        sizes: fixSizes(sized ? sizes : [], children.length),
     };
 }
 
@@ -1046,14 +1060,6 @@ function sideGroup(tree: DockTree): string | undefined {
     if (side !== null) {
         return side.kind === "group" ? side.id : groupOf(tree, "sessions");
     }
-    const root = tree.root;
-    if (root.kind !== "split" || root.direction !== "row") {
-        return undefined;
-    }
-    const first = root.children[0];
-    if (first?.kind === "group" && first.panels.some(isPluginPanel)) {
-        return first.id;
-    }
     return undefined;
 }
 
@@ -1075,7 +1081,7 @@ function openInSide(tree: DockTree, panel: PanelId): DockTree {
 }
 
 function openDefault(tree: DockTree, panel: PanelId): DockTree {
-    if (panel === "sessions" || isPluginPanel(panel)) {
+    if (panel === "sessions") {
         return openInSide(tree, panel);
     }
     const host = largestGroup(tree);
@@ -1113,29 +1119,6 @@ export function visibleTree(tree: DockTree, sideHidden: boolean): DockTree {
     return normalize({
         root: { ...root, children, sizes },
     });
-}
-
-export type RailAction = "open" | "show" | "hide-side" | "close";
-
-export interface RailInput {
-    tree: DockTree;
-    panel: PanelId;
-    /** Active tab of a group that is on screen, not collapsed and not in the hidden side. */
-    showing: boolean;
-}
-
-/** A rail click. Closed opens; hidden shows; the showing Sessions icon hides the side column. */
-export function railClick(input: RailInput): RailAction {
-    if (!isOpen(input.tree, input.panel)) {
-        return "open";
-    }
-    if (!input.showing) {
-        return "show";
-    }
-    if (input.panel === "sessions" && sideColumn(input.tree) !== null) {
-        return "hide-side";
-    }
-    return "close";
 }
 
 /** Last group if it still exists; else the group recreated from `lastPlace`; else the default. */
@@ -1306,31 +1289,16 @@ function readTree(value: unknown): DockTree {
     return normalize({ root: node });
 }
 
-function hasGlobal(tree: DockTree): boolean {
-    return globalPanels().some((panel) => isOpen(tree, panel));
-}
-
 /**
- * A revision-1 tree has the five work panels and no global panel. It gains a
- * sessions column at the left, 300 px of a 1,710 px window. The other global
- * panels stay closed.
+ * A tree written before 2026-12-01, with its retired panels already dropped by the reader.
+ * The untouched old default becomes the new one, and so does a tree that held nothing but
+ * retired panels. Every other tree is the operator's arrangement and is kept.
  */
-export function upgradeV1(tree: DockTree): DockTree {
-    if (hasGlobal(tree)) {
-        return normalize(tree);
+export function fromRevision2(tree: DockTree): DockTree {
+    if (tree.root.kind === "empty" || sameLayout(tree, OLD_DEFAULT_TREE)) {
+        return DEFAULT_TREE;
     }
-    if (tree.root.kind === "empty") {
-        return { root: group("g-sessions", ["sessions"]) };
-    }
-    return normalize({
-        root: {
-            kind: "split",
-            id: "s-upgrade",
-            direction: "row",
-            sizes: [SIDE_FRACTION, 1 - SIDE_FRACTION],
-            children: [group("g-sessions", ["sessions"]), tree.root],
-        },
-    });
+    return tree;
 }
 
 /** A tree, or the tree inside a dock state. Does not add missing panels. */
@@ -1346,26 +1314,7 @@ function finiteWidth(value: unknown, fallback: number): number {
     return typeof width === "number" && Number.isFinite(width) && width > 0 ? width : fallback;
 }
 
-function revision1Tree(agents: number, previews: number): DockTree {
-    const sum = agents + previews;
-    return {
-        root: {
-            kind: "split",
-            id: "s-main",
-            direction: "row",
-            sizes: [agents / sum, previews / sum],
-            children: [
-                group("g-work", ["agents", "library", "services"], "agents"),
-                group("g-side", ["prs", "previews"], "previews"),
-            ],
-        },
-    };
-}
-
-/**
- * The three-column record becomes the revision-1 tree, then the same upgrade as
- * a saved five-panel tree: sessions at the left, the other global panels closed.
- */
+/** The three-column record of `spinner.layout.v2` becomes the default tree at its widths. */
 export function fromLegacy(record: unknown): DockTree {
     if (!isObject(record)) {
         return DEFAULT_TREE;
@@ -1376,7 +1325,7 @@ export function fromLegacy(record: unknown): DockTree {
     }
     const agents = finiteWidth(panes["agents"], AGENTS_W);
     const previews = finiteWidth(panes["previews"], PREVIEWS_W);
-    return upgradeV1(revision1Tree(agents, previews));
+    return workTree(agents, previews);
 }
 
 export const DOCK_STORAGE_KEY = "spinner.dock.v1";
@@ -1387,8 +1336,11 @@ export interface DockStorage {
     setItem(key: string, value: string): void;
 }
 
+/** The version written now. A record of version 2 is from before the two levels. */
+const DOCK_VERSION = 3;
+
 export interface StoredDock {
-    version: 2;
+    version: typeof DOCK_VERSION;
     tree: DockTree;
     /** Group id filling the work area, or null. A flag beside the tree, not a tree edit. */
     maximized: string | null;
@@ -1407,7 +1359,7 @@ export interface DockLayout {
 
 export function defaultState(): StoredDock {
     return {
-        version: 2,
+        version: DOCK_VERSION,
         tree: DEFAULT_TREE,
         maximized: null,
         sideHidden: false,
@@ -1477,30 +1429,37 @@ function readPlaces(value: unknown): Partial<Record<PanelId, LastPlace>> {
 function stateAround(tree: DockTree, maximized: string | null): StoredDock {
     const max = maximized !== null && groupNode(tree, maximized) !== undefined ? maximized : null;
     return {
-        version: 2, tree, maximized: max, sideHidden: false, minimized: [], lastPlaces: {},
+        version: DOCK_VERSION, tree, maximized: max, sideHidden: false, minimized: [],
+        lastPlaces: {},
     };
 }
 
-/** Version 2 as written. Version 1 (a five-panel tree, or `{ tree, maximized }`) is upgraded. */
+/**
+ * Version 3 as written. Version 2 is from before the two levels and passes `fromRevision2`.
+ * Version 1 (a five-panel tree, or `{ tree, maximized }`) is read as it is: it never held a
+ * panel that left the dock.
+ */
 export function parseState(value: unknown): StoredDock {
     if (!isObject(value)) {
         return defaultState();
     }
-    if (value["version"] === 2) {
-        const tree = readTree(value["tree"]);
+    if (value["version"] === DOCK_VERSION || value["version"] === 2) {
+        const read = readTree(value["tree"]);
+        const tree = value["version"] === 2 ? fromRevision2(read) : read;
         const max = typeof value["maximized"] === "string" ? value["maximized"] : null;
         return {
-            version: 2,
+            version: DOCK_VERSION,
             tree,
             maximized: max !== null && groupNode(tree, max) !== undefined ? max : null,
-            sideHidden: value["sideHidden"] === true,
+            // The default that replaced an old tree has no side column to hide.
+            sideHidden: value["sideHidden"] === true && tree === read,
             minimized: readMinimized(value["minimized"], tree),
             lastPlaces: readPlaces(value["lastPlaces"]),
         };
     }
     const maximized = typeof value["maximized"] === "string" ? value["maximized"] : null;
     const treeValue = "tree" in value ? value["tree"] : value;
-    return stateAround(upgradeV1(readTree(treeValue)), maximized);
+    return stateAround(readTree(treeValue), maximized);
 }
 
 function placeJson(place: LastPlace): JsonObject {
@@ -1525,7 +1484,7 @@ function placesJson(places: StoredDock["lastPlaces"]): JsonObject {
 
 export function serializeState(stored: StoredDock): JsonObject {
     return {
-        version: 2,
+        version: DOCK_VERSION,
         tree: serialize(stored.tree),
         maximized: stored.maximized,
         sideHidden: stored.sideHidden,
@@ -1639,7 +1598,7 @@ export function applyLayout(current: StoredDock, next: DockLayout): StoredDock {
         ? current.maximized
         : null;
     return settle({
-        version: 2,
+        version: DOCK_VERSION,
         tree,
         maximized: max,
         sideHidden: next.sideHidden,

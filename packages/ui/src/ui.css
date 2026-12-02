@@ -58,14 +58,14 @@
 }
 .ui-card:hover { border-color: var(--text-3); }
 
-.ui-btn, :where(button:not([class]), button.side-add) {
+.ui-btn, :where(button:not([class])) {
     display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
     height: var(--control-row); box-sizing: border-box; padding: 0 var(--space-2);
     border: 1px solid var(--line); border-radius: var(--radius-control);
     background: var(--bg-raised); color: var(--text); font: inherit; font-size: var(--text-dense);
     font-weight: 500; white-space: nowrap; cursor: pointer;
 }
-.ui-btn:hover:not(:disabled), :where(button:not([class]), button.side-add):hover:not(:disabled) {
+.ui-btn:hover:not(:disabled), :where(button:not([class])):hover:not(:disabled) {
     background: var(--bg-well);
 }
 .ui-btn-primary, :where(button.primary) {

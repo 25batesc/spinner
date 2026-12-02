@@ -1,33 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 
 import { AgentsPane } from "./AgentsPane.tsx";
-import { fetchProjects, fetchThemes, postAction, putSettings } from "./events-client.ts";
+import { fetchProjects, fetchThemes, putSettings } from "./events-client.ts";
 import {
     deleteArchive, fetchArchive, restoreArchive, revealArchive,
 } from "./remote.ts";
 
 import { ComposerPane } from "./Composer.tsx";
 import { terminal_slot_number, type PaneName } from "@spinner/protocol";
-import {
-    ActivityBar,
-    ContextBar,
-    type PanelView,
-} from "./PaneHead.tsx";
+import { BackOut, ContextBar } from "./PaneHead.tsx";
 import {
     popOutPane,
     resumePoppedOut,
     type PoppedOut,
     type PopOutRequest,
 } from "./Preview.tsx";
-import {
-    focusedDir, loadFocus, nextAfter, saveFocus, type Focus,
-} from "./focus.ts";
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
 import { useTerminalDock } from "./terminalDock.tsx";
 import { DockArea } from "./DockArea.tsx";
 import { useDock } from "./useDock.ts";
 import {
-    allPanels, globalPanels, groupNode, groupOf, isOpen, panelLabel, railClick,
+    allPanels, groupNode, groupOf, isOpen, panelLabel,
     type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
@@ -44,20 +37,21 @@ import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
 import { daemonSentence, memoryPastWarn, type ListedSession } from "./session-cards.ts";
 import { machineLine } from "./usage.ts";
-import {
-    ComposeForm, EMPTY_DRAFT, loadLastProject, saveLastProject, SessionStarting, setupStep,
-    type ComposeDraft,
-} from "./SessionForms.tsx";
-import { SessionSwitch, SessionToolbar } from "./SessionToolbar.tsx";
+import { ComposeForm, SessionStarting, setupStep } from "./SessionForms.tsx";
+import { SessionRows } from "./SessionRows.tsx";
+import { SessionSwitch } from "./SessionSwitch.tsx";
+import { SessionToolbar } from "./SessionToolbar.tsx";
 import { SettingsPage } from "./SettingsPage.tsx";
 import { preselectedProject } from "./settings-page.ts";
-import { panelsOff, pluginsOn } from "./plugins.ts";
+import { MainView } from "./MainView.tsx";
+import { mainTabsOn, panelsOff, pluginsOn } from "./plugins.ts";
+import { formatRoute, SESSIONS_PAGE, shownPage } from "./route.ts";
+import { backOutCount, nextNeeding, sessionState } from "./switching.ts";
+import { paneRouteOf, useAppState } from "./useAppState.ts";
+import { useWindowKeys } from "./useWindowKeys.ts";
 import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
-import { loadSeen, markSeen, needsCount, saveSeen, type Seen } from "./sidebar.ts";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
-import {
-    needsHuman, revisionsOf, runningJob, sortedSessions, type UiState,
-} from "./state.ts";
+import { revisionsOf } from "./state.ts";
 import type { ArchiveEntry } from "@spinner/protocol";
 import type { ChatState } from "./transcript-sync.ts";
 import { useSpinner } from "./useSpinner.ts";
@@ -76,195 +70,12 @@ function chatsFor(dir: string | undefined, all: Record<string, ChatState>) {
     return result;
 }
 
-export interface PaneRoute {
-    pane: PaneName;
-    session: string | undefined;
-}
-
-/** `?pane=<name>&session=<dir>` renders one pane alone, for a pop-out window. */
-export function paneRouteOf(search: string): PaneRoute | undefined {
-    const params = new URLSearchParams(search);
-    const pane = params.get("pane");
-    if (pane !== "sessions" && pane !== "agents" && pane !== "previews") {
-        return undefined;
-    }
-    return { pane, session: params.get("session") ?? undefined };
-}
-
-function windowStorage(): Storage | undefined {
-    try {
-        return window.sessionStorage;
-    } catch {
-        return undefined;
-    }
-}
-
-/**
- * What the middle pane shows: the selected session, the composer that `+ New session` opens
- * (s038), or a project's page.
- */
-type Middle = "agents" | "new-session" | "project" | "archive" | "starting";
-
-function isComposer(middle: Middle): boolean {
-    return middle === "new-session";
-}
-
-/** View state and the action runner, shared by the main layout and a pane route. */
-function useAppState(state: UiState, route: PaneRoute | undefined) {
-    // The daemon never sends which session or job the operator looks at. The main window
-    // remembers it across a reload (`focus.ts`); a pane route takes it from its URL.
-    const inRoute = route !== undefined;
-    const [focus, setFocus] = useState<Focus>(() =>
-        route === undefined
-            ? loadFocus(windowStorage())
-            : { session: route.session },
-    );
-    useEffect(() => {
-        if (!inRoute) {
-            saveFocus(windowStorage(), focus);
-        }
-    }, [focus, inRoute]);
-    const [middle, setMiddle] = useState<Middle>("agents");
-    const [projectName, setProjectName] = useState<string | undefined>(undefined);
-    // A pick in a list and a rail switch leave the composer; the draft stays for the way back.
-    const leaveComposer = () => setMiddle("agents");
-    // The agents pane's view and picked agent live here, so a created session can open on
-    // its lead: the `agents` view with `lead` picked. The view is held per session: a
-    // session nobody picked a view for opens on the default view.
-    const [agentPicked, setAgentPicked] = useState<string | undefined>(undefined);
-    const pick = (dir: string) => {
-        setFocus({ session: dir });
-        leaveComposer();
-    };
-    // The needs-you lines the operator has looked at: the badges count the rest (`sidebar.ts`).
-    const [seen, setSeen] = useState<Seen>(() => (inRoute ? {} : loadSeen(windowStorage())));
-    useEffect(() => {
-        if (!inRoute) {
-            saveSeen(windowStorage(), seen);
-        }
-    }, [seen, inRoute]);
-    const [watched, setWatched] = useState<string | undefined>(undefined);
-    const [actionError, setActionError] = useState<string | null>(null);
-    // The composer's text: it lives here, so a look at a session and back keeps it; the
-    // created session clears it.
-    const [draft, setDraft] = useState<ComposeDraft>(() => ({
-        ...EMPTY_DRAFT,
-        project: inRoute ? "" : loadLastProject(windowStorage()),
-    }));
-    const [pending, setPending] = useState<{
-        title: string; text: string; dir: string | null;
-    } | null>(null);
-    const [startError, setStartError] = useState<string | null>(null);
-
-    const sessions = sortedSessions(state);
-    // The composer stands in for a selection: the context bar, the cards and the previews
-    // show none while it is open.
-    const browsing = isComposer(middle) || middle === "archive" || middle === "starting";
-    const selected = browsing ? undefined : focusedDir(focus, sessions);
-    const view = selected === undefined ? undefined : state.sessions[selected];
-    // The selected session's needs-you line counts as seen while the operator looks at it.
-    useEffect(() => {
-        if (selected !== undefined) {
-            setSeen((old) => markSeen(old, selected, view));
-        }
-    }, [selected, view === undefined ? null : needsHuman(view)]);
-    const busy = selected !== undefined && runningJob(state, selected) !== undefined;
-    const job = watched === undefined ? undefined : state.jobs[watched];
-
-    // The session directory appears before the lead exists. Focus it then. The starting
-    // view stays until the lead is in the session, not merely until the row exists.
-    useEffect(() => {
-        const dir = pending?.dir;
-        const created = dir === null || dir === undefined ? undefined : state.sessions[dir];
-        if (dir === null || dir === undefined || created === undefined) {
-            return;
-        }
-        setFocus({ session: dir });
-        if (!created.agents_running.includes("lead")) {
-            return;
-        }
-        setMiddle("agents");
-        setDraft((old) => ({ ...EMPTY_DRAFT, project: old.project }));
-        setPending(null);
-        setAgentPicked("lead");
-    }, [pending?.dir, state.sessions]);
-    useEffect(() => {
-        if (pending === null || job?.state !== "failed") {
-            return;
-        }
-        // A job that failed after it made the session leaves the session: the Agents panel
-        // shows the error there. His text stays in the draft either way.
-        const dir = pending.dir;
-        setPending(null);
-        if (dir !== null && state.sessions[dir] !== undefined) {
-            setMiddle("agents");
-            return;
-        }
-        setStartError(job.error ?? "The session was not created.");
-        setMiddle("new-session");
-    }, [job?.state, job?.error, pending, state.sessions]);
-    useEffect(() => {
-        if (pending === null || pending.dir !== null || job?.session == null) {
-            return;
-        }
-        setPending({ ...pending, dir: job.session });
-    }, [job?.session, pending]);
-    const beginStart = (body: unknown, title: string) => {
-        saveLastProject(windowStorage(), draft.project);
-        setStartError(null);
-        setPending({ title, text: draft.text, dir: null });
-        setMiddle("starting");
-        postAction("/sessions", body).then(
-            (accepted) => {
-                setWatched(accepted.id);
-                setPending((old) => old === null ? null : { ...old, dir: accepted.session });
-            },
-            (failure: unknown) => {
-                setPending(null);
-                setMiddle("new-session");
-                setStartError(daemonSentence(failure));
-            },
-        );
-    };
-    const run = (path: string, body?: unknown): Promise<void> => {
-        setActionError(null);
-        return postAction(path, body).then(
-            (accepted) => setWatched(accepted.id),
-            (failure: unknown) => setActionError(String(failure)),
-        );
-    };
-    const dismiss = () => {
-        setWatched(undefined);
-        setActionError(null);
-    };
-    // The confirmed `archive` (s038) runs the `close` job. When the archived row is the one
-    // shown, the selection moves to the next row of the list at once, so the operator never
-    // looks at a session that is going away.
-    const archive = (dir: string) => {
-        if (dir === selected) {
-            const next = nextAfter(sessions.map(([row]) => row), dir);
-            if (next !== undefined) {
-                pick(next);
-            }
-        }
-        void run(`/sessions/${dir}/close`);
-    };
-    return {
-        sessions, selected, view, busy, run, job, actionError, dismiss,
-        focus, pick, leaveComposer, setActionError, draft, setDraft, seen, middle, setMiddle,
-        agentPicked, setAgentPicked, archive,
-        pending, startError, beginStart,
-        projectName, setProjectName,
-    };
-}
-
 export function App() {
     const styleGuide = useStyleGuide();
     const route = paneRouteOf(window.location.search);
     const [state, dispatch] = useSpinner();
     const app = useAppState(state, route);
     const [archived, setArchived] = useState<ArchiveEntry[]>([]);
-    const [archiveDir, setArchiveDir] = useState<string | undefined>(undefined);
     const [deleting, setDeleting] = useState<string | undefined>(undefined);
     const [archiveError, setArchiveError] = useState<string | null>(null);
     const reloadArchive = () => {
@@ -281,23 +92,24 @@ export function App() {
         view: entry.view,
         archived: true,
     }));
+    const { sessions, selected, view, busy, run, seen, level, enter, toMain, starting } = app;
+    const atMain = level === "main";
     const openArchive = (dir: string) => {
         setArchiveError(null);
-        setArchiveDir(dir);
-        app.setMiddle("archive");
+        toMain({ tab: "archive", dir });
     };
-    const { sessions, selected, view, busy, run, seen } = app;
     const dock = useDock();
     const [focusedGroup, setFocusedGroup] = useState<string | null>(null);
     const [shownPanels, setShownPanels] = useState<ReadonlySet<PanelId>>(() => new Set());
     const [fileAsk, setFileAsk] = useState<{ path: string; seq: number } | undefined>();
     const [prFocus, setPrFocus] = useState<{ change: string; seq: number } | undefined>();
+    // `⌘K`: a count that moves when the switcher of a session is asked for, and one for
+    // the search box of the main view.
+    const [switcherAsk, setSwitcherAsk] = useState(0);
+    const [searchAsk, setSearchAsk] = useState(0);
     const shownPreview = useRef<PopOutRequest["preview"]>(undefined);
     const inRoute = route !== undefined;
-    const {
-        middle, setMiddle, agentPicked, setAgentPicked,
-        projectName, setProjectName,
-    } = app;
+    const { agentPicked, setAgentPicked } = app;
     // Once, when settings arrive: an empty composer draft takes the default project.
     const filledDefault = useRef(false);
     useEffect(() => {
@@ -325,7 +137,7 @@ export function App() {
         }
     }, [themeName, themes]);
     const noticeJob = app.job?.action === "new" && app.job.state === "running"
-        && (middle === "starting" || (view !== undefined && !view.agents_running.includes("lead")))
+        && (starting || (view !== undefined && !view.agents_running.includes("lead")))
         ? undefined
         : app.job;
     const notice = noticeJob !== undefined || app.actionError !== null
@@ -357,24 +169,23 @@ export function App() {
         });
         // Once, on mount: the handles live in a ref and `setPopped` is stable.
     }, []);
+    const openSession = (dir: string) => {
+        enter(dir);
+        dock.show("agents");
+    };
     // A click on a Spinner notification (#12): the desktop main process shows the window and
-    // sends the session's dir; the main window opens that session's agents pane. A pane route
-    // and a desktop build without the channel do not subscribe.
+    // sends the session's dir; the main window enters that session on its agents panel. A
+    // pane route and a desktop build without the channel do not subscribe.
     useEffect(() => {
         if (route !== undefined) {
             return;
         }
-        return window.spinnerDesktop?.sessions?.subscribeFocus((dir) => {
-            app.pick(dir);
-            setMiddle("agents");
-            dock.show("agents");
-        });
-        // Once, on mount: `pick` and `setMiddle` only call state setters.
+        return window.spinnerDesktop?.sessions?.subscribeFocus(openSession);
+        // Once, on mount: `openSession` only calls state setters and the dock's stable calls.
     }, []);
-    const transient = middle === "archive" || middle === "starting" || middle === "new-session"
-        || (middle === "agents" && selected === undefined);
+    // The creating view is drawn in the Agents panel, so that panel shows while it lasts.
     useEffect(() => {
-        if (!transient || inRoute) {
+        if (!starting || inRoute) {
             return;
         }
         if (!isOpen(dock.tree, "agents")) {
@@ -382,68 +193,57 @@ export function App() {
         } else if (groupNode(dock.tree, groupOf(dock.tree, "agents") ?? "")?.active !== "agents") {
             dock.activate("agents");
         }
-    }, [transient, inRoute, dock]);
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key !== "b" || (!event.metaKey && !event.ctrlKey) || route !== undefined) {
-                return;
-            }
-            const target = event.target;
-            if (target instanceof HTMLElement && target.isContentEditable) {
-                return;
-            }
-            event.preventDefault();
-            dock.toggleSide();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [dock, route]);
-    const closeTransient = () => {
-        setMiddle("agents");
-        setProjectName(undefined);
-        setArchiveDir(undefined);
-    };
-    useEffect(() => {
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key !== "Escape" || route !== undefined) {
-                return;
-            }
-            if (dock.maximized !== null) {
-                dock.toggleMax(dock.maximized);
-                return;
-            }
-            if (!transient) {
-                return;
-            }
-            if (middle === "new-session" && app.draft.text !== "") {
-                return;
-            }
-            closeTransient();
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [transient, middle, dock, route, app.draft.text]);
-    const pickRail = (id: PanelView["id"]) => {
-        const action = railClick({
-            tree: dock.tree,
-            panel: id,
-            showing: shownPanels.has(id),
-        });
-        if (action === "open") {
-            dock.open(id);
-        } else if (action === "show") {
-            dock.show(id);
-        } else if (action === "hide-side") {
-            dock.toggleSide();
-        } else {
-            dock.close(id);
+    }, [starting, inRoute, dock]);
+    const composeNew = () => {
+        const project = preselectedProject(app.draft.project, state.settings);
+        if (project !== app.draft.project) {
+            app.setDraft({ ...app.draft, project });
         }
+        toMain({ tab: "new" });
     };
-    const openSession = (dir: string) => {
-        setMiddle("agents");
-        app.pick(dir);
-        dock.show("agents");
-    };
+    // The session he came from: Escape at the main view returns to it, and its row is marked.
+    const cameFrom = app.focus.session !== undefined
+        && sessions.some(([dir]) => dir === app.focus.session)
+        ? app.focus.session
+        : undefined;
+    const pluginTabs = mainTabsOn(state.settings);
+    const page = shownPage(app.mainPage, {
+        pluginTabs: pluginTabs.map((tab) => tab.id),
+        archived: archived.map((entry) => entry.view.summary.dir),
+    });
+    // The composer is the empty state too: a home without a session opens on it.
+    const firstRun = state.loaded && sessions.length === 0 && archived.length === 0
+        && page.tab === "sessions";
+    const composing = page.tab === "new" || firstRun;
+    useWindowKeys({
+        enabled: route === undefined,
+        atMain,
+        composing: page.tab === "new",
+        drafting: app.draft.text !== "",
+        cameFrom,
+        hasSessions: sessions.length > 0,
+        maximized: dock.maximized,
+        onRestore: dock.toggleMax,
+        onToggleSide: dock.toggleSide,
+        // The way back in finds the dock as he left it: no panel is brought forward.
+        onEnter: enter,
+        onSessions: () => toMain(SESSIONS_PAGE),
+        onMain: () => toMain(),
+        onNextNeeds: () => {
+            const next = nextNeeding(sessions, atMain ? undefined : selected);
+            if (next !== undefined) {
+                openSession(next);
+            }
+        },
+        onSwitcher: () => {
+            if (atMain) {
+                toMain(SESSIONS_PAGE);
+                setSearchAsk((old) => old + 1);
+            } else {
+                setSwitcherAsk((old) => old + 1);
+            }
+        },
+    });
     useOpenChange((detail) => {
         if (detail.dir !== selected) {
             return;
@@ -451,58 +251,45 @@ export function App() {
         dock.activate("prs");
         setPrFocus((old) => ({ change: detail.change, seq: (old?.seq ?? 0) + 1 }));
     });
-    // The composer is the empty state too: a home with no sessions opens on it.
-    const composing = middle === "new-session" || (middle === "agents" && selected === undefined);
-    const sessionsPane = (
-        <SessionsPane
-            sessions={sessions}
-            selected={selected}
-            archived={archivedRows}
-            onSelect={openSession}
-            onOpenArchive={openArchive}
-            onRestore={(dir) => {
-                setArchiveError(null);
-                restoreArchive(dir).then(reloadArchive, (failure: unknown) => {
-                    setArchiveError(daemonSentence(failure));
-                });
-            }}
-            onDelete={(dir) => setDeleting(dir)}
-            onArchive={app.archive}
-            pendingTitle={
-                app.pending !== null && (
-                    app.pending.dir === null
-                    || state.sessions[app.pending.dir] === undefined
-                )
-                    ? app.pending.title
-                    : null
-            }
-            onNew={() => {
-                setMiddle("new-session");
-                dock.show("agents");
-                const project = preselectedProject(app.draft.project, state.settings);
-                if (project !== app.draft.project) {
-                    app.setDraft({ ...app.draft, project });
-                }
-            }}
-            composing={composing}
-        />
-    );
-    const composerForm = (
-        <ComposeForm
-            draft={app.draft}
-            onDraft={app.setDraft}
-            onStart={app.beginStart}
-            error={app.startError}
-        />
-    );
-    const composerPane = (
-        <ComposerPane label="Composer" form={composerForm} />
-    );
     const revisions = revisionsOf(state, selected);
     const openFile = (path: string) => {
         setFileAsk((old) => ({ path, seq: (old?.seq ?? 0) + 1 }));
         dock.activate("library");
     };
+    // A deep link into a session opens its panel once, when the address names it.
+    const deepLink = app.route.level === "session" ? app.route.open : undefined;
+    useEffect(() => {
+        if (deepLink === undefined || inRoute) {
+            return;
+        }
+        if (deepLink.kind === "file") {
+            openFile(deepLink.path);
+            return;
+        }
+        dock.show("prs");
+        setPrFocus((old) => ({ change: deepLink.change, seq: (old?.seq ?? 0) + 1 }));
+        // The address stands for `deepLink`, which is a new object at each move.
+    }, [formatRoute(app.route)]);
+    const pendingTitle = app.pending !== null && (
+        app.pending.dir === null || state.sessions[app.pending.dir] === undefined
+    )
+        ? app.pending.title
+        : null;
+    const restore = (dir: string) => {
+        setArchiveError(null);
+        restoreArchive(dir).then(reloadArchive, (failure: unknown) => {
+            setArchiveError(daemonSentence(failure));
+        });
+    };
+    const sessionsPane = (
+        <SessionsPane
+            sessions={sessions}
+            selected={selected}
+            onSelect={openSession}
+            onArchive={app.archive}
+            pendingTitle={pendingTitle}
+        />
+    );
     const agentsPane = (
         <AgentsPane
             view={view}
@@ -547,8 +334,7 @@ export function App() {
             <ServiceTable view={view} usage={state.usage} />
         </section>
     );
-    // The panels of a plugin that is switched off: the dock, the rail and the `+` leave
-    // them out.
+    // The panels of a plugin that is switched off: the dock and each `+` leave them out.
     const panelsHidden = panelsOff(state.settings);
     usePanelSwitch(dock, panelsHidden, state.settings !== null);
     const prsPane = (
@@ -574,7 +360,6 @@ export function App() {
         />
     );
     const prsHidden = view !== undefined && opensOnChanges(view) && !panelActive(dock.tree, "prs");
-    const needs = { sessions: needsCount(sessions, seen) };
     const pluginPanes: Record<string, React.ReactNode> = {};
     for (const plugin of pluginsOn(state.settings)) {
         for (const panel of plugin.panels ?? []) {
@@ -588,22 +373,22 @@ export function App() {
     const projectsLoaded = useLoaded(projectsKey, fetchProjects);
     const projects = projectsLoaded.value ?? [];
     const askForProject = () => {
-        setMiddle("new-session");
-        dock.show("agents");
         const project = preselectedProject(app.draft.project, state.settings);
         app.setDraft({
             ...app.draft,
             project,
             text: app.draft.text === "" ? "Set up a project." : app.draft.text,
         });
+        toMain({ tab: "new" });
     };
+    const projectName = page.tab === "projects" ? page.project : undefined;
     const hub = projectName === undefined ? (
         <ProjectsHub
             projects={projects}
             sessions={sessions}
             error={projectsLoaded.error}
             now={new Date()}
-            onOpen={setProjectName}
+            onOpen={(name) => toMain({ tab: "projects", project: name })}
             onAsk={askForProject}
         />
     ) : (
@@ -611,7 +396,7 @@ export function App() {
             <ProjectsProject
                 name={projectName}
                 revision={projectsKey}
-                onBack={() => setProjectName(undefined)}
+                onBack={() => toMain({ tab: "projects", project: undefined })}
                 onSession={openSession}
             />
         </PluginSettings.Provider>
@@ -624,10 +409,13 @@ export function App() {
             onChange={async (next) => {
                 await putSettings(next);
             }}
+            section={page.tab === "settings" ? page.section : undefined}
+            onSection={(section) => toMain({ tab: "settings", section })}
         />
     );
+    const archiveDir = page.tab === "archive" ? page.dir : undefined;
     const archiveEntry = archived.find((entry) => entry.view.summary.dir === archiveDir);
-    const archivePage = archiveEntry === undefined ? null : (
+    const archivePage = archiveEntry === undefined ? undefined : (
         <SessionArchivePage
             entry={archiveEntry}
             error={archiveError}
@@ -639,8 +427,7 @@ export function App() {
             onRestore={() => {
                 const dir = archiveEntry.view.summary.dir;
                 restoreArchive(dir).then(() => {
-                    setArchiveDir(undefined);
-                    app.setMiddle("agents");
+                    toMain(SESSIONS_PAGE);
                     reloadArchive();
                 }, (failure: unknown) => setArchiveError(daemonSentence(failure)));
             }}
@@ -653,44 +440,41 @@ export function App() {
         && (job.state === "running" || job.state === "failed")
     ));
     const leadMissing = view !== undefined && !view.agents_running.includes("lead");
-    const showCreating = (middle === "starting" && app.pending !== null)
-        || (leadMissing && newJob?.state === "running");
-    const creatingStep = setupStep(newJob?.log);
-    const creatingPane = (
-        <ComposerPane
-            label="Creating the session"
-            form={
-                <SessionStarting
-                    text={app.pending?.text ?? ""}
-                    step={creatingStep}
-                />
-            }
-        />
-    );
-    const agentsHost = middle === "archive"
-        ? (archivePage ?? composerPane)
-        : middle === "starting" || showCreating
-            ? creatingPane
-            : leadMissing && newJob?.state === "failed"
+    const showCreating = starting || (leadMissing && newJob?.state === "running");
+    const agentsHost = showCreating
+        ? (
+            <ComposerPane
+                label="Creating the session"
+                form={
+                    <SessionStarting
+                        text={app.pending?.text ?? ""}
+                        step={setupStep(newJob?.log)}
+                    />
+                }
+            />
+        )
+        : leadMissing && newJob?.state === "failed"
+            ? (
+                <section className="pane sc-pending" aria-label="Agents">
+                    <p className="sc-start-error">
+                        The session has no lead: {newJob.error ?? "its setup failed."}
+                    </p>
+                    <details>
+                        <summary className="muted">log</summary>
+                        <pre className="sc-pending-log">{newJob.log.join("\n")}</pre>
+                    </details>
+                </section>
+            )
+            : selected === undefined
                 ? (
-                    <section className="pane sc-pending" aria-label="Agents">
-                        <p className="sc-start-error">
-                            The session has no lead: {newJob.error ?? "its setup failed."}
-                        </p>
-                        <details>
-                            <summary className="muted">log</summary>
-                            <pre className="sc-pending-log">{newJob.log.join("\n")}</pre>
-                        </details>
+                    <section className="pane" aria-label="Agents">
+                        <p className="ui-empty">No session selected.</p>
                     </section>
                 )
-                : middle === "new-session" || selected === undefined
-                    ? composerPane
-                    : agentsPane;
+                : agentsPane;
     const terminalDock = useTerminalDock(selected, dock.tree, dock);
     const panels: Record<BasePanelId, React.ReactNode> = {
         sessions: sessionsPane,
-        projects: hub,
-        settings: settingsPage,
         agents: agentsHost,
         library: libraryPane,
         services: servicesPane,
@@ -737,107 +521,157 @@ export function App() {
     const deletingEntry = deleting === undefined
         ? undefined
         : archiveEntryOf(archived, deleting);
-    const railShown = new Set<PanelView["id"]>();
-    for (const id of globalPanels()) {
-        if (shownPanels.has(id)) {
-            railShown.add(id);
-        }
-    }
+    const mainSessions = (
+        <SessionRows
+            sessions={sessions}
+            archived={archivedRows}
+            selected={cameFrom}
+            onSelect={openSession}
+            onOpenArchive={openArchive}
+            onRestore={restore}
+            onDelete={(dir) => setDeleting(dir)}
+            onArchive={app.archive}
+            searchAsk={searchAsk}
+        />
+    );
+    const composer = (
+        <ComposerPane
+            label="Composer"
+            form={
+                <ComposeForm
+                    draft={app.draft}
+                    onDraft={app.setDraft}
+                    onStart={app.beginStart}
+                    error={app.startError}
+                />
+            }
+        />
+    );
     return (
-        <div className="shell">
-            <ContextBar
-                title={
-                    <SessionSwitch
-                        title={view?.summary.session.title}
-                        sessions={sessions}
-                        current={selected}
-                        onPick={openSession}
-                        onNew={() => {
-                            setMiddle("new-session");
-                            dock.show("agents");
-                        }}
-                    />
-                }
-                toolbar={
-                    <SessionToolbar
-                        dir={selected}
-                        stack={view?.stack.state}
-                        busy={busy}
-                        run={run}
-                        onArchive={app.archive}
-                        view={view}
-                        layout={
-                            <LayoutButton
-                                settings={state.settings}
-                                tree={dock.tree}
-                                sideHidden={dock.sideHidden}
-                                minimized={dock.minimized}
-                                onApply={dock.apply}
-                                onReset={dock.reset}
-                                onToggle={(panel) => {
-                                    if (isOpen(dock.tree, panel)) {
-                                        dock.close(panel);
-                                    } else {
-                                        dock.open(panel);
-                                    }
-                                }}
-                                onNewTerminal={terminalDock.openNew}
+        <div className="shell" data-level={level}>
+            <div className="levels">
+                <div className="level-session" inert={atMain}>
+                    <ContextBar
+                        back={
+                            <BackOut
+                                needs={backOutCount(
+                                    sessions, seen, selected, shownPanels.has("sessions"),
+                                )}
+                                onBack={() => toMain()}
+                            />
+                        }
+                        title={
+                            <SessionSwitch
+                                title={view?.summary.session.title ?? app.pending?.title}
+                                sessions={sessions}
+                                current={selected}
+                                onPick={openSession}
+                                openAsk={switcherAsk}
+                            />
+                        }
+                        toolbar={
+                            <SessionToolbar
+                                dir={selected}
+                                stack={view?.stack.state}
+                                busy={busy}
+                                run={run}
+                                onArchive={app.archive}
+                                onSettings={() => toMain({ tab: "settings", section: undefined })}
+                                view={view}
+                                layout={
+                                    <LayoutButton
+                                        settings={state.settings}
+                                        tree={dock.tree}
+                                        sideHidden={dock.sideHidden}
+                                        minimized={dock.minimized}
+                                        onApply={dock.apply}
+                                        onReset={dock.reset}
+                                        onToggle={(panel) => {
+                                            if (isOpen(dock.tree, panel)) {
+                                                dock.close(panel);
+                                            } else {
+                                                dock.open(panel);
+                                            }
+                                        }}
+                                        onNewTerminal={terminalDock.openNew}
+                                    />
+                                }
                             />
                         }
                     />
-                }
-            />
-            <div className="shell-body">
-                <ActivityBar
-                    shown={railShown}
-                    hidden={panelsHidden}
-                    onPick={pickRail}
-                    needs={needs}
-                />
-                <div className="layout">
-                    <div className="dock-cell">
-                        <DockArea
-                            tree={dock.tree}
-                            maximized={dock.maximized}
-                            focused={focusedGroup}
-                            sideHidden={dock.sideHidden}
-                            minimized={dock.minimized}
-                            onToggleMin={dock.toggleMin}
-                            addable={[
-                                ...allPanels().filter((panel) => (
-                                    !isOpen(dock.tree, panel) && !panelsHidden.includes(panel)
-                                    && terminal_slot_number(panel) === null
-                                )).map((panel) => (
-                                    { panel, label: panelLabel(panel), fresh: false }
-                                )),
-                                ...terminalDock.addEntries,
-                            ]}
-                            onOpenIn={terminalDock.openIn}
-                            labels={terminalDock.labels}
-                            marks={prsHidden ? { prs: true } : undefined}
-                            notice={notice === undefined ? undefined : (
-                                <div className="dock-notice">{notice}</div>
-                            )}
-                            panels={{ ...pluginPanes, ...terminalDock.panels, ...panels }}
-                            onActivate={dock.activate}
-                            onMove={dock.move}
-                            onResize={dock.resizeSplit}
-                            onToggleMax={dock.toggleMax}
-                            onClose={dock.close}
-                            onFocus={setFocusedGroup}
-                            onPopOut={popOut}
-                            onReset={dock.reset}
-                            onPanels={() => {
-                                document.querySelector<HTMLButtonElement>(
-                                    "[aria-label=\"Layout\"]",
-                                )?.click();
-                            }}
-                            onShown={setShownPanels}
-                        />
+                    <div className="layout">
+                        <div className="dock-cell">
+                            <DockArea
+                                tree={dock.tree}
+                                maximized={dock.maximized}
+                                focused={focusedGroup}
+                                sideHidden={dock.sideHidden}
+                                minimized={dock.minimized}
+                                covered={atMain}
+                                onToggleMin={dock.toggleMin}
+                                addable={[
+                                    ...allPanels().filter((panel) => (
+                                        !isOpen(dock.tree, panel)
+                                        && !panelsHidden.includes(panel)
+                                        && terminal_slot_number(panel) === null
+                                    )).map((panel) => (
+                                        { panel, label: panelLabel(panel), fresh: false }
+                                    )),
+                                    ...terminalDock.addEntries,
+                                ]}
+                                onOpenIn={terminalDock.openIn}
+                                labels={terminalDock.labels}
+                                marks={prsHidden ? { prs: true } : undefined}
+                                notice={notice === undefined ? undefined : (
+                                    <div className="dock-notice">{notice}</div>
+                                )}
+                                panels={{ ...pluginPanes, ...terminalDock.panels, ...panels }}
+                                onActivate={dock.activate}
+                                onMove={dock.move}
+                                onResize={dock.resizeSplit}
+                                onToggleMax={dock.toggleMax}
+                                onClose={dock.close}
+                                onFocus={setFocusedGroup}
+                                onPopOut={popOut}
+                                onReset={dock.reset}
+                                onPanels={() => {
+                                    document.querySelector<HTMLButtonElement>(
+                                        "[aria-label=\"Layout\"]",
+                                    )?.click();
+                                }}
+                                onShown={setShownPanels}
+                            />
+                        </div>
                     </div>
-                    {status}
                 </div>
+                <MainView
+                    hidden={!atMain}
+                    page={page}
+                    onPage={toMain}
+                    onNew={composeNew}
+                    sessionsCount={sessions.length}
+                    needs={sessions.filter(([, row]) => sessionState(row) === "needs").length}
+                    projectsCount={projects.length}
+                    pluginTabs={pluginTabs.map((tab) => ({
+                        id: tab.id,
+                        label: tab.label,
+                        count: tab.count?.(sessions),
+                        page: (
+                            <tab.Tab
+                                sessions={sessions}
+                                selected={cameFrom}
+                                onSelect={openSession}
+                            />
+                        ),
+                    }))}
+                    sessions={mainSessions}
+                    composer={composing ? composer : undefined}
+                    archive={archivePage}
+                    projects={hub}
+                    settings={settingsPage}
+                />
             </div>
+            {status}
             {deletingEntry !== undefined && (
                 <DeleteArchiveDialog
                     entry={deletingEntry}
@@ -847,8 +681,7 @@ export function App() {
                         deleteArchive(dir).then(() => {
                             setDeleting(undefined);
                             if (archiveDir === dir) {
-                                setArchiveDir(undefined);
-                                app.setMiddle("agents");
+                                toMain(SESSIONS_PAGE);
                             }
                             reloadArchive();
                         }, (failure: unknown) => {

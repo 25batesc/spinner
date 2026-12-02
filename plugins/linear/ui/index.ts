@@ -6,19 +6,15 @@ import type { UiPlugin } from "@spinner/ui/plugin-kit";
 import { LINEAR_ID } from "../protocol/linear.ts";
 import { SessionTickets } from "./SessionTickets.tsx";
 import {
-    TICKET_ICON, groupChips, prChips, projectChips, projectFacts, searchTerms,
+    groupChips, openTicketCount, prChips, projectChips, projectFacts, searchTerms,
 } from "./tickets.ts";
 import { TicketsPane } from "./TicketsPane.tsx";
 
 export const plugin: UiPlugin = {
     id: LINEAR_ID,
-    panels: [{
-        id: "tickets",
-        label: "Tickets",
-        railLabel: "Linear tickets",
-        icon: TICKET_ICON,
-        Panel: TicketsPane,
-    }],
+    // Every ticket across the sessions is about the app, not about one session: a tab of
+    // the main view, and no dock panel.
+    mainTabs: [{ id: "tickets", label: "Tickets", count: openTicketCount, Tab: TicketsPane }],
     PrsSection: SessionTickets,
     prChips,
     groupChips,

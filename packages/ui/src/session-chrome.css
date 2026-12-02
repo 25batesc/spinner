@@ -39,7 +39,6 @@
 .sc-card.sc-selected, .sc-card.sc-selected:hover {
     background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent); border-color: var(--line);
 }
-.sc-card.sc-archived { opacity: 0.62; }
 .sc-title-row { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
 .sc-title {
     flex: 1 1 auto; min-width: 0; display: -webkit-box; -webkit-line-clamp: 2;

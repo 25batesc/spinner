@@ -1,4 +1,4 @@
-// The style-guide page (`/#style`). Not in the rail. It is the check that each component
+// The style-guide page (`/#style`). No tab leads to it. It is the check that each component
 // exists once, and that a theme's text still reads on each layer.
 import { useEffect, useState } from "react";
 

@@ -1,0 +1,100 @@
+// The window's keys: `⌘K` (the session switcher), `⌘J` (the next session that needs the
+// operator), `⌘⇧H` (the main view), `⌘B` (the side column of a session) and Escape. The
+// rules are pure (`switching.ts`); this hook reads the event and calls what `App` hands it.
+import { useEffect, useRef } from "react";
+
+import { appShortcut, escapeGoes } from "./switching.ts";
+
+/**
+ * Where a key belongs to what holds it: a text box, a menu or a dialog. The chat box and
+ * a terminal take their keys through a `textarea`.
+ */
+const TYPING_SELECTOR = "input, textarea, select, [role=\"dialog\"], [role=\"menu\"]";
+
+function isTyping(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement
+        && (target.isContentEditable || target.closest(TYPING_SELECTOR) !== null);
+}
+
+export interface WindowKeys {
+    /** False in a pop-out window, which has no levels and takes none of the keys. */
+    enabled: boolean;
+    atMain: boolean;
+    composing: boolean;
+    drafting: boolean;
+    cameFrom: string | undefined;
+    hasSessions: boolean;
+    /** The dock's maximized group: Escape in a session restores it. */
+    maximized: string | null;
+    onRestore: (group: string) => void;
+    onToggleSide: () => void;
+    onEnter: (dir: string) => void;
+    onSessions: () => void;
+    onMain: () => void;
+    onNextNeeds: () => void;
+    onSwitcher: () => void;
+}
+
+function sideKey(event: KeyboardEvent): boolean {
+    const target = event.target;
+    return event.key === "b" && (event.metaKey || event.ctrlKey)
+        && !(target instanceof HTMLElement && target.isContentEditable);
+}
+
+export function useWindowKeys(keys: WindowKeys): void {
+    // One listener for the life of the window: it reads the facts of the last render.
+    const latest = useRef(keys);
+    latest.current = keys;
+    useEffect(() => {
+        const onEscape = (now: WindowKeys, event: KeyboardEvent) => {
+            if (!now.atMain) {
+                if (now.maximized !== null) {
+                    now.onRestore(now.maximized);
+                }
+                return;
+            }
+            const where = escapeGoes({ ...now, typing: isTyping(event.target) });
+            if (where === "session" && now.cameFrom !== undefined) {
+                now.onEnter(now.cameFrom);
+            } else if (where === "sessions") {
+                now.onSessions();
+            }
+        };
+        const onKey = (event: KeyboardEvent) => {
+            const now = latest.current;
+            if (!now.enabled) {
+                return;
+            }
+            if (event.key === "Escape") {
+                onEscape(now, event);
+                return;
+            }
+            if (sideKey(event) && !now.atMain) {
+                event.preventDefault();
+                now.onToggleSide();
+                return;
+            }
+            const shortcut = appShortcut({
+                key: event.key,
+                meta: event.metaKey,
+                ctrl: event.ctrlKey,
+                shift: event.shiftKey,
+                alt: event.altKey,
+                typing: isTyping(event.target),
+            });
+            if (shortcut === null) {
+                return;
+            }
+            event.preventDefault();
+            if (shortcut === "main-view") {
+                now.onMain();
+            } else if (shortcut === "next-needs") {
+                now.onNextNeeds();
+            } else {
+                now.onSwitcher();
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, []);
+}

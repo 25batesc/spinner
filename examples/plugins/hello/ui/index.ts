@@ -1,7 +1,8 @@
 // The UI half of the example plugin (docs/PLUGINS.md, "The UI seam"). The UI's build finds
 // this file as `plugins/<id>/ui/index.ts` and reads its `plugin` export. A plugin states
-// the slots it fills and the base skips the others. This one fills four:
-//   panels           a dock panel, with its tab label and its rail icon
+// the slots it fills and the base skips the others. This one fills five:
+//   panels           a dock panel of a session, with its tab label
+//   mainTabs         a tab of the main view, with its label and its count
 //   PrsSection       a section at the top of the PRs panel
 //   searchTerms      more words the sessions search finds a session by
 //   SettingsSection  its own setting, under its row in Settings, Integrations
@@ -9,7 +10,8 @@
 import type { UiPlugin } from "@spinner/ui/plugin-kit";
 
 import { HELLO_ID } from "../protocol/hello.ts";
-import { HELLO_ICON, searchTerms } from "./hello.ts";
+import { noted, searchTerms } from "./hello.ts";
+import { HelloNotes } from "./HelloNotes.tsx";
 import { HelloPanel } from "./HelloPanel.tsx";
 import { HelloPrs } from "./HelloPrs.tsx";
 import { HelloSettings } from "./HelloSettings.tsx";
@@ -18,12 +20,17 @@ export const plugin: UiPlugin = {
     // The same id as the daemon half's: the base matches the two by it.
     id: HELLO_ID,
     panels: [{
-        // A panel's id is one of every panel's of the app, the base's nine among them.
+        // A panel's id is one of every panel's of the dock, the base's seven among them.
         id: "hello",
         label: "Hello",
-        railLabel: "Hello notes",
-        icon: HELLO_ICON,
         Panel: HelloPanel,
+    }],
+    mainTabs: [{
+        // A tab's id is its address, `#/hello`, so it is not one of the base's pages.
+        id: "hello",
+        label: "Hello",
+        count: (sessions) => noted(sessions).length,
+        Tab: HelloNotes,
     }],
     PrsSection: HelloPrs,
     searchTerms,

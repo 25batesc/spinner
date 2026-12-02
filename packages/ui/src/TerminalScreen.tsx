@@ -217,13 +217,11 @@ class ShellLink {
             meta: event.metaKey,
             ctrl: event.ctrlKey,
             alt: event.altKey,
+            shift: event.shiftKey,
             selection: this.term.hasSelection(),
         });
         if (decision === "copy" && this.term.hasSelection()) {
             void navigator.clipboard.writeText(this.term.getSelection());
-        }
-        if (decision === "clear") {
-            this.term.clear();
         }
         return decision === "terminal";
     }

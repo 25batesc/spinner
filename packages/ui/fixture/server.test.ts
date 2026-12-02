@@ -296,3 +296,13 @@ function dayAfter(day: string): string {
     const pad = (n: number) => String(n).padStart(2, "0");
     return `${next.getFullYear()}-${pad(next.getMonth() + 1)}-${pad(next.getDate())}`;
 }
+
+it("empties the home for the first run: no session, no archive, until a restart", async () => {
+    const port = await start();
+    const base = `http://127.0.0.1:${port}`;
+    const before: SessionsResponse = await (await fetch(`${base}/sessions`)).json();
+    expect(before.sessions.length).toBeGreaterThan(0);
+    expect((await fetch(`${base}/fixture/empty`, { method: "POST" })).status).toBe(200);
+    expect(await (await fetch(`${base}/sessions`)).json()).toEqual({ sessions: [] });
+    expect(await (await fetch(`${base}/archive`)).json()).toEqual({ sessions: [] });
+});

@@ -39,11 +39,15 @@ export interface SettingsPageProps {
     themes: ThemesResponse | null;
     costs: CostFigures | null;
     onChange: (settings: Settings) => Promise<void>;
+    /** The section the window's address names (`#/settings/<section>`); General without. */
+    section: string | undefined;
+    onSection: (section: SettingsSectionId) => void;
 }
 
 export function SettingsPage(props: SettingsPageProps) {
-    const [section, setSection] = useState<SettingsSectionId>("general");
     const sections = settingsSections(uiPlugins().length);
+    const section = sections.find((item) => item.id === props.section)?.id ?? "general";
+    const setSection = props.onSection;
     const [note, setNote] = useState<string | null>(null);
     const save = (next: Settings) => {
         props.onChange(next).then(

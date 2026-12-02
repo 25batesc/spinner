@@ -122,6 +122,19 @@ describe("reduce", () => {
         expect(again.sessions["s001-bootstrap"]?.stack.state).toBe("up");
     });
 
+    it("knows the sessions only once the snapshot answered, also when it holds none", () => {
+        // Before it, an empty list is not a first run and a missing session is not gone.
+        expect(initialState.loaded).toBe(false);
+        const event = apply(initialState, {
+            type: "session.updated", ts, session: "s001-bootstrap",
+            data: view("s001-bootstrap", session({ id: "s001", slug: "b", title: "Boot" }),
+                stackView("s001", "none")),
+        });
+        expect(event.loaded).toBe(false);
+        expect(reduce(initialState, { kind: "snapshot", sessions: [] }).loaded).toBe(true);
+        expect(loaded.loaded).toBe(true);
+    });
+
     it("follows the costs event: the figures move and a changed session gets its cost", () => {
         const totals = (usd: number) => ({ usd, tokens_in: 100, tokens_out: 10 });
         const changed = { ...totals(9.5), agents: { backend: { ...totals(9.5), model: "m" } } };

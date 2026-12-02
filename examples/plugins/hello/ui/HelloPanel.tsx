@@ -1,7 +1,7 @@
-// The plugin's dock panel: the note of the selected session, and a box to change it. A
-// plugin's panel is a view of the app: the base hands it every session and which one is
-// selected. The base lists it in the Layout menu and on the rail, and draws it only while
-// the plugin is switched on, so nothing here asks whether it is.
+// The plugin's dock panel: the note of the open session, and a box to change it. A plugin's
+// panel is a panel of a session, as the base's are: the base hands it every session and
+// which one is open. The base lists it in the Layout menu and in each group's `+`, and
+// draws it only while the plugin is switched on, so nothing here asks whether it is.
 import { useEffect, useState } from "react";
 
 import type { SessionView } from "@spinner/protocol";

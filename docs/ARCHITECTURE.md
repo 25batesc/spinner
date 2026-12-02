@@ -262,26 +262,31 @@ Where agent tools run: on the host, in the worktree, in v1. v2 adds an optional 
 
 ### Web UI (packages/ui)
 
-React + Vite, served by the daemon at `http://localhost:7777`. The work area is a dock
-tree (`packages/ui/src/dock.ts`): splits of rows or columns, and tab groups. Nine panels
-each exist at most once: `sessions`, `tickets`, `projects`, `settings`, `agents`,
-`library`, `services`, `prs`, `previews`. The tree holds the open ones only. A closed
-panel is opened from the launcher rail or the Layout menu's Panels list, in the group
-where it last was, or in a default place (sessions and tickets in the side column, the
-others as a tab of the largest group). A move re-attaches the panel's host; the panel
-is not rendered again, so a draft and a scroll position survive a move, a close and a
-layout change. The rail at the left (40 px) launches sessions, the panels of the plugins
-(each only while its plugin is on), projects and settings. A click opens a closed panel, shows one that is
-hidden, or closes the one that is showing. The Sessions icon hides the whole side
-column (the first or last child of the root row when it holds sessions) without
-changing the tree; `Cmd+B` does the same. The new-session composer, the creating view
-and an archived session replace the agents panel's content. They are not panels and
-not covers. The current dock state (version 2: tree, maximized, sideHidden, lastPlaces)
-is in `localStorage` (`spinner.dock.v1`). A revision-1 five-panel tree gains a sessions
-column at the left, 300 px of a 1,710 px window, with tickets, projects and settings
-closed. An older three-pane record is read once and then upgraded the same way. Named
-layouts in `settings.yaml` store that dock state in `tree`; an old `{ root }` entry
-still loads.
+React + Vite, served by the daemon at `http://localhost:7777`. The window has two levels
+(`route.ts`; [DESIGN.md](DESIGN.md#the-two-levels)): the main view, a fixed page with the
+Sessions, Projects and Settings pages and a tab for each plugin page about the app, and a
+session. The address is the hash: `#/` and `#/projects`, `#/settings`, `#/new`,
+`#/archive/<dir>`, `#/<plugin tab>` are the main view; `#/s/<dir>` is a session, and
+`#/s/<dir>/prs/<change>` and `#/s/<dir>/file/<path>` open its PRs panel or its Library.
+
+A session's work area is a dock tree (`packages/ui/src/dock.ts`): splits of rows or
+columns, and tab groups. Seven panels each exist at most once: `sessions`, `agents`,
+`library`, `services`, `prs`, `previews`, `terminal`; the further Terminal panels and the
+panels of the plugins join them. The tree holds the open ones only. A closed panel is
+opened from the Layout menu's Panels list or a group's `+`, in the group where it last
+was, or in a default place (sessions in a side column, the others as a tab of the largest
+group). A move re-attaches the panel's host; the panel is not rendered again, so a draft
+and a scroll position survive a move, a close, a layout change and a trip to the main
+view, which covers the dock and does not unmount it. `Cmd+B` hides the side column (the
+first or last child of the root row when it holds sessions) without changing the tree.
+The creating view of a new session replaces the agents panel's content; the composer and
+an archived session are pages of the main view. The current dock state (version 3: tree,
+maximized, sideHidden, minimized, lastPlaces) is in `localStorage` (`spinner.dock.v1`). A
+version-2 state is from before the two levels: `projects`, `settings` and `tickets` are
+dropped from it and the rest of the tree is kept, and the untouched old default becomes
+the new one (`fromRevision2`). A revision-1 five-panel tree and the older three-pane
+record load as the default tree at their widths. Named layouts in `settings.yaml` store
+that dock state in `tree` and are read the same way; an old `{ root }` entry still loads.
 
 Three panes from the sketch:
 

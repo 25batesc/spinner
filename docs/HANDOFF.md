@@ -39,7 +39,7 @@ unset SPINNER_HOME; set -a; . ~/.spinner/env; set +a
 sleep 40; curl -s localhost:7777/health
 ```
 
-Always unset `SPINNER_HOME`. A daemon started with a stray one reads an empty home, and the app then shows no sessions. The Sessions panel names a home that is not `~/.spinner`.
+Always unset `SPINNER_HOME`. A daemon started with a stray one reads an empty home, and the app then shows no sessions. The Sessions tab of the main view names a home that is not `~/.spinner`.
 
 A UI change needs a daemon restart and a reload of the window (⌘R). An Electron change needs the app quit and `pnpm desktop` again. A restart stops every agent; the new daemon resumes each tty agent on its transcript, but a turn in flight is lost.
 

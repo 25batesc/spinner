@@ -1,6 +1,10 @@
-/* The Linear tickets panel. It reuses the base's list classes (`pr-rows`, `ui-card`); these
-   are the rules of its own rows. Tokens only: no colour or radius is written here. */
-.ticket-unit { width: 100%; text-align: left; cursor: pointer; color: inherit; min-width: 0; }
+/* The Tickets tab of the main view. It reuses the base's list classes (`pr-rows`,
+   `ui-card`); these are the rules of its own rows. Tokens only: no colour or radius is
+   written here. A unit is as wide as the page, its padding included. */
+.ticket-unit {
+    width: 100%; box-sizing: border-box; text-align: left; cursor: pointer; color: inherit;
+    min-width: 0;
+}
 .ticket-unit { cursor: pointer; }
 .ticket-rows { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ticket-rows[data-children="true"] {

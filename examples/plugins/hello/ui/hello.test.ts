@@ -6,7 +6,7 @@ import type { SessionView } from "@spinner/protocol";
 import { fixtureView } from "@spinner/ui/plugin-fixture";
 
 import type { SessionHello } from "../protocol/hello.ts";
-import { countLine, noteOf, searchTerms, withGreeting } from "./hello.ts";
+import { countLine, noted, noteOf, searchTerms, withGreeting } from "./hello.ts";
 import { plugin } from "./index.ts";
 
 function view_with(hello?: SessionHello): SessionView {
@@ -48,5 +48,15 @@ describe("the plugin", () => {
     it("adds one panel and states the id its daemon half states", () => {
         expect(plugin.id).toBe("hello");
         expect(plugin.panels?.map((panel) => panel.id)).toEqual(["hello"]);
+    });
+
+    it("adds one tab of the main view, which lists and counts the sessions with a note", () => {
+        const sessions: [string, SessionView][] = [
+            ["s17-refund", view_with({ note: "ship on Friday", pull_requests: 0 })],
+            ["s18-quiet", view_with()],
+        ];
+        expect(noted(sessions).map(([dir]) => dir)).toEqual(["s17-refund"]);
+        expect(plugin.mainTabs?.map((tab) => [tab.id, tab.label, tab.count?.(sessions)]))
+            .toEqual([["hello", "Hello", 1]]);
     });
 });

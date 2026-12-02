@@ -7,7 +7,6 @@ import {
     FOCUS_KEY,
     focusedDir,
     loadFocus,
-    nextAfter,
     NO_FOCUS,
     saveFocus,
     type FocusStorage,
@@ -70,21 +69,5 @@ describe("loadFocus and saveFocus", () => {
             },
         };
         expect(() => saveFocus(full, NO_FOCUS)).not.toThrow();
-    });
-});
-
-describe("nextAfter", () => {
-    const dirs = ["s001", "s002", "s003"];
-
-    it("moves to the next row, or to the row before the last one", () => {
-        expect(nextAfter(dirs, "s001")).toBe("s002");
-        expect(nextAfter(dirs, "s002")).toBe("s003");
-        expect(nextAfter(dirs, "s003")).toBe("s002");
-    });
-
-    it("moves nowhere from the only row or from a row outside the list", () => {
-        expect(nextAfter(["s001"], "s001")).toBeUndefined();
-        expect(nextAfter(dirs, "s404")).toBeUndefined();
-        expect(nextAfter([], "s001")).toBeUndefined();
     });
 });

@@ -16,8 +16,9 @@ tools/new-plugin.sh greeter     # copies this directory to plugins/greeter, rena
 pnpm install && pnpm -r build
 ```
 
-Restart the daemon, open Settings › Integrations and switch `Greeter` on. The rail then
-has its icon, and the panel shows the note of the selected session. For work on the UI
+Restart the daemon, open Settings › Integrations and switch `Greeter` on. The main view then
+has its tab, and inside a session the Layout menu has its panel, which shows the session's
+note. For work on the UI
 alone, `pnpm --filter @spinner/ui fixture` and `pnpm --filter @spinner/ui dev` serve the
 plugin from its fixture part.
 
@@ -91,7 +92,7 @@ the plugin's slice. The tests go through HTTP and the files, as a user would.
 What each slot shows is computed by plain functions from `view.plugins.hello`. They are
 tested without a browser, on a view from `@spinner/ui/plugin-fixture`.
 
-### 6. `ui/HelloPanel.tsx`, `ui/HelloPrs.tsx`, `ui/HelloSettings.tsx`, `ui/hello.css`
+### 6. `ui/HelloPanel.tsx`, `ui/HelloNotes.tsx`, `ui/HelloPrs.tsx`, `ui/HelloSettings.tsx`, `ui/hello.css`
 
 The components. They call the plugin's route with `pluginPost` of `@spinner/ui/plugin-kit`.
 They draw controls with the base's classes (`ui-input`, `ui-btn`, `ui-empty`) and its
@@ -100,8 +101,9 @@ They draw controls with the base's classes (`ui-input`, `ui-btn`, `ui-empty`) an
 
 ### 7. `ui/index.ts`: the UI half
 
-It exports `plugin`, a `UiPlugin`, with the slots this plugin fills: `panels`, `PrsSection`,
-`searchTerms` and `SettingsSection`. The UI's build finds the file by its path.
+It exports `plugin`, a `UiPlugin`, with the slots this plugin fills: `panels` (a dock panel
+of a session), `mainTabs` (a tab of the main view), `PrsSection`, `searchTerms` and
+`SettingsSection`. The UI's build finds the file by its path.
 
 ### 8. `fixture/index.ts`: the fixture part
 
