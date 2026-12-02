@@ -15,7 +15,7 @@ import {
 } from "./sync.js";
 import type { TicketStore } from "./store.js";
 
-const BAD_TICKET = "Give a ticket id like GKA-2688, or a Linear URL.";
+const BAD_TICKET = "Give a ticket id like ENG-2688, or a Linear URL.";
 
 function link_status(error: string): 400 | 404 | 409 | 502 {
     if (error.startsWith("Give a ticket")) {

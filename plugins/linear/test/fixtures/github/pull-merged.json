@@ -5,7 +5,7 @@
   "html_url": "https://github.com/acme/backend/pull/6265",
   "number": 6265,
   "state": "closed",
-  "title": "fix(feasibility): the report reads the price plan",
+  "title": "fix(reports): the report reads the price plan",
   "draft": false,
   "merged": true,
   "merged_at": "2026-11-28T10:15:00Z",

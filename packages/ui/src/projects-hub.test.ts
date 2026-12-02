@@ -29,7 +29,7 @@ const ATLAS = project({
         { key: "worker", base: "main" },
     ],
     preview_services: ["web"],
-    plugins: { tracker: { team: "GKA" } },
+    plugins: { tracker: { team: "ENG" } },
 });
 
 const NOTES = project({
@@ -44,7 +44,7 @@ const NOTES = project({
 beforeAll(() => {
     setUiPlugins([{
         ...EMPTY_PLUGIN,
-        projectChips: (shown) => (shown.plugins?.["tracker"] === undefined ? [] : ["Tracker GKA"]),
+        projectChips: (shown) => (shown.plugins?.["tracker"] === undefined ? [] : ["Tracker ENG"]),
     }]);
 });
 
@@ -72,7 +72,7 @@ describe("projectCards", () => {
         ]);
         expect(atlas?.servicesLabel).toBe("3 services, 1 preview");
         expect(atlas?.sessions).toBe(2);
-        expect(atlas?.plugins).toEqual(["Tracker GKA"]);
+        expect(atlas?.plugins).toEqual(["Tracker ENG"]);
         expect(cards[1]?.plugins).toEqual([]);
         expect(atlas?.lastUsedLabel).toBe("Last used 10 min ago");
         expect(cards[2]?.lastUsedLabel).toBe("Not used yet");
@@ -83,7 +83,7 @@ describe("projectCards", () => {
         const cards = projectCards([ATLAS, NOTES], [], NOW);
         expect(filterCards(cards, "  ").map((card) => card.name)).toEqual(["atlas", "notes"]);
         expect(filterCards(cards, "develop").map((card) => card.name)).toEqual(["atlas"]);
-        expect(filterCards(cards, "gka").map((card) => card.name)).toEqual(["atlas"]);
+        expect(filterCards(cards, "eng").map((card) => card.name)).toEqual(["atlas"]);
         expect(filterCards(cards, "missing")).toEqual([]);
     });
 });

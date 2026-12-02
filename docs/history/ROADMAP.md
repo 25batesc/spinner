@@ -1,6 +1,6 @@
 # Roadmap
 
-Ordered by what is riskiest and most useful at work soonest. Each milestone has an exit test you can run, not a feature list. Spinner is built with Spinner's own protocol from day one: [examples/sessions/s001-bootstrap](../examples/sessions/s001-bootstrap/MISSION.md) is the first session, run by hand; [examples/sessions/s002-board-and-stack](../examples/sessions/s002-board-and-stack/MISSION.md) is the second.
+Ordered by what is riskiest and most useful at work soonest. Each milestone has an exit test you can run, not a feature list. Spinner is built with Spinner's own protocol from day one: [examples/sessions/s001-bootstrap](../../examples/sessions/s001-bootstrap/MISSION.md) is the first session, run by hand; [examples/sessions/s002-board-and-stack](../../examples/sessions/s002-board-and-stack/MISSION.md) is the second.
 
 The 10/26 notes reset the priorities: implementation is cheap, the loop *after* implementation (bot review → fix → verify → peer review → approvals → queue → land) is where the day goes. Spinner stays both things, a multi-agent editor and the organizer that pushes the agents' output into the codebase, but the organizer half is what pays off first: the pipeline board moved up to M1 alongside the stack runner, and M2 ships the fixer, approvals and re-queue loop together with the agent plumbing.
 
@@ -14,7 +14,7 @@ Prove the coordination model with zero code.
 
 Exit: the two agents finish the `packages/protocol` contract and a walking skeleton of each package without editing the same file twice, and the protocol doc gets its first revision from things that went wrong.
 
-Record: 17 minutes of wall clock for the agent commits, $5.80 of agent cost, 2 operator relays, 37 tests. The two agents never edited the same file; the lockfile was the one shared write. See *Lessons from s001* in [SESSION_PROTOCOL.md](SESSION_PROTOCOL.md#lessons-from-s001).
+Record: 17 minutes of wall clock for the agent commits, $5.80 of agent cost, 2 operator relays, 37 tests. The two agents never edited the same file; the lockfile was the one shared write. See *Lessons from s001* in [SESSION_PROTOCOL.md](../SESSION_PROTOCOL.md#lessons-from-s001).
 
 ## M1 · Pipeline board + stack runner (session s002; done 2026-10-27, see [STATUS.md](STATUS.md))
 
@@ -108,8 +108,8 @@ Exit: an agent fixes a frontend bug whose only report was the console error capt
 ## Suggested first week
 
 1. Create the GitHub repo, push these docs, add the pnpm workspace skeleton and `packages/protocol` with the `session.yaml` type (run s001 for this).
-2. Settle the remaining pipeline questions at the bottom of [ARCHITECTURE.md](ARCHITECTURE.md#open-questions): whether the approval action re-runs on pushes, how it identifies the instructing person for bot PRs, which Slack token is acceptable.
-3. Fill in the `# TODO`s in your private `local/<project>/spinner.yaml` (schema in [STACK_SPEC.md](STACK_SPEC.md)) by looking at your repos: dev commands, ports, seed path, background workers.
+2. Settle the remaining pipeline questions at the bottom of [ARCHITECTURE.md](../ARCHITECTURE.md#open-questions): whether the approval action re-runs on pushes, how it identifies the instructing person for bot PRs, which Slack token is acceptable.
+3. Fill in the `# TODO`s in your private `local/<project>/spinner.yaml` (schema in [STACK_SPEC.md](../STACK_SPEC.md)) by looking at your repos: dev commands, ports, seed path, background workers.
 4. Hand-run one `gh api graphql` query against a live PR of yours that returns checks, review threads with authors, and the merge-queue entry. Save the response as the first fixture for the stage function.
 5. Hand-build `spinner up` once for one session: a compose file, Traefik, one cloned database. Measure the time.
 6. Start s002 with the `board` and `stack` agents. Note every time you had to copy-paste between them; that list is M2's backlog.

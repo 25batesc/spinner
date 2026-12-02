@@ -1,6 +1,6 @@
 # Architecture
 
-Spinner is a local daemon with three clients: a CLI, a web UI, and (later) a desktop wrapper around that same UI. The daemon owns sessions, stacks, agent processes and the pipeline tracker that follows each PR to merge. Everything persistent is a plain file in the session directory ([SESSION_PROTOCOL.md](SESSION_PROTOCOL.md)); the daemon has no database of its own.
+Spinner is a local daemon with three clients: a CLI, a web UI, and a desktop app around that same UI. The daemon owns sessions, stacks, agent processes and the pipeline tracker that follows each PR to merge. Everything persistent is a plain file in the session directory ([SESSION_PROTOCOL.md](SESSION_PROTOCOL.md)); the daemon has no database of its own.
 
 ```
 ┌────────────┐   ┌──────────────┐   ┌───────────────────┐
@@ -13,7 +13,7 @@ Spinner is a local daemon with three clients: a CLI, a web UI, and (later) a des
 │  ├─ session store    (session.yaml, MISSION.md, watcher) │
 │  ├─ pipeline tracker (GitHub PRs, checks, threads, queue;│
 │  │                    Slack post; stage + needs_human) │
-│  ├─ agent manager    (pi in a pty per agent tab; rpc opt)│
+│  ├─ agent manager    (one pi in rpc mode per agent)      │
 │  ├─ settings         (settings.yaml, themes/*.json)      │
 │  ├─ usage sampler    (docker stats + ps every 5 s)       │
 │  ├─ stack runner     (docker compose per session, Traefik)
@@ -22,8 +22,8 @@ Spinner is a local daemon with three clients: a CLI, a web UI, and (later) a des
 │  └─ event bus        (everything the UI renders)         │
 └───┬──────────────┬───────────────┬──────────────┬────────┘
     │              │               │              │
- ~/.spinner/   GitHub API      pi (in a pty)   docker compose -p spinner-s17
- sessions/s17/ Slack API       cwd=worktrees/…  backend · admin · insights
+ ~/.spinner/   GitHub API      pi (rpc mode)   docker compose -p spinner-s17
+ sessions/s17/ Slack API       cwd=worktrees/…  backend · admin · web
                (poll/webhook)  (one per agent)  postgres(db) · temporal · traefik
 
  spinnerd ── unix socket ~/.spinner/run/pty-host.sock ──▶ terminal host
@@ -102,16 +102,15 @@ TypeScript on Node 24. One language across daemon, CLI, UI and pi extension keep
 
 ### spinner (packages/cli)
 
-Thin client of the daemon. Starts the daemon if it is not running. The CLI is the first UI (M1) and stays the scripting surface forever; the web UI never does anything the CLI cannot.
+Thin client of the daemon, and the scripting surface: sessions, stacks and the pipeline from a shell. The app does more than the CLI: the chat, the Library, terminals and layouts are in the UI only.
 
 ```
-spinner new <title> [--repos backend,admin]     spinner agent add <session> <name> [--model ...]
-spinner up|down|show|logs <session>           spinner agent prompt|steer|stop <session> <name>
-spinner pr <session>                            spinner msg <session> <to> "<text>"
-spinner post <session> [--to @name] [--yes]     spinner board            # all sessions: stage, needs_human
-spinner land <session>                          spinner threads <session> [--all]
-spinner close <session>                         spinner seed rebuild
-spinner doctor                                  spinner open <session>   # opens the UI on that session
+spinner new <title> [--project <name|path>]     spinner adopt <pr-url>... [--project <name|path>]
+spinner up|down|show|logs <session>             spinner exec <session> <service> -- <cmd...>
+spinner pr <session> [--repo <key>]             spinner board            # all sessions: stage, what needs you
+spinner post <session> [--to <reviewer>]        spinner seed rebuild <session>
+spinner land <session>                          spinner daemon start|stop|status|logs|install
+spinner close <session>                         spinner doctor
 ```
 
 ### Agent adapter (packages/daemon/src/agents)
@@ -144,7 +143,7 @@ Why RPC subprocesses instead of pi's in-process SDK: a hung or crashed agent can
 
 | Harness | Headless mode | Transcript resume | Context injection |
 |---|---|---|---|
-| pi (v1) | `pi --mode rpc`, bidirectional; or pi's own UI in a pty since s009 | `--session-id` | `AGENTS.md` chain + extension + `--append-system-prompt` |
+| pi (v1) | `pi --mode rpc`, bidirectional | `--session-id` | `AGENTS.md` chain + extension + `--append-system-prompt` |
 | Claude Code CLI | `claude -p --output-format stream-json` | `--resume <id>` | `CLAUDE.md` chain + `--append-system-prompt` |
 | Codex CLI | `codex exec --json` | `codex exec resume` | `AGENTS.md` chain |
 | Cursor CLI | `agent -p --output-format stream-json` | `--resume` | `AGENTS.md` / rules |
@@ -243,7 +242,7 @@ One `docker compose` project per session, generated from the project's `spinner.
 
 ```
 admin.s17.localhost     → spinner-s17 / admin:5173
-insights.s17.localhost  → spinner-s17 / insights:5173
+web.s17.localhost       → spinner-s17 / web:5173
 api.s17.localhost       → spinner-s17 / backend:3000
 temporal.s17.localhost  → spinner-s17 / temporal:8233
 ```
@@ -294,7 +293,7 @@ Three panes from the sketch:
 - **Activity feed** (bottom of the middle pane): pipeline transitions and notifications across all sessions ("s17: review bot posted 4 comments", "s14: popped out of queue, rebasing", "s12: merged"), so you never have to visit a tab to learn something changed.
 - **Context tab** (per agent): the agent's context chain (user, session, repo, directory files), each editable, with git-tracked files marked; the loaded skills and commands with their paths.
 - **Agents** (middle): one tab per agent, chat transcript rendered from pi events (text, tool calls with collapsible output, cost), prompt box, `create PR / run local / stop local`, a mission panel showing `MISSION.md` with the Roster highlighted and the operator's sections editable in place.
-- **Previews** (right): tabs for admin / insights / api / temporal, each an embedded view of that session's hostname, with open-in-new-window, reload and a "report to agent" button that drops the current URL and a screenshot into a message.
+- **Previews** (right): tabs for admin / web / api / temporal, each an embedded view of that session's hostname, with open-in-new-window, reload and a "report to agent" button that drops the current URL and a screenshot into a message.
 
 Everything in the UI is driven by daemon events; the UI holds no state the daemon does not.
 
@@ -373,7 +372,7 @@ settings         (the whole settings document, after a PUT)
 
 ## Open questions
 
-- Frontends that bake the API URL at build time: do admin and insights read `API_URL` at runtime in dev? If not, each session needs its own build or a runtime config shim.
+- Frontends that bake the API URL at build time: do admin and web read `API_URL` at runtime in dev? If not, each session needs its own build or a runtime config shim.
 - How big is the seed? Template cloning is fast up to a few GB; past that, a prebuilt per-session image or a ZFS/overlay snapshot approach is better.
 - Does the backend need any other services (Redis, queues, S3-compatible storage) per session?
 - Agent transcripts in the session directory contain code and possibly secrets from tool output. Archive policy on `close`?

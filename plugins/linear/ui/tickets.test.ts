@@ -37,8 +37,8 @@ function view_with(changes: ChangeView[], linear?: SessionLinear): SessionView {
 
 describe("the Linear tickets of the pull requests", () => {
     const ticket = (number: number, state: string, parent: string | null = null) => ({
-        id: `i${number}`, identifier: `GKA-${number}`, title: `ticket ${number}`, state, parent,
-        url: `https://linear.app/knit/issue/GKA-${number}`, synced: "",
+        id: `i${number}`, identifier: `ENG-${number}`, title: `ticket ${number}`, state, parent,
+        url: `https://linear.app/acme/issue/ENG-${number}`, synced: "",
     });
     const api_url = "https://github.com/acme/api/pull/87";
     const api = { ...OPEN_PR, repo: "api", number: 87, url: api_url };
@@ -50,8 +50,8 @@ describe("the Linear tickets of the pull requests", () => {
     });
     const linear = {
         prs: {
-            [OPEN_PR.url ?? ""]: ticket(2, "In Review", "GKA-1"),
-            [api.url]: ticket(3, "In Progress", "GKA-1"),
+            [OPEN_PR.url ?? ""]: ticket(2, "In Review", "ENG-1"),
+            [api.url]: ticket(3, "In Progress", "ENG-1"),
             [LANDED_URL]: ticket(4, "In Dev Env"),
         },
         parents: { g1: ticket(1, "In Progress") },
@@ -63,9 +63,9 @@ describe("the Linear tickets of the pull requests", () => {
 
     it("gives each pull request its ticket, and a group its parent ticket", () => {
         expect(both.prs.map((pr) => [pr.repo, prTicket(view, pr)?.identifier ?? null]))
-            .toEqual([["backend", "GKA-2"], ["api", "GKA-3"]]);
-        expect(prTicket(view, landed.prs[0] ?? null)?.identifier).toBe("GKA-4");
-        expect(groupTicket(view, "g1")?.identifier).toBe("GKA-1");
+            .toEqual([["backend", "ENG-2"], ["api", "ENG-3"]]);
+        expect(prTicket(view, landed.prs[0] ?? null)?.identifier).toBe("ENG-4");
+        expect(groupTicket(view, "g1")?.identifier).toBe("ENG-1");
         // A session without tickets has none to show, and a change without a pull request.
         expect(prTicket(view_with([both]), OPEN_PR)).toBeNull();
         expect(prTicket(view, null)).toBeNull();
@@ -74,12 +74,12 @@ describe("the Linear tickets of the pull requests", () => {
     it("draws the ticket as the row's badge and the parent as the headline's", () => {
         expect(prChips(view, both, OPEN_PR)).toEqual({
             line: [{
-                key: "GKA-2", text: "GKA-2", href: "https://linear.app/knit/issue/GKA-2",
-                title: "GKA-2 in Linear: In Review", icon: TICKET_ICON,
+                key: "ENG-2", text: "ENG-2", href: "https://linear.app/acme/issue/ENG-2",
+                title: "ENG-2 in Linear: In Review", icon: TICKET_ICON,
             }],
             after: [],
         });
-        expect(groupChips(view, "g1").map((chip) => chip.text)).toEqual(["GKA-1"]);
+        expect(groupChips(view, "g1").map((chip) => chip.text)).toEqual(["ENG-1"]);
         expect(groupChips(view, "")).toEqual([]);
         expect(prChips(view_with([both]), both, OPEN_PR)).toEqual({ line: [], after: [] });
     });
@@ -94,13 +94,13 @@ describe("the Linear tickets of the pull requests", () => {
         expect(openTicketCount(sessions)).toBe(2);
         expect(openTicketCount([])).toBe(0);
         expect(units.open[0]).toMatchObject({
-            dir: "s9-exports", session: "Exports", parent: { identifier: "GKA-1" }, done: false,
+            dir: "s9-exports", session: "Exports", parent: { identifier: "ENG-1" }, done: false,
         });
         expect(units.open[0]?.rows.map((row) => [
             row.ticket.identifier, row.ticket.state, row.pr?.name, row.pr?.status.text,
         ])).toEqual([
-            ["GKA-2", "In Review", "backend #482", "in review"],
-            ["GKA-3", "In Progress", "api #87", "in review"],
+            ["ENG-2", "In Review", "backend #482", "in review"],
+            ["ENG-3", "In Progress", "api #87", "in review"],
         ]);
         // A unit whose pull requests all ended is done; its ticket keeps Linear's state.
         const done = units.done.map((unit) => {
@@ -113,22 +113,22 @@ describe("the Linear tickets of the pull requests", () => {
     it("shows a linked ticket on a row whose branch names it, and lists it with the session",
         () => {
             const linked = {
-                id: "i2688", identifier: "GKA-2688", title: "Weighting schemes",
-                url: "https://linear.app/knit/issue/GKA-2688", state: "In Progress",
+                id: "i2688", identifier: "ENG-2688", title: "Shipping rules",
+                url: "https://linear.app/acme/issue/ENG-2688", state: "In Progress",
                 state_type: "started", assignee: "Sam", linked_by: "operator" as const,
                 at: "2026-12-01T00:00:00Z",
             };
             const named = change({
-                id: "c9", branch: "feat/gka-2688-admin", prs: [OPEN_PR],
+                id: "c9", branch: "feat/eng-2688-admin", prs: [OPEN_PR],
             });
             const withLinked = view_with([named], { prs: {}, parents: {}, linked: [linked] });
-            expect(namedTicket(withLinked, named, OPEN_PR)?.identifier).toBe("GKA-2688");
+            expect(namedTicket(withLinked, named, OPEN_PR)?.identifier).toBe("ENG-2688");
             expect(prTicket(withLinked, OPEN_PR)).toBeNull();
             expect(prChips(withLinked, named, OPEN_PR).after.map((chip) => chip.text))
-                .toEqual(["GKA-2688"]);
+                .toEqual(["ENG-2688"]);
             const units = ticketUnits([["s9-exports", withLinked]]);
             expect(units.open[0]?.rows[0]).toMatchObject({
-                ticket: { identifier: "GKA-2688" }, tie: "linked",
+                ticket: { identifier: "ENG-2688" }, tie: "linked",
             });
         },
     );
@@ -140,12 +140,12 @@ describe("what the plugin answers the base's other slots", () => {
             prs: {},
             parents: {},
             linked: [{
-                id: "i1", identifier: "GKA-2688", title: "Weighting schemes",
+                id: "i1", identifier: "ENG-2688", title: "Shipping rules",
                 url: "https://linear.app/x", state: "In Progress", state_type: "started",
                 assignee: null, linked_by: "operator" as const, at: "2026-12-01T00:00:00Z",
             }],
         });
-        expect(searchTerms(linked)).toEqual(["GKA-2688", "Weighting schemes"]);
+        expect(searchTerms(linked)).toEqual(["ENG-2688", "Shipping rules"]);
         // Without the slice, as when the plugin is off, it has nothing to add.
         expect(searchTerms(view_with([]))).toEqual([]);
     });
@@ -155,8 +155,8 @@ describe("what the plugin answers the base's other slots", () => {
             name, path: `/home/projects/${name}/spinner.yaml`, source: "home", repos: [],
             services: [], ...(plugins === undefined ? {} : { plugins }),
         });
-        const atlas = project("atlas", { linear: { team: "GKA", labels: { api: "API" } } });
-        expect(projectChips(atlas)).toEqual(["Linear GKA"]);
+        const atlas = project("atlas", { linear: { team: "ENG", labels: { api: "API" } } });
+        expect(projectChips(atlas)).toEqual(["Linear ENG"]);
         expect(projectChips(project("notes"))).toEqual([]);
         const page = {
             base: "main", repos: [], services: [], database: null,
@@ -166,7 +166,7 @@ describe("what the plugin answers the base's other slots", () => {
             },
         };
         expect(projectFacts({ ...page, plugins: atlas.plugins ?? {} })).toEqual([
-            { label: "Linear", text: "team GKA, labels api: API" },
+            { label: "Linear", text: "team ENG, labels api: API" },
         ]);
         expect(projectFacts(page)).toEqual([{ label: "Linear", text: "No linear block" }]);
     });

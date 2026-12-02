@@ -36,7 +36,7 @@ A subset of ASD-STE100 for Spinner's docs, briefs, run sheets, system-prompt sec
 | Type | Files | Rules that apply |
 |---|---|---|
 | Procedure | `BRIEF.md`, `RUN.md`, the protocol's rule lists and command list, system-prompt sections, tool descriptions | All, with the 20-word limit |
-| Description | `SESSION_PROTOCOL.md` narrative, `ARCHITECTURE.md`, `STACK_SPEC.md`, `ROADMAP.md`, mission Goal and Contracts | All, with the 25-word limit |
+| Description | `SESSION_PROTOCOL.md` narrative, `ARCHITECTURE.md`, `STACK_SPEC.md`, mission Goal and Contracts | All, with the 25-word limit |
 | README | `README.md` | Rules 4, 6, 7, 10. Longer sentences are permitted in the opening |
 
 ## Glossary

@@ -71,7 +71,7 @@ While it is off the base calls no hook of the plugin: no read from and no write 
 and the session view carries no tickets. Stored tickets in `session.yaml` stay. Turning it
 on continues from them. `GET /integrations` has the plugin's row. While it is on, its
 `detail` is one of
-`team GKA, 3 tickets synced · working In Progress · staged In Dev Env · done Done · production main`,
+`team ENG, 3 tickets synced · working In Progress · staged In Dev Env · done Done · production main`,
 `no API key: put LINEAR_API_KEY in ~/.spinner/env`, or `no project has a linear block`.
 Projects whose mappings differ are listed each with its team.
 
@@ -85,7 +85,7 @@ project's `pipeline:`.
 ```yaml
 pipeline:
   linear:
-    team: GKA                                  # the team's key; without it nothing is written
+    team: ENG                                  # the team's key; without it nothing is written
     labels: { backend: Backend, admin: Frontend }   # a label per repo key; made when missing
 ```
 
@@ -118,7 +118,7 @@ A project with a development branch and a production branch:
 ```yaml
 pipeline:
   linear:
-    team: GKA
+    team: ENG
     labels: { backend: Backend, web: Frontend }
     # The state of each stage.
     states:
@@ -234,12 +234,12 @@ and attached at the next round, so it is never made twice.
 A session can also hold tickets that are not one of its pull requests'. `session.linear.linked`
 is that list, at most 50. Each entry is the issue's id, identifier, url, title, state name and
 type, assignee name when Linear sent one, `linked_by` (`operator` or `found`), `found_in` for a
-found ticket (where the id was seen: `title`, `first message`, `branch feat/gka-2688-…`,
+found ticket (where the id was seen: `title`, `first message`, `branch feat/eng-2688-…`,
 `PR #412 title`) and `at`. An old `session.yaml` without `linked` loads as before.
 
 ## Its routes
 
-`POST /sessions/:dir/linear/link` with `{ "ticket": "GKA-2688" }` or a `https://linear.app/…/issue/GKA-2688/…`
+`POST /sessions/:dir/linear/link` with `{ "ticket": "ENG-2688" }` or a `https://linear.app/…/issue/ENG-2688/…`
 URL reads the issue and stores it. It writes nothing to Linear. It refuses, in one sentence,
 when the daemon has no `LINEAR_API_KEY`, the text is not an id or a Linear URL,
 the issue is not found, or the session already has that ticket (linked, or a pull request's).

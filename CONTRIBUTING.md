@@ -22,6 +22,30 @@ file that timed out again, alone.
 Tests start real daemons on temporary homes. A plugin's tests use the fake GitHub and the
 fake pi of the daemon's test kit.
 
+## The checks CI runs
+
+`.github/workflows/ci.yml` runs two jobs on Ubuntu for each push to `main` and each pull
+request. Run the first job's steps before you send a change:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm -r build
+pnpm lint
+pnpm -r test                           # or each package in turn, as above
+python3 tools/doc-metrics.py --fail
+```
+
+The second job, `stack`, needs Docker. It runs the sample stack through the CLI (`new`,
+`seed rebuild`, `up`, `close`), then `tools/stack-proof.sh examples/sample-stack`, then the
+daemon's stack and pipeline tests. Run it when you change the stack runner.
+
+Two more checks are not in CI yet. Run them when you touch what they cover:
+
+```sh
+tools/check-plugin-template.sh                     # the example plugin still copies and loads
+python3 tools/check-links.py README.md docs/*.md   # every relative link names a file
+```
+
 ## Where a change goes
 
 | The change | Where |
@@ -33,7 +57,12 @@ fake pi of the daemon's test kit.
 | The docs | follow [docs/WRITING.md](docs/WRITING.md) |
 
 The base names no plugin, and a plugin imports only the public surface. Two tests in
-`packages/daemon/src/plugins/` hold both rules.
+`packages/daemon/src/plugins/` hold both rules. A third test there, `private-names.test.ts`,
+fails when a file names an employer or a private ticket ([docs/WRITING.md](docs/WRITING.md),
+rule 13). Use the fictional names: `acme`, `webshop`, team key `ENG`, `/Users/op`.
+
+`docs/history/` is the record of how the project built itself. Do not edit it to match the
+product of today.
 
 ## The code rules
 

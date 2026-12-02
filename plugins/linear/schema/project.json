@@ -7,7 +7,7 @@
             "properties": {
                 "team": {
                     "type": "string",
-                    "description": "The team's key, the prefix of its ticket ids (`GKA`)."
+                    "description": "The team's key, the prefix of its ticket ids (`ENG`)."
                 },
                 "labels": {
                     "type": "object",

@@ -33,7 +33,7 @@ Rules:
 - `~/.spinner/` is never inside a git repository. `spinner new` refuses to create a session otherwise (`spinner doctor`, planned for M2, will report it).
 - A work repo never contains session state. Each worktree gets a `.spinner` symlink back to its session directory, and the daemon adds `.spinner` to that repo's `.git/info/exclude`, which is per-clone and never committed. Agents reach the mission through `.spinner/MISSION.md`.
 - Secrets stay out of files Spinner writes. Provider keys live in the harness's own store (`~/.pi/agent/auth.json` for pi); a Slack token comes from the environment; `config.yaml` holds channel ids and logins, nothing secret.
-- A Spinner checkout keeps private stack specs in `local/` (gitignored) and example sessions in `examples/sessions/`, which are templates: `spinner new --from examples/sessions/s002-board-and-stack` copies one into `~/.spinner/sessions/`.
+- A Spinner checkout keeps private stack specs in `local/` (gitignored). `examples/sessions/` holds the mission and the briefs of sessions that built Spinner; two tests read them as examples of the file formats.
 
 ## Session directory layout
 
@@ -442,7 +442,7 @@ Deviation from `RUN.md`: transcripts live in the parent pi session's directory, 
 
 ## Lessons from s002
 
-Session s002 built the pipeline board and the stack runner in parallel: board agent 22 minutes and $8.83, stack agent 75 minutes and $24.60, 13 agent commits, 108 tests. Operator relays: 3 (one decision, two steers). The two tracks shared only `packages/protocol`, `cli.ts` and `daemon/src/index.ts`, and never collided. Full record: [STATUS.md](STATUS.md) and [sessions/s002-MISSION.md](sessions/s002-MISSION.md).
+Session s002 built the pipeline board and the stack runner in parallel: board agent 22 minutes and $8.83, stack agent 75 minutes and $24.60, 13 agent commits, 108 tests. Operator relays: 3 (one decision, two steers). The two tracks shared only `packages/protocol`, `cli.ts` and `daemon/src/index.ts`, and never collided. Full record: [STATUS.md](history/STATUS.md) and [sessions/s002-MISSION.md](history/sessions/s002-MISSION.md).
 
 What went wrong, and the rule that follows:
 
@@ -471,7 +471,7 @@ Rounds 3 to 5 of s002 (stack agent, 36 minutes of model time, $33.02, 0 relays; 
 
 ## Lessons from s003
 
-Session s003 (directory `s004` in the operator's home) built the daemon API v1, the jobs runner, the web UI on the operator's sketch, and the pi RPC adapter: 13 agent commits in about 70 minutes of model time, $21.96, 2 operator relays, 2 inbox messages, 0 blocking decisions. Record: [sessions/s003-MISSION.md](sessions/s003-MISSION.md).
+Session s003 (directory `s004` in the operator's home) built the daemon API v1, the jobs runner, the web UI on the operator's sketch, and the pi RPC adapter: 13 agent commits in about 70 minutes of model time, $21.96, 2 operator relays, 2 inbox messages, 0 blocking decisions. Record: [sessions/s003-MISSION.md](history/sessions/s003-MISSION.md).
 
 15. **One `actions` module for the CLI and the routes.** A mid-session change to `verify` (a session without a PR) was a one-file edit because the CLI and the daemon call the same function. Rule: a command's logic lives in one module; the CLI and the route are two callers.
 16. **A reload needs history.** An agent tab that only folds live events shows nothing after a page reload. Rule: every stream the UI renders has a history route that returns the folded past, and the UI loads it before it subscribes.
@@ -479,7 +479,7 @@ Session s003 (directory `s004` in the operator's home) built the daemon API v1, 
 
 ## Lessons from s005
 
-Session s005 built the rest of M2: the six pipeline commands as jobs, the Spinner pi extension, inbox delivery and mission-change steers, the fixer role, and the UI's mission, threads and PR panels. Then the loop ran live on a throwaway repository: 14 agent commits, about 100 minutes of model time, $53.57, 3 operator relays, 1 decision, 2 inbox messages. Record: [sessions/s005-MISSION.md](sessions/s005-MISSION.md).
+Session s005 built the rest of M2: the six pipeline commands as jobs, the Spinner pi extension, inbox delivery and mission-change steers, the fixer role, and the UI's mission, threads and PR panels. Then the loop ran live on a throwaway repository: 14 agent commits, about 100 minutes of model time, $53.57, 3 operator relays, 1 decision, 2 inbox messages. Record: [sessions/s005-MISSION.md](history/sessions/s005-MISSION.md).
 
 18. **Fixtures prove the code; one live run proves the facts.** The fake `gh` passed the whole loop, and the live run still found three facts: GitHub refuses an author's own approval (recorded, not a bug), a zero-check rollup counts as green, and the PR title was dropped on the first poll. Rule: every external integration gets one recorded live run on a throwaway target before it is called done, and each fact found goes into the fixture.
 19. **A steer needs a run to enter.** A steer sent to an agent that never had a prompt waits forever; pi queues steers for the current turn. Rule: a driver prompts an idle agent and steers a busy one; `agents_running` is not enough, the manager tracks whether a turn is in flight.
@@ -488,7 +488,7 @@ Session s005 built the rest of M2: the six pipeline commands as jobs, the Spinne
 
 ## Lessons from s006
 
-Session s006 closed M3 (daemon lifecycle, `config.yaml`, `doctor`, the README quick start timed at 15.6 s, the CI stack job with Docker) and fixed the first findings of the operator's real PR (adopt with worktrees, attach, the default brief). One incident. Record: [sessions/s006-MISSION.md](sessions/s006-MISSION.md).
+Session s006 closed M3 (daemon lifecycle, `config.yaml`, `doctor`, the README quick start timed at 15.6 s, the CI stack job with Docker) and fixed the first findings of the operator's real PR (adopt with worktrees, attach, the default brief). One incident. Record: [sessions/s006-MISSION.md](history/sessions/s006-MISSION.md).
 
 22. **A pid is not an identity.** `close` signalled the process group of every recorded pid. A pid is reused once its process exits; a stale pid file named a stranger's process, and the signal took down the operator's browser windows and an agent runner. Rule: a recorded process is identified by its pid **and** its start time, checked before any signal; a legacy record without one is trusted only with its working directory inside the session; a group is never signalled from a number alone.
 23. **Order matters for `seed_files` under `node_modules`.** A copied binding was wiped by the `install` that ran after it, and the operator got a blank page again. Rule: `seed_files` are copied after `install`, and an entry under an installed directory is a smell the spec validation names.
@@ -497,7 +497,7 @@ Session s006 closed M3 (daemon lifecycle, `config.yaml`, `doctor`, the README qu
 
 ## Lessons from s007 and s008
 
-s007 built the desktop app (Electron, `WebContentsView` previews, a connection to the running daemon); s008 built the pane layout the operator asked for through seven feedback passes in one afternoon, plus pop-out windows and a browser bar. Records: [sessions/s007-MISSION.md](sessions/s007-MISSION.md), [sessions/s008-MISSION.md](sessions/s008-MISSION.md).
+s007 built the desktop app (Electron, `WebContentsView` previews, a connection to the running daemon); s008 built the pane layout the operator asked for through seven feedback passes in one afternoon, plus pop-out windows and a browser bar. Records: [sessions/s007-MISSION.md](history/sessions/s007-MISSION.md), [sessions/s008-MISSION.md](history/sessions/s008-MISSION.md).
 
 26. **Wait on the artifact, not on the clock.** An agent polled the Log for a line with a later timestamp while the Contracts entry it needed had been there for ten minutes. Rule: an agent that depends on another's output waits for the Contracts entry or the commit, named in the brief, never for a Log time.
 27. **Destructive e2e runs only against a scratch daemon.** A driver clicked `close` in its own window while the operator had selected another session there, and archived the operator's session through the shared daemon. Rule: a driver that closes, resets, lands or takes a stack down runs against a scratch `SPINNER_HOME` and daemon, selects its target by session directory, and asserts the selection before the click. The operator's daemon is read-only for agents.
@@ -505,7 +505,7 @@ s007 built the desktop app (Electron, `WebContentsView` previews, a connection t
 
 ## Lessons from s011
 
-s011 made each agent tab pi's own terminal (a pty in the daemon, xterm.js in the tab, the extension as the daemon's channel). It then added resource usage, settings and themes in short passes. Record: [sessions/s011-MISSION.md](sessions/s011-MISSION.md).
+s011 made each agent tab pi's own terminal (a pty in the daemon, xterm.js in the tab, the extension as the daemon's channel). It then added resource usage, settings and themes in short passes. Record: [sessions/s011-MISSION.md](history/sessions/s011-MISSION.md).
 
 29. **Operator steering goes into Contracts.** The operator steered the ui agent three times mid-pass through the parent chat. The engine agent and the Log never saw those items. Rule: each steer the operator gives mid-pass becomes one line under Contracts, written by the operator or the agent that received it. The other agent reads it there; the Log tells the story.
 30. **A driver closes its target, and never defaults to the operator's port.** A driver tab left open reconnected to the next fixture and sent its size, which cost two detours. The ui fixture and vite defaulted to 7777, the operator's daemon, when `SPINNER_PORT` was unset. Rule: a driver closes its CDP target on success and on failure. A fixture or a driver never defaults to the operator's daemon port; a free scratch port is the default.
@@ -513,7 +513,7 @@ s011 made each agent tab pi's own terminal (a pty in the daemon, xterm.js in the
 
 ## Lessons from s012 to s017
 
-Six sessions in three days: the soak fixes, the operator agent, the diff tab, costs, chat first with the mission workspace, and reviews; plus a design pass by an Opus agent in its own worktree. Records: [sessions/s012-MISSION.md](sessions/s012-MISSION.md) to [sessions/s017-MISSION.md](sessions/s017-MISSION.md).
+Six sessions in three days: the soak fixes, the operator agent, the diff tab, costs, chat first with the mission workspace, and reviews; plus a design pass by an Opus agent in its own worktree. Records: [sessions/s012-MISSION.md](history/sessions/s012-MISSION.md) to [sessions/s017-MISSION.md](history/sessions/s017-MISSION.md).
 
 32. **Probe a third-party dependency before the contract.** The diff viewer could not install as a package (a sibling `file:` dependency shipping `.ts`); the contract had assumed it could. Rule: a brief that depends on a package names an install probe in scratch as the first step.
 33. **Several writers on one file need the daemon.** With three agents editing `MISSION.md`, edits failed on stale text. Rule: agents re-read before each edit; the lead's tools of s016 write through the daemon's section route, which serializes.
@@ -523,7 +523,7 @@ Six sessions in three days: the soak fixes, the operator agent, the diff tab, co
 
 ## Lessons from s018 and the EGM sessions (s032 to s037)
 
-One evening: the review lead, then Google's Elephant-Goldfish Model adopted through its own process (four exploration reports, an Elephant draft, eight Goldfish reviews, two resolve passes, the operator's approval) and built in six sessions from the approved design. Records: [sessions/s018-MISSION.md](sessions/s018-MISSION.md), [sessions/s032-MISSION.md](sessions/s032-MISSION.md) to [sessions/s037-MISSION.md](sessions/s037-MISSION.md); the design: [designs/egm-adoption.md](designs/egm-adoption.md).
+One evening: the review lead, then Google's Elephant-Goldfish Model adopted through its own process (four exploration reports, an Elephant draft, eight Goldfish reviews, two resolve passes, the operator's approval) and built in six sessions from the approved design. Records: [sessions/s018-MISSION.md](history/sessions/s018-MISSION.md), [sessions/s032-MISSION.md](history/sessions/s032-MISSION.md) to [sessions/s037-MISSION.md](history/sessions/s037-MISSION.md); the design: [designs/egm-adoption.md](history/designs/egm-adoption.md).
 
 37. **A reviewer is headless.** Interactive pi in a pty eats its first message on the startup screen (skill conflicts, the update banner, "press any key"). Rule: an agent whose only outputs are files runs on the rpc harness with the prompt in the spawn; a terminal is for agents the operator talks to.
 38. **The design doc is the spec; the mission file is run state.** Under EGM a session's `MISSION.md` points at the design doc's build-session entries and holds the roster, the log and the decisions. Rule: a brief says "the entries are the plan, build them in order"; an entry that cannot be built as written is a finding, never a redesign.
@@ -567,7 +567,7 @@ The protocol freezes at each milestone exit. A change needs a dated entry here b
 - 2026-11-03 Cost is shown, never enforced: no budget gate, no cost-driven choice of model or agent count.
 - 2026-11-03 A session is the long-lived home of one feature area; rounds continue it with the full history, the round badge shows from round 2, the design doc and its approval carry across rounds.
 - 2026-11-03 The sidebar is VS Code's shape: an always-visible icon rail, one panel per view, the gear at the bottom; the needs-you badges count only sessions the operator has not looked at.
-- 2026-11-05 Session workspace (`docs/designs/session-workspace.md`, s046): the Plan is seeded from the design doc at approval and linked back to it. `PlanItem.entry` and `MissionItemRequest.entry` (`add` only) are added; a Plan line may start its text with the `[n.n]` entry token, which an older daemon reads as text; `POST …/design/approve` answers `DesignApproveResponse` (`SessionResponse` plus `seed: SeedResult`) and refuses with 409 a doc the seed cannot honour; `MissionWriter.rewrite` writes a whole-file change under the session's write chain. The design doc file format and `session.yaml` are unchanged.
+- 2026-11-05 Session workspace (`docs/history/designs/session-workspace.md`, s046): the Plan is seeded from the design doc at approval and linked back to it. `PlanItem.entry` and `MissionItemRequest.entry` (`add` only) are added; a Plan line may start its text with the `[n.n]` entry token, which an older daemon reads as text; `POST …/design/approve` answers `DesignApproveResponse` (`SessionResponse` plus `seed: SeedResult`) and refuses with 409 a doc the seed cannot honour; `MissionWriter.rewrite` writes a whole-file change under the session's write chain. The design doc file format and `session.yaml` are unchanged.
 - 2026-11-12 The fast path is the default way of working (`docs/designs/talk-change-ship.md`). A new session is on the `direct` track: the lead builds, verifies, opens the pull request and keeps it ready, with no gate. EGM is a tool the operator picks (`Plan first`, the track chip). This replaces D1 of the EGM adoption. The operator's answers: one workspace per session; the agent opens pull requests, pushes fixes and answers bots and people, while merge, Slack posts and approvals stay his click; plans live in Spinner's library; the Agents view design waits for steps 2 and 5.
 - 2026-11-12 A session holds several changes (`docs/designs/talk-change-ship.md`, step 2). A change is one branch and its pull request per repo. The top-level `branch`, `repos.*.pr`, `pipeline`, `stage` and `needs_human` of `session.yaml` describe the current change; `change` names it and `changes` holds the others. The version stays 1 and no file migrates. The lead starts and switches changes with the `change` tool; no agent makes a branch with git. `reset` stays for one release.
 - 2026-11-12 Plans are documents in a library (`docs/designs/talk-change-ship.md`, step 4). `<home>/plans/<id>/` holds a plan's document and `plan.json`. A planning session has `kind: plan`: its lead writes the plan there and changes no code. `Implement` attaches a plan to a code session: the copy under `design/approved.md`, `design.repo: plans`, the seeded Plan. The session stays on the `direct` track.

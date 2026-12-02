@@ -33,6 +33,6 @@ describe("plugin_enabled", () => {
         expect(plugin_enabled(undefined, true)).toBe(true);
         expect(plugin_enabled({}, false)).toBe(false);
         expect(plugin_enabled({ enabled: false }, true)).toBe(false);
-        expect(plugin_enabled({ enabled: true, team: "GKA" }, false)).toBe(true);
+        expect(plugin_enabled({ enabled: true, team: "ENG" }, false)).toBe(true);
     });
 });

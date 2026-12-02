@@ -39,12 +39,14 @@ import {
 } from "@spinner/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 
+import { SEEDED_CHAT_KEY, seededChat } from "./chat.ts";
 import { costsReport } from "./costs.ts";
 import { FixtureTerminals } from "./terminals.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
+import { previewPage } from "./preview-page.ts";
 import { loadFixturePlugins, type LoadedFixturePlugin } from "./plugins.ts";
 import {
     chromeSessions, FIXTURE_PORT, initialWorkSessions, setupDemoSessions,
@@ -69,7 +71,7 @@ function sendJson(response: ServerResponse, body: unknown, status = 200): void {
 function sendPreview(request: IncomingMessage, response: ServerResponse): void {
     const host = (request.headers.host ?? "unknown host").replace(/[<>&]/g, "");
     response.writeHead(200, { "content-type": "text/html" });
-    response.end(`<h1>Fixture preview</h1><p>${host}</p>`);
+    response.end(previewPage(host));
 }
 
 const USAGE = {
@@ -190,6 +192,9 @@ class FixtureDaemon {
                     "https://github.com/example/web/pull/9" }),
             ]),
         );
+        const chat = seededChat();
+        this.history.set(SEEDED_CHAT_KEY, chat);
+        this.seqs.set(SEEDED_CHAT_KEY, chat.length);
     }
 
     /** Archived sessions the filter and the read-only page read. Close moves one here. */
@@ -296,7 +301,7 @@ class FixtureDaemon {
         }
         const steps = [
             { tool: "edit", summary: "packages/api/src/refunds.ts" },
-            { tool: "read", summary: "the vendor maximum spec" },
+            { tool: "read", summary: "the carrier maximum spec" },
         ];
         const step = steps[this.ticks % steps.length] ?? steps[0];
         this.update({
@@ -854,7 +859,7 @@ class FixtureDaemon {
         return this.start(action, dir, async (log) => {
             log("creating worktrees");
             await sleep(700);
-            const install = "running PATH=/Users/skad/.local/share/fnm/node-versions"
+            const install = "running PATH=/Users/op/.local/share/fnm/node-versions"
                 + "/v18.20.8/installation/bin:$PATH npm install --legacy-peer-deps";
             log(install);
             await sleep(700);

@@ -28,42 +28,42 @@ const MAPPING =
 const REFUND: SessionLinear = {
     prs: {
         "https://github.com/example/web/pull/412": {
-            id: "lin-412", identifier: "GKA-9", title: "Refund button",
-            url: "https://linear.app/knit/issue/GKA-9", state: "In Progress",
+            id: "lin-412", identifier: "ENG-9", title: "Refund button",
+            url: "https://linear.app/acme/issue/ENG-9", state: "In Progress",
             parent: null, synced: "",
         },
         "https://github.com/example/api/pull/64": {
-            id: "lin-64", identifier: "GKA-8", title: "Refund reasons list",
-            url: "https://linear.app/knit/issue/GKA-8", state: "In Dev Env",
+            id: "lin-64", identifier: "ENG-8", title: "Refund reasons list",
+            url: "https://linear.app/acme/issue/ENG-8", state: "In Dev Env",
             parent: null, synced: "",
             merge: { base: "dev", commit: "9e8d7c6b5a4f3e2d", at: "2026-10-14T16:30:00Z" },
         },
         "https://github.com/example/web/pull/41": {
-            id: "lin-41", identifier: "GKA-7",
+            id: "lin-41", identifier: "ENG-7",
             title: "Earlier refund change 2: the quiet finished line",
-            url: "https://linear.app/knit/issue/GKA-7", state: "Done",
+            url: "https://linear.app/acme/issue/ENG-7", state: "Done",
             parent: null, synced: "",
             merge: { base: "dev", commit: "3c2b1a0f9e8d7c6b", at: "2026-09-19T18:00:00Z" },
             released: "5a4f3e2d1c0b9a8f",
         },
         "https://github.com/example/api/pull/87": {
-            id: "lin-87", identifier: "GKA-10", title: "POST /refunds",
-            url: "https://linear.app/knit/issue/GKA-10", state: "In Progress",
+            id: "lin-87", identifier: "ENG-10", title: "POST /refunds",
+            url: "https://linear.app/acme/issue/ENG-10", state: "In Progress",
             parent: null, synced: "",
         },
     },
     parents: {},
     linked: [
         {
-            id: "lin-2688", identifier: "GKA-2688",
-            title: "Admin UX fixes for weighting schemes",
-            url: "https://linear.app/knit/issue/GKA-2688",
+            id: "lin-2688", identifier: "ENG-2688",
+            title: "Admin UX fixes for shipping rules",
+            url: "https://linear.app/acme/issue/ENG-2688",
             state: "In Progress", state_type: "started", assignee: "Sam",
             linked_by: "operator", at: "2026-12-01T10:00:00Z",
         },
         {
-            id: "lin-12", identifier: "GKA-12", title: "Refund copy on the ticket",
-            url: "https://linear.app/knit/issue/GKA-12",
+            id: "lin-12", identifier: "ENG-12", title: "Refund copy on the ticket",
+            url: "https://linear.app/acme/issue/ENG-12",
             state: "Done", state_type: "completed", assignee: null,
             linked_by: "found", found_in: "title", at: "2026-12-01T10:05:00Z",
         },
@@ -71,8 +71,8 @@ const REFUND: SessionLinear = {
 };
 
 const PROJECTS: Record<string, ProjectLinear> = {
-    webshop: { team: "GKA", labels: { web: "Web", api: "API" }, mapping: MAPPING },
-    atlas: { team: "GKA", labels: { api: "API" }, mapping: MAPPING },
+    webshop: { team: "ENG", labels: { web: "Web", api: "API" }, mapping: MAPPING },
+    atlas: { team: "ENG", labels: { api: "API" }, mapping: MAPPING },
     relay: { team: "WEB", labels: {}, mapping: MAPPING },
 };
 
@@ -87,14 +87,14 @@ function specBlock(team: string): string {
 
 /** Issues the link box can attach. The session's own tickets are refused as already linked. */
 const LINKABLE: Record<string, Omit<LinearLinked, "identifier" | "linked_by" | "at">> = {
-    "GKA-100": {
+    "ENG-100": {
         id: "lin-100", title: "A ticket linked from the box",
-        url: "https://linear.app/knit/issue/GKA-100",
+        url: "https://linear.app/acme/issue/ENG-100",
         state: "In Review", state_type: "started", assignee: "Sam",
     },
-    "GKA-77": {
+    "ENG-77": {
         id: "lin-77", title: "Linked from a Linear URL",
-        url: "https://linear.app/knit/issue/GKA-77",
+        url: "https://linear.app/acme/issue/ENG-77",
         state: "Canceled", state_type: "canceled", assignee: null,
     },
 };
@@ -141,7 +141,7 @@ function unlink(linear: SessionLinear, identifier: string): FixtureAnswer {
 function link(linear: SessionLinear, raw: PluginJson | undefined): FixtureAnswer {
     const ref = typeof raw === "string" ? parse_linear_ref(raw) : null;
     if (ref === null) {
-        return refuse(400, "Give a ticket id like GKA-2688, or a Linear URL.");
+        return refuse(400, "Give a ticket id like ENG-2688, or a Linear URL.");
     }
     const have = [
         ...Object.values(linear.prs),
@@ -177,7 +177,7 @@ export const plugin: FixturePlugin = {
     id: LINEAR_ID,
     sessions: { s17: REFUND },
     projects: PROJECTS,
-    specs: { atlas: specBlock("GKA"), relay: specBlock("WEB") },
+    specs: { atlas: specBlock("ENG"), relay: specBlock("WEB") },
     label: "Linear",
     status,
     route,

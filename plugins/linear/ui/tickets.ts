@@ -78,7 +78,7 @@ export function searchTerms(view: SessionView): string[] {
     return tickets.flatMap((ticket) => [ticket.identifier, ticket.title]);
 }
 
-/** `Linear GKA` when the spec names a team. */
+/** `Linear ENG` when the spec names a team. */
 export function projectChips(project: ProjectView): string[] {
     const linear = project_linear(project.plugins);
     return linear === undefined ? [] : [`Linear ${linear.team}`];

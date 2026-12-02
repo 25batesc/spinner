@@ -170,9 +170,9 @@ describe("the context", () => {
         mkdirSync(join(created.path, "stack"), { recursive: true });
         writeFileSync(join(created.path, "stack", "spinner.yaml"), [
             "name: acme", "base: main", "repos: {}", "services: {}",
-            "pipeline:", "  tracker: { team: GKA }", "  other: { team: X }", "",
+            "pipeline:", "  tracker: { team: ENG }", "  other: { team: X }", "",
         ].join("\n"));
-        expect(read === null ? null : one.ctx().spec_block(read)).toEqual({ team: "GKA" });
+        expect(read === null ? null : one.ctx().spec_block(read)).toEqual({ team: "ENG" });
         one.ctx().write_block(created.dir, undefined);
         expect(one.ctx().session(created.dir)?.block).toBeUndefined();
     });
@@ -183,9 +183,9 @@ describe("the context", () => {
         expect(one.ctx().settings()).toEqual({});
         writeFileSync(
             join(home.root, "settings.yaml"),
-            "theme: system\nintegrations:\n  tracker: { enabled: true, team: GKA }\n",
+            "theme: system\nintegrations:\n  tracker: { enabled: true, team: ENG }\n",
         );
-        expect(one.ctx().settings()).toEqual({ team: "GKA" });
+        expect(one.ctx().settings()).toEqual({ team: "ENG" });
         writeFileSync(join(home.root, "settings.yaml"), "theme: [not, a, theme]\n");
         expect(one.ctx().settings()).toEqual({});
         expect(logged.join("\n")).toContain("plugin tracker: the settings did not load");
@@ -225,9 +225,9 @@ describe("a plugin's block of a project", () => {
     it("is read from the project's spec as it is now, not from the session's copy", () => {
         const one = tracker();
         host_of(loaded([one.plugin]));
-        const file = write_project("acme", "GKA");
+        const file = write_project("acme", "ENG");
         const dir = session_of("acme", "Made before the change");
-        expect(block_of(one, dir)).toEqual({ team: "GKA" });
+        expect(block_of(one, dir)).toEqual({ team: "ENG" });
         // The project's file changes after the session was made: the session follows.
         write_project("acme", "WEB");
         expect(block_of(one, dir)).toEqual({ team: "WEB" });
@@ -243,8 +243,8 @@ describe("a plugin's block of a project", () => {
                 "plugins read the session's own copy of it",
         ]);
         // The file is back: the project's spec is read again.
-        write_project("acme", "GKA");
-        expect(block_of(one, dir)).toEqual({ team: "GKA" });
+        write_project("acme", "ENG");
+        expect(block_of(one, dir)).toEqual({ team: "ENG" });
     });
 
     it("reads a project's spec once in a poll round, for every session of the project",
@@ -260,7 +260,7 @@ describe("a plugin's block of a project", () => {
                 },
             });
             const plugins = host_of(loaded([one.plugin]));
-            write_project("acme", "GKA");
+            write_project("acme", "ENG");
             session_of("acme", "First");
             session_of("acme", "Second");
             const options = {
@@ -269,7 +269,7 @@ describe("a plugin's block of a project", () => {
             };
             await poll_once(home, options);
             // Both sessions got the spec the round read first.
-            expect(seen).toEqual([{ team: "GKA" }, { team: "GKA" }]);
+            expect(seen).toEqual([{ team: "ENG" }, { team: "ENG" }]);
             write_project("acme", "NEXT");
             await poll_once(home, options);
             expect(seen.slice(2)).toEqual([{ team: "NEXT" }, { team: "NEXT" }]);
@@ -387,7 +387,7 @@ describe("the switch", () => {
             mkdirSync(project, { recursive: true });
             writeFileSync(join(project, "spinner.yaml"), [
                 "name: acme", "base: main", "repos: {}", "services: {}",
-                "pipeline:", "  tracker: { team: GKA }", "",
+                "pipeline:", "  tracker: { team: ENG }", "",
             ].join("\n"));
             const sessions = async (): Promise<SessionsResponse> =>
                 // SAFETY: `GET /sessions` answers a `SessionsResponse`.
@@ -614,7 +614,7 @@ describe("a daemon with plugins", { timeout: 20_000 }, () => {
         expect(await team.json())
             .toEqual({ error: "`integrations.tracker.team` must be a string" });
         const off = {
-            theme: "system", integrations: { tracker: { team: "GKA", enabled: false } },
+            theme: "system", integrations: { tracker: { team: "ENG", enabled: false } },
         };
         expect((await send(`${base}/settings`, "PUT", off)).status).toBe(200);
         // SAFETY: `GET /settings` answers a `SettingsResponse`.
@@ -628,11 +628,11 @@ describe("a daemon with plugins", { timeout: 20_000 }, () => {
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "spinner.yaml"), [
             "name: acme", "base: main", "repos: {}", "services: {}",
-            "pipeline:", "  tracker: { team: GKA }", "",
+            "pipeline:", "  tracker: { team: ENG }", "",
         ].join("\n"));
         const listed = (await (await fetch(`${base}/projects`)).json()) as ProjectsResponse;
         const acme = listed.projects.find((project) => project.name === "acme");
-        expect(acme?.plugins).toEqual({ tracker: { team: "GKA" } });
+        expect(acme?.plugins).toEqual({ tracker: { team: "ENG" } });
         expect(listed.projects.filter((project) => project !== acme)
             .every((project) => project.plugins === undefined)).toBe(true);
     });

@@ -73,11 +73,11 @@ function linear_of(dir: string): SessionLinear | undefined {
  * spec, taken when the session was made, stays without it.
  */
 function name_team(adopted: AdoptedSession): void {
-    const spec = `${readFileSync(adopted.spec_path, "utf8")}  linear:\n    team: GKA\n`;
+    const spec = `${readFileSync(adopted.spec_path, "utf8")}  linear:\n    team: ENG\n`;
     writeFileSync(adopted.spec_path, spec);
 }
 
-/** A Linear that makes `GKA-1` and records the name of every call. */
+/** A Linear that makes `ENG-1` and records the name of every call. */
 function fake_linear(calls: string[]): LinearApi {
     const said = <Value>(name: string, value: Value): Promise<Value> => {
         calls.push(name);
@@ -91,7 +91,7 @@ function fake_linear(calls: string[]): LinearApi {
         issue_for_url: () => said("issue_for_url", null),
         issue: () => said("issue", null),
         create_issue: (input) => said("create_issue", {
-            id: "i1", identifier: "GKA-1", url: "https://linear.app/x/GKA-1",
+            id: "i1", identifier: "ENG-1", url: "https://linear.app/x/ENG-1",
             title: input.title, state: { name: "In Progress", type: "started" }, parent: null,
         }),
         update_issue: () => said("update_issue", undefined),
@@ -118,7 +118,7 @@ describe("the poll round with the plugin", () => {
             expect(report.errors).toEqual([]);
             expect(made()).toHaveLength(1);
             expect(linear_of(adopted.dir)?.prs[FAKE_PR_URL]).toMatchObject({
-                identifier: "GKA-1", state: "In Progress",
+                identifier: "ENG-1", state: "In Progress",
             });
             // The next round has nothing to send.
             await bed.poll();
@@ -223,13 +223,13 @@ describe("a daemon with the plugin", () => {
             const base = await serve(true);
             const dir = bed.create_session("Routes");
             const post = (path: string, body: unknown) => call(`${base}${path}`, "POST", body);
-            const link = await post(`/sessions/${dir}/linear/link`, { ticket: "GKA-2688" });
+            const link = await post(`/sessions/${dir}/linear/link`, { ticket: "ENG-2688" });
             expect(link.status).toBe(409);
             expect(((await link.json()) as { error: string }).error).toContain("LINEAR_API_KEY");
             const junk = await post(`/sessions/${dir}/linear/link`, { ticket: "hello" });
             // No key is checked before the id, so the sentence is the same.
             expect(junk.status).toBe(409);
-            const gone = await fetch(`${base}/sessions/${dir}/linear/link/GKA-9`, {
+            const gone = await fetch(`${base}/sessions/${dir}/linear/link/ENG-9`, {
                 method: "DELETE",
             });
             expect(gone.status).toBe(409);
@@ -275,7 +275,7 @@ describe("a daemon with the plugin", () => {
             theme: "system", integrations: { linear: { enabled: false } },
         });
         const link = await call(`${base}/sessions/${dir}/linear/link`, "POST", {
-            ticket: "GKA-2688",
+            ticket: "ENG-2688",
         });
         expect(link.status).toBe(409);
         expect(await link.json())
@@ -305,32 +305,32 @@ const REAL_BLOCK: SessionLinear = {
     prs: {
         "https://github.com/acme/backend/pull/6220": {
             id: "c8a8b51f-bba5-407b-9855-410bb4822b96",
-            identifier: "GKA-3508",
-            url: "https://linear.app/acme/issue/GKA-3508/feasibility-evals-review-backend",
-            title: "fix(feasibility): the Evals report reads the price plan's switch-on",
+            identifier: "ENG-3508",
+            url: "https://linear.app/acme/issue/ENG-3508/evals-review-backend",
+            title: "fix(reports): the Evals report reads the price plan's switch-on",
             state: "In Review",
-            parent: "GKA-3509",
-            synced: '["fix(feasibility): the Evals report","In Review","Pull request: ' +
-                'https://github.com/acme/backend/pull/6220\\n\\nSpinner session s069","GKA-3509"]',
+            parent: "ENG-3509",
+            synced: '["fix(reports): the Evals report","In Review","Pull request: ' +
+                'https://github.com/acme/backend/pull/6220\\n\\nSpinner session s069","ENG-3509"]',
         },
     },
     parents: {
         c1: {
             id: "d0bbb73b-714c-41b1-a63c-3a699fe0b468",
-            identifier: "GKA-3509",
-            url: "https://linear.app/acme/issue/GKA-3509/feasibility-evals-review",
-            title: "Feasibility evals review after DIY/vendor price split",
+            identifier: "ENG-3509",
+            url: "https://linear.app/acme/issue/ENG-3509/evals-review",
+            title: "Evals review after the price plan split",
             state: "In Review",
             parent: null,
-            synced: '["Feasibility evals review","In Review","Spinner session s069",null]',
+            synced: '["Evals review","In Review","Spinner session s069",null]',
         },
     },
     linked: [{
-        id: "lin-2688", identifier: "GKA-2688", url: "https://linear.app/acme/issue/GKA-2688",
-        title: "Weighting schemes", state: "In Progress", state_type: "started",
+        id: "lin-2688", identifier: "ENG-2688", url: "https://linear.app/acme/issue/ENG-2688",
+        title: "Shipping rules", state: "In Progress", state_type: "started",
         assignee: "Sam", linked_by: "found", found_in: "title", at: "2026-12-01T00:00:00Z",
     }],
-    skipped: [{ identifier: "GKA-404", why: "missing" }],
+    skipped: [{ identifier: "ENG-404", why: "missing" }],
 };
 
 /** The operator's `settings.yaml`, as it is on his machine. */
@@ -351,7 +351,7 @@ describe("a daemon without the plugin", () => {
     /** A daemon without the plugin, over a session whose file holds the tickets. */
     async function serve_with_tickets(): Promise<{ base: string; dir: string }> {
         bed = plugin_bed({ plugins: [] });
-        const dir = bed.create_session("Feasibility evals review");
+        const dir = bed.create_session("Evals review");
         const file = join(bed.home.sessions, dir, "session.yaml");
         writeFileSync(file, stringify({ ...bed.session_file(dir), linear: REAL_BLOCK }));
         return { base: await bed.serve(), dir };
@@ -363,7 +363,7 @@ describe("a daemon without the plugin", () => {
             const listed = (await (await fetch(`${base}/sessions`)).json()) as SessionsResponse;
             expect(listed.sessions.map((view) => view.summary.dir)).toEqual([dir]);
             // The base does not read the block: nothing of it reaches the view.
-            expect(JSON.stringify(listed)).not.toContain("GKA-3508");
+            expect(JSON.stringify(listed)).not.toContain("ENG-3508");
             const renamed = await call(`${base}/sessions/${dir}/title`, "PUT", { title: "Evals" });
             expect(renamed.status).toBe(200);
             expect(((await renamed.json()) as SessionResponse).session.summary.session.title)
@@ -386,7 +386,7 @@ describe("a daemon without the plugin", () => {
     it("has no Linear route and no integration row", async () => {
         const { base, dir } = await serve_with_tickets();
         const link = await call(`${base}/sessions/${dir}/linear/link`, "POST", {
-            ticket: "GKA-1",
+            ticket: "ENG-1",
         });
         expect(link.status).toBe(404);
         const rows = (await (await fetch(`${base}/integrations`)).json()) as IntegrationsResponse;
@@ -410,25 +410,25 @@ describe("a daemon without the plugin", () => {
 
     it("lists a project whose spec names a team, and says nothing of the block", async () => {
         bed = plugin_bed({ plugins: [] });
-        const dir = join(bed.home.root, "projects", "knit");
+        const dir = join(bed.home.root, "projects", "webshop");
         mkdirSync(dir, { recursive: true });
         const text = [
-            "name: knit", "base: develop", "repos: {}", "services: {}", "pipeline:",
+            "name: webshop", "base: develop", "repos: {}", "services: {}", "pipeline:",
             "  # Linear tickets for the pull requests.",
             "  linear:",
-            "    team: GKA",
+            "    team: ENG",
             "    labels: { backend: backend, web: frontend, admin: admin }",
             "",
         ].join("\n");
         writeFileSync(join(dir, "spinner.yaml"), text);
         const base = await bed.serve();
-        const page = await (await fetch(`${base}/projects/knit`)).json() as {
+        const page = await (await fetch(`${base}/projects/webshop`)).json() as {
             project: PluginBlock; summary: PluginBlock; spec: string;
         };
         expect(page.spec).toBe(text);
         expect(page.project["plugins"]).toBeUndefined();
         expect(page.summary["plugins"]).toBeUndefined();
-        const saved = await call(`${base}/projects/knit/spec`, "PUT", { spec: text });
+        const saved = await call(`${base}/projects/webshop/spec`, "PUT", { spec: text });
         expect(saved.status).toBe(200);
         expect(readFileSync(join(dir, "spinner.yaml"), "utf8")).toBe(text);
     });

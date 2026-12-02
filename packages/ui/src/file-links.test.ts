@@ -99,10 +99,10 @@ describe("the chat's renderer", () => {
 
     it("opens a document of the plans library, named by its absolute path", () => {
         // What the lead of an older planning session wrote on 2026-12-01.
-        const path = "/Users/op/.spinner/plans/s039-evals/feasbot-migration-ticket-review.md";
+        const path = "/Users/op/.spinner/plans/s039-evals/evals-migration-ticket-review.md";
         const out = html(`The hand-off document is drafted: \`${path}\`.`);
-        expect(out).toContain(link("plans/feasbot-migration-ticket-review.md"));
-        expect(out).toContain('<span class="file-card-name">feasbot-migration-ticket-review.md');
+        expect(out).toContain(link("plans/evals-migration-ticket-review.md"));
+        expect(out).toContain('<span class="file-card-name">evals-migration-ticket-review.md');
         expect(out).toContain('<span class="file-card-folder">plans</span>');
         expect(out).not.toContain(">/Users/op/.spinner");
         // Another session's plans are not this session's files.

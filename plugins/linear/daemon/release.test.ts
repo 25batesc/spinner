@@ -41,8 +41,8 @@ import { FakeGithub, commit_of, fixture_commits } from "../test/fake-github.js";
 import { FakeLinear } from "../test/fake-linear.js";
 
 /** The operator's project: a development branch per repo, and `main` as production. */
-const KNIT: LinearConfig = {
-    team: "GKA",
+const ACME: LinearConfig = {
+    team: "ENG",
     labels: {},
     states: {
         working: "In Progress", staged: "In Dev Env", done: "Done", closed: "Canceled",
@@ -51,7 +51,7 @@ const KNIT: LinearConfig = {
     production: "main",
 };
 /** A project with one branch: the defaults, and no production branch. */
-const SIMPLE: LinearConfig = { team: "GKA", labels: {}, states: LINEAR_STATES_DEFAULT };
+const SIMPLE: LinearConfig = { team: "ENG", labels: {}, states: LINEAR_STATES_DEFAULT };
 
 const MERGED_AT = "2026-11-30T10:00:00Z";
 const RELEASED_AT = "2026-12-01T16:00:00Z";
@@ -100,7 +100,7 @@ function url_of(repo: string, number: number): string {
 
 function pull(repo: string, number: number, state: PrState, title: string): PullRequest {
     return {
-        number, url: url_of(repo, number), author: "skad", state, head: "abc", checks: "green",
+        number, url: url_of(repo, number), author: "op", state, head: "abc", checks: "green",
         approval_check: "pending", approvals: { required: ["peer"], peer: [], owner: false },
         threads: { bots_open: 0, humans_open: 0, resolved: 0 }, review: "none",
         bot_reviewed_head: null, queue: "none", last_activity: "2026-11-24T10:00:00Z", title,
@@ -172,7 +172,7 @@ function deps() {
 }
 
 /** One poll round of the plugin: the releases, then the tickets. */
-async function round(config: LinearConfig = KNIT, dirs: readonly string[] = [dir]): Promise<void> {
+async function round(config: LinearConfig = ACME, dirs: readonly string[] = [dir]): Promise<void> {
     await release_round(deps(), dirs, () => config);
     await sync_round(deps(), dirs, () => config);
 }
@@ -231,8 +231,8 @@ describe("the stage of a ticket and the state it is given", () => {
     ] as const)("%s, production %s, base %s: %s, written as %s",
         async (state, production, base, stage, written) => {
             const config: LinearConfig = production === null
-                ? { team: KNIT.team, labels: {}, states: KNIT.states }
-                : KNIT;
+                ? { team: ACME.team, labels: {}, states: ACME.states }
+                : ACME;
             set_pr(dir, "backend", 7, state);
             // The ticket starts in a state no stage maps to, so each row is a write.
             const ticket = await old_ticket("feat: backend 7", "In Review");
@@ -265,7 +265,7 @@ describe("the project's block", () => {
                 notes.push(line);
             };
             const old = { draft: "Doing", open: "Reviewing", merged: "On Dev" };
-            expect(linear_config({ team: "GKA", states: old }, note)?.states).toEqual({
+            expect(linear_config({ team: "ENG", states: old }, note)?.states).toEqual({
                 working: "Reviewing", staged: "On Dev", done: "Done", closed: "Canceled",
                 hold: "Canceled",
             });
@@ -274,23 +274,23 @@ describe("the project's block", () => {
             expect(notes[0]).toContain('`states.draft` "Doing" and `states.open` "Reviewing"');
             notes.length = 0;
             // One of the two, or both the same, needs no sentence.
-            expect(linear_config({ team: "GKA", states: { draft: "Doing" } }, note)?.states)
+            expect(linear_config({ team: "ENG", states: { draft: "Doing" } }, note)?.states)
                 .toMatchObject({ working: "Doing", staged: "Doing" });
             const same = { draft: "Doing", open: "Doing", closed: "Dropped", hold: "Parked" };
-            expect(linear_config({ team: "GKA", states: same }, note)?.states).toEqual({
+            expect(linear_config({ team: "ENG", states: same }, note)?.states).toEqual({
                 working: "Doing", staged: "Doing", done: "Done", closed: "Dropped",
                 hold: "Parked",
             });
             // A new key wins over an old one.
             const both = { working: "W", open: "O", draft: "D", staged: "S", merged: "M" };
-            expect(linear_config({ team: "GKA", states: both }, note)?.states)
+            expect(linear_config({ team: "ENG", states: both }, note)?.states)
                 .toMatchObject({ working: "W", staged: "S" });
             expect(notes).toEqual([]);
         });
 
     it("fills the defaults of Linear's own workflow, and has no staged state of its own", () => {
-        expect(linear_config({ team: "GKA" })).toEqual({
-            team: "GKA", labels: {},
+        expect(linear_config({ team: "ENG" })).toEqual({
+            team: "ENG", labels: {},
             states: {
                 working: "In Progress", staged: "In Progress", done: "Done",
                 closed: "Canceled", hold: "Canceled",
@@ -299,17 +299,17 @@ describe("the project's block", () => {
     });
 
     it("reads the production branch as one name, or as a name by repo", () => {
-        const one = linear_config({ team: "GKA", production: "main" });
+        const one = linear_config({ team: "ENG", production: "main" });
         expect(one?.production).toBe("main");
         expect(one === undefined ? null : linear_production(one, "backend")).toBe("main");
         const by_repo = linear_config({
-            team: "GKA", production: { backend: "main", web: "release", admin: 3 },
+            team: "ENG", production: { backend: "main", web: "release", admin: 3 },
         });
         expect(by_repo?.production).toEqual({ backend: "main", web: "release" });
         expect(by_repo === undefined ? "" : linear_production(by_repo, "web")).toBe("release");
         expect(by_repo === undefined ? "" : linear_production(by_repo, "admin")).toBeNull();
         for (const junk of ["", 3, [], {}, { backend: "" }]) {
-            const config = linear_config({ team: "GKA", production: junk });
+            const config = linear_config({ team: "ENG", production: junk });
             expect(config).toBeDefined();
             expect(config?.production).toBeUndefined();
         }
@@ -317,22 +317,22 @@ describe("the project's block", () => {
 
     it("puts the mapping on the project's summary, for the integrations row", () => {
         const hooks = linear_plugin({ api: linear }).start(bed.context(linear_plugin()));
-        const block = { team: "GKA", production: "main", states: { staged: "In Dev Env" } };
+        const block = { team: "ENG", production: "main", states: { staged: "In Dev Env" } };
         expect(hooks.project_summary?.(block)).toEqual({
-            team: "GKA", labels: {},
+            team: "ENG", labels: {},
             mapping: "working In Progress \u00b7 staged In Dev Env \u00b7 done Done " +
                 "\u00b7 production main",
         });
     });
 
     it("says the mapping in one line", () => {
-        expect(linear_mapping_line(KNIT)).toBe(
+        expect(linear_mapping_line(ACME)).toBe(
             "working In Progress \u00b7 staged In Dev Env \u00b7 done Done \u00b7 production main",
         );
         expect(linear_mapping_line(SIMPLE)).toBe(
             "working In Progress \u00b7 done Done \u00b7 no production branch",
         );
-        expect(linear_mapping_line({ ...KNIT, production: { backend: "main", web: "live" } }))
+        expect(linear_mapping_line({ ...ACME, production: { backend: "main", web: "live" } }))
             .toContain("production backend: main, web: live");
     });
 });
@@ -417,15 +417,15 @@ describe("a release found on the production branch", () => {
         release("web", "sha-c", "feat: a third (#312)");
         await round();
         expect(linear.moves()).toEqual([`${id} In Dev Env`]);
-        release("web", "sha-d", "feat: web 12 [GKA-1] (#12)");
+        release("web", "sha-d", "feat: web 12 [ENG-1] (#12)");
         await round();
         expect(linear.moves()).toEqual([`${id} In Dev Env`, `${id} Done`]);
         expect(ticket_of(dir, "web", 12).released).toBe("sha-d");
         const entry = waiting_store({
             waiting: [{
-                id: "i", identifier: "GKA-1", session: "s", pr: url_of("web", 12),
+                id: "i", identifier: "ENG-1", session: "s", pr: url_of("web", 12),
                 slug: "acme/web", number: 12, production: "main", merge_commit: "sha-12",
-                merged_at: MERGED_AT, team: "GKA", done_state: "Done",
+                merged_at: MERGED_AT, team: "ENG", done_state: "Done",
             }],
         }, () => undefined).waiting[0];
         const subject = (text: string) => ({ sha: "x", subject: text, joins: false });
@@ -447,17 +447,17 @@ describe("a release found on the production branch", () => {
             const fourth = bed.create_session("Fourth");
             ids.push(await staged(fourth, "web", 21, "sha-21"));
             const all = [...dirs, fourth];
-            await round(KNIT, all);
+            await round(ACME, all);
             expect(stored_waiting()).toEqual(ids);
             // Three tickets wait on backend and one on web: two listings, one page each.
             expect(github.paths("commits")).toHaveLength(2);
             expect(github.paths("commits").filter((path) => path.includes("page=1")))
                 .toHaveLength(2);
-            await round(KNIT, all);
+            await round(ACME, all);
             expect(github.paths("commits")).toHaveLength(4);
             // One commit on `main` can carry several of them.
             release("backend", "sha-x", "release: the rule (#11) (#13)");
-            await round(KNIT, all);
+            await round(ACME, all);
             expect(github.paths("commits")).toHaveLength(6);
             expect(linear.moves().slice(-2)).toEqual([`${ids[0]} Done`, `${ids[2]} Done`]);
             expect(stored_waiting()).toEqual([ids[1], ids[3]]);
@@ -499,18 +499,18 @@ describe("a release found on the production branch", () => {
         }
         release("backend", "sha-merge", "Merge branch 'develop' into main", true);
         github.contained.add(`acme/backend#main#sha-${count}`);
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(github.paths("compare")).toHaveLength(RELEASE_COMPARES_PER_ROUND_MAX);
         expect(logged.filter((line) => line.includes("were compared"))).toEqual([
             "linear: 5 tickets were compared with their production branch in this round; " +
                 "2 more wait for the next",
         ]);
         expect(linear.moves().filter((move) => move.endsWith("Done"))).toEqual([]);
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(github.paths("compare")).toHaveLength(count);
         // The last ticket's commit is in the branch; the others were asked once each.
         expect(linear.moves().filter((move) => move.endsWith("Done"))).toHaveLength(1);
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(github.paths("compare")).toHaveLength(count);
         expect(github.paths("commits")).toHaveLength(3);
     });
@@ -519,7 +519,7 @@ describe("a release found on the production branch", () => {
         set_pr(dir, "backend", 7, "open");
         await round();
         await round();
-        expect(linear.board()).toEqual(["GKA-1 In Progress feat: backend 7"]);
+        expect(linear.board()).toEqual(["ENG-1 In Progress feat: backend 7"]);
         set_pr(dir, "backend", 7, "closed");
         await round();
         expect(github.calls).toEqual([]);
@@ -534,15 +534,15 @@ describe("a release found on the production branch", () => {
             dirs.push(session);
             await staged(session, "backend", number, `sha-${number}`);
         }
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(github.paths("pulls")).toHaveLength(LINEAR_MERGE_READS_PER_ROUND_MAX);
         expect(logged.filter((line) => line.includes("were asked about"))).toHaveLength(1);
         // A ticket whose merge is not read yet is not moved on a guess.
         expect(linear.moves()).toHaveLength(LINEAR_MERGE_READS_PER_ROUND_MAX);
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(github.paths("pulls")).toHaveLength(count);
         expect(linear.moves()).toHaveLength(count);
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(github.paths("pulls")).toHaveLength(count);
         expect(new Set(github.paths("pulls")).size).toBe(count);
     });
@@ -555,29 +555,29 @@ describe("a release found on the production branch", () => {
         set_pr(open, "admin", 5, "open");
         const dirs = [dir, web, open];
         github.failing.add("acme/backend");
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         // The merge of the backend pull request is not known: its ticket waits. The web
         // ticket and the ticket of the open pull request are written as ever.
         expect(linear.moves()).toEqual([`${web_id} In Dev Env`]);
-        expect(linear.board().at(-1)).toBe("GKA-3 In Progress feat: admin 5");
+        expect(linear.board().at(-1)).toBe("ENG-3 In Progress feat: admin 5");
         expect(logged.filter((line) => line.includes("acme/backend"))).toEqual([
             "linear: GitHub did not say where the pull requests of acme/backend were merged " +
                 "(gh: API rate limit exceeded | (repos/acme/backend/pulls/7)); it is asked " +
                 "again in the next round",
         ]);
         github.failing.clear();
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(linear.moves()).toEqual([`${web_id} In Dev Env`, `${backend_id} In Dev Env`]);
         // The listing of one repository fails: the other's release is still found.
         release("backend", "sha-b", "feat: backend 7 (#7)");
         release("web", "sha-w", "feat: web 3 (#3)");
         github.failing.add("acme/backend");
         logged.length = 0;
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(linear.moves().slice(2)).toEqual([`${web_id} Done`]);
         expect(logged.filter((line) => line.includes("did not answer"))).toHaveLength(1);
         github.failing.clear();
-        await round(KNIT, dirs);
+        await round(ACME, dirs);
         expect(linear.moves().slice(2)).toEqual([`${web_id} Done`, `${backend_id} Done`]);
     });
 
@@ -605,11 +605,11 @@ describe("a ticket whose session was archived", () => {
         const id = await staged(dir, "backend", 7, "sha-7");
         await round();
         bed.archive_session(dir);
-        await round(KNIT, []);
+        await round(ACME, []);
         expect(stored_waiting()).toEqual([id]);
         const calls = github.calls.length;
         now = new Date(Date.parse(MERGED_AT) + (LINEAR_WAITING_DAYS_MAX + 1) * DAY_MS);
-        await round(KNIT, []);
+        await round(ACME, []);
         expect(logged.filter((line) => line.includes("no longer looked for"))).toEqual([
             `linear ${dir}: ${id} was merged over 90 days ago and is not on main of ` +
                 "acme/backend; " +
@@ -619,7 +619,7 @@ describe("a ticket whose session was archived", () => {
         expect(github.calls).toHaveLength(calls);
         // The change arrives after all: nobody looks, and the ticket stays as it is.
         release("backend", "sha-late", "feat: backend 7 (#7)");
-        await round(KNIT, []);
+        await round(ACME, []);
         expect(github.calls).toHaveLength(calls);
         expect(linear.moves()).toEqual([`${id} In Dev Env`]);
     });
@@ -636,18 +636,18 @@ describe("a ticket whose session was archived", () => {
         now = new Date(Date.parse(later) + DAY_MS);
         await round();
         expect(linear.moves()).toEqual([
-            "GKA-1 In Dev Env", "GKA-2 In Dev Env", "GKA-3 In Dev Env",
+            "ENG-1 In Dev Env", "ENG-2 In Dev Env", "ENG-3 In Dev Env",
         ]);
         bed.archive_session(dir);
         // The backend ticket passes its age; the web ticket still waits, and is found.
         now = new Date(Date.parse(MERGED_AT) + (LINEAR_WAITING_DAYS_MAX + 1) * DAY_MS);
-        await round(KNIT, []);
-        expect(stored_waiting()).toEqual(["GKA-3"]);
+        await round(ACME, []);
+        expect(stored_waiting()).toEqual(["ENG-3"]);
         const key = "acme/web#main";
         github.branches.set(key, [commit_of("sha-w", "feat: web 3 (#3)", now.toISOString())]);
-        await round(KNIT, []);
-        expect(linear.moves().slice(3)).toEqual(["GKA-3 Done"]);
-        expect(linear.named("GKA-1").state.name).toBe("In Dev Env");
+        await round(ACME, []);
+        expect(linear.moves().slice(3)).toEqual(["ENG-3 Done"]);
+        expect(linear.named("ENG-1").state.name).toBe("In Dev Env");
         expect(stored_waiting()).toEqual([]);
     });
 
@@ -657,7 +657,7 @@ describe("a ticket whose session was archived", () => {
         bed.archive_session(dir);
         linear.named(id).state = { name: "Canceled", type: "canceled" };
         release("backend", "sha-b", "feat: backend 7 (#7)");
-        await round(KNIT, []);
+        await round(ACME, []);
         expect(linear.moves()).toEqual([`${id} In Dev Env`]);
         expect(linear.named(id).state.name).toBe("Canceled");
         expect(stored_waiting()).toEqual([]);
@@ -671,9 +671,9 @@ describe("a parent ticket", () => {
         set_pr(dir, "web", 3, "open");
         await round();
         expect(linear.board()).toEqual([
-            "GKA-1 In Progress Client-ready rule",
-            "GKA-2 In Progress ^GKA-1 feat: backend 7",
-            "GKA-3 In Progress ^GKA-1 feat: web 3",
+            "ENG-1 In Progress Client-ready rule",
+            "ENG-2 In Progress ^ENG-1 feat: backend 7",
+            "ENG-3 In Progress ^ENG-1 feat: web 3",
         ]);
     }
 
@@ -683,21 +683,21 @@ describe("a parent ticket", () => {
         set_pr(dir, "backend", 7, "merged");
         merged_into("backend", 7, "develop", "sha-7");
         await round();
-        expect(linear.moves()).toEqual(["GKA-2 In Dev Env"]);
+        expect(linear.moves()).toEqual(["ENG-2 In Dev Env"]);
         // Both merged: the parent is staged.
         set_pr(dir, "web", 3, "merged");
         merged_into("web", 3, "dev", "sha-3");
         await round();
         expect(linear.moves()).toEqual([
-            "GKA-2 In Dev Env", "GKA-1 In Dev Env", "GKA-3 In Dev Env",
+            "ENG-2 In Dev Env", "ENG-1 In Dev Env", "ENG-3 In Dev Env",
         ]);
         // One released: the parent waits for the other.
         release("backend", "sha-b", "feat: backend 7 (#7)");
         await round();
-        expect(linear.moves().slice(3)).toEqual(["GKA-2 Done"]);
+        expect(linear.moves().slice(3)).toEqual(["ENG-2 Done"]);
         release("web", "sha-w", "feat: web 3 (#3)");
         await round();
-        expect(linear.moves().slice(3)).toEqual(["GKA-2 Done", "GKA-1 Done", "GKA-3 Done"]);
+        expect(linear.moves().slice(3)).toEqual(["ENG-2 Done", "ENG-1 Done", "ENG-3 Done"]);
         expect(stored_waiting()).toEqual([]);
     });
 
@@ -709,11 +709,11 @@ describe("a parent ticket", () => {
             merged_into("web", 3, "dev", "sha-3");
             await round();
             expect(linear.moves()).toEqual([
-                "GKA-1 In Dev Env", "GKA-2 Canceled", "GKA-3 In Dev Env",
+                "ENG-1 In Dev Env", "ENG-2 Canceled", "ENG-3 In Dev Env",
             ]);
             release("web", "sha-w", "feat: web 3 (#3)");
             await round();
-            expect(linear.moves().slice(3)).toEqual(["GKA-1 Done", "GKA-3 Done"]);
+            expect(linear.moves().slice(3)).toEqual(["ENG-1 Done", "ENG-3 Done"]);
         });
 
     it("is on hold with its unit, while a merged pull request keeps its stage", async () => {
@@ -722,16 +722,16 @@ describe("a parent ticket", () => {
         bed.edit_session(dir, (current) =>
             assign_group(current, "c1", { name: "Price rule", purpose: "One rule" }));
         await round();
-        expect(linear.board()[0]).toBe("GKA-1 In Progress Price rule");
+        expect(linear.board()[0]).toBe("ENG-1 In Progress Price rule");
         set_pr(dir, "web", 3, "merged");
         merged_into("web", 3, "dev", "sha-3");
         const hold = { by: "operator", reason: "other work first", at: "2026-12-01T12:00:00Z" };
         bed.edit_session(dir, (current) => hold_group(current, "g1", hold));
         await round();
-        expect(linear.moves()).toEqual(["GKA-1 Canceled", "GKA-2 Canceled", "GKA-3 In Dev Env"]);
+        expect(linear.moves()).toEqual(["ENG-1 Canceled", "ENG-2 Canceled", "ENG-3 In Dev Env"]);
         bed.edit_session(dir, (current) => hold_group(current, "g1", null));
         await round();
-        expect(linear.moves().slice(3)).toEqual(["GKA-1 In Progress", "GKA-2 In Progress"]);
+        expect(linear.moves().slice(3)).toEqual(["ENG-1 In Progress", "ENG-2 In Progress"]);
     });
 
     it("closes when every pull request was dropped", async () => {
@@ -739,7 +739,7 @@ describe("a parent ticket", () => {
         set_pr(dir, "backend", 7, "closed");
         set_pr(dir, "web", 3, "closed");
         await round();
-        expect(linear.moves()).toEqual(["GKA-1 Canceled", "GKA-2 Canceled", "GKA-3 Canceled"]);
+        expect(linear.moves()).toEqual(["ENG-1 Canceled", "ENG-2 Canceled", "ENG-3 Canceled"]);
     });
 });
 
@@ -818,11 +818,11 @@ describe("a state the daemon did not set", () => {
         await round();
         release("backend", "sha-b", "feat: backend 7 (#7)");
         await round();
-        expect(linear.moves()).toEqual(["GKA-1 In Progress", "GKA-1 In Dev Env", "GKA-1 Done"]);
+        expect(linear.moves()).toEqual(["ENG-1 In Progress", "ENG-1 In Dev Env", "ENG-1 Done"]);
         // Its words were never sent, and no ticket was made beside it.
         expect(linear.updates.every(({ change }) =>
             change.title === undefined && change.description === undefined)).toBe(true);
-        expect(linear.board()).toEqual(["GKA-1 Done [Bug] Cards show without a price"]);
+        expect(linear.board()).toEqual(["ENG-1 Done [Bug] Cards show without a price"]);
         expect(ticket_of(dir, "backend", 7)).toMatchObject({ adopted: true, state: "Done" });
     });
 });
@@ -864,7 +864,7 @@ describe("the plugin on a daemon", () => {
             await plugged();
             // An older spec: `merged` names the staging state, and `open` wins over `draft`.
             write_spec(dir, [
-                "team: GKA", "production: main",
+                "team: ENG", "production: main",
                 "states: { draft: In Progress, open: In Review, merged: In Dev Env }",
             ]);
             set_pr(dir, "backend", 7, "merged");
@@ -881,31 +881,31 @@ describe("the plugin on a daemon", () => {
             await bed.poll();
             await bed.poll();
             expect(linear.moves()).toEqual([
-                "GKA-1 In Dev Env", "GKA-2 In Dev Env", "GKA-3 In Dev Env",
+                "ENG-1 In Dev Env", "ENG-2 In Dev Env", "ENG-3 In Dev Env",
             ]);
             expect(bed.logged.filter((line) => line.includes("states.draft"))).toHaveLength(1);
-            expect(stored_waiting()).toEqual(["GKA-2", "GKA-3"]);
+            expect(stored_waiting()).toEqual(["ENG-2", "ENG-3"]);
             // The session ends before the release. The daemon is started again.
             bed.archive_session(dir);
             await bed.restart();
             await bed.poll();
             expect(linear.moves()).toHaveLength(3);
-            expect(stored_waiting()).toEqual(["GKA-2", "GKA-3"]);
+            expect(stored_waiting()).toEqual(["ENG-2", "ENG-3"]);
             // The backend change is released: its ticket is done, the parent waits.
-            release("backend", "sha-b", "feat: backend 7 [GKA-2] (#7)");
+            release("backend", "sha-b", "feat: backend 7 [ENG-2] (#7)");
             await bed.poll();
-            expect(linear.moves().slice(3)).toEqual(["GKA-2 Done"]);
-            expect(stored_waiting()).toEqual(["GKA-3"]);
+            expect(linear.moves().slice(3)).toEqual(["ENG-2 Done"]);
+            expect(stored_waiting()).toEqual(["ENG-3"]);
             await bed.restart();
             await bed.poll();
-            expect(linear.moves().slice(3)).toEqual(["GKA-2 Done"]);
+            expect(linear.moves().slice(3)).toEqual(["ENG-2 Done"]);
             // The web change is released: the last ticket and the parent are done.
-            release("web", "sha-w", "feat: web 3 [GKA-3] (#3)");
+            release("web", "sha-w", "feat: web 3 [ENG-3] (#3)");
             await bed.poll();
-            expect(linear.moves().slice(3)).toEqual(["GKA-2 Done", "GKA-3 Done", "GKA-1 Done"]);
+            expect(linear.moves().slice(3)).toEqual(["ENG-2 Done", "ENG-3 Done", "ENG-1 Done"]);
             expect(stored_waiting()).toEqual([]);
             expect(bed.logged).toContain(
-                `linear ${dir}: GKA-1 Done (the session is archived)`,
+                `linear ${dir}: ENG-1 Done (the session is archived)`,
             );
             const calls = github.calls.length;
             await bed.poll();
@@ -917,17 +917,17 @@ describe("the plugin on a daemon", () => {
             await plugged();
             const adopted = await bed.adopt_pull_request();
             // The session took its copy of the spec before the project named a team.
-            appendFileSync(adopted.spec_path, "  linear:\n    team: GKA\n");
+            appendFileSync(adopted.spec_path, "  linear:\n    team: ENG\n");
             await bed.poll();
             expect(linear.board()).toEqual([
-                "GKA-1 In Progress feat: example feature from a real PR, title scrubbed",
+                "ENG-1 In Progress feat: example feature from a real PR, title scrubbed",
             ]);
             // The project's file gains state names and a production branch: the session
             // follows at the next round, with nothing done to it.
             appendFileSync(adopted.spec_path, "    states: { open: In Review }\n");
             appendFileSync(adopted.spec_path, "    production: main\n");
             await bed.poll();
-            expect(linear.moves()).toEqual(["GKA-1 In Review"]);
+            expect(linear.moves()).toEqual(["ENG-1 In Review"]);
             await bed.poll();
             expect(linear.moves()).toHaveLength(1);
             expect(bed.logged.filter((line) => line.includes("own copy"))).toEqual([]);
@@ -935,11 +935,11 @@ describe("the plugin on a daemon", () => {
             rmSync(adopted.spec_path);
             appendFileSync(
                 adopted.session_spec_path,
-                "  linear:\n    team: GKA\n    states: { working: In Dev Env }\n",
+                "  linear:\n    team: ENG\n    states: { working: In Dev Env }\n",
             );
             await bed.poll();
             await bed.poll();
-            expect(linear.moves()).toEqual(["GKA-1 In Review", "GKA-1 In Dev Env"]);
+            expect(linear.moves()).toEqual(["ENG-1 In Review", "ENG-1 In Dev Env"]);
             expect(bed.logged.filter((line) => line.includes("own copy"))).toHaveLength(1);
             expect(linear_of_file(adopted.dir)?.prs[FAKE_PR_URL]?.state).toBe("In Dev Env");
         });
@@ -947,15 +947,15 @@ describe("the plugin on a daemon", () => {
     it("is the simple workflow for a project without a production branch: merged is done",
         async () => {
             await plugged();
-            write_spec(dir, ["team: GKA"]);
+            write_spec(dir, ["team: ENG"]);
             set_pr(dir, "backend", 7, "merged");
             const ticket = await old_ticket("feat: backend 7", "In Progress");
             store.write(dir, { prs: { [url_of("backend", 7)]: ticket }, parents: {} });
             const report = await bed.poll();
             expect(report.errors).toEqual([]);
-            expect(linear.moves()).toEqual(["GKA-1 Done"]);
+            expect(linear.moves()).toEqual(["ENG-1 Done"]);
             await bed.poll();
-            expect(linear.moves()).toEqual(["GKA-1 Done"]);
+            expect(linear.moves()).toEqual(["ENG-1 Done"]);
             // GitHub was asked nothing, and the plugin's store was never made.
             expect(github.calls).toEqual([]);
             expect(existsSync(join(bed.home.root, "plugins"))).toBe(false);

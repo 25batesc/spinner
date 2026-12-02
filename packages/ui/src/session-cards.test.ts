@@ -137,7 +137,7 @@ describe("cardFace", () => {
             }),
             change({ id: "c4", state: "building" }),
         ];
-        const face = cardFace({ ...listed("s017-x", "FeasBot").view, changes }, NOW);
+        const face = cardFace({ ...listed("s017-x", "Evals").view, changes }, NOW);
         expect(face.prs).toEqual([
             { text: "needs you", count: 1, tone: "warn" },
             { text: "CI failing", count: 1, tone: "fail" },
@@ -201,13 +201,13 @@ describe("visibleSessions", () => {
 
     it("finds a session by the words a plugin of the build adds", () => {
         const base = listed("s17-refund", "Refund flow");
-        const adds = { ...EMPTY_PLUGIN, searchTerms: () => ["GKA-2688", "Weighting schemes"] };
-        expect(matchesQuery(base, "GKA-2688")).toBe(false);
+        const adds = { ...EMPTY_PLUGIN, searchTerms: () => ["ENG-2688", "Shipping rules"] };
+        expect(matchesQuery(base, "ENG-2688")).toBe(false);
         setUiPlugins([adds]);
         try {
-            expect(matchesQuery(base, "GKA-2688")).toBe(true);
-            expect(matchesQuery(base, "weighting schemes")).toBe(true);
-            expect(matchesQuery(base, "GKA-9")).toBe(false);
+            expect(matchesQuery(base, "ENG-2688")).toBe(true);
+            expect(matchesQuery(base, "shipping rules")).toBe(true);
+            expect(matchesQuery(base, "ENG-9")).toBe(false);
         } finally {
             setUiPlugins([]);
         }

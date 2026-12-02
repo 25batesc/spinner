@@ -19,7 +19,7 @@
       "commit": {
         "author": { "name": "human-1", "date": "2026-11-28T10:15:00Z" },
         "committer": { "name": "human-2", "date": "2026-12-01T16:31:47Z" },
-        "message": "fix(survey): the quota bar counts screened-out replies [GKA-3547] (#10010)\n\n(cherry picked from commit 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c)"
+        "message": "fix(orders): the stock bar counts returned items [ENG-3547] (#10010)\n\n(cherry picked from commit 0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c)"
       },
       "parents": [
         { "sha": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678" }

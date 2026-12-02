@@ -17,22 +17,22 @@ describe("sessionTicketRows", () => {
         const built = withLinear({
             prs: {
                 "https://github.com/acme/backend/pull/6198": {
-                    id: "i9", identifier: "GKA-9", title: "Refund button",
-                    url: "https://linear.app/knit/issue/GKA-9", state: "In Review",
+                    id: "i9", identifier: "ENG-9", title: "Refund button",
+                    url: "https://linear.app/acme/issue/ENG-9", state: "In Review",
                     parent: null, synced: "",
                 },
             },
             parents: {},
             linked: [
                 {
-                    id: "i12", identifier: "GKA-12", title: "Found in the title",
-                    url: "https://linear.app/knit/issue/GKA-12", state: "Done",
+                    id: "i12", identifier: "ENG-12", title: "Found in the title",
+                    url: "https://linear.app/acme/issue/ENG-12", state: "Done",
                     state_type: "completed", assignee: null, linked_by: "found",
                     found_in: "title", at: "2026-12-01T00:00:00Z",
                 },
                 {
-                    id: "i2688", identifier: "GKA-2688", title: "Weighting schemes",
-                    url: "https://linear.app/knit/issue/GKA-2688", state: "In Progress",
+                    id: "i2688", identifier: "ENG-2688", title: "Shipping rules",
+                    url: "https://linear.app/acme/issue/ENG-2688", state: "In Progress",
                     state_type: "started", assignee: "Sam", linked_by: "operator",
                     at: "2026-12-01T00:00:00Z",
                 },
@@ -50,18 +50,18 @@ describe("sessionTicketRows", () => {
         }
         const rows = sessionTicketRows(built);
         expect(rows.map((row) => [row.face.identifier, row.tie, row.unlink])).toEqual([
-            ["GKA-2688", "linked", true],
-            ["GKA-12", "found in the title", true],
-            ["GKA-9", "PR backend #6198", false],
+            ["ENG-2688", "linked", true],
+            ["ENG-12", "found in the title", true],
+            ["ENG-9", "PR backend #6198", false],
         ]);
         expect(rows[2]?.locked).toBe("Follows PR #6198");
         expect(stateTone("started")).toBe("plain");
         expect(stateTone("completed")).toBe("ok");
         expect(stateTone("canceled")).toBe("muted");
         expect(foundTie({
-            id: "i", identifier: "GKA-1", url: "u", title: "t", state: "s", state_type: "started",
-            assignee: null, linked_by: "found", found_in: "branch feat/gka-1", at: "t",
-        })).toBe("found in feat/gka-1");
+            id: "i", identifier: "ENG-1", url: "u", title: "t", state: "s", state_type: "started",
+            assignee: null, linked_by: "found", found_in: "branch feat/eng-1", at: "t",
+        })).toBe("found in feat/eng-1");
         expect(sessionTicketRows(fixtureView("s1-x", "None"))).toEqual([]);
     });
 });

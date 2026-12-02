@@ -63,8 +63,8 @@ export class FakeLinear implements LinearApi {
         const state = STATES.find((entry) => entry.id === input.state_id);
         const issue = {
             id: `i${number}`,
-            identifier: `GKA-${number}`,
-            url: `https://linear.app/knit/issue/GKA-${number}`,
+            identifier: `ENG-${number}`,
+            url: `https://linear.app/acme/issue/ENG-${number}`,
             title: input.title,
             state: { name: state?.name ?? "?", type: state?.type ?? "?" },
             parent: this.issues.get(input.parent_id ?? "")?.identifier ?? null,
@@ -81,7 +81,7 @@ export class FakeLinear implements LinearApi {
         const issue = {
             id: `i${number}`,
             identifier,
-            url: `https://linear.app/knit/issue/${identifier}`,
+            url: `https://linear.app/acme/issue/${identifier}`,
             title,
             state: { name: state, type },
             parent: null,
@@ -129,7 +129,7 @@ export class FakeLinear implements LinearApi {
         return Promise.resolve(`l-${name.toLowerCase()}`);
     }
 
-    /** `GKA-1 In Review ^GKA-3 [Backend]`, by identifier. */
+    /** `ENG-1 In Review ^ENG-3 [Backend]`, by identifier. */
     board(): string[] {
         return [...this.issues.values()].map((issue) => {
             const parent = issue.parent === null ? "" : ` ^${issue.parent}`;
@@ -149,7 +149,7 @@ export class FakeLinear implements LinearApi {
     }
 
     /**
-     * `GKA-1 Done`: the state each `update_issue` call sent, in order. A call that sent no
+     * `ENG-1 Done`: the state each `update_issue` call sent, in order. A call that sent no
      * state is left out.
      */
     moves(): string[] {

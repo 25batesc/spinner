@@ -32,26 +32,26 @@ const TRACKER: PluginBlock = {
     prs: {
         [PR]: {
             id: "c8a8b51f-bba5-407b-9855-410bb4822b96",
-            identifier: "GKA-3508",
-            url: "https://tracker.example/issue/GKA-3508/evals-review",
-            title: "fix(feasibility): the report reads the plan's switch-on",
+            identifier: "ENG-3508",
+            url: "https://tracker.example/issue/ENG-3508/evals-review",
+            title: "fix(reports): the report reads the plan's switch-on",
             state: "In Review",
-            parent: "GKA-3509",
-            synced: '["fix(feasibility): the report","In Review","Pull request: x\\n\\ns069",null]',
+            parent: "ENG-3509",
+            synced: '["fix(reports): the report","In Review","Pull request: x\\n\\ns069",null]',
         },
     },
     parents: {
         c1: {
-            id: "d0bbb73b", identifier: "GKA-3509", url: "https://tracker.example/GKA-3509",
+            id: "d0bbb73b", identifier: "ENG-3509", url: "https://tracker.example/ENG-3509",
             title: "Evals review", state: "In Review", parent: null, synced: "[]",
         },
     },
     linked: [{
-        id: "lin-1", identifier: "GKA-2688", url: "https://tracker.example/GKA-2688",
-        title: "Weighting schemes", state: "In Progress", state_type: "started",
+        id: "lin-1", identifier: "ENG-2688", url: "https://tracker.example/ENG-2688",
+        title: "Shipping rules", state: "In Progress", state_type: "started",
         assignee: null, linked_by: "found", found_in: "title", at: "2026-12-01T00:00:00Z",
     }],
-    skipped: [{ identifier: "GKA-404", why: "missing" }],
+    skipped: [{ identifier: "ENG-404", why: "missing" }],
     refresh_from: 1,
 };
 
@@ -171,7 +171,7 @@ describe("a daemon without the plugin", () => {
         expect(renamed.status).toBe(200);
         const body = (await renamed.json()) as SessionResponse;
         expect(body.session.summary.session.title).toBe("A new name");
-        expect(JSON.stringify(body)).not.toContain("GKA-3508");
+        expect(JSON.stringify(body)).not.toContain("ENG-3508");
         expect(yaml_of(file)).toMatchObject({ title: "A new name", tracker: TRACKER });
     });
 
@@ -181,7 +181,7 @@ describe("a daemon without the plugin", () => {
             const stranger = {
                 colour: "blue",
                 operator: { enabled: true },
-                integrations: { tracker: { enabled: true, team: "GKA" }, godot: { on: false } },
+                integrations: { tracker: { enabled: true, team: "ENG" }, godot: { on: false } },
             };
             writeFileSync(path, stringify({ theme: "system", ...stranger }));
             const loaded = (await (await fetch(`${base}/settings`)).json()) as SettingsResponse;
@@ -207,13 +207,13 @@ describe("a daemon without the plugin", () => {
             "name: acme", "base: main", "repos: {}", "services: {}",
             "pipeline:",
             "  tracker:   # the plugin's block",
-            "    team: GKA",
+            "    team: ENG",
             "    labels: { backend: backend, web: frontend }",
             "",
         ].join("\n");
         const path = join(dir, "spinner.yaml");
         writeFileSync(path, text);
-        const block = { team: "GKA", labels: { backend: "backend", web: "frontend" } };
+        const block = { team: "ENG", labels: { backend: "backend", web: "frontend" } };
         expect(load_spec(path).spec.pipeline?.["tracker"]).toEqual(block);
         const edited = text.replace("base: main", "base: develop");
         const saved = await put("/projects/acme/spec", { spec: edited });

@@ -45,9 +45,9 @@ const WEBSHOP: ProjectView = {
     preview_services: ["web", "api"],
 };
 
-const BLOCKCRAFT: ProjectView = {
-    name: "blockcraft",
-    path: "/home/fixture/.spinner/projects/blockcraft/spinner.yaml",
+const ARCADE: ProjectView = {
+    name: "arcade",
+    path: "/home/fixture/.spinner/projects/arcade/spinner.yaml",
     source: "home",
     repos: ["game"],
     services: ["web"],
@@ -89,7 +89,7 @@ const RELAY: ProjectView = {
     preview_services: [],
 };
 
-export const PROJECTS: ProjectView[] = [SAMPLE, WEBSHOP, BLOCKCRAFT, ATLAS, NOTES, RELAY];
+export const PROJECTS: ProjectView[] = [SAMPLE, WEBSHOP, ARCADE, ATLAS, NOTES, RELAY];
 
 /** A project of the fixture: its `GET /projects/:name` without the sessions, which are live. */
 export type FixtureProject = Omit<ProjectDetailResponse, "sessions">;
@@ -200,11 +200,11 @@ export function initialProjects(): FixtureProject[] {
             },
         },
         {
-            ...fixtureProject(BLOCKCRAFT, PROJECT_EXAMPLE_TEXT.replace("my-game", "blockcraft")),
+            ...fixtureProject(ARCADE, PROJECT_EXAMPLE_TEXT.replace("my-game", "arcade")),
             summary: {
                 base: "main",
-                repos: [{ key: "game", path: "~/code/blockcraft",
-                          absolute: "/home/fixture/code/blockcraft", base: "main", git: true }],
+                repos: [{ key: "game", path: "~/code/arcade",
+                          absolute: "/home/fixture/code/arcade", base: "main", git: true }],
                 services: [hostService("web", "game", "python3 -m http.server ${PORT}")],
                 database: null,
                 pipeline: NO_PIPELINE,
@@ -628,29 +628,29 @@ export function chromeSessions(): SessionView[] {
         view("s220-maze", ago("2026-11-30T11:57:00Z", "Maze robot RL demo", "s220", "maze"),
             stackView("s220", "up")),
         view("s221-platform", session({
-            id: "s221", slug: "platform", title: "Mario-style platformer kit",
+            id: "s221", slug: "platform", title: "Platformer game kit",
             created: "2026-11-30T07:00:00Z", last_interaction: "2026-11-30T07:00:00Z",
             branch: "feat/platform", stage: "peer-review",
             needs_human: "verify locally (game#1)",
             agents: { lead: { harness: "rpc", model: "m", process: "running" } },
         }), stackView("s221", "up"), [pr(1, "game", { title: "Game kit" })]),
-        view("s222-feas", session({
-            id: "s222", slug: "feasbot", title: "FeasBot evals: third-party confidence",
+        view("s222-rates", session({
+            id: "s222", slug: "rates", title: "Shipping rates: the carrier maximum",
             created: "2026-11-30T06:00:00Z", last_interaction: "2026-11-30T06:00:00Z",
-            branch: "feat/feasbot-vendor-max",
+            branch: "feat/rates-carrier-max",
             needs_human: "verify locally (backend#6198)",
             repos: { backend: { path: "~/code/backend", changed: true } },
         }), stackView("s222", "down"), [
-            pr(6198, "backend", { title: "Vendor maximum", checks: "red" }),
+            pr(6198, "backend", { title: "Carrier maximum", checks: "red" }),
         ]),
         view(
             "s223-apps",
-            ago("2026-11-22T12:00:00Z", "FeasBot into apps/ai", "s223", "apps"),
+            ago("2026-11-22T12:00:00Z", "Search into apps/api", "s223", "apps"),
             stackView("s223", "down"),
         ),
         view(
             "s224-voxel",
-            ago("2026-11-16T12:00:00Z", "Blockcraft voxel", "s224", "voxel"),
+            ago("2026-11-16T12:00:00Z", "Voxel terrain demo", "s224", "voxel"),
             stackView("s224", "none"),
         ),
         view(
@@ -665,7 +665,7 @@ export function chromeSessions(): SessionView[] {
         ),
         view(
             "s227-research",
-            ago("2026-11-02T12:00:00Z", "Cint/Lucid survey APIs", "s227", "research"),
+            ago("2026-11-02T12:00:00Z", "Payment provider APIs", "s227", "research"),
             stackView("s227", "none"),
         ),
         view("s228-memo", session({
@@ -697,7 +697,7 @@ export function initialSessions(): SessionView[] {
         project: "webshop",
         stage: "peer-review",
         needs_human: "Approve the refund copy in PR #412",
-        branch: "feat/gka-2688-refund",
+        branch: "feat/eng-2688-refund",
         pipeline: { slack_post: "https://slack.example/archives/C0FIXTURE/p1" },
         repos: {
             web: { path: "~/code/web", worktree: "repos/web", changed: true },
@@ -713,7 +713,7 @@ export function initialSessions(): SessionView[] {
         slug: "bootstrap",
         title: "Bootstrap: Spinner builds Spinner",
         created: "2026-10-27T09:00:00Z",
-        project: "blockcraft",
+        project: "arcade",
     });
     // web#412 waits on the operator's approval; api#87 already has both. The open-thread
     // and red-CI rows live on the other changes of this session.
@@ -824,7 +824,7 @@ export function stallViews(): SessionView[] {
     return [
         {
             ...view("s230-tool", session({
-                id: "s230", slug: "tool", title: "Long tool",
+                id: "s230", slug: "tool", title: "Invoice PDF export",
                 created: toolSince, branch: "feat/tool", stage: "building",
                 agents: agent("running"),
             }), stackView("s230", "none"), [], ["lead"]),
@@ -834,7 +834,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s231-model", session({
-                id: "s231", slug: "model", title: "Waiting on the model",
+                id: "s231", slug: "model", title: "Password reset emails",
                 created: modelSince, branch: "feat/model", stage: "building",
                 agents: agent("running"),
             }), stackView("s231", "none"), [], ["lead"]),
@@ -842,7 +842,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s232-wake", session({
-                id: "s232", slug: "wake", title: "Pending wake",
+                id: "s232", slug: "wake", title: "Order replay job",
                 created: toolSince, branch: "feat/wake", stage: "building",
                 agents: agent("idle"),
             }), stackView("s232", "none"), [], ["lead"]),
@@ -857,7 +857,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s233-you", session({
-                id: "s233", slug: "you", title: "Waiting on you",
+                id: "s233", slug: "you", title: "Nightly status report",
                 created: toolSince, branch: "feat/you", stage: "building",
                 agents: agent("idle"),
             }), stackView("s233", "none"), [], ["lead"]),
@@ -869,7 +869,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s234-stalled", session({
-                id: "s234", slug: "stalled", title: "Stalled model",
+                id: "s234", slug: "stalled", title: "Search index rebuild",
                 created: toolSince, branch: "feat/stalled", stage: "building",
                 agents: agent("running"),
             }), stackView("s234", "none"), [], ["lead"]),
@@ -877,7 +877,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s235-edit", session({
-                id: "s235", slug: "edit", title: "Editing",
+                id: "s235", slug: "edit", title: "Refund API validation",
                 created: ago(0.2), branch: "feat/edit", stage: "building",
                 agents: agent("running"),
             }), stackView("s235", "none"), [], ["lead"]),
@@ -890,7 +890,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s236-think", session({
-                id: "s236", slug: "think", title: "Thinking",
+                id: "s236", slug: "think", title: "Cart rounding bug",
                 created: ago(0.3), branch: "feat/think", stage: "building",
                 agents: agent("running"),
             }), stackView("s236", "none"), [], ["lead"]),
@@ -898,7 +898,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s237-workers", session({
-                id: "s237", slug: "workers", title: "Workers",
+                id: "s237", slug: "workers", title: "Checkout tests and UI",
                 created: ago(2), branch: "feat/workers", stage: "building",
                 agents: {
                     lead: { harness: "rpc", model: "m", process: "idle" },
@@ -913,7 +913,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s238-needs", session({
-                id: "s238", slug: "needs", title: "Needs you",
+                id: "s238", slug: "needs", title: "Admin panel roles",
                 created: ago(5), branch: "feat/needs", stage: "peer-review",
                 needs_human: "verify the admin panel",
                 agents: agent("idle"),
@@ -921,7 +921,7 @@ export function stallViews(): SessionView[] {
         },
         {
             ...view("s239-live", session({
-                id: "s239", slug: "live", title: "Live activity",
+                id: "s239", slug: "live", title: "Refund webhooks",
                 created: ago(1), branch: "feat/live", stage: "building",
                 agents: agent("running"),
             }), stackView("s239", "none"), [], ["lead"]),
@@ -938,7 +938,7 @@ export function stallViews(): SessionView[] {
 /** Over the limit and paused, so the card, the notice and the composer can be seen. */
 function pausedSpendView(): SessionView {
     const base = session({
-        id: "s215", slug: "paused-spend", title: "Paused spend",
+        id: "s215", slug: "paused-spend", title: "Recommendations model",
         created: "2026-11-30T10:00:00Z", stage: "building",
         agents: {
             lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
@@ -962,7 +962,7 @@ function pausedSpendView(): SessionView {
 /** At 85% of its limit: the card shows the limit, and nothing else is paused. */
 function warmSpendView(): SessionView {
     const base = session({
-        id: "s216", slug: "near-spend", title: "Near the limit",
+        id: "s216", slug: "near-spend", title: "Image upload resize",
         created: "2026-11-30T10:30:00Z", stage: "building",
         agents: {
             lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
@@ -980,7 +980,7 @@ function warmSpendView(): SessionView {
 /** One agent, the common case: the menu is that line and `+ add agent`, and there is no strip. */
 function soloView(): SessionView {
     const lead = session({
-        id: "s211", slug: "solo-note", title: "Solo note",
+        id: "s211", slug: "solo-note", title: "Release notes",
         created: "2026-10-19T12:00:00Z", stage: "building",
         agents: {
             lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
@@ -992,7 +992,7 @@ function soloView(): SessionView {
 /** Thirty subagents, so the menu has to scroll inside itself. */
 function crowdView(): SessionView {
     const lead = session({
-        id: "s214", slug: "many-scouts", title: "Many scouts",
+        id: "s214", slug: "many-scouts", title: "Dependency audit",
         created: "2026-10-21T12:00:00Z", stage: "building",
         agents: {
             lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
@@ -1022,7 +1022,7 @@ function seededView(): SessionView {
         ops: { harness: "rpc", model, process: "exited", ended: ended(1) },
     };
     const base = session({
-        id: "s213", slug: "csv-seeded", title: "CSV export \u00b7 seeded",
+        id: "s213", slug: "csv-seeded", title: "Orders list: CSV export",
         created: "2026-10-20T10:11:00Z", stage: "building", agents,
         repos: { web: { path: "~/src/web", worktree: "web", changed: true } },
     });
@@ -1084,8 +1084,8 @@ export function setupDemoSessions(now = Date.now()): SessionView[] {
             setup,
         };
     };
-    const working = setupSession("s250", "setting-up", "Setting up web", install);
-    const busy = setupSession("s251", "setup-lead", "Setting up, lead working", install);
+    const working = setupSession("s250", "setting-up", "Gift cards", install);
+    const busy = setupSession("s251", "setup-lead", "Address autocomplete", install);
     busy.summary.session.agents = {
         lead: { harness: "rpc", model: "fixture", process: "running" },
     };
@@ -1093,10 +1093,10 @@ export function setupDemoSessions(now = Date.now()): SessionView[] {
         lead: { kind: "tool", since: ago(70), tool: "read", summary: "src/app.ts" },
     };
     busy.agents_running = ["lead"];
-    const broken = setupSession("s252", "setup-failed", "Setup failed", failed);
+    const broken = setupSession("s252", "setup-failed", "Legacy theme upgrade", failed);
     const started = ago(40);
     const stackBase = session({
-        id: "s253", slug: "stack-starting", title: "Stack starting",
+        id: "s253", slug: "stack-starting", title: "Stock sync worker",
         project: "webshop", last_interaction: ago(5), created: ago(80),
         stack: { state: "starting", started },
     });

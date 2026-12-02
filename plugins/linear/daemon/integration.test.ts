@@ -7,8 +7,8 @@ import {
     LINEAR_KEY_HINT, LINEAR_NO_PROJECT, linear_projects, linear_status, synced_tickets,
 } from "./integration.js";
 
-const ON = { api_key: true, teams: ["GKA"], tickets: 3, mappings: [] };
-const KNIT = "working In Progress \u00b7 staged In Dev Env \u00b7 done Done \u00b7 production main";
+const ON = { api_key: true, teams: ["ENG"], tickets: 3, mappings: [] };
+const ACME = "working In Progress \u00b7 staged In Dev Env \u00b7 done Done \u00b7 production main";
 
 describe("linear_status", () => {
     it("names the three states, and a missing key wins over a project with no block", () => {
@@ -18,32 +18,32 @@ describe("linear_status", () => {
         expect(linear_status({ ...ON, teams: [] })).toEqual({
             state: "no-project", detail: LINEAR_NO_PROJECT,
         });
-        expect(linear_status(ON)).toEqual({ state: "on", detail: "team GKA, 3 tickets synced" });
+        expect(linear_status(ON)).toEqual({ state: "on", detail: "team ENG, 3 tickets synced" });
     });
 
     it("says the mapping of the projects in the same line, each mapping once", () => {
-        const knit = { team: "GKA", line: KNIT };
-        expect(linear_status({ ...ON, mappings: [knit] }).detail)
-            .toBe(`team GKA, 3 tickets synced \u00b7 ${KNIT}`);
+        const acme = { team: "ENG", line: ACME };
+        expect(linear_status({ ...ON, mappings: [acme] }).detail)
+            .toBe(`team ENG, 3 tickets synced \u00b7 ${ACME}`);
         const summaries = [
-            { team: "GKA", labels: {}, mapping: KNIT },
-            { team: "GKA", labels: { api: "API" }, mapping: KNIT },
+            { team: "ENG", labels: {}, mapping: ACME },
+            { team: "ENG", labels: { api: "API" }, mapping: ACME },
             // A summary of a build before 2026-12-01 has no mapping.
             { team: "WEB", labels: {} },
         ];
         expect(linear_projects({ project_summaries: () => summaries }))
-            .toEqual({ teams: ["GKA", "WEB"], mappings: [knit] });
+            .toEqual({ teams: ["ENG", "WEB"], mappings: [acme] });
         // Projects that differ: each mapping with its team.
         const simple = { team: "WEB", line: "working Doing \u00b7 done Done" };
-        const both = { ...ON, teams: ["GKA", "WEB"], mappings: [knit, simple] };
+        const both = { ...ON, teams: ["ENG", "WEB"], mappings: [acme, simple] };
         expect(linear_status(both).detail).toBe(
-            `teams GKA, WEB, 3 tickets synced \u00b7 GKA: ${KNIT} \u00b7 WEB: ${simple.line}`,
+            `teams ENG, WEB, 3 tickets synced \u00b7 ENG: ${ACME} \u00b7 WEB: ${simple.line}`,
         );
     });
 
     it("pluralises teams and a single ticket", () => {
-        expect(linear_status({ ...ON, teams: ["GKA", "WEB"], tickets: 1 }).detail)
-            .toBe("teams GKA, WEB, 1 ticket synced");
+        expect(linear_status({ ...ON, teams: ["ENG", "WEB"], tickets: 1 }).detail)
+            .toBe("teams ENG, WEB, 1 ticket synced");
     });
 });
 
@@ -52,17 +52,17 @@ describe("synced_tickets", () => {
         const stored: SessionLinear = {
             prs: {
                 a: {
-                    id: "1", identifier: "GKA-1", url: "https://linear.app/x", title: "A",
+                    id: "1", identifier: "ENG-1", url: "https://linear.app/x", title: "A",
                     state: "In Review", parent: null, synced: "",
                 },
                 b: {
-                    id: "2", identifier: "GKA-2", url: "https://linear.app/y", title: "B",
+                    id: "2", identifier: "ENG-2", url: "https://linear.app/y", title: "B",
                     state: "In Review", parent: null, synced: "",
                 },
             },
             parents: {
                 g: {
-                    id: "3", identifier: "GKA-3", url: "https://linear.app/z", title: "G",
+                    id: "3", identifier: "ENG-3", url: "https://linear.app/z", title: "G",
                     state: "In Review", parent: null, synced: "",
                 },
             },

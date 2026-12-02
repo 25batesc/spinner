@@ -108,8 +108,8 @@ describe("attach_blocker", () => {
     it("lets a session without a project take one, and keep the one it has", () => {
         expect(attach_blocker(summary({}), "snake")).toBeNull();
         expect(attach_blocker(summary({ project: "snake" }), "snake")).toBeNull();
-        expect(attach_blocker(summary({ project: "knit" }), "snake")).toMatch(
-            /has the project knit; a session keeps its project/,
+        expect(attach_blocker(summary({ project: "webshop" }), "snake")).toMatch(
+            /has the project webshop; a session keeps its project/,
         );
     });
 });

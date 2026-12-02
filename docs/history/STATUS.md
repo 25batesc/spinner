@@ -41,7 +41,7 @@ The repo holds 171 commits at `91307dd`, 130 of them by agents. `pnpm -r build &
 | Exit criterion | State | Evidence |
 |---|---|---|
 | Both agents finish `packages/protocol` and a walking skeleton of each package without editing the same file twice | done | 8 agent commits `6e95caf`..`0e2c597`; the one shared write was `pnpm-lock.yaml` |
-| The protocol doc gets its first revision from things that went wrong | done | *Lessons from s001* in [SESSION_PROTOCOL.md](SESSION_PROTOCOL.md#lessons-from-s001), 7 rules |
+| The protocol doc gets its first revision from things that went wrong | done | *Lessons from s001* in [SESSION_PROTOCOL.md](../SESSION_PROTOCOL.md#lessons-from-s001), 7 rules |
 | `pnpm -r build && pnpm -r test` green | done | 37 tests at `0e2c597` |
 | A session created from the UI and one from the CLI appear through `session.created` | done | headless Chrome run against the real daemon, screenshot checked by the operator |
 

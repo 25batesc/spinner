@@ -55,19 +55,19 @@ describe("a plugin's switch", () => {
     });
 
     it("is written as one key, beside the plugin's own keys and the other plugins'", () => {
-        const before = settings({ tracker: { team: "GKA" }, quiet: { enabled: true } });
+        const before = settings({ tracker: { team: "ENG" }, quiet: { enabled: true } });
         const off = withPluginSwitch(before, "tracker", false);
         expect(off).toEqual({
             theme: "dark",
-            integrations: { tracker: { team: "GKA", enabled: false }, quiet: { enabled: true } },
+            integrations: { tracker: { team: "ENG", enabled: false }, quiet: { enabled: true } },
         });
         expect(withPluginSwitch(settings(), "tracker", true).integrations)
             .toEqual({ tracker: { enabled: true } });
     });
 
     it("is not among a plugin's own keys, and a plugin's save leaves it as it was", () => {
-        const before = settings({ tracker: { team: "GKA", enabled: false } });
-        expect(pluginOwnBlock(before, "tracker")).toEqual({ team: "GKA" });
+        const before = settings({ tracker: { team: "ENG", enabled: false } });
+        expect(pluginOwnBlock(before, "tracker")).toEqual({ team: "ENG" });
         expect(pluginOwnBlock(settings(), "tracker")).toEqual({});
         expect(withPluginBlock(before, "tracker", { team: "WEB" }).integrations)
             .toEqual({ tracker: { team: "WEB", enabled: false } });

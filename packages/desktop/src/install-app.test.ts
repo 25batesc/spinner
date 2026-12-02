@@ -84,7 +84,7 @@ describe("install_bundle", () => {
     it("does not treat another checkout's Electron as the installed app", () => {
         const app = "/Users/me/Applications/Spinner.app";
         const commands = [
-            "/Users/skad/Spinner/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .",
+            "/Users/op/Spinner/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron .",
             "/usr/bin/login",
         ];
         expect(bundle_is_running(app, commands)).toBe(false);

@@ -368,7 +368,7 @@
               "id": "PRRT_kwDOO83bzs6sKJ3J",
               "isResolved": true,
               "isOutdated": true,
-              "path": "apps/ai/gateway/feasibility/services/rfq_compilation_store.py",
+              "path": "apps/ai/gateway/reports/services/report_build_store.py",
               "line": null,
               "comments": {
                 "nodes": [
@@ -403,7 +403,7 @@
               "id": "PRRT_kwDOO83bzs6sKJ4m",
               "isResolved": true,
               "isOutdated": true,
-              "path": "apps/ai/gateway/feasibility/routers/admin_overview.py",
+              "path": "apps/ai/gateway/reports/routers/admin_overview.py",
               "line": null,
               "comments": {
                 "nodes": [
@@ -438,7 +438,7 @@
               "id": "PRRT_kwDOO83bzs6sKJ5R",
               "isResolved": true,
               "isOutdated": false,
-              "path": "apps/ai/gateway/feasibility/services/rfq_compilation.py",
+              "path": "apps/ai/gateway/reports/services/report_build.py",
               "line": 455,
               "comments": {
                 "nodes": [
@@ -473,7 +473,7 @@
               "id": "PRRT_kwDOO83bzs6sKJ6J",
               "isResolved": true,
               "isOutdated": false,
-              "path": "apps/ai/gateway/feasibility/routers/admin_overview.py",
+              "path": "apps/ai/gateway/reports/routers/admin_overview.py",
               "line": 251,
               "comments": {
                 "nodes": [
@@ -508,7 +508,7 @@
               "id": "PRRT_kwDOO83bzs6sKJ7F",
               "isResolved": true,
               "isOutdated": false,
-              "path": "apps/ai/gateway/feasibility/schemas/rfq_compilation.py",
+              "path": "apps/ai/gateway/reports/schemas/report_build.py",
               "line": 103,
               "comments": {
                 "nodes": [
@@ -543,7 +543,7 @@
               "id": "PRRT_kwDOO83bzs6sWbxl",
               "isResolved": true,
               "isOutdated": true,
-              "path": "apps/ai/gateway/feasibility/routers/admin_overview.py",
+              "path": "apps/ai/gateway/reports/routers/admin_overview.py",
               "line": null,
               "comments": {
                 "nodes": [

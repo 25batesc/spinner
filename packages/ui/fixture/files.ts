@@ -123,6 +123,7 @@ function seededTexts(): Record<string, string> {
 }
 
 const DOC_MTIME: Record<string, string> = {
+    "artifacts/refund-report/index.html": "2026-11-30T20:00:00.000Z",
     "artifacts/specs/export-contract.md": "2026-11-30T21:10:00.000Z",
     "artifacts/specs/row-cap.md": "2026-11-30T18:00:00.000Z",
     "artifacts/specs/filters.md": "2026-11-29T16:00:00.000Z",
@@ -229,8 +230,36 @@ function toneWav(): Buffer {
     return Buffer.concat([header, data]);
 }
 
+/** A page as an agent leaves one for the operator: figures, bars and a table, no script. */
+const REPORT_BARS = [
+    { name: "Damaged in transit", share: 41 }, { name: "Wrong item", share: 27 },
+    { name: "Changed mind", share: 19 }, { name: "Late delivery", share: 13 },
+];
+const REPORT_HTML = [
+    "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Refunds, November</title><style>",
+    "body{font:15px/1.5 -apple-system,system-ui,sans-serif;margin:28px;color:#1c1c1c}",
+    "h1{font-size:22px;margin:0}p.sub{color:#777;margin:2px 0 22px}",
+    ".figures{display:flex;gap:14px;margin-bottom:26px}",
+    ".figure{border:1px solid #e3e1dc;border-radius:8px;padding:12px 18px;min-width:130px}",
+    ".figure b{display:block;font-size:24px}.figure span{color:#777;font-size:13px}",
+    ".row{display:flex;align-items:center;gap:12px;margin:8px 0}.row span{width:150px}",
+    ".bar{height:18px;border-radius:3px;background:#2f6fdb}.row i{color:#777;font-style:normal}",
+    "h2{font-size:16px;margin:26px 0 6px}",
+    "</style></head><body><h1>Refunds, November</h1>",
+    "<p class=\"sub\">What the reason field shows after two weeks, from the staging data.</p>",
+    "<div class=\"figures\"><div class=\"figure\"><b>212</b><span>refunds</span></div>",
+    "<div class=\"figure\"><b>$9,480</b><span>paid back</span></div>",
+    "<div class=\"figure\"><b>3.1 %</b><span>of orders</span></div></div>",
+    "<h2>By reason</h2>",
+    ...REPORT_BARS.map(({ name, share }) => `<div class="row"><span>${name}</span>`
+        + `<div class="bar" style="width:${share * 9}px"></div><i>${share} %</i></div>`),
+    "<h2>Next</h2><p>Damaged items come from one carrier in 31 of 87 cases. ",
+    "The export in <code>artifacts/specs</code> has the rows.</p></body></html>",
+].join("");
+
 /** The viewer seeds that are text: the page and what it loads. */
 const SEEDED_SITE: Record<string, string> = {
+    "artifacts/refund-report/index.html": REPORT_HTML,
     "artifacts/demo/index.html": DEMO_HTML,
     "artifacts/demo/demo.js": DEMO_JS,
     "artifacts/demo/demo.css": DEMO_CSS,

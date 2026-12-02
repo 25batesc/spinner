@@ -4,6 +4,12 @@
     "private": true,
     "description": "Spinner desktop: the web UI in an Electron window, previews as top-level pages.",
     "license": "MIT",
+    "homepage": "https://github.com/25batesc/spinner#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/25batesc/spinner.git",
+        "directory": "packages/desktop"
+    },
     "type": "module",
     "main": "./dist/main.js",
     "scripts": {

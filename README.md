@@ -1,266 +1,211 @@
 # Spinner
 
-**One window per feature. Several agents, one mission, a running stack you can click on, and a board that drives every PR home.**
+Spinner is a local app that runs several coding agents on one feature, runs the app they
+change, and follows the feature's pull requests until they merge.
 
-Spinner is a local, open-source workbench. It is two things joined at the hip. The first is a **multi-agent editor**. Several coding agents work on one feature against a shared mission and a running copy of the stack. The second is an **organizer** that pushes what they produce into the codebase. It covers bot review, comment resolution, local verification, peer review, approvals, the merge queue and landing. A *session* is the unit for both halves. It owns a branch across every repo in your stack and a running copy of that stack on its own hostnames. It also owns a shared mission document, up to three agents, and a **pipeline** stage. You are the operator. The board tells you what each session needs from you right now.
+![A session: the chat with an agent, the pull requests and a preview of the running app](docs/images/session.png)
 
-Spinner does not make one feature faster by adding agents to it. Communication cost grows with the square of the agent count, and the review-to-merge loop is sequential. It lets you run four features at once because the mission doc and the board carry the communication, not you.
+## What it does
 
-> Status (2026-10-30): M0 to M3 are done. M4, the desktop app, is built and in daily use; each agent tab is a chat with a pi the daemon runs. M5, the release, is open. The record is in [docs/STATUS.md](docs/STATUS.md); a fresh session starts from [docs/HANDOFF.md](docs/HANDOFF.md).
->
-> Try it: the [Quick start](#quick-start) below takes you from a clone to the sample stack in the UI. Then read [docs/ROADMAP.md](docs/ROADMAP.md) and [docs/SESSION_PROTOCOL.md](docs/SESSION_PROTOCOL.md).
+- A **session** is one feature: a directory of plain files, the agents, the git worktrees,
+  the running stack and the pull requests.
+- Several agents work on one session. A lead agent takes your request, adds other agents
+  and tells them what to do. You talk to any of them in a chat.
+- Each session runs its own copy of the **stack**: Docker services and host services from
+  the project's `spinner.yaml`. A preview shows each service at its own hostname.
+- Spinner reads GitHub every minute for the session's pull requests: checks, reviews and
+  review threads. The PRs panel and the main view say what needs you.
+- The **Library** shows the session's files. An agent leaves documents and HTML pages
+  there; you read them, edit them and comment on a passage.
+- Terminal panels are shells in the session's worktrees. You open as many as you want.
+- You arrange a session's panels in a dock: split, stack, minimize, maximize. Four presets
+  come with the app, and you save your own layouts.
+- A plugin adds an integration. One ships with the app, switched off: Linear tickets for a
+  session's pull requests.
 
-## Quick start
+## Status
 
-This is the newcomer path: a fresh clone to a running UI on `examples/sample-stack`, then your own stack. An agent ran every command below on 2026-10-30 at commit `91307dd`, in a fresh clone with a fresh `SPINNER_HOME`. The timings are at the end.
+Version 1.0. One person has used Spinner daily on macOS since October 2026.
 
-### Prerequisites
+- **macOS 14 or newer**: the author uses the app there and tests it by hand.
+- **Linux**: CI runs the build, the lint and every package's tests on Ubuntu, and brings the
+  sample stack up with Docker. Nobody uses Spinner on a Linux desktop yet.
+- **Windows** is not tested.
+- **The desktop app is macOS only, unsigned, and built from source.** No download exists:
+  the app starts the daemon from the checkout that built it. An app you build yourself
+  opens directly. macOS blocks an unsigned app that came from another machine until you
+  open it with the Finder's right-click **Open**.
 
-- macOS 14 or newer. Linux: the `stack` CI job runs this path on `ubuntu-latest`; a Linux laptop is untested.
-- Node 24 through a version manager. `.node-version` names the version; `fnm use` or `nvm use` picks it.
-- pnpm 10 (`corepack enable`, or `npm install -g pnpm`).
-- Docker Desktop or OrbStack, running.
-- `gh`, logged in.
-- `pi` 1.x (`@earendil-works/pi-coding-agent`) with a provider configured. The daemon spawns `pi` by path, not by PATH. If `pi` lives under another Node version, set `SPINNER_PI` to its binary, or put `pi_bin` in `~/.spinner/config.yaml` (step 3).
+Spinner needs:
 
-### 1. Install
+- [pi](https://pi.dev) (`@earendil-works/pi-coding-agent`) with a model provider logged in.
+  Every agent is a `pi` process.
+- Node 24 and pnpm 10.
+- Docker Desktop or OrbStack, for stacks.
+- `git`, and `gh` logged in, for pull requests.
+
+## Install and first run
 
 ```bash
-git clone https://github.com/25batesc/Spinner.git && cd Spinner
+git clone https://github.com/25batesc/spinner.git && cd spinner
 pnpm install
 pnpm -r build
+pnpm spinner doctor            # one line per check; a FAIL line says what to do
+pnpm spinner daemon start      # background; the log is ~/.spinner/daemon.log
+open http://localhost:7777     # the web UI
 ```
 
-`pnpm spinner` runs the CLI from the repo root. For a plain `spinner` on your PATH, add `alias spinner="node $PWD/packages/cli/dist/main.js"` to your shell.
+In the UI, press **+ New session**, pick a project and say what you want. Spinner creates
+the session and starts its lead agent. A project is a `spinner.yaml` that names your repos
+and services: the Projects tab makes one, and [docs/STACK_SPEC.md](docs/STACK_SPEC.md)
+describes the file.
 
-### 2. Check the machine
+`pnpm spinner daemon status|stop|restart|logs` manage the daemon. `daemon install` starts
+it at login on macOS. The daemon finds `pi` on `PATH`; set `SPINNER_PI` when it is
+elsewhere.
+
+### The sample stack
+
+`examples/sample-stack` is a small API, a web page and Postgres. It needs no secrets.
 
 ```bash
-pnpm spinner doctor
+pnpm spinner new --project examples/sample-stack "try it"   # prints the session; s001 on a fresh machine
+pnpm spinner seed rebuild s001     # once per machine; starts the shared Postgres
+pnpm spinner up s001               # the proxy, three containers, a database clone; prints the URLs
 ```
 
-One line per check: the home outside git, Node, Docker, `gh`, `pi`, the shared proxy and Postgres, the `env` file, the Slack token, the daemon. A `FAIL` line says what to do.
+The session now shows in the UI with its services, and the preview shows
+`web.s001.localhost`. Browsers resolve `*.localhost`; `curl` on macOS needs
+`curl -H 'Host: api.s001.localhost' http://127.0.0.1/items`. `pnpm spinner close s001`
+removes the containers, the database clone and the worktree; the branch stays.
 
-### 3. Settings for the daemon
-
-The daemon reads `~/.spinner/config.yaml` once at start. Every key is optional. The environment overrides each one (`SPINNER_PI`, `SPINNER_PORT`, `SPINNER_DEFAULT_MODEL`, `SPINNER_SLACK_CHANNEL`).
-
-```yaml
-# ~/.spinner/config.yaml
-pi_bin: /opt/homebrew/bin/pi          # the pi executable; `pi` on PATH when absent
-port: 7777                            # the daemon's port
-default_model: anthropic/claude-fable-5-1   # for an agent tab that names no model
-slack:
-  channel: C0123456789                # where `spinner post` posts when a project names none
-```
-
-Secrets never go in that file; the daemon refuses a key that looks like one. Put them in `~/.spinner/env`, mode 600, one `NAME=value` per line. The launch agent (step 9) sources it at login. In a terminal, `source ~/.spinner/env` before `spinner daemon start`. Today the only secret is `SLACK_USER_TOKEN`, for `spinner post`. Spinner never writes that file.
+### The desktop app
 
 ```bash
-touch ~/.spinner/env && chmod 600 ~/.spinner/env
+pnpm --filter @spinner/desktop package       # an unsigned Spinner.app under packages/desktop/dist-app/
+pnpm --filter @spinner/desktop install-app   # copies it to ~/Applications
+open -a Spinner
 ```
 
-### 4. Run the sample stack
+The desktop app is the same UI in an Electron window. Its previews are top-level pages, so
+an app that keeps its login in cookies stays logged in. It also posts the notifications.
 
-Start the daemon in the background, then create a session on the sample stack.
+### What was run for this page
 
-```bash
-pnpm spinner daemon start      # background; log in ~/.spinner/daemon.log
-pnpm spinner daemon status     # pid, URL, build (commit and build time)
-pnpm spinner new --project examples/sample-stack "try it"   # session s001, worktree on feat/try-it
-pnpm spinner seed rebuild s001                              # once per machine; starts spinner-postgres
-pnpm spinner up s001                                        # proxy, 3 containers, a database clone
+On 2026-12-01, on macOS, from this tree: `pnpm install`, `pnpm -r build`,
+`pnpm spinner doctor`, and `daemon start`, `status`, `restart` and `stop` on a scratch
+home, with the UI served on its port. Not run that day: the `git clone` line, the sample
+stack commands and the desktop commands. CI runs `new`, `seed rebuild`, `up` and `close`
+on the sample stack on every push.
+
+## A tour
+
+![The main view](docs/images/main-view.png)
+
+The main view: every session in three groups, Needs you, Working and Quiet, with its pull
+requests, its stack and its cost.
+
+![The Library](docs/images/library-artifact.png)
+
+The Library, open on an HTML page an agent wrote. The page runs sandboxed.
+
+![The PRs panel](docs/images/pull-requests.png)
+
+The PRs panel: each change of the session with its checks, its review and what it needs
+from you.
+
+![Terminals and a saved layout](docs/images/terminals-layout.png)
+
+Two Terminal panels below a preview, and the layout menu with the presets and a saved
+layout.
+
+![Settings, Integrations](docs/images/settings-plugins.png)
+
+Settings, Integrations: the Linear plugin switched on. It adds the Tickets tab.
+
+Keys: `Cmd+K` opens the session switcher, `Cmd+J` goes to the next session that needs you,
+and `Cmd+Shift+H` goes back to the main view.
+
+## How it works
+
+One daemon owns everything. It keeps each session as a directory of YAML, Markdown and
+JSONL under `~/.spinner`, with no database. It hosts each agent as a `pi` process in RPC
+mode, runs each stack, reads GitHub with your `gh` login, and serves the web UI. The CLI,
+the browser and the desktop app are clients of the daemon. A pi extension gives the agents
+their Spinner tools. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the detail.
+
+```
+  browser UI      desktop app (Electron)      spinner (CLI)
+       └────────────────┬──────────────────────────┘
+                        │ HTTP and WebSocket on 127.0.0.1:7777
+┌───────────────────────▼──────────────────────────────────────┐
+│ spinnerd, the daemon (packages/daemon)                        │
+│ sessions · agents · stacks · pull requests · files · plugins  │
+└──────┬──────────────┬───────────────┬──────────────┬─────────┘
+       │              │               │              │
+ ~/.spinner/     pi --mode rpc    Docker and     GitHub, through
+ sessions/<id>/  one per agent,   host services  your gh login
+ plain files     in a worktree    per session
+                 + pi extension   (spinner.yaml)
 ```
 
-The first `up` builds the dev image and pulls Traefik, Postgres and Temporal; the second takes about 3 s. `curl` does not resolve `*.localhost` on macOS, so use `curl -H 'Host: api.s001.localhost' http://127.0.0.1/items`. Browsers resolve it.
+## Safety
 
-### 5. The web UI
+- Everything runs on your machine: the daemon, the agents and the stacks.
+- The daemon listens on `127.0.0.1` only. It answers its own page and refuses a request
+  from any other web page. This is not a login: a process on your machine can call the API.
+- **Agents are not sandboxed.** An agent is a `pi` process with your rights. It works in
+  the session's worktrees, and it can read and change anything that you can.
+- By default a lead agent does not push or write to GitHub; you do that from the PRs
+  panel. This is a guard in the agent's tools, not a boundary. Settings has a switch that
+  lets the lead push, comment and merge as you.
+- An HTML page that an agent wrote runs sandboxed, with an opaque origin. It cannot call
+  the daemon or read another session.
+- Secrets live in `~/.spinner/env`, mode 600. Spinner never writes that file, and the
+  daemon refuses a secret in `config.yaml`.
+- A session can have a spend limit. At the limit Spinner pauses the session's agents until
+  you raise the limit.
+- A plugin runs with the daemon's full rights. Read a plugin before you add it.
 
-```bash
-open http://localhost:7777
-```
-
-The daemon serves the web UI. The UI shows `s001` with its services up; the preview pane shows `web.s001.localhost`. `pnpm daemon` runs the daemon in the foreground instead, with its log on the terminal. The daemon runs from this checkout's build. After a `git pull`, run `pnpm -r build`, then `daemon restart`; the desktop app's tray item **Restart daemon** runs the same command.
-
-### 6. The desktop app
-
-```bash
-pnpm desktop            # a window on the running daemon; starts one when none answers
-pnpm desktop:build      # a local, unsigned .app under packages/desktop/dist-app/
-```
-
-Previews in the window are top-level pages, so an app's login holds inside Spinner. A preview pops out into its own window and docks back.
-
-### 7. The agent chat
-
-Add an agent from the `+` chip in the session's agents pane. An agent tab is a chat. The daemon runs `pi --mode rpc` in the agent's worktree and holds the transcript, so the tab shows each message as it arrives and nothing you send is lost. A question from pi or from an extension (a confirm, a choice) shows in the chat with its buttons. The tab has the model, the thinking level, `compact` and `stop`. When an agent is not running, the tab offers `resume`, which reopens the same transcript. The `context` sub-tab shows the agent's context files and lets you edit them.
-
-### 8. Settings and themes
-
-The gear at the top right of the main view opens Settings. It edits `~/.spinner/settings.yaml`: the theme and the default model. A change applies at once in every window.
-
-Themes are `system`, `light`, `dark` and `rainbow`, plus your own. A custom theme is a palette file at `~/.spinner/themes/<name>.json`. Copy `dark` as a starting point: the settings view has a download for it, or copy `packages/protocol/src/themes/dark.json`. A file with a missing key is listed under the select with the key named, and cannot be chosen.
-
-### 9. Resource usage and the daemon service
-
-While a stack is up, the daemon samples every 5 s: `docker stats` for containers, `ps` for host services. Each session card shows the stack's memory and CPU; the context bar shows the machine line. The `services` view of the agents pane shows the six columns per service.
-
-On macOS, `pnpm spinner daemon install` writes `~/Library/LaunchAgents/dev.spinner.daemon.plist`. It starts the daemon at login with your shell's PATH and `~/.spinner/env`. `daemon uninstall` removes it. `daemon logs` tails the log, `daemon stop` stops it, `daemon restart` stops and starts it, and `start` twice is a no-op. `start` sources `~/.spinner/env` too, so a daemon has the same secrets whoever starts it.
-
-### 10. Your own stack
-
-Write a `spinner.yaml` for it ([docs/STACK_SPEC.md](docs/STACK_SPEC.md), recipes in [docs/stacks/](docs/stacks/README.md)). Put it in `local/<name>/` of this checkout (gitignored) or in `~/.spinner/projects/<name>/`. Then `pnpm spinner new --project <name> "<title>"`, `seed rebuild`, `up`, as in step 4. Or let the board drive an existing PR with `pnpm spinner adopt <pr-url>`.
-
-### 11. Clean up
-
-```bash
-pnpm spinner close s001        # containers, network, database clone, worktree; the branch stays
-pnpm spinner daemon stop
-```
-
-Timed run, 2026-10-30, commit `91307dd`, a fresh clone and a fresh `SPINNER_HOME` on a laptop. The pnpm store was warm, the dev image was built, and the shared proxy and Postgres ran already. A cold machine adds the image pulls and one image build: a few minutes on a normal connection.
-
-| Step | Time |
-|---|---|
-| `pnpm install --frozen-lockfile` | 1.1 s |
-| `pnpm -r build` | 2.9 s |
-| `spinner doctor` | 1.4 s |
-| `spinner seed rebuild` | 0.6 s |
-| `spinner up` | 3.1 s |
-| `spinner close` | 2.6 s |
-| `pnpm desktop:build` | 4.7 s |
-
-## The problem
-
-Writing the code stopped being the expensive part. An agent implements a well-described fix or feature nearly for free. You review the plan and nudge in a couple of places. What eats the day is everything after that, repeated for four or more changes in flight at once:
-
-1. Waiting for the review bot on the PR, and noticing when it lands.
-2. Telling the agent to resolve every bot comment (a code-review bot, a static-analysis bot).
-3. Getting the branch running locally to verify it works.
-4. Posting the PRs in Slack for peer review.
-5. Addressing peer comments.
-6. Approving and queueing for merge. Then noticing when the merge queue pops the PR back out on a conflict, and queueing it again.
-7. Confirming it finally landed in `dev`.
-
-Each of those is a small task. With four or more features in flight they turn into a mess of agent transcripts, PRs, Slack posts and branches. The usual coping strategy is a browser window per feature and a single checkout that you switch to test anything. Tabs get lost. The main checkout is always on the wrong branch. The question "what does this feature need from me right now?" takes minutes to answer.
-
-Specific pains Spinner removes:
-
-- **No single place knows the state of each change.** Which PR waits on a bot, which has three unresolved bot comments, which fell out of the merge queue an hour ago.
-- **The post-implementation loop is manual.** Every "resolve the comments", "post it for review", "re-queue it" is a person who relays between systems that could talk to each other.
-- **Local testing between branches is slow.** One checkout, port collisions, seed data drift, Temporal workers from the wrong branch. Cookies ignore ports, so two branches on `localhost:3000` and `3001` log each other out.
-- **Hosted agents are slow and single-threaded**, and you cannot run the app while they work. **Local harnesses are single-worktree** and manage one copy of one repo.
-- **Agents do not know about each other.** Two sessions on the same feature share no goal, no plan, no awareness of each other's edits.
-
-## The idea
-
-- **Session.** A feature-sized unit of work. It has an id, a slug, one branch name across all repos, a session directory, a mission doc, a stack, agents and a pipeline stage. It replaces the "browser window per feature" habit.
-- **Pipeline.** The stage the session's PRs are in, from `building` to `merged`, plus what blocks, fed live from GitHub and Slack. The board shows every session's stage and the one thing you need to do next.
-- **Stack.** The set of repos and services that make the app work: for a three-repo app, `backend`, `admin`, `web`, Postgres and Temporal. Each session gets its own running copy, isolated by container, at predictable hostnames like `admin.s17.localhost`.
-- **Agent.** One coding-agent process (a [pi](https://pi.dev) session) attached to a session, with its own tab, its own transcript, and a brief. Agents also resolve review comments and rebase on conflicts when the pipeline asks.
-- **Mission doc.** `MISSION.md` in the session directory. The single shared source of truth: goal, plan, roster, decisions, log. Every agent reads it each turn and updates its own roster row. You edit it too.
-- **Preview.** A pane with the session's running admin, frontend, backend and Temporal UI. Click around, test the feature, tick "verified locally", and file the bug back to the agent in the same screen.
-
-The UI sketch that started this:
-
-![Sketch](cullen%20agent%20studio.png)
-
-Sessions down the left, each with a stage and a "needs you" indicator. Agent tabs in the middle with `create PR / run local / stop local`. Live previews on the right.
-
-## How it differs from existing tools
-
-There are good tools for coding agents in parallel git worktrees (Conductor, Claude Squad, the late Crystal and Vibe Kanban, Dagger's Container Use). They solve *isolation*: one agent, one worktree, sometimes one container. Spinner starts from the other end:
-
-1. **The session, not the agent, is the unit.** Several agents share one worktree set and one mission. The point is collaboration on one feature, not fan-out of unrelated tasks.
-2. **It drives PRs home.** It watches bot reviews, peer comments, checks and the merge queue. An agent resolves what it can. The board tells you the moment something needs a human, and re-queues after a pop-out.
-3. **The whole stack runs, per session, and you can use it.** Not only the repo under edit: the frontends, the API, the seeded database, the workflow engine. Interactive testing is a pipeline stage, not an afterthought.
-4. **Coordination is a document, not an orchestrator.** Agents communicate through `MISSION.md` and short text messages routed by the daemon. You are the orchestrator and can read everything the agents can.
-5. **Multi-repo first.** A feature often touches several repos. A session carries the same branch name across all of them, opens up to three PRs, and posts them to Slack as one set.
-6. **Harness-agnostic by design, pi first.** pi is scriptable (SDK and RPC), model-agnostic through OpenRouter, and MIT, so it is the v1 runtime. The agent adapter is an interface so others can follow.
-
-## What Spinner is not
-
-- Not a hosted service. The daemon, the agents and the stacks run on your machine.
-- Not CI. It reads checks; it does not run them.
-- Not an orchestrator that plans for the agents. You write the goal and the plan; the agents update the roster and the log.
-- Not a replacement for review. A peer still approves every PR.
-- Not an agent harness. It drives pi; it does not reimplement it.
-
-## Generic by design
-
-The core is for anyone's repos and anyone's job: sessions, worktrees, a stack in one `spinner.yaml` ([docs/STACK_SPEC.md](docs/STACK_SPEC.md)), agents, the mission doc, previews. The pipeline tracker is where workflows differ: which bots review, what counts as approved, if there is a merge queue, where review requests go. So all of it is configuration with plain-GitHub defaults. pi is the first harness. The adapter interface is small enough that the Claude Code, Codex and Cursor CLIs can follow.
-
-Where things live:
-
-- `~/.spinner/`: your sessions, your settings, your private project specs. Never inside a repo. No database: every session is a directory of YAML, Markdown and JSONL.
-- Your work repos: untouched, apart from a gitignored `.spinner` symlink in each worktree (excluded per clone, not committed).
-- This repo: the code, the docs, `examples/sample-stack` (runnable by anyone), `examples/sessions` (templates). `local/` is gitignored for private specs.
-
-Your harness configuration carries over: pi runs with your own agent directory, so your skills, extensions and `AGENTS.md` files apply. Spinner shows each agent's context chain, the `AGENTS.md` files from user level down to its working directory. You can edit any of them in the tab.
+[SECURITY.md](SECURITY.md) says how to report a problem and what counts as one.
 
 ## Plugins
 
-An integration lives outside the base app, as a plugin: one package under `plugins/`. Spinner ships with one, [Linear](plugins/linear/README.md), which keeps Linear tickets for a session's pull requests. A bundled plugin starts switched off; turn it on in Settings › Integrations. A plugin runs with the daemon's full rights, so read one before you add it.
-
-To write a plugin, copy the example with `tools/new-plugin.sh <id>` and read [docs/PLUGINS.md](docs/PLUGINS.md). The guide has the extension points, the data rule, the public surface a plugin builds on, and how to test one.
-
-## Requirements
-
-- macOS 14 or newer (Linux can work; untested).
-- Docker Desktop or OrbStack.
-- `gh`, logged in to the GitHub org that holds your repos.
-- `pi` 1.x (`@earendil-works/pi-coding-agent`), with a provider configured.
-- Node 24 and pnpm 10.
-- A `spinner.yaml` for your stack ([docs/STACK_SPEC.md](docs/STACK_SPEC.md)).
-
-## Planned shape
-
-The CLI today has every command below except `agent add`; agents are added from the UI or `POST /sessions/:dir/agents`.
-
-```
-spinner new "payments: refund flow"      # session s17, branch feat/refund-flow in all repos
-spinner up s17                            # containers + seeded DB + temporal, ~seconds
-spinner agent add s17 backend-api         # a pi tab with a brief (planned; the UI does it today)
-spinner agent add s17 admin-ui
-spinner pr s17                            # gh pr create in each repo that changed → stage: bot-review
-                                          # the lead answers bot and peer threads as they arrive
-spinner post s17                          # post the PR set to Slack → peer-review
-spinner land s17                          # checks pass: enqueue; re-enqueue on pop-out; watch until merged
-spinner board                             # every session, its stage, and what it needs from you
-spinner close s17                         # merged: tear down, archive session dir
-```
-
-A local daemon (`spinnerd`) owns sessions, stacks, agent processes and the pipeline tracker. The web UI and the desktop app talk to it over HTTP and WebSockets on loopback. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+An integration lives outside the base app, as one package under `plugins/`.
+Spinner ships with one, [Linear](plugins/linear/README.md), switched off; turn it on in Settings › Integrations.
+To write one, run `tools/new-plugin.sh <id>`, which copies [the example](examples/plugins/hello/README.md), and read [docs/PLUGINS.md](docs/PLUGINS.md).
 
 ## Docs
 
-- [docs/SESSION_PROTOCOL.md](docs/SESSION_PROTOCOL.md): the session directory, the pipeline stages, and the `MISSION.md` contract. Everything else is built against this.
-- [docs/STACK_SPEC.md](docs/STACK_SPEC.md): how a project describes its stack (`spinner.yaml`), with a three-repo example.
-- [docs/stacks/](docs/stacks/README.md): recipes by stack shape. A service on the host, a secrets injector, Supabase, a webpack dev server, cloud APIs with fixed origins, worktree dependencies.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): daemon, pipeline tracker, CLI, UI, agent adapter, stack runner, hostnames, web vs desktop.
-- [docs/DAEMON_API.md](docs/DAEMON_API.md): every route of the daemon, the two WebSockets, settings, themes and usage.
-- [docs/PLUGINS.md](docs/PLUGINS.md): how to write a plugin: the extension points, the data rule, the public surface and the plugin API version.
-- [CONTRIBUTING.md](CONTRIBUTING.md): how to build, test and send a change.
-- [docs/ROADMAP.md](docs/ROADMAP.md): milestones, in order, with exit criteria.
-- [docs/STATUS.md](docs/STATUS.md): what exists, what is proven, what is open, and what it cost. Updated when a session closes.
-- [docs/HANDOFF.md](docs/HANDOFF.md): how to pick the work up in a fresh session: what runs, where the state lives, the open decisions.
-- [docs/sessions/](docs/sessions/): the full mission record of each closed session, Log included.
-- [docs/WRITING.md](docs/WRITING.md): the house writing rules and the glossary. One word, one meaning.
-- [docs/DESIGN.md](docs/DESIGN.md): the design language, the tokens, the shared components and how to check a visual change.
-- [docs/audits/](docs/audits/): dated reviews of the docs against outside yardsticks.
-- [examples/sample-stack/](examples/sample-stack/): a tiny API + web + Postgres stack anyone can run; the test vehicle for the stack runner.
-- [examples/plugins/hello/](examples/plugins/hello/README.md): the example plugin, written to be copied. The app does not load it.
-- [examples/sessions/](examples/sessions/): the session templates, one per building session. Spinner builds Spinner.
-- `local/` (gitignored): your private stack specs, such as `local/<project>/spinner.yaml`.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): the daemon and its parts, the stack runner, the hostnames, the clients.
+- [docs/SESSION_PROTOCOL.md](docs/SESSION_PROTOCOL.md): the session directory and `session.yaml`. The Decisions at its end record every choice.
+- [docs/STACK_SPEC.md](docs/STACK_SPEC.md) and [docs/stacks/](docs/stacks/README.md): `spinner.yaml`, and recipes by stack shape.
+- [docs/DAEMON_API.md](docs/DAEMON_API.md): every route of the daemon, the events and the settings.
+- [docs/PLUGINS.md](docs/PLUGINS.md): how to write a plugin.
+- [docs/DESIGN.md](docs/DESIGN.md) and [docs/WRITING.md](docs/WRITING.md): the design language of the UI, and the writing rules of the docs.
+- [docs/designs/](docs/designs/README.md): the design the product follows.
+- [packages/desktop/README.md](packages/desktop/README.md): the desktop app.
+- [CHANGELOG.md](CHANGELOG.md): what each release holds.
 
-## How the project is run
+History: [docs/history/](docs/history/README.md).
 
-- **Architect:** Cullen Bates. The architect owns conceptual integrity: what a session is, what the protocol says, what the operator sees. Agents and contributors implement.
-- **Precedence** when documents disagree: `SESSION_PROTOCOL.md` > `STACK_SPEC.md` > `ARCHITECTURE.md` > `ROADMAP.md` > session files. Fix the lower one.
-- A change to the protocol needs a dated entry under *Decisions* at the end of `docs/SESSION_PROTOCOL.md` before code follows it.
-- Docs are checked with `python3 tools/doc-metrics.py --fail`. Briefs and run sheets must pass.
+## Why
+
+An agent writes a well-described change for almost nothing. What takes the day is what
+comes after: the review bot, the comments, a local test, the peer review, the merge. With
+four features in flight, that work spreads over transcripts, pull requests and branches.
+Spinner puts one feature in one window and tells you which one needs you now.
+[docs/WHY.md](docs/WHY.md) has the longer account, and the sketch that started this:
+
+![The sketch that started this](docs/images/first-sketch.png)
+
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to build, test and send a change.
 
 ## Credits
+
+Spinner is by Cullen Bates. Its agents are [pi](https://pi.dev) processes.
 
 Spinner's subagent rows and several of its ideas come from running Google's Elephant-Goldfish Model (EGM, Apache-2.0, https://github.com/google/elephant-goldfish-model). Spinner no longer fetches or bundles EGM; its skills work as ordinary pi skills. EGM is not an officially supported Google product.
 

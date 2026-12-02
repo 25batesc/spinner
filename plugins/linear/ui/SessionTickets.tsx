@@ -143,7 +143,7 @@ function LinkControl({ dir, empty, onError }: {
             <input
                 className="ui-input"
                 aria-label="Ticket id or Linear URL"
-                placeholder="GKA-2688 or a Linear URL"
+                placeholder="ENG-2688 or a Linear URL"
                 value={text}
                 autoFocus
                 onChange={(event) => setText(event.target.value)}

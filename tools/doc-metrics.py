@@ -3,7 +3,7 @@
 
 Usage:
   python3 tools/doc-metrics.py                 # summary for README, docs/, examples/
-  python3 tools/doc-metrics.py docs/ROADMAP.md # one file, with every long sentence listed
+  python3 tools/doc-metrics.py docs/DESIGN.md  # one file, with every long sentence listed
   python3 tools/doc-metrics.py --fail          # exit 1 if a procedure breaks the 20-word rule
   python3 tools/doc-metrics.py --fail --strict # also fail descriptions over 25 words
 
@@ -126,16 +126,16 @@ def analyse(path):
     return r
 
 
-# EGM design docs under docs/designs/ follow EGM's document standards, not WRITING.md, so the
-# checker skips that directory (docs/designs/SITEMAP.md says why).
-DESIGNS_DIR = os.path.join("docs", "designs")
+# EGM design docs under docs/designs/ and docs/history/designs/ follow EGM's document
+# standards, not WRITING.md, so the checker skips both (docs/designs/SITEMAP.md says why).
+DESIGNS_DIRS = (os.path.join("docs", "designs"), os.path.join("docs", "history", "designs"))
 
 
 def collect(paths):
     for p in paths:
         if os.path.isdir(p):
             for root, _, files in os.walk(p):
-                if root.startswith(DESIGNS_DIR):
+                if root.startswith(DESIGNS_DIRS):
                     continue
                 for f in sorted(files):
                     if f.endswith(".md"):

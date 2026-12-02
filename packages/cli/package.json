@@ -4,6 +4,12 @@
     "private": true,
     "description": "spinner: the command-line client for Spinner sessions.",
     "license": "MIT",
+    "homepage": "https://github.com/25batesc/spinner#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/25batesc/spinner.git",
+        "directory": "packages/cli"
+    },
     "type": "module",
     "bin": {
         "spinner": "./dist/main.js"

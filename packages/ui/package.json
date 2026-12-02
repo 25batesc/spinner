@@ -2,8 +2,14 @@
     "name": "@spinner/ui",
     "version": "0.35.0",
     "private": true,
-    "description": "Spinner web UI (React + Vite): sessions, agent tabs and previews.",
+    "description": "Spinner web UI (React + Vite): the main view and the session dock.",
     "license": "MIT",
+    "homepage": "https://github.com/25batesc/spinner#readme",
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/25batesc/spinner.git",
+        "directory": "packages/ui"
+    },
     "type": "module",
     "exports": {
         "./plugin-kit": "./src/plugin-kit.ts",

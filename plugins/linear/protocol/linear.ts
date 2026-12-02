@@ -22,7 +22,7 @@ export const LINEAR_ID = "linear";
 
 /** `pipeline.linear` of `spinner.yaml`. Absent: the daemon writes nothing to Linear. */
 export interface LinearConfig {
-    /** The team's key, the prefix of its ticket ids (`GKA`). */
+    /** The team's key, the prefix of its ticket ids (`ENG`). */
     team: string;
     /**
      * The label of each repo's tickets, by repo key (`backend: Backend`). A repo without an
@@ -130,7 +130,7 @@ export type LinearMerge = {
 export type LinearTicket = {
     /** Linear's own id of the issue, for the API. */
     id: string;
-    /** `GKA-123`. */
+    /** `ENG-123`. */
     identifier: string;
     url: string;
     title: string;
@@ -173,7 +173,7 @@ export type LinearTicket = {
 export type LinearWaiting = {
     /** Linear's own id of the issue, for the API. */
     id: string;
-    /** `GKA-123`. */
+    /** `ENG-123`. */
     identifier: string;
     /** The session directory the ticket belongs to. */
     session: string;
@@ -219,7 +219,7 @@ export type LinearLinkedBy = "operator" | "found";
 export type LinearLinked = {
     /** Linear's own id of the issue, for the API. */
     id: string;
-    /** `GKA-123`. */
+    /** `ENG-123`. */
     identifier: string;
     url: string;
     title: string;
@@ -231,7 +231,7 @@ export type LinearLinked = {
     assignee: string | null;
     linked_by: LinearLinkedBy;
     /**
-     * Where a found id was seen (`title`, `first message`, `branch feat/gka-1-…`,
+     * Where a found id was seen (`title`, `first message`, `branch feat/eng-1-…`,
      * `PR #412 title`). Absent when the operator linked the ticket.
      */
     found_in?: string;
@@ -318,7 +318,7 @@ export function linear_signature(
 
 const TICKET_ID = /^([A-Za-z]+)-(\d+)$/;
 
-/** `GKA-2688` from an id, upper-casing the team key. */
+/** `ENG-2688` from an id, upper-casing the team key. */
 function canonical_id(team: string, number: string): string {
     return `${team.toUpperCase()}-${number}`;
 }
@@ -356,8 +356,8 @@ export function parse_linear_ref(text: string): string | null {
 
 /**
  * Identifiers of `team` in `text`, in order, each once. The key is case-insensitive and
- * word-bounded, so `feat/gka-2688-admin` counts and `XGKA-1` does not. A longer number is
- * its own id: `GKA-1234` is not `GKA-123`.
+ * word-bounded, so `feat/eng-2688-admin` counts and `XENG-1` does not. A longer number is
+ * its own id: `ENG-1234` is not `ENG-123`.
  */
 export function linear_ids_in(text: string, team: string): string[] {
     if (!/^[A-Za-z]+$/.test(team)) {

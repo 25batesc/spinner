@@ -54,7 +54,7 @@
                 },
                 "identifier": {
                     "type": "string",
-                    "description": "`GKA-123`."
+                    "description": "`ENG-123`."
                 },
                 "url": {
                     "type": "string"
@@ -139,7 +139,7 @@
                 },
                 "identifier": {
                     "type": "string",
-                    "description": "`GKA-123`."
+                    "description": "`ENG-123`."
                 },
                 "url": {
                     "type": "string"
@@ -167,7 +167,7 @@
                 },
                 "found_in": {
                     "type": "string",
-                    "description": "Where a found id was seen (`title`, `first message`, `branch feat/gka-1-…`, `PR #412 title`). Absent when the operator linked the ticket."
+                    "description": "Where a found id was seen (`title`, `first message`, `branch feat/eng-1-…`, `PR #412 title`). Absent when the operator linked the ticket."
                 },
                 "at": {
                     "type": "string",

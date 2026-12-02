@@ -6,7 +6,7 @@
 # of them remains, 0 when the proof holds.
 #
 # Usage: tools/stack-proof.sh <spec-or-project>...     with SPINNER_HOME set as for spinner
-# Example: SPINNER_HOME=/tmp/spinner-home-X tools/stack-proof.sh examples/sample-stack knit
+# Example: SPINNER_HOME=/tmp/spinner-home-X tools/stack-proof.sh examples/sample-stack acme
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

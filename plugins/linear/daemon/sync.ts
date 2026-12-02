@@ -80,7 +80,7 @@ export interface LinearApi {
     team(key: string): Promise<LinearTeam>;
     /** The ticket Linear links to a pull request's URL, or null. */
     issue_for_url(url: string): Promise<LinearIssue | null>;
-    /** Linear's id, or an identifier such as `GKA-2688`. Null when Linear has no such issue. */
+    /** Linear's id, or an identifier such as `ENG-2688`. Null when Linear has no such issue. */
     issue(id: string): Promise<LinearIssue | null>;
     create_issue(input: LinearIssueInput): Promise<LinearIssue>;
     update_issue(id: string, change: LinearIssueChange): Promise<void>;
@@ -596,7 +596,7 @@ function push_skip(
 
 /**
  * True when a round should look for a ticket id. A session titled like the operator's
- * `fix(weighting) (GKA-2688)` has no pull request yet and no `linear` block.
+ * `fix(shipping) (ENG-2688)` has no pull request yet and no `linear` block.
  */
 export function may_link(read: TicketSession): boolean {
     const { session } = read;
@@ -749,7 +749,7 @@ export async function link_ticket(
 ): Promise<{ ticket: LinearLinked } | { error: string }> {
     const ref = parse_linear_ref(raw);
     if (ref === null) {
-        return { error: "Give a ticket id like GKA-2688, or a Linear URL." };
+        return { error: "Give a ticket id like ENG-2688, or a Linear URL." };
     }
     const read = deps.store.read(dir);
     if (read === null) {
@@ -981,7 +981,7 @@ export async function sync_round(
             if (read === null) {
                 continue;
             }
-            // A title like `(GKA-2688)` has no pull request yet. It is still searched.
+            // A title like `(ENG-2688)` has no pull request yet. It is still searched.
             if (read.linear === undefined && !has_open_pr(read.session) && !may_link(read)) {
                 continue;
             }
