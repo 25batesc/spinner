@@ -1,7 +1,16 @@
 // Pure rules for the terminal panel: tab names, reconnect, keys and resize. The
 // component applies them; it does not decide them.
 
+import { terminal_slot_number, terminal_slots } from "@spinner/protocol";
+
 export const TITLE_CHARS_MAX = 24;
+
+/**
+ * xterm instances one window keeps alive. Each holds a 2000-line buffer and a canvas, so
+ * twelve stay well under what a page should spend on hidden terminals. Past it the least
+ * recently shown hidden terminal is disposed; its scrollback replays when it shows again.
+ */
+export const LIVE_SCREENS_MAX = 12;
 
 export type ScreenStatus = "live" | "reconnecting" | "disconnected" | "ended" | "exited";
 
@@ -38,6 +47,105 @@ export function tabTitle(where: string, index: number, shellTitle: string | null
     const named = shellTitle?.trim() ?? "";
     const name = named === "" ? String(index) : named.slice(0, TITLE_CHARS_MAX);
     return `${place} · ${name}`;
+}
+
+/** A terminal as the slot rules read it. */
+export interface SlotTab extends TerminalTab {
+    slot: string;
+}
+
+/** What the `+` of a dock group offers for terminals. */
+export interface TerminalAddEntry {
+    panel: string;
+    label: string;
+    /** True for `New terminal panel`: the panel opens and a shell starts in it. */
+    fresh: boolean;
+}
+
+/** `Terminal`, `Terminal 2`, … */
+export function slotLabel(slot: string): string {
+    const number = terminal_slot_number(slot);
+    return number === null || number === 1 ? "Terminal" : `Terminal ${number}`;
+}
+
+export function inSlot<Tab extends SlotTab>(tabs: readonly Tab[], slot: string): Tab[] {
+    return tabs.filter((item) => item.slot === slot);
+}
+
+/**
+ * The dock tab. With exactly one terminal the place is on the dock tab and the inner
+ * strip is not drawn, so the place is said once and a row is saved.
+ */
+export function slotTabLabel(slot: string, tabs: readonly SlotTab[]): string {
+    const mine = inSlot(tabs, slot);
+    const only = mine.length === 1 ? mine[0] : undefined;
+    return only === undefined ? slotLabel(slot) : `${slotLabel(slot)} · ${only.where}`;
+}
+
+/** `Terminal 2 · web · vim`: a closed panel and the terminals it still holds. */
+export function slotHoldings(
+    slot: string,
+    tabs: readonly SlotTab[],
+    titles: Readonly<Record<string, string>>,
+): string {
+    const held = inSlot(tabs, slot)
+        .map((item) => tabTitle(item.where, placeIndex(tabs, item.id), titles[item.id] ?? null));
+    return held.length === 0 ? slotLabel(slot) : `${slotLabel(slot)} · ${held.join(", ")}`;
+}
+
+/** The lowest slot that is not open and holds no terminal here. Null at the bound. */
+export function lowestUnusedSlot(
+    open: ReadonlySet<string>,
+    tabs: readonly SlotTab[],
+): string | null {
+    const used = new Set(tabs.map((item) => item.slot));
+    return terminal_slots().find((slot) => !open.has(slot) && !used.has(slot)) ?? null;
+}
+
+/**
+ * Each closed panel that holds terminals of this session, by what it holds, then
+ * `New terminal panel`. A closed panel with nothing in it is not listed, the first one
+ * included: `New terminal panel` takes the lowest unused number, so it is how `Terminal`
+ * comes back, and the menu does not offer the same panel in two rows.
+ */
+export function terminalAddEntries(
+    open: ReadonlySet<string>,
+    tabs: readonly SlotTab[],
+    titles: Readonly<Record<string, string>>,
+): TerminalAddEntry[] {
+    const entries: TerminalAddEntry[] = [];
+    for (const slot of terminal_slots()) {
+        if (!open.has(slot) && inSlot(tabs, slot).length > 0) {
+            entries.push({ panel: slot, label: slotHoldings(slot, tabs, titles), fresh: false });
+        }
+    }
+    const fresh = lowestUnusedSlot(open, tabs);
+    if (fresh !== null) {
+        entries.push({ panel: fresh, label: "New terminal panel", fresh: true });
+    }
+    return entries;
+}
+
+/** Where a terminal can move: the other panels that are open or hold terminals. */
+export function moveTargets(
+    current: string,
+    open: ReadonlySet<string>,
+    tabs: readonly SlotTab[],
+): string[] {
+    const used = new Set(tabs.map((item) => item.slot));
+    return terminal_slots().filter((slot) => (
+        slot !== current && (open.has(slot) || used.has(slot))
+    ));
+}
+
+/** The terminals whose xterm stays mounted: the most recently shown, up to `max`. */
+export function keptScreens(recency: readonly string[], max: number): Set<string> {
+    return new Set(recency.slice(0, Math.max(0, max)));
+}
+
+/** `id` becomes the most recently shown. The list is bounded by the terminals that exist. */
+export function shownFirst(recency: readonly string[], id: string): string[] {
+    return recency[0] === id ? [...recency] : [id, ...recency.filter((item) => item !== id)];
 }
 
 /** 1-based index among terminals in the same place, in creation order. */

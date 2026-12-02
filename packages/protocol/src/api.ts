@@ -112,18 +112,22 @@ export const ROUTES = {
     "POST /sessions/:dir/close": "JobResponse",
     /**
      * The operator's shells in this session, and the places a new one can start
-     * (the session directory and each worktree). Terminals live in the daemon
-     * process: a restart lists none. Not for agents.
+     * (the session directory and each worktree). The shells live in the terminal host
+     * process, so a daemon restart keeps them. Not for agents.
      */
     "GET /sessions/:dir/terminals": "TerminalsResponse",
     /**
      * Start a shell in a place of this session. Body: TerminalCreateRequest.
-     * 400 for a place outside the session, 409 at the terminal limits, 503 when
-     * node-pty did not load.
+     * 400 for a place outside the session or an unknown slot, 409 at the terminal limits
+     * or while an older host holds the terminals, 503 when node-pty did not load.
      */
     "POST /sessions/:dir/terminals": "TerminalResponse",
     /** End that shell and forget it. 404 when the session or the terminal is gone. */
     "DELETE /sessions/:dir/terminals/:id": "OkResponse",
+    /** Show that shell in another Terminal panel. Body: TerminalSlotRequest. */
+    "POST /sessions/:dir/terminals/:id/slot": "TerminalResponse",
+    /** End every shell of every session and stop the terminal host. */
+    "DELETE /terminals": "TerminalsEndedResponse",
     /** Archived sessions, read from disk. Nothing is started. */
     "GET /archive": "ArchiveListResponse",
     /** Move an archived session back. 409 when that name is live. Agents stay stopped. */
@@ -1515,13 +1519,39 @@ export interface ErrorResponse {
     error: string;
 }
 
-/** A shell the operator opened in one session. It does not survive a daemon restart. */
+/** The first Terminal panel. The others are `terminal-2` … `terminal-<TERMINAL_SLOTS_MAX>`. */
+export const TERMINAL_SLOT = "terminal";
+
+/**
+ * How many Terminal panels the dock can hold. Sixteen is more groups than a screen shows
+ * side by side; the bound keeps the dock's panel list and a stored layout finite.
+ */
+export const TERMINAL_SLOTS_MAX = 16;
+
+/** `terminal`, `terminal-2`, … in order. A terminal belongs to exactly one of them. */
+export function terminal_slots(): string[] {
+    const slots = [TERMINAL_SLOT];
+    for (let number = 2; number <= TERMINAL_SLOTS_MAX; number += 1) {
+        slots.push(`${TERMINAL_SLOT}-${number}`);
+    }
+    return slots;
+}
+
+/** 1 for `terminal`, 2 for `terminal-2`, …; null for anything that is not a slot. */
+export function terminal_slot_number(slot: string): number | null {
+    const index = terminal_slots().indexOf(slot);
+    return index === -1 ? null : index + 1;
+}
+
+/** A shell the operator opened in one session. It survives a daemon restart. */
 export interface TerminalInfo {
     id: string;
     /** The place label until the shell's title is known to the page that has it open. */
     title: string;
     /** `session`, or the repo name of a worktree. */
     where: string;
+    /** The Terminal panel that shows it: `terminal`, `terminal-2`, … */
+    slot: string;
     cwd: string;
     /** ISO 8601. */
     created: string;
@@ -1545,6 +1575,14 @@ export interface TerminalPlace {
 export interface TerminalsResponse {
     terminals: TerminalInfo[];
     places: TerminalPlace[];
+    /** Terminals of every session, so `End all terminals` can name the count. */
+    total: number;
+    /**
+     * Set when the terminals run in a host of another terminal protocol (the daemon was
+     * upgraded and that host kept running). The daemon cannot list or attach them; it
+     * can end them (`DELETE /terminals`). `count` is over every session.
+     */
+    older_host?: { count: number };
 }
 
 export interface TerminalResponse {
@@ -1554,8 +1592,20 @@ export interface TerminalResponse {
 /** `where` omitted starts in the first worktree, or the session directory. */
 export interface TerminalCreateRequest {
     where?: string;
+    /** The Terminal panel that shows the shell. `terminal` when omitted. */
+    slot?: string;
     cols?: number;
     rows?: number;
+}
+
+export interface TerminalSlotRequest {
+    slot: string;
+}
+
+/** `ended` counts the shells that were running or kept, over every session. */
+export interface TerminalsEndedResponse {
+    ok: true;
+    ended: number;
 }
 
 /** A text frame from the page: the last resize wins. */

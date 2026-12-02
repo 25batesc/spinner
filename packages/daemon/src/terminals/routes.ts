@@ -3,6 +3,8 @@ import type { Context } from "hono";
 import type { Hono } from "hono";
 import type { TerminalAnswer, TerminalHost } from "./host.js";
 
+
+/** The daemon's one gate (`gate.ts`) has passed every request that reaches these routes. */
 export function mount_terminal_routes(app: Hono, host: TerminalHost | undefined): void {
     app.get("/sessions/:dir/terminals", (c) => answer(c, host, (terminals) =>
         terminals.list(c.req.param("dir")),
@@ -12,16 +14,26 @@ export function mount_terminal_routes(app: Hono, host: TerminalHost | undefined)
         if (body === null) {
             return c.json({ error: "The terminal body is not JSON." }, 400);
         }
-        return answer(c, host, (terminals) => terminals.create(
-            c.req.param("dir"),
-            string_field(body, "where"),
-            number_field(body, "cols"),
-            number_field(body, "rows"),
-        ));
+        return answer(c, host, (terminals) => terminals.create(c.req.param("dir"), {
+            where: string_field(body, "where"),
+            slot: string_field(body, "slot"),
+            cols: number_field(body, "cols"),
+            rows: number_field(body, "rows"),
+        }));
     });
     app.delete("/sessions/:dir/terminals/:id", (c) => answer(c, host, (terminals) =>
         terminals.remove(c.req.param("dir"), c.req.param("id")),
     ));
+    app.post("/sessions/:dir/terminals/:id/slot", async (c) => {
+        const body = await read_body(c);
+        if (body === null) {
+            return c.json({ error: "The terminal body is not JSON." }, 400);
+        }
+        return answer(c, host, (terminals) =>
+            terminals.move(c.req.param("dir"), c.req.param("id"), string_field(body, "slot")),
+        );
+    });
+    app.delete("/terminals", (c) => answer(c, host, (terminals) => terminals.end_all()));
 }
 
 async function answer(

@@ -42,6 +42,13 @@ export function usePanelShown(panel: PanelId): boolean {
     return useContext(ShownContext).has(panel);
 }
 
+/** One row of a group's `+`: a closed panel, or a new Terminal panel (`fresh`). */
+export interface AddEntry {
+    panel: PanelId;
+    label: string;
+    fresh: boolean;
+}
+
 export interface DockAreaProps {
     tree: DockTree;
     maximized: string | null;
@@ -52,6 +59,7 @@ export interface DockAreaProps {
     /** Group ids minimized to their tabs. */
     minimized?: readonly string[] | undefined;
     marks?: Partial<Record<PanelId, boolean>> | undefined;
+    labels?: Partial<Record<PanelId, string>> | undefined;
     notice?: ReactNode;
     panels: Record<PanelId, ReactNode>;
     onActivate: (panel: PanelId) => void;
@@ -59,9 +67,9 @@ export interface DockAreaProps {
     onResize: (path: number[], sizes: number[]) => void;
     onToggleMax: (groupId: string) => void;
     onToggleMin?: ((groupId: string) => void) | undefined;
-    /** The closed panels this build offers, and how one opens in a group (the bar's `+`). */
-    addable?: readonly PanelId[] | undefined;
-    onOpenIn?: ((panel: PanelId, groupId: string) => void) | undefined;
+    /** What a group's `+` offers, and how an entry opens in that group. */
+    addable?: readonly AddEntry[] | undefined;
+    onOpenIn?: ((entry: AddEntry, groupId: string) => void) | undefined;
     onClose: (panel: PanelId) => void;
     onFocus: (groupId: string) => void;
     onPopOut?: (() => void) | undefined;
@@ -296,6 +304,7 @@ export function DockArea(props: DockAreaProps) {
                                     canMinimize={openGroups > 1}
                                     showPopOut={group.active === "previews"}
                                     marks={props.marks}
+                                    labels={props.labels}
                                     onActivate={(panel) => {
                                         onFocus(group.id);
                                         onActivate(panel);
@@ -394,11 +403,11 @@ export function DockArea(props: DockAreaProps) {
                 {addMenu !== null && (
                     <AddMenu
                         at={addMenu}
-                        panels={addable}
+                        entries={addable}
                         onClose={() => setAddMenu(null)}
-                        onPick={(panel) => {
+                        onPick={(entry) => {
                             onFocus(addMenu.group);
-                            props.onOpenIn?.(panel, addMenu.group);
+                            props.onOpenIn?.(entry, addMenu.group);
                             setAddMenu(null);
                         }}
                     />
@@ -575,9 +584,9 @@ const SPLITS: { edge: Edge; label: string }[] = [
 /** The closed panels, at a group's `+`: a pick opens the panel as that group's last tab. */
 function AddMenu(props: {
     at: { x: number; y: number };
-    panels: readonly PanelId[];
+    entries: readonly AddEntry[];
     onClose: () => void;
-    onPick: (panel: PanelId) => void;
+    onPick: (entry: AddEntry) => void;
 }) {
     const ref = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -603,14 +612,14 @@ function AddMenu(props: {
             aria-label="Add a panel"
             style={{ left: props.at.x, top: props.at.y }}
         >
-            {props.panels.map((panel) => (
+            {props.entries.map((entry) => (
                 <button
-                    key={panel}
+                    key={entry.panel}
                     type="button"
                     role="menuitem"
-                    onClick={() => props.onPick(panel)}
+                    onClick={() => props.onPick(entry)}
                 >
-                    {panelLabel(panel)}
+                    {entry.label}
                 </button>
             ))}
         </div>
@@ -773,7 +782,9 @@ function shownPanels(
             continue;
         }
         const frame = frames.groups.find((entry) => entry.id === group.id);
-        if (frame?.collapsed) {
+        // A maximized group covers the work area, whatever its own frame would be: in a
+        // narrow window that frame is collapsed, and its panel is still the one on screen.
+        if (maximized === null && frame?.collapsed) {
             continue;
         }
         shown.add(group.active);

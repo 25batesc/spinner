@@ -6,6 +6,7 @@ import type { LayoutJson, LayoutSetting, Settings } from "@spinner/protocol";
 
 import {
     globalPanels,
+    openTerminals,
     panelLabel,
     PRESET_NAMES,
     PRESETS,
@@ -31,7 +32,12 @@ export interface LayoutButtonProps {
     onApply: (next: DockLayout) => void;
     onReset: () => void;
     onToggle: (panel: PanelId) => void;
+    /** Opens the lowest unused Terminal panel and starts a shell in it. */
+    onNewTerminal: () => void;
 }
+
+/** The session's panels the menu always lists. Terminal panels are listed while open. */
+const SESSION_PANELS: readonly PanelId[] = ["agents", "library", "services", "prs", "previews"];
 
 export function LayoutButton(props: LayoutButtonProps) {
     const menu = useMenu<HTMLSpanElement>();
@@ -73,8 +79,7 @@ export function LayoutButton(props: LayoutButtonProps) {
                             {isOpen(props.tree, panel) ? "✓ " : ""}{panelLabel(panel)}
                         </button>
                     ))}
-                    {(["agents", "library", "services", "prs", "previews", "terminal"] as const)
-                        .map((panel) => (
+                    {[...SESSION_PANELS, ...openTerminals(props.tree)].map((panel) => (
                         <button
                             key={panel}
                             type="button"
@@ -85,6 +90,16 @@ export function LayoutButton(props: LayoutButtonProps) {
                             {isOpen(props.tree, panel) ? "✓ " : ""}{panelLabel(panel)}
                         </button>
                     ))}
+                    <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                            menu.close();
+                            props.onNewTerminal();
+                        }}
+                    >
+                        New terminal panel
+                    </button>
                     {PRESET_NAMES.map((name: PresetName) => (
                         <button
                             key={name}

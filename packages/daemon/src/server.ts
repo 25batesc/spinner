@@ -29,7 +29,6 @@ import {
     bind_terminals,
     mount_terminal_routes,
     TerminalHost,
-    type PtyLoader,
 } from "./terminals/index.js";
 import type {
     ProjectCreateResponse,
@@ -258,8 +257,10 @@ export interface DaemonOptions {
     plugins?: Discovered;
     /** The environment the plugins read; the process's own when absent. Tests pass theirs. */
     plugin_env?: Readonly<Record<string, string | undefined>>;
-    /** Loads node-pty. Tests pass a loader that throws, or the real one. */
-    pty_loader?: PtyLoader;
+    /** The argv that starts the terminal host. Tests run the host from source. */
+    terminal_host_command?: string[];
+    /** The terminal host's idle exit. Tests shorten it. */
+    terminal_host_idle_ms?: number;
     /** The shell a terminal starts. Tests pass `/bin/sh` so zsh config is not involved. */
     terminal_shell?: string;
     terminal_args?: string[];
@@ -1518,11 +1519,19 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     const terminals = new TerminalHost({
         home,
         log,
-        ...(options.pty_loader === undefined ? {} : { load_pty: options.pty_loader }),
+        build: build.commit,
+        ...(options.terminal_host_command === undefined
+            ? {}
+            : { host_command: options.terminal_host_command }),
+        ...(options.terminal_host_idle_ms === undefined
+            ? {}
+            : { host_idle_ms: options.terminal_host_idle_ms }),
         ...(options.terminal_shell === undefined ? {} : { shell: options.terminal_shell }),
         ...(options.terminal_args === undefined ? {} : { shell_args: options.terminal_args }),
     });
     bind_terminals(terminals);
+    // A host that a former daemon left is found before the first request can arrive.
+    await terminals.adopt();
     const app = create_app({
         terminals,
         listen_port: () => listening.port,
@@ -1638,7 +1647,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             await files.close();
             await watcher.close();
             bind_terminals(null);
-            await terminals.shutdown();
+            // The shells live in the terminal host and outlive this daemon.
+            terminals.close();
             for (const socket of sockets.clients) {
                 socket.terminate();
             }

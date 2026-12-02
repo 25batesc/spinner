@@ -41,6 +41,21 @@ export function names_in_env_file(path: string): string[] {
     return env_file_names(text);
 }
 
+/** A copy of `base` without the names of the env file. The terminal host starts with it. */
+export function without_names(
+    base: NodeJS.ProcessEnv,
+    stripped: readonly string[],
+): Record<string, string> {
+    const drop = new Set(stripped);
+    const env: Record<string, string> = {};
+    for (const [key, value] of Object.entries(base)) {
+        if (value !== undefined && !drop.has(key)) {
+            env[key] = value;
+        }
+    }
+    return env;
+}
+
 /**
  * A copy of `base` for the shell. Names from the env file are dropped, and so is every
  * `PI_*` and `SPINNER_*` variable. The three Spinner sets afterwards are the only ones
@@ -52,12 +67,8 @@ export function shell_env(
     session: string,
     id: string,
 ): Record<string, string> {
-    const drop = new Set(stripped);
     const env: Record<string, string> = {};
-    for (const [key, value] of Object.entries(base)) {
-        if (value === undefined || drop.has(key)) {
-            continue;
-        }
+    for (const [key, value] of Object.entries(without_names(base, stripped))) {
         if (key.startsWith("PI_") || key.startsWith("SPINNER_")) {
             continue;
         }

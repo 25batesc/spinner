@@ -80,6 +80,7 @@ class ShellLink {
     private timer: number | null = null;
     private disposed = false;
     private exited = false;
+    private replayed = false;
     private sent: CellSize | null = null;
     private frame = 0;
     private readonly onTitle: (title: string) => void;
@@ -136,6 +137,12 @@ class ShellLink {
         socket.binaryType = "arraybuffer";
         this.socket = socket;
         socket.addEventListener("open", () => {
+            if (this.replayed) {
+                // The daemon replays the scrollback on every connection. Without a reset
+                // a reconnect would print what is already on screen a second time.
+                this.term.reset();
+            }
+            this.replayed = true;
             this.attempt = 0;
             this.onStatus("live");
             this.sent = null;

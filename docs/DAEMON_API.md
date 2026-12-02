@@ -87,8 +87,10 @@ WebSockets below.
 | `POST /sessions/:dir/down` | | `JobResponse` | Volumes and the database stay. |
 | `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. Terminals of the session are ended first. It does not refuse on a running agent, an open pull request, or uncommitted work. |
 | `GET /sessions/:dir/terminals` | | `TerminalsResponse` | The operator's shells in this session, and the places a new one can start. Below. |
-| `POST /sessions/:dir/terminals` | `TerminalCreateRequest` | `TerminalResponse` | Starts a shell. 400 outside the session, 409 at the limits, 503 when node-pty did not load. |
+| `POST /sessions/:dir/terminals` | `TerminalCreateRequest` | `TerminalResponse` | Starts a shell in a Terminal panel (`slot`). 400 outside the session or for an unknown slot, 409 at the limits or while an older host holds the terminals, 503 when node-pty did not load or the host did not start. |
 | `DELETE /sessions/:dir/terminals/:id` | | `OkResponse` | Ends that shell and forgets it. |
+| `POST /sessions/:dir/terminals/:id/slot` | `TerminalSlotRequest` | `TerminalResponse` | Shows that shell in another Terminal panel. The shell keeps running. |
+| `DELETE /terminals` | | `TerminalsEndedResponse` | Ends every shell of every session and stops the terminal host. `{ ok, ended }`. The UI's `End all terminals`. |
 | `POST /sessions/:dir/pr` | `PrRequest` | `JobResponse` | One PR per changed repo, as the operator. |
 | `GET /sessions/:dir/threads` | | `ThreadsResponse` | From the last render. |
 | `POST /sessions/:dir/threads/refresh` | | `ThreadsResponse` | Re-renders from GitHub now. |
@@ -160,39 +162,131 @@ Omitted, it is the first worktree, or the session directory when there is none. 
 working directory is resolved and must stay inside the session: a symlink that leaves
 it is a 400. The routes are for the UI. No agent tool, prompt or brief mentions them.
 
-`GET` returns `{ terminals, places }`. A terminal is `{ id, title, where, cwd, created,
-state, exit_code?, cols, rows, busy }`. `state` is `running` or `exited`. `places` is
-the session directory and each worktree, so the `+` menu needs no second call. `busy`
-is false: node-pty on Unix reports the shell name, not the foreground program, so the
-page closes a running shell without asking.
+`GET` returns `{ terminals, places, total, older_host? }`. A terminal is `{ id, title,
+where, slot, cwd, created, state, exit_code?, cols, rows, busy }`. `state` is `running`
+or `exited`. `places` is the session directory and each worktree, so the `+` menu needs
+no second call. `total` counts the terminals of every session, so `End all terminals`
+can name the number. `busy` is false: node-pty on Unix reports the shell name, not the
+foreground program. `GET` starts nothing: it is answered from the daemon's copy of the
+list.
 
-The id is 128 random bits (`crypto.randomBytes`), not a counter. Bounds, each named in
-`packages/daemon/src/terminals/bounds.ts`: 8 terminals per session, 24 in total, 256 KiB
-of scrollback per terminal, 64 KiB for one input frame (a larger frame closes the
-socket), columns 2..500 and rows 1..200 (clamped), 1 MiB of unread output per socket
-(a slower client is dropped, the pty is not blocked), and an exited terminal kept for
-30 minutes. A shell is its own process group. `DELETE`, session close and daemon
-shutdown send SIGHUP to the group and SIGKILL after 2 seconds.
+### Terminal panels
+
+The dock has up to 16 Terminal panels (`TERMINAL_SLOTS_MAX` in the protocol package):
+`terminal`, `terminal-2`, … `terminal-16`. Each is a slot, and a terminal belongs to one
+slot. `POST` takes `slot` (default `terminal`). `POST …/:id/slot` moves a terminal. The
+host stores the slot, so it is the same after a reload, after a restart and in every
+window. A panel shows the terminals of its slot for the selected session. Closing a panel
+ends nothing.
+
+### The terminal host
+
+The shells do not live in the daemon. One terminal host process per home owns node-pty,
+every shell, each shell's scrollback and its metadata. The daemon is its only client.
+The browser talks only to the daemon. The daemon starts the host on the first `POST`,
+not at daemon start: most homes never open a terminal. The host is detached: it has its
+own session and process group, and its output goes to `<home>/log/pty-host.log`, which
+the host empties past 1 MiB.
+
+The host and the daemon talk over a Unix socket, `<home>/run/pty-host.sock` (mode 0600,
+in a directory of mode 0700). A socket path holds at most 103 bytes on macOS. For a
+longer home path the socket is `host.sock` in a new private directory under the system
+temp directory. `<home>/run/pty-host.json` (mode 0600) is the record: `{ home, pid,
+started, socket, protocol, build }`. `started` is the process start time, as in an
+agent's pid record. A record is used only when `home` is this home and the pid AND the
+start time match a live process. A record that came with a copied home names another
+home, so it is never used and that process is never signalled. A stale record is
+replaced by the next host. `<home>/run/pty-shells.json` lists the pids of the running
+shells.
+
+A daemon restart leaves the host and every shell running. The new daemon reads the
+record, connects, and lists the terminals before it answers a request. A page that
+reconnects gets the scrollback again, then live output. A machine restart ends the host
+and every shell: nothing is restored. When the connection to the host drops, the daemon
+closes the page sockets with `terminal host disconnected`, and the page says
+`Disconnected. Reconnecting…`. The daemon then looks for the host 5 times, 300 ms apart.
+
+The lifetime rules, each a named constant in `bounds.ts`:
+
+| Rule | Value | Reason |
+| --- | --- | --- |
+| The host exits with no terminal and no client | 10 minutes (`HOST_IDLE_EXIT_MS`) | Covers an upgrade and restart of the daemon; frees the process on a home that does not use terminals. |
+| An exited shell is kept | 30 minutes (`EXITED_KEEP_MS`) | The page can still show its last screen. |
+| `close` of a session | at once | The daemon asks the host to end that session's shells. |
+| `DELETE /terminals` | at once | Ends every shell and the host. The next terminal starts a host of the current build. |
+| A host that its home's record no longer names, with no client | at once | No daemon can find it, so it ends its shells and exits. |
+
+The limits: 64 terminals per session and 256 in total. Each keeps 256 KiB of
+scrollback, so the host holds 64 MiB at most, and 256 ptys stay under the macOS default
+of 511. At a limit `POST` answers 409: `This session already has 64 terminals. End one
+first.` or `Spinner already has 256 terminals. End one first.` The other bounds: 64 KiB
+for one input frame (a larger frame closes the socket), columns 2..500 and rows 1..200
+(clamped), 1 MiB of unread output per page socket and 16 MiB for the daemon's
+connection (a slower reader is dropped, the pty is not blocked). The id is 128 random
+bits (`crypto.randomBytes`), not a counter. A shell is its own process group. `DELETE`,
+session close and `DELETE /terminals` send SIGHUP to the group and SIGKILL after 2
+seconds.
+
+### The host protocol
+
+A frame is two 32-bit big-endian lengths (header, body), a JSON header, then an optional
+binary body. A frame is at most 2 MiB (`FRAME_BYTES_MAX`); a larger one closes the
+connection. The header has a type `t`. A request has a number `n` and gets one `reply`
+with that `n`: `{ t: "reply", n, ok, … }`, or `{ ok: false, code, error }`. `wire.ts`
+has the types. Protocol version 1:
+
+| Frame | From | Fields | Meaning |
+| --- | --- | --- | --- |
+| `hello` | daemon | `protocol`, `build` | First frame. The reply has `protocol`, `build`, `pid` and `count` (terminals held). |
+| `list` | daemon | | The reply has every terminal. |
+| `create` | daemon | `terminal`, `shell`, `args`, `env` | Starts a shell. Refused with `limit`, `pty` or `spawn`. |
+| `attach` | daemon | `id` | The reply's body is the scrollback; `output` for that terminal follows. This is the replay. |
+| `detach` | daemon | `id` | No page watches the terminal: `output` stops. No reply. |
+| `input` | daemon | `id`, body | Bytes for the shell. No reply. |
+| `resize` | daemon | `id`, `cols`, `rows` | No reply. |
+| `slot` | daemon | `id`, `slot` | Moves the terminal to another panel. |
+| `end` | daemon | `id` or `dir` | Ends one shell, or every shell of one session, and forgets them. |
+| `shutdown` | daemon | | Ends every shell; the host removes its record and exits. |
+| `ping` | daemon | | Every 20 s. No answer in 10 s drops the connection. |
+| `output` | host | `id`, body | Bytes the shell wrote. |
+| `exit` | host | `id`, `code` | The shell ended. It stays listed for 30 minutes. |
+| `forget` | host | `id` | The terminal left the list. |
+| `bye` | host | `reason` | `replaced` (a newer client took over) or `shutdown`. |
+
+The newest connection that says `hello` owns the host, and the earlier one gets `bye`
+and is closed. So a restarted daemon gets in even when the old socket is still open.
+Only one daemon runs on a home. A connection that sends another frame first is closed.
+
+The host can be from another build than the daemon: the daemon was upgraded and
+restarted, and the host kept running. With the same protocol they work together. The
+frame envelope, `hello` and `shutdown` never change. With another protocol the daemon
+ends nothing by itself. `GET` answers no terminals and `older_host: { count }`, `POST`
+answers 409, and the panel says `These terminals run in an older Spinner terminal host.
+End them to use new terminals.` with `End all terminals`. `DELETE /terminals` sends
+`shutdown`; the next `POST` starts a new host. A newer host under an older daemon does
+not happen: an older build refuses to start over the home (`build.json`).
 
 The shell's environment is the daemon's, without every name in `<home>/env` and without
 every `PI_*` and `SPINNER_*` variable. The daemon then sets `SPINNER_SESSION` to the
 session directory, `SPINNER_TERMINAL` to the id, `TERM=xterm-256color` and
-`COLORTERM=truecolor`. Secrets the launcher sourced from the env file do not reach the
-shell. Typed input and output are not logged.
+`COLORTERM=truecolor`. The daemon computes it and sends it with `create`. The host
+process itself starts without the names in `<home>/env`. Secrets the launcher sourced
+from the env file do not reach the shell. Typed input and output are not logged.
 
-Terminals live in the daemon process. A restart lists none; the page says the terminal
-ended when Spinner restarted. A stack stop (`down`) does not end them. The stray sweep
-keeps each shell pid as a root, the same way it keeps an agent, and also every process
-whose process group is that shell. A child that called `setsid` has left the shell and
-can be swept. `close` ends the shells before it archives the directory.
+A stack stop (`down`) does not end a terminal. The stray sweep reads the host's pid and
+the shells' pids from `<home>/run/`, so a daemon that started after the shells keeps
+them too. It keeps each as a root, the same way it keeps an agent, and also every
+process whose process group is a shell. A child that called `setsid` has left the shell
+and can be swept. `close` ends the session's shells before it archives the directory.
 
-If `node-pty` does not load, the daemon still starts. The terminal routes answer 503:
-`The terminal needs node-pty, which did not load: <reason>. Run pnpm install in the
-Spinner checkout.`
+node-pty is loaded in the host, on the first `create`. The daemon never needs it. If it
+does not load, `POST` answers 503: `The terminal needs node-pty, which did not load:
+<reason>. Run pnpm install in the Spinner checkout.` If the host does not start, `POST`
+answers 503 with the path of its log.
 
 These routes use the same gate as the rest of the API (above). `POST` and `DELETE`
 also require `content-type: application/json`. A refused upgrade is 403 before a pty
-is touched.
+is touched. `DELETE /terminals` and `…/slot` pass the same gate.
 
 `GET /sessions/:dir/terminals/:id/socket` upgrades to a WebSocket. On open the daemon
 sends the scrollback as binary frames, then a text frame `{ "type": "replay_done" }`.

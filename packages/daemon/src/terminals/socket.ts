@@ -10,43 +10,50 @@ import {
 import { clamp_size } from "./bounds.js";
 
 export interface SocketSink {
-    write(data: string): void;
+    write(data: Buffer): void;
     resize(cols: number, rows: number): void;
-    replay(): Buffer;
-    exited(): { code: number } | null;
+    closed(): void;
 }
 
+export const CLOSE_FULL = "too many windows on this terminal";
+/** The page shows `Disconnected. Reconnecting…` on this close and tries again. */
+export const CLOSE_HOST_AWAY = "terminal host disconnected";
 const CLOSE_BEHIND = "too far behind";
 const CLOSE_LARGE = "input frame is too large";
-const CLOSE_FULL = "too many windows on this terminal";
 
-export function attach_socket(socket: WebSocket, sink: SocketSink, peers: Set<WebSocket>): void {
-    if (peers.size >= SOCKETS_PER_TERMINAL_MAX) {
-        socket.close(1008, CLOSE_FULL);
+/** True when one more window may watch the shell. */
+export function has_room(peers: ReadonlySet<WebSocket>): boolean {
+    return peers.size < SOCKETS_PER_TERMINAL_MAX;
+}
+
+/** Input and resize are taken from the first frame on; the replay follows when it arrives. */
+export function listen_socket(socket: WebSocket, sink: SocketSink): void {
+    socket.on("message", (data, is_binary) => on_message(socket, sink, data, is_binary));
+    socket.on("close", () => sink.closed());
+    socket.on("error", () => sink.closed());
+}
+
+/** The scrollback, the mark that ends it, and the exit when the shell has already ended. */
+export function send_replay(socket: WebSocket, tail: Buffer, exit_code: number | null): void {
+    if (socket.readyState !== socket.OPEN) {
         return;
     }
-    peers.add(socket);
-    const tail = sink.replay();
     if (tail.length > 0) {
         send_output(socket, tail);
     }
     socket.send(JSON.stringify({ type: "replay_done" }));
-    const ended = sink.exited();
-    if (ended !== null) {
-        socket.send(JSON.stringify({ type: "exit", code: ended.code }));
+    if (exit_code !== null) {
+        socket.send(JSON.stringify({ type: "exit", code: exit_code }));
     }
-    socket.on("message", (data, is_binary) => on_message(socket, sink, data, is_binary));
-    socket.on("close", () => peers.delete(socket));
-    socket.on("error", () => peers.delete(socket));
 }
 
-export function broadcast(peers: Set<WebSocket>, bytes: Buffer): void {
+export function broadcast(peers: ReadonlySet<WebSocket>, bytes: Buffer): void {
     for (const socket of peers) {
         send_output(socket, bytes);
     }
 }
 
-export function send_exit(peers: Set<WebSocket>, code: number): void {
+export function send_exit(peers: ReadonlySet<WebSocket>, code: number): void {
     const text = JSON.stringify({ type: "exit", code });
     for (const socket of peers) {
         if (socket.readyState === socket.OPEN) {
@@ -78,7 +85,7 @@ function on_message(
             socket.close(1009, CLOSE_LARGE);
             return;
         }
-        sink.write(bytes.toString("utf8"));
+        sink.write(bytes);
         return;
     }
     if (bytes.length > CONTROL_FRAME_BYTES_MAX) {

@@ -17,6 +17,8 @@ export interface DockTabsProps {
     showPopOut: boolean;
     /** A quiet dot, for a panel that has something waiting while it is not the active tab. */
     marks?: Partial<Record<PanelId, boolean>> | undefined;
+    /** A tab whose label says more than the panel's name: `Terminal · web`. */
+    labels?: Partial<Record<PanelId, string>> | undefined;
     onActivate: (panel: PanelId) => void;
     onClose: (panel: PanelId) => void;
     onDrag: (session: DragSession | null) => void;
@@ -131,7 +133,7 @@ export function DockTabs(props: DockTabsProps) {
                                 onMenu(panel, event.clientX, event.clientY);
                             }}
                         >
-                            {panelLabel(panel)}
+                            {props.labels?.[panel] ?? panelLabel(panel)}
                             {props.marks?.[panel] === true && (
                                 <span
                                     className="ui-dot ui-dot-warn dock-mark"

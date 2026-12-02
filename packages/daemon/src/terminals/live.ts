@@ -12,7 +12,7 @@ export function bound_terminals(): TerminalHost | null {
     return current;
 }
 
-/** Ends every shell of the session. A no-op when this process holds none. */
+/** Ends every shell of the session, through the host. A no-op when no host runs. */
 export async function end_terminals_of(dir: string): Promise<void> {
     await current?.end_session(dir);
 }

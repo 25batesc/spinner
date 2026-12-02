@@ -1,13 +1,20 @@
-// A fake shell for the Terminal panel. It echoes a line, and a few words drive the
-// states the page has to show, without a daemon or a pty.
+// A fake shell for the Terminal panels. It echoes a line, and a few words drive the
+// states the page has to show, without a daemon or a pty: `exit`, `colors`, `big`,
+// `title <name>`, and `older-host`, after which the list says an older terminal host
+// holds the terminals until `DELETE /terminals` ends them all.
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 
-import type { TerminalInfo, TerminalPlace, TerminalsResponse } from "@spinner/protocol";
+import {
+    terminal_slot_number,
+    type TerminalInfo,
+    type TerminalPlace,
+    type TerminalsResponse,
+} from "@spinner/protocol";
 import type { WebSocket } from "ws";
 
-const SESSION_MAX = 8;
+const SESSION_MAX = 64;
 const SCROLL_MAX = 256 * 1024;
 
 type FixtureSession = {
@@ -28,6 +35,7 @@ interface FakeShell {
 
 export class FixtureTerminals {
     private readonly shells = new Map<string, FakeShell>();
+    private older = false;
 
     handle(
         method: string,
@@ -36,12 +44,22 @@ export class FixtureTerminals {
         response: ServerResponse,
         body: Record<string, unknown>,
     ): boolean {
+        if (method === "DELETE" && path === "/terminals") {
+            const ended = this.shells.size;
+            for (const shell of this.shells.values()) {
+                this.forget(shell);
+            }
+            this.older = false;
+            send(response, { ok: true, ended });
+            return true;
+        }
         const list = /^\/sessions\/([^/]+)\/terminals$/.exec(path);
         const one = /^\/sessions\/([^/]+)\/terminals\/([^/]+)$/.exec(path);
-        if (list === null && one === null) {
+        const slot = /^\/sessions\/([^/]+)\/terminals\/([^/]+)\/slot$/.exec(path);
+        if (list === null && one === null && slot === null) {
             return false;
         }
-        const dir = list?.[1] ?? one?.[1] ?? "";
+        const dir = list?.[1] ?? one?.[1] ?? slot?.[1] ?? "";
         if (!sessions.has(dir)) {
             send(response, { error: `No session ${dir}.` }, 404);
             return true;
@@ -54,16 +72,25 @@ export class FixtureTerminals {
             this.create(dir, sessions.get(dir), body, response);
             return true;
         }
+        const id = one?.[2] ?? slot?.[2] ?? "";
+        const shell = this.shells.get(id);
+        if (shell === undefined) {
+            send(response, { error: `No terminal ${id} in this session.` }, 404);
+            return true;
+        }
         if (method === "DELETE" && one !== null) {
-            const id = one[2] ?? "";
-            const shell = this.shells.get(id);
-            if (shell === undefined) {
-                send(response, { error: `No terminal ${id} in this session.` }, 404);
+            this.forget(shell);
+            send(response, { ok: true });
+            return true;
+        }
+        if (method === "POST" && slot !== null) {
+            const asked = body["slot"];
+            if (typeof asked !== "string" || terminal_slot_number(asked) === null) {
+                send(response, { error: `No Terminal panel "${String(asked)}".` }, 400);
                 return true;
             }
-            this.end(shell, 0);
-            this.shells.delete(id);
-            send(response, { ok: true });
+            shell.info = { ...shell.info, slot: asked };
+            send(response, { terminal: shell.info });
             return true;
         }
         return false;
@@ -100,10 +127,18 @@ export class FixtureTerminals {
 
     private listed(dir: string, view: FixtureSession | undefined): TerminalsResponse {
         const places = placesOf(view);
+        if (this.older) {
+            return {
+                terminals: [],
+                places,
+                total: this.shells.size,
+                older_host: { count: this.shells.size },
+            };
+        }
         const terminals = [...this.shells.values()]
             .filter((shell) => shell.info.cwd.includes(dir))
             .map((shell) => shell.info);
-        return { terminals, places };
+        return { terminals, places, total: this.shells.size };
     }
 
     private create(
@@ -112,10 +147,21 @@ export class FixtureTerminals {
         body: Record<string, unknown>,
         response: ServerResponse,
     ): void {
+        if (this.older) {
+            const held = "These terminals run in an older Spinner terminal host. "
+                + "End them to use new terminals.";
+            send(response, { error: held }, 409);
+            return;
+        }
         const owned = [...this.shells.values()].filter((shell) => shell.info.cwd.includes(dir));
         if (owned.length >= SESSION_MAX) {
-            const full = "This session already has 8 terminals. Close one first.";
+            const full = `This session already has ${SESSION_MAX} terminals. End one first.`;
             send(response, { error: full }, 409);
+            return;
+        }
+        const slot = typeof body["slot"] === "string" ? body["slot"] : "terminal";
+        if (terminal_slot_number(slot) === null) {
+            send(response, { error: `No Terminal panel "${slot}".` }, 400);
             return;
         }
         const places = placesOf(view);
@@ -132,6 +178,7 @@ export class FixtureTerminals {
             id,
             title: place.label,
             where: place.where,
+            slot,
             cwd: `/home/fixture/.spinner/sessions/${dir}/${place.where}`,
             created: new Date().toISOString(),
             state: "running",
@@ -194,7 +241,10 @@ export class FixtureTerminals {
             this.end(shell, 0);
             return;
         }
-        if (line === "colors") {
+        if (line === "older-host") {
+            this.older = true;
+            this.write(shell, "The next list says an older host holds the terminals.\r\n");
+        } else if (line === "colors") {
             this.write(shell, colorBlocks());
         } else if (line === "big") {
             const rows = Array.from({ length: 2000 }, (_item, index) => String(index + 1));
@@ -206,6 +256,14 @@ export class FixtureTerminals {
         }
         if (shell.info.state === "running") {
             this.write(shell, `fixture:${shell.info.where} $ `);
+        }
+    }
+
+    /** Ended by the operator: the page's sockets close as the daemon closes them. */
+    private forget(shell: FakeShell): void {
+        this.shells.delete(shell.info.id);
+        for (const peer of shell.peers) {
+            peer.close(1000, "terminal closed");
         }
     }
 

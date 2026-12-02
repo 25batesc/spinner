@@ -4,6 +4,8 @@
 // `normalize` is the only place the bounds are applied, and it is idempotent. A move that
 // would pass a bound returns the same tree and a reason. Recursion is bounded: a trusted
 // tree is at most 4 splits deep, and a walk of untrusted JSON stops at `WALK_LIMIT`.
+import { terminal_slot_number, terminal_slots } from "@spinner/protocol";
+
 import { pluginPanels } from "./plugins.ts";
 
 /** The base's panels. `allPanels` adds the plugins'. */
@@ -20,10 +22,22 @@ export type PanelId = string;
 /** The base's views of the app, not of the selected session. */
 export const GLOBAL_PANELS = ["sessions", "projects", "settings"] as const;
 
-/** Every panel of this build: Sessions, the plugins' panels, then the rest of the base's. */
+/** The Terminal panels after the first: `terminal-2` … up to the protocol's bound. */
+export const MORE_TERMINALS: readonly PanelId[] = terminal_slots().slice(1);
+
+/**
+ * Every panel of this build: Sessions, the plugins' panels, the rest of the base's, then
+ * the further Terminal panels. A stored layout that names a panel outside this list (a
+ * `terminal-40` from a build with a higher bound) loses only that panel.
+ */
 export function allPanels(): PanelId[] {
     const [first, ...rest] = PANELS;
-    return [first, ...pluginPanels().map((panel) => panel.id), ...rest];
+    return [first, ...pluginPanels().map((panel) => panel.id), ...rest, ...MORE_TERMINALS];
+}
+
+/** The Terminal panels the tree shows, in slot order. */
+export function openTerminals(tree: DockTree): PanelId[] {
+    return terminal_slots().filter((slot) => isOpen(tree, slot));
 }
 
 /** The views of the app, in the order the Layout menu and the rail list them. */
@@ -57,6 +71,10 @@ export function panelLabel(panel: PanelId): string {
     const base = PANELS.find((entry) => entry === panel);
     if (base !== undefined) {
         return PANEL_LABELS[base];
+    }
+    const terminal = terminal_slot_number(panel);
+    if (terminal !== null) {
+        return `${PANEL_LABELS.terminal} ${terminal}`;
     }
     return pluginPanels().find((entry) => entry.id === panel)?.label ?? panel;
 }

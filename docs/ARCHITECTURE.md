@@ -18,12 +18,17 @@ Spinner is a local daemon with three clients: a CLI, a web UI, and (later) a des
 │  ├─ usage sampler    (docker stats + ps every 5 s)       │
 │  ├─ stack runner     (docker compose per session, Traefik)
 │  ├─ git/gh           (worktrees, branches, PRs)          │
+│  ├─ terminals        (client of the terminal host)       │
 │  └─ event bus        (everything the UI renders)         │
 └───┬──────────────┬───────────────┬──────────────┬────────┘
     │              │               │              │
  ~/.spinner/   GitHub API      pi (in a pty)   docker compose -p spinner-s17
  sessions/s17/ Slack API       cwd=worktrees/…  backend · admin · insights
                (poll/webhook)  (one per agent)  postgres(db) · temporal · traefik
+
+ spinnerd ── unix socket ~/.spinner/run/pty-host.sock ──▶ terminal host
+             (its own process and session; outlives spinnerd)   ├─ node-pty
+                                                                └─ the operator's shells
 ```
 
 ## Components
@@ -38,6 +43,7 @@ Long-running local process. Responsibilities:
 - **Stacks**: render `spinner.yaml` + session into `stack/compose.yaml`; `up`/`down`/`logs`/`exec`; clone the seed DB; healthchecks; expose state.
 - **Git**: worktree add/remove, branch create, commit trailers, `gh pr create/view`.
 - **API**: REST for commands, WebSocket for events. Single-user, local only, no auth in v1 (bind to loopback).
+- **Terminals**: the operator's shells run in a separate process, the terminal host (`packages/daemon/src/terminals/pty-host.ts`), one per home. It owns node-pty, the shells and their scrollback. The daemon is its only client, over a Unix socket in `<home>/run/`, and starts it on the first terminal. The host is detached, so a daemon restart leaves every shell running and the new daemon reconnects from the record `<home>/run/pty-host.json`. The reason for a second process: the daemon restarts on every upgrade, and a shell that dies with it is not a terminal the operator can rely on. A machine restart ends the host. [DAEMON_API.md](DAEMON_API.md#terminals) has the record, the frames, the limits and the version rule.
 - **Home build**: `<home>/build.json` remembers the newest build that has run on that home. At start the daemon refuses when that commit is not an ancestor of its own, so an older checkout or a side branch cannot rewrite settings and sessions through an older schema. The mtime of `dist/main.js` is not an order: a stale checkout can be built later. Git ancestry is the order. Version, then commit time, is the fallback when git cannot answer. `SPINNER_ALLOW_OLDER_BUILD=1` starts anyway and leaves the record.
 
 The daemon binds to `127.0.0.1`. Every HTTP route and both WebSockets pass one gate before a handler runs. The gate accepts Spinner's own page, an origin named in `SPINNER_UI_ORIGINS`, or a caller with no `Origin` that the browser has not marked cross-site. A page on another origin gets 403 and one sentence. The Vite dev server proxies to the daemon and rewrites only its own page's `Origin`, so a dev setup needs no extra variable. The rule, the callers, and the artifact exception are in [DAEMON_API.md](DAEMON_API.md).

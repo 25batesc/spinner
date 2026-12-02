@@ -70,9 +70,14 @@ The old globals sit on the same rules: bare buttons, `.primary`, `.danger`,
 A zero count is not shown.
 
 The dock panels are Sessions, Tickets, Projects, Settings, Agents, Library,
-Services, PRs, previews and Terminal. Terminal is closed in every preset. Its
-strip names each shell by place (`web · 1`, or `web · vim` when the shell sets
-a title). The pane has no second header.
+Services, PRs, previews and Terminal. Terminal is closed in every preset. There
+can be up to 16 Terminal panels: `Terminal`, `Terminal 2`, and so on. A panel
+with one shell has no inner strip, and its dock tab names the place
+(`Terminal · web`). With two or more, the strip names each shell by place
+(`web · 1`, or `web · vim` when the shell sets a title). The pane has no second
+header. A group's `+` lists each closed Terminal panel that holds shells
+(`Terminal 2 · web · vim`) and `New terminal panel`. Closing a panel ends
+nothing; the strip's `×` ends a shell, after a confirm.
 
 ## How to check a change
 

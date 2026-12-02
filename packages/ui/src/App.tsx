@@ -7,7 +7,7 @@ import {
 } from "./remote.ts";
 
 import { ComposerPane } from "./Composer.tsx";
-import type { PaneName } from "@spinner/protocol";
+import { terminal_slot_number, type PaneName } from "@spinner/protocol";
 import {
     ActivityBar,
     ContextBar,
@@ -23,11 +23,11 @@ import {
     focusedDir, loadFocus, nextAfter, saveFocus, type Focus,
 } from "./focus.ts";
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
-import { TerminalPanel } from "./TerminalPanel.tsx";
+import { useTerminalDock } from "./terminalDock.tsx";
 import { DockArea } from "./DockArea.tsx";
 import { useDock } from "./useDock.ts";
 import {
-    allPanels, globalPanels, groupNode, groupOf, isOpen, railClick,
+    allPanels, globalPanels, groupNode, groupOf, isOpen, panelLabel, railClick,
     type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
@@ -686,6 +686,7 @@ export function App() {
                 : middle === "new-session" || selected === undefined
                     ? composerPane
                     : agentsPane;
+    const terminalDock = useTerminalDock(selected, dock.tree, dock);
     const panels: Record<BasePanelId, React.ReactNode> = {
         sessions: sessionsPane,
         projects: hub,
@@ -695,7 +696,7 @@ export function App() {
         services: servicesPane,
         prs: prsPane,
         previews: previewsPane,
-        terminal: <TerminalPanel dir={selected} tree={dock.tree} />,
+        terminal: terminalDock.panels["terminal"],
     };
     const routePane = route?.pane === "previews"
         ? previewsPane
@@ -780,6 +781,7 @@ export function App() {
                                         dock.open(panel);
                                     }
                                 }}
+                                onNewTerminal={terminalDock.openNew}
                             />
                         }
                     />
@@ -801,15 +803,22 @@ export function App() {
                             sideHidden={dock.sideHidden}
                             minimized={dock.minimized}
                             onToggleMin={dock.toggleMin}
-                            addable={allPanels().filter((panel) => (
-                                !isOpen(dock.tree, panel) && !panelsHidden.includes(panel)
-                            ))}
-                            onOpenIn={dock.openIn}
+                            addable={[
+                                ...allPanels().filter((panel) => (
+                                    !isOpen(dock.tree, panel) && !panelsHidden.includes(panel)
+                                    && terminal_slot_number(panel) === null
+                                )).map((panel) => (
+                                    { panel, label: panelLabel(panel), fresh: false }
+                                )),
+                                ...terminalDock.addEntries,
+                            ]}
+                            onOpenIn={terminalDock.openIn}
+                            labels={terminalDock.labels}
                             marks={prsHidden ? { prs: true } : undefined}
                             notice={notice === undefined ? undefined : (
                                 <div className="dock-notice">{notice}</div>
                             )}
-                            panels={{ ...pluginPanes, ...panels }}
+                            panels={{ ...pluginPanes, ...terminalDock.panels, ...panels }}
                             onActivate={dock.activate}
                             onMove={dock.move}
                             onResize={dock.resizeSplit}

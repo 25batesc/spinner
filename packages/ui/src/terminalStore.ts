@@ -1,0 +1,219 @@
+// The selected session's terminals, shared by every Terminal panel of the window. One
+// list is fetched, and each panel shows the terminals of its slot. The xterm code is
+// loaded once, the first time any Terminal panel shows.
+import { useSyncExternalStore, type ReactNode } from "react";
+
+import type {
+    TerminalInfo,
+    TerminalPlace,
+    TerminalResponse,
+    TerminalsResponse,
+} from "@spinner/protocol";
+
+import { shownFirst, type ScreenStatus } from "./terminal.ts";
+
+export type TermScreen = (props: {
+    url: string;
+    shown: boolean;
+    onTitle: (title: string) => void;
+    onStatus: (status: ScreenStatus, code?: number) => void;
+}) => ReactNode;
+
+export interface TerminalsState {
+    dir: string | undefined;
+    terminals: TerminalInfo[];
+    places: TerminalPlace[];
+    /** Terminals of every session. */
+    total: number;
+    /** Set while an older host holds the terminals: how many. */
+    olderHost: number | null;
+    error: string | null;
+    titles: Record<string, string>;
+    /** Terminal ids, most recently shown first. */
+    recency: string[];
+    Screen: TermScreen | null;
+}
+
+const EMPTY: TerminalsState = {
+    dir: undefined,
+    terminals: [],
+    places: [],
+    total: 0,
+    olderHost: null,
+    error: null,
+    titles: {},
+    recency: [],
+    Screen: null,
+};
+
+let state = EMPTY;
+let loading = false;
+const listeners = new Set<() => void>();
+
+function set(patch: Partial<TerminalsState>): void {
+    state = { ...state, ...patch };
+    for (const listener of listeners) {
+        listener();
+    }
+}
+
+function subscribe(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+}
+
+export function useTerminals(): TerminalsState {
+    return useSyncExternalStore(subscribe, () => state);
+}
+
+function sessionUrl(dir: string): string {
+    return `/sessions/${encodeURIComponent(dir)}/terminals`;
+}
+
+const JSON_HEADERS = { "content-type": "application/json" };
+
+async function sentence(response: Response): Promise<string> {
+    try {
+        const body = (await response.json()) as { error?: unknown };
+        if (typeof body.error === "string" && body.error !== "") {
+            return body.error;
+        }
+    } catch {
+        // A non-JSON body still needs a sentence the operator can read.
+    }
+    return `The terminal request failed (${response.status}).`;
+}
+
+/** Reads the list again. A change of session while it loads drops the answer. */
+async function refresh(): Promise<void> {
+    const dir = state.dir;
+    if (dir === undefined) {
+        return;
+    }
+    let response: Response;
+    try {
+        response = await fetch(sessionUrl(dir));
+    } catch {
+        // The daemon is restarting. The shells are kept; the next refresh lists them.
+        return;
+    }
+    if (state.dir !== dir) {
+        return;
+    }
+    if (!response.ok) {
+        set({ terminals: [], error: await sentence(response) });
+        return;
+    }
+    const body = (await response.json()) as TerminalsResponse;
+    const ids = new Set(body.terminals.map((item) => item.id));
+    set({
+        terminals: body.terminals,
+        places: body.places,
+        total: body.total,
+        olderHost: body.older_host?.count ?? null,
+        error: null,
+        recency: state.recency.filter((id) => ids.has(id)),
+    });
+}
+
+/** Runs one change, shows its refusal as the panel's line, and lists again. */
+async function change(request: () => Promise<Response>): Promise<Response | null> {
+    let failed: string | null = null;
+    let answer: Response | null = null;
+    try {
+        const response = await request();
+        if (response.ok) {
+            answer = response;
+        } else {
+            failed = await sentence(response);
+        }
+    } catch {
+        failed = "The daemon did not answer.";
+    }
+    await refresh();
+    if (failed !== null) {
+        set({ error: failed });
+    }
+    return answer;
+}
+
+async function done(request: () => Promise<Response>): Promise<boolean> {
+    return (await change(request)) !== null;
+}
+
+export const terminals = {
+    /** The selected session changed: every xterm of the old one goes with its list. */
+    select(dir: string | undefined): void {
+        if (dir === state.dir) {
+            return;
+        }
+        set({ ...EMPTY, Screen: state.Screen, dir });
+        void refresh();
+    },
+    refresh,
+    /** The new terminal's id, or null when it did not start (the panel shows why). */
+    async create(slot: string, where?: string): Promise<string | null> {
+        const dir = state.dir;
+        if (dir === undefined) {
+            return null;
+        }
+        const body = JSON.stringify(where === undefined ? { slot } : { slot, where });
+        const response = await change(() => fetch(sessionUrl(dir), {
+            method: "POST",
+            headers: JSON_HEADERS,
+            body,
+        }));
+        return response === null ? null : ((await response.json()) as TerminalResponse).terminal.id;
+    },
+    end(id: string): Promise<boolean> {
+        const dir = state.dir;
+        if (dir === undefined) {
+            return Promise.resolve(false);
+        }
+        return done(() => fetch(`${sessionUrl(dir)}/${id}`, {
+            method: "DELETE",
+            headers: JSON_HEADERS,
+        }));
+    },
+    move(id: string, slot: string): Promise<boolean> {
+        const dir = state.dir;
+        if (dir === undefined) {
+            return Promise.resolve(false);
+        }
+        return done(() => fetch(`${sessionUrl(dir)}/${id}/slot`, {
+            method: "POST",
+            headers: JSON_HEADERS,
+            body: JSON.stringify({ slot }),
+        }));
+    },
+    endAll(): Promise<boolean> {
+        return done(() => fetch("/terminals", { method: "DELETE", headers: JSON_HEADERS }));
+    },
+    title(id: string, title: string): void {
+        if (state.titles[id] !== title) {
+            set({ titles: { ...state.titles, [id]: title } });
+        }
+    },
+    exited(id: string): void {
+        set({
+            terminals: state.terminals.map((row) => (
+                row.id === id ? { ...row, state: "exited" } : row
+            )),
+        });
+    },
+    shown(id: string): void {
+        if (state.recency[0] !== id) {
+            set({ recency: shownFirst(state.recency, id) });
+        }
+    },
+    /** Loads xterm once for the window. */
+    needScreen(): void {
+        if (state.Screen !== null || loading) {
+            return;
+        }
+        loading = true;
+        void import("./TerminalScreen.tsx").then((loaded) => {
+            set({ Screen: loaded.TerminalScreen });
+        });
+    },
+};

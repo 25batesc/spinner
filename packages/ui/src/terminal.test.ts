@@ -1,13 +1,29 @@
-import { BUILTIN_THEMES, derive_layers, type ThemeBuiltinName } from "@spinner/protocol";
+import {
+    BUILTIN_THEMES,
+    derive_layers,
+    TERMINAL_SLOTS_MAX,
+    terminal_slots,
+    type ThemeBuiltinName,
+} from "@spinner/protocol";
 import { describe, expect, it } from "vitest";
 
 import { contrastRatio } from "./contrast.ts";
 import {
+    keptScreens,
     keyDecision,
+    LIVE_SCREENS_MAX,
+    lowestUnusedSlot,
+    moveTargets,
     placeIndex,
     reconnectDelay,
     resizeToSend,
+    shownFirst,
+    slotHoldings,
+    slotLabel,
+    slotTabLabel,
     tabTitle,
+    terminalAddEntries,
+    type SlotTab,
 } from "./terminal.ts";
 
 describe("terminal panel rules", () => {
@@ -82,5 +98,64 @@ describe("ANSI contrast on the pane", () => {
             });
         }
         console.log(lines.join("\n"));
+    });
+});
+
+describe("terminal panels", () => {
+    const tab = (id: string, slot: string, where: string): SlotTab => (
+        { id, slot, where, created: `2026-12-01T00:00:0${id}Z` }
+    );
+    const tabs = [tab("1", "terminal", "web"), tab("2", "terminal-3", "web"),
+        tab("3", "terminal-3", "api")];
+
+    it("names a panel by its number, and by its one terminal's place", () => {
+        expect(slotLabel("terminal")).toBe("Terminal");
+        expect(slotLabel("terminal-3")).toBe("Terminal 3");
+        expect(slotTabLabel("terminal", tabs)).toBe("Terminal · web");
+        // Two terminals: the inner strip names them, so the dock tab does not.
+        expect(slotTabLabel("terminal-3", tabs)).toBe("Terminal 3");
+        expect(slotTabLabel("terminal-2", tabs)).toBe("Terminal 2");
+        expect(slotHoldings("terminal-3", tabs, { 2: "vim" })).toBe(
+            "Terminal 3 · web · vim, api · 1",
+        );
+    });
+
+    it("offers the closed panels that hold terminals, and one new panel", () => {
+        // Nothing open: the two closed panels that hold terminals, and a new one.
+        expect(terminalAddEntries(new Set(), tabs, {})).toEqual([
+            { panel: "terminal", label: "Terminal · web · 1", fresh: false },
+            { panel: "terminal-3", label: "Terminal 3 · web · 2, api · 1", fresh: false },
+            { panel: "terminal-2", label: "New terminal panel", fresh: true },
+        ]);
+        // Open panels are not offered; the new panel is the lowest unused one.
+        expect(terminalAddEntries(new Set(["terminal", "terminal-3"]), tabs, {})).toEqual([
+            { panel: "terminal-2", label: "New terminal panel", fresh: true },
+        ]);
+        // With no terminal anywhere the new panel is the first one, `Terminal`.
+        expect(terminalAddEntries(new Set(), [], {})).toEqual([
+            { panel: "terminal", label: "New terminal panel", fresh: true },
+        ]);
+        // At the bound nothing new is offered.
+        const every = new Set(terminal_slots());
+        expect(lowestUnusedSlot(every, [])).toBeNull();
+        expect(terminalAddEntries(every, tabs, {})).toEqual([]);
+        expect(terminal_slots().length).toBe(TERMINAL_SLOTS_MAX);
+    });
+
+    it("moves a terminal only to another panel that is open or in use", () => {
+        expect(moveTargets("terminal", new Set(["terminal", "terminal-2"]), tabs)).toEqual([
+            "terminal-2", "terminal-3",
+        ]);
+        expect(moveTargets("terminal-3", new Set(), tabs)).toEqual(["terminal"]);
+    });
+
+    it("keeps the most recently shown xterm instances and no more", () => {
+        let recency: string[] = [];
+        for (const id of ["a", "b", "c", "a"]) {
+            recency = shownFirst(recency, id);
+        }
+        expect(recency).toEqual(["a", "c", "b"]);
+        expect([...keptScreens(recency, 2)]).toEqual(["a", "c"]);
+        expect(keptScreens(recency, LIVE_SCREENS_MAX).has("b")).toBe(true);
     });
 });

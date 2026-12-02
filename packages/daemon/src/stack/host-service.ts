@@ -19,7 +19,7 @@ import { request as http_request } from "node:http";
 import { dirname, join } from "node:path";
 import type { HostProcess, StackService } from "@spinner/protocol";
 import { stringify } from "yaml";
-import { terminal_protected_pids } from "../terminals/registry.js";
+import { terminal_protected_pids } from "../terminals/record.js";
 import { compose_project, hostname } from "./compose.js";
 import { run } from "./shell.js";
 
@@ -718,12 +718,14 @@ export async function sweep_session_strays(
         log("agent records are past their bound; sweeping nothing");
         return;
     }
-    // A terminal shell is a protected root, like an agent. Its children stay in its
-    // process group (node-pty starts a session), so a child that has been reparented
-    // but not left the group is kept too. A child that called setsid has left the
-    // operator's shell and is a stray.
-    const shells = terminal_protected_pids();
-    const roots = [...agent_roots, ...shells];
+    // The terminal host and its shells are protected roots, like an agent. They are read
+    // from `<home>/run/`, so a daemon that started after the shells knows them too. A
+    // shell's children stay in its process group (node-pty starts a session), so a child
+    // that has been reparented but not left the group is kept too. A child that called
+    // setsid has left the operator's shell and is a stray.
+    const terminals = terminal_protected_pids(home_root);
+    const shells = terminals.shells;
+    const roots = [...agent_roots, ...shells, ...(terminals.host > 1 ? [terminals.host] : [])];
     const table = await list_process_parents();
     if (table === null) {
         log(`process table has more than ${PROCESS_TABLE_MAX} rows; sweeping nothing`);

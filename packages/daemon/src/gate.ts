@@ -210,8 +210,10 @@ export function gate_request(input: GateInput): GateResult {
     return { ok: true, origin: echoed };
 }
 
+/** Every terminal route: a session's list and shells, a shell's slot, and `/terminals`. */
 export function is_terminal_http(path: string): boolean {
-    return /^\/sessions\/[^/]+\/terminals(\/[^/]+)?$/.test(path);
+    return path === "/terminals"
+        || /^\/sessions\/[^/]+\/terminals(\/[^/]+(\/slot)?)?$/.test(path);
 }
 
 export function terminal_socket_path(path: string): { dir: string; id: string } | null {

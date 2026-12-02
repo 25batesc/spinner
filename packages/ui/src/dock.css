@@ -14,6 +14,8 @@
 .dock-group .dock-tab[aria-selected="true"] {
     color: var(--text); border-bottom-color: var(--line); font-weight: 600;
 }
+/* `Terminal 2 · web` stays on one line in a narrow group; the tab row scrolls instead. */
+.dock-tab { white-space: nowrap; }
 .dock-tab-close {
     display: none; margin-left: 4px; color: var(--text-2); font-size: 12px; line-height: 1;
 }

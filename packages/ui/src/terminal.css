@@ -15,7 +15,7 @@
     height: 28px;
     flex: none;
     min-width: 0;
-    padding: 0 var(--space-1);
+    padding: 0 28px 0 var(--space-1);
     box-shadow: inset 0 -1px 0 var(--line);
 }
 
@@ -67,7 +67,7 @@
     cursor: pointer;
 }
 
-.term-add, .term-places {
+.term-add, .term-more {
     border: 0;
     background: var(--bg-pane);
     color: var(--text-2);
@@ -76,10 +76,24 @@
     padding: 0 var(--space-2);
 }
 
-.term-menu {
+/* The panel's menu button: at the strip's end, or over the screen's corner without one. */
+.term-more {
     position: absolute;
     z-index: 2;
-    top: 28px;
+    top: 0;
+    right: 0;
+    height: 24px;
+}
+
+.term-more-strip {
+    top: -28px;
+    height: 27px;
+}
+
+.term-menu {
+    position: absolute;
+    z-index: 3;
+    top: 24px;
     right: var(--space-1);
 }
 
@@ -104,6 +118,12 @@
     padding: var(--space-1) var(--space-2);
 }
 
+/* xterm paints its scroll viewport black under the padding above; it takes the pane's
+   colour, so the screen has no frame. */
+.term-host .xterm .xterm-viewport {
+    background-color: var(--bg-pane) !important;
+}
+
 .term-line {
     margin: 0;
     padding: var(--space-3);
@@ -113,4 +133,19 @@
 
 .term-line button {
     margin-left: var(--space-2);
+}
+
+/* A question or a connection state lies over the top of the screen, not under it. */
+.term-ask, .term-over {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    left: 0;
+    right: 28px;
+    background: var(--bg-pane);
+    box-shadow: inset 0 -1px 0 var(--line);
+}
+
+.term-ask {
+    color: var(--text);
 }

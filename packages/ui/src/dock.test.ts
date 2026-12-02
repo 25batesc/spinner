@@ -4,6 +4,7 @@ import {
     BUILD_TREE,
     DEFAULT_TREE,
     PANELS,
+    MORE_TERMINALS,
     PRESETS,
     REVIEW_TREE,
     UPGRADE_SIDE_PX,
@@ -19,6 +20,7 @@ import {
     normalize,
     openIn,
     openPanel,
+    openTerminals,
     parse,
     railClick,
     parseState,
@@ -174,7 +176,9 @@ describe("normalize", () => {
             ]),
         });
         expect(countGroups(wide)).toBeLessThanOrEqual(9);
-        expect(panelsOf(wide).sort()).toEqual(allPanels().sort());
+        // Every panel the tree named is still there; the further Terminal panels were not in it.
+        const named = allPanels().filter((panel) => !MORE_TERMINALS.includes(panel));
+        expect(panelsOf(wide).sort()).toEqual(named.sort());
     });
 
     it("accepts a tree with no group", () => {
@@ -382,6 +386,44 @@ describe("serialize, parse, fromLegacy", () => {
         expect(parse({ kind: "split", direction: "row", children: "nope" }))
             .toEqual(normalize(DEFAULT_TREE));
         expect(() => parse(undefined)).not.toThrow();
+    });
+
+    it("loads several Terminal panels, and drops one past this build's bound", () => {
+        const saved = {
+            version: 2,
+            tree: {
+                root: split("s", "row", [0.3, 0.4, 0.3], [
+                    group("g-a", ["agents", "terminal"], "terminal"),
+                    group("g-b", ["terminal-2", "terminal-99"], "terminal-99"),
+                    group("g-c", ["terminal-16"]),
+                ]),
+            },
+            maximized: null,
+            sideHidden: false,
+            minimized: [],
+            lastPlaces: {},
+        };
+        const loaded = parseState(saved);
+        expect(walk(loaded.tree).groups.map((entry) => [entry.id, entry.panels, entry.active]))
+            .toEqual([
+                ["g-a", ["agents", "terminal"], "terminal"],
+                ["g-b", ["terminal-2"], "terminal-2"],
+                ["g-c", ["terminal-16"], "terminal-16"],
+            ]);
+        expect(openTerminals(loaded.tree)).toEqual(["terminal", "terminal-2", "terminal-16"]);
+        expect(panelLabel("terminal")).toBe("Terminal");
+        expect(panelLabel("terminal-16")).toBe("Terminal 16");
+        // A Terminal panel is a dock panel like any other: it closes, reopens in its
+        // place, and survives a save and a load.
+        const closed = closePanel(loaded.tree, "terminal-2");
+        expect(isOpen(closed.tree, "terminal-2")).toBe(false);
+        const reopened = openPanel(closed.tree, "terminal-2", closed.lastPlace);
+        expect(groupOf(reopened, "terminal-2")).toBe(groupOf(loaded.tree, "terminal-2"));
+        const again = parseState(JSON.parse(JSON.stringify(serializeState(loaded))));
+        expect(openTerminals(again.tree)).toEqual(["terminal", "terminal-2", "terminal-16"]);
+        // A layout from before these panels existed still loads as it was.
+        expect(openTerminals(parseState({ version: 2, tree: PRESETS.Default.tree }).tree))
+            .toEqual(openTerminals(PRESETS.Default.tree));
     });
 
     it("drops a panel the build does not have, and keeps the rest of the saved tree", () => {

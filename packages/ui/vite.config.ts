@@ -52,7 +52,7 @@ export default defineConfig({
             ...Object.fromEntries(
                 [
                     "/projects", "/jobs", "/models", "/health", "/usage", "/costs", "/settings",
-                    "/themes", "/archive", "/integrations",
+                    "/themes", "/archive", "/integrations", "/terminals",
                 ].map((path) => [path, daemon_proxy(false)]),
             ),
             // The agent tty route upgrades to a WebSocket under `/sessions`.
