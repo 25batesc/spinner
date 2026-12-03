@@ -322,13 +322,26 @@ describe("agents", () => {
         });
         await until(() => events.some((event) => event.type === "agent.settled"));
         expect(events.some((event) => event.type === "agent.event")).toBe(true);
-        // The transcript's `active` is the time of the agent's last event (dogfood #71).
-        const before_page = Date.now();
-        const alive = await fetch(`${base}/sessions/s001-alpha/agents/backend/transcript`);
-        const active = ((await alive.json()) as AgentTranscriptResponse).active;
+        // The transcript's `active` is the time of the agent's last event, not of the read
+        // (dogfood #71): two reads a moment apart give the same time. An event can still
+        // trail the settle by a few milliseconds, so the reads repeat until they agree.
+        const read_active = async (): Promise<string | null> => {
+            const page = await fetch(`${base}/sessions/s001-alpha/agents/backend/transcript`);
+            return ((await page.json()) as AgentTranscriptResponse).active;
+        };
+        let active = await read_active();
+        let settled = false;
+        for (let read = 0; read < 100 && !settled; read += 1) {
+            const earlier = active;
+            await new Promise((resolve) => setTimeout(resolve, 25));
+            active = await read_active();
+            settled = active === earlier;
+        }
+        expect(settled).toBe(true);
         expect(active).not.toBeNull();
-        expect(Date.parse(active ?? "")).toBeLessThanOrEqual(before_page);
-        expect(before_page - Date.parse(active ?? "")).toBeLessThan(10_000);
+        const read_at = Date.now();
+        expect(Date.parse(active ?? "")).toBeLessThan(read_at);
+        expect(read_at - Date.parse(active ?? "")).toBeLessThan(10_000);
         expect((await post("/sessions/s001-alpha/agents/backend/steer", {})).status).toBe(400);
         // The turn is over: the steer starts one, so the message is not left in pi's queue.
         const steered = await post("/sessions/s001-alpha/agents/backend/steer", { text: "go" });
