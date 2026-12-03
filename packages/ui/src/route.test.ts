@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { lastOpened } from "./opened.ts";
+import { LAST_SESSION_KEY, loadLastSession, saveLastSession } from "./last-session.ts";
 import {
     formatRoute, HOME_ROUTE, isLaunch, launchRoute, liveRoute, parseRoute, HOME, shownPage,
     type Route,
@@ -69,7 +69,17 @@ describe("the window's route", () => {
 });
 
 describe("a launch", () => {
-    const opened = { a: "2026-12-02T09:00:00.000Z", b: "2026-12-02T09:05:00.000Z" };
+    // He entered `a`, then `b`: what the storage of his window holds at the next launch.
+    const stored = new Map<string, string>();
+    const storage = {
+        getItem: (key: string) => stored.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+            stored.set(key, value);
+        },
+    };
+    saveLastSession(storage, "a", new Date("2026-12-02T09:00:00.000Z"));
+    saveLastSession(storage, "b", new Date("2026-12-02T09:05:00.000Z"));
+    const last = loadLastSession(storage)?.dir;
     const inB: Route = { show: "session", dir: "b", open: undefined };
 
     it("is an address that names no place", () => {
@@ -79,18 +89,20 @@ describe("a launch", () => {
     });
 
     it("starts on Home while he opened no session", () => {
-        expect(launchRoute(lastOpened({}))).toEqual(HOME_ROUTE);
+        expect(launchRoute(loadLastSession({ getItem: () => null, setItem: () => undefined })?.dir))
+            .toEqual(HOME_ROUTE);
     });
 
     it("starts in the session he opened most recently, and stays while it is live", () => {
-        const start = launchRoute(lastOpened(opened));
+        const start = launchRoute(last);
         expect(start).toEqual(inB);
+        expect([...stored.keys()]).toEqual([LAST_SESSION_KEY]);
         expect(liveRoute(start, ["a", "b"])).toBe(start);
     });
 
     it("falls back to Home, not to an older session, when the last one is archived or gone", () => {
-        expect(liveRoute(launchRoute(lastOpened(opened)), ["a"])).toEqual(HOME_ROUTE);
-        expect(liveRoute(launchRoute(lastOpened(opened)), [])).toEqual(HOME_ROUTE);
+        expect(liveRoute(launchRoute(last), ["a"])).toEqual(HOME_ROUTE);
+        expect(liveRoute(launchRoute(last), [])).toEqual(HOME_ROUTE);
     });
 
     it("leaves a page and a live session of any address where they are", () => {

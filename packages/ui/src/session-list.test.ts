@@ -1,5 +1,5 @@
 // Goal: the rows of the sessions list are in the order of its sort, by default by when
-// the operator last opened each session (their groups by project are tested in
+// the operator last changed something in each session (their groups by project are tested in
 // `session-groups.test.ts`); a row says the title, one state
 // text and at most three facts, and names all of it in words for a screen reader. Method:
 // `visibleSessions` and the pure rules of `session-list.ts` on built views and on the
@@ -89,9 +89,9 @@ describe("the rows of the list", () => {
     });
 
     it("have five sorts; only `Needs you first` puts the needing ones first", () => {
-        expect(CARD_SORTS).toEqual(["opened", "worked", "name", "cost", "needs"]);
+        expect(CARD_SORTS).toEqual(["changed", "worked", "name", "cost", "needs"]);
         expect(dirs({ filter: "active", sort: "needs" })).toEqual(["s2", "s1", "s3", "s4"]);
-        expect(DEFAULT_CARDS).toEqual({ filter: "active", sort: "opened", grouped: true });
+        expect(DEFAULT_CARDS).toEqual({ filter: "active", sort: "changed", grouped: true });
     });
 });
 
@@ -104,28 +104,28 @@ describe("the order of the list", () => {
         worked("d", "2026-12-01T08:00:00Z"),
         live("n", made("n", { needs_human: "look", last_interaction: "2026-11-01T00:00:00Z" })),
     ];
-    const order = (sort: CardSort, opened: Record<string, string>) => (
-        visibleSessions(items, "active", "", sort, opened).map((item) => item.dir)
+    const order = (sort: CardSort, changed: Record<string, string>) => (
+        visibleSessions(items, "active", "", sort, changed).map((item) => item.dir)
     );
 
-    it("is the last work while he opened none of them", () => {
-        expect(order("opened", {})).toEqual(["b", "a", "c", "d", "n"]);
+    it("is the last work while he changed none of them", () => {
+        expect(order("changed", {})).toEqual(["b", "a", "c", "d", "n"]);
     });
 
-    it("puts the sessions he opened first, the most recent opening first", () => {
-        const opened = { d: "2026-12-02T09:00:00.000Z", c: "2026-12-02T09:05:00.000Z" };
-        expect(order("opened", opened)).toEqual(["c", "d", "b", "a", "n"]);
+    it("puts the sessions he changed first, the most recent change first", () => {
+        const changed = { d: "2026-12-03T09:00:00.000Z", c: "2026-12-03T09:05:00.000Z" };
+        expect(order("changed", changed)).toEqual(["c", "d", "b", "a", "n"]);
     });
 
-    it("holds across the states: a session that needs him stands where its opening puts it", () => {
-        const opened = { d: "2026-12-02T09:00:00.000Z", n: "2026-12-02T08:00:00.000Z" };
-        expect(order("opened", opened)).toEqual(["d", "n", "b", "a", "c"]);
+    it("holds across the states: a session that needs him stands where his change puts it", () => {
+        const changed = { d: "2026-12-03T09:00:00.000Z", n: "2026-12-03T08:00:00.000Z" };
+        expect(order("changed", changed)).toEqual(["d", "n", "b", "a", "c"]);
     });
 
     it("leaves the other sorts as they were", () => {
-        const opened = { d: "2026-12-02T09:00:00.000Z" };
-        expect(order("worked", opened)).toEqual(["b", "a", "c", "d", "n"]);
-        expect(order("needs", opened)).toEqual(["n", "b", "a", "c", "d"]);
+        const changed = { d: "2026-12-03T09:00:00.000Z" };
+        expect(order("worked", changed)).toEqual(["b", "a", "c", "d", "n"]);
+        expect(order("needs", changed)).toEqual(["n", "b", "a", "c", "d"]);
     });
 });
 

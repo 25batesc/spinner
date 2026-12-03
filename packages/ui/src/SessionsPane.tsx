@@ -14,7 +14,7 @@ import {
 import type { SessionView } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
-import type { Opened } from "./opened.ts";
+import type { Changed } from "./changed.ts";
 import { Icon } from "./PaneHead.tsx";
 import { droppedTip, fittedMarks } from "./pr-marks.ts";
 import { MarkFace, PrMarks, useMarkPopovers, type MarkPopovers } from "./PrMarks.tsx";
@@ -63,8 +63,11 @@ export interface SessionsPaneProps {
     pendingTitle?: string | null;
     /** Escape with nothing left to clear: the caller moves the focus back to the work. */
     onLeave?: (() => void) | undefined;
-    /** When he last opened each session, for the sort `Last opened`. A pop-out has none. */
-    opened?: Opened | undefined;
+    /**
+     * When he last changed something in each session, for the sort `Last changed by you`.
+     * A pop-out has none.
+     */
+    changed?: Changed | undefined;
     /** The needs-you lines he has looked at: a row with another one carries the dot. */
     seen?: Seen | undefined;
     /** `+ New session`, the first row. A pop-out has none. */
@@ -101,23 +104,24 @@ export function useMinuteClock(): Date {
     return now;
 }
 
-const NEVER_OPENED: Opened = {};
+const NEVER_CHANGED: Changed = {};
 const NONE_SEEN: Seen = {};
 const NONE_FOLDED: Folds = [];
 
 /**
- * The record the sort `Last opened` reads. The list is on screen while he opens a session
- * from it, so the record of that very click would move the row away under his pointer.
- * The list keeps the order it has while the pointer or the focus is in it, and takes the
- * new one when he leaves it.
+ * The record the sort `Last changed by you` reads. The list is on screen while he changes
+ * a session, and a row that moved while his pointer rests on the list would move away
+ * under it. The list keeps the order it has while the pointer or the focus is in it, and
+ * takes the new one when he leaves it. A change he makes from the chat box, with the
+ * pointer there, moves the row at once: the focus is in the dock.
  */
-function useSettled(opened: Opened, held: boolean): Opened {
-    const [settled, setSettled] = useState(opened);
+function useSettled(changed: Changed, held: boolean): Changed {
+    const [settled, setSettled] = useState(changed);
     useEffect(() => {
         if (!held) {
-            setSettled(opened);
+            setSettled(changed);
         }
-    }, [opened, held]);
+    }, [changed, held]);
     return settled;
 }
 
@@ -341,8 +345,8 @@ export function SessionsPane(props: SessionsPaneProps) {
     const [pointerIn, setPointerIn] = useState(false);
     const [focusIn, setFocusIn] = useState(false);
     const popovers = useMarkPopovers();
-    const opened = useSettled(
-        props.opened ?? NEVER_OPENED, pointerIn || focusIn || popovers.open !== null,
+    const changed = useSettled(
+        props.changed ?? NEVER_CHANGED, pointerIn || focusIn || popovers.open !== null,
     );
     const pane = useRef<HTMLElement>(null);
     const [width, setWidth] = useState(0);
@@ -389,7 +393,7 @@ export function SessionsPane(props: SessionsPaneProps) {
         dir, view, archived: false,
     }));
     const listed = [...live, ...(archive?.items ?? [])];
-    const rows = visibleSessions(listed, choice.filter, query, choice.sort, opened);
+    const rows = visibleSessions(listed, choice.filter, query, choice.sort, changed);
     const groups = choice.grouped ? groupSessions(rows, props.projects) : null;
     const searching = query.trim() !== "";
     const shut = searching ? NONE_FOLDED : folds;

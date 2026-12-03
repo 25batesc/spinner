@@ -4,23 +4,29 @@
 // because the list's rows were cards until 2026-12-02.
 import type { ChangeView, SessionSetup, SessionView, SetupStep } from "@spinner/protocol";
 
+import { compareChanged, type Changed } from "./changed.ts";
 import { changeStatus } from "./changes.ts";
 import { agentSentence, lineOf, wakeSentence, type ActivityLine } from "./chat.ts";
 import { commandBrief } from "./command-text.ts";
 import { formatUsd } from "./costs.ts";
-import { compareOpened, type Opened } from "./opened.ts";
 import { pluginSearchTerms } from "./plugins.ts";
 import type { SidebarStorage } from "./sidebar.ts";
 import { atSpendWarn, pausedCost, spendPaused } from "./spend.ts";
 import { agentWorking, needsHuman, needsOperator } from "./state.ts";
 
-export type CardSort = "opened" | "worked" | "name" | "cost" | "needs";
+export type CardSort = "changed" | "worked" | "name" | "cost" | "needs";
 export type CardFilter = "active" | "up" | "needs" | "archived";
 
-export const CARD_SORTS: readonly CardSort[] = ["opened", "worked", "name", "cost", "needs"];
+export const CARD_SORTS: readonly CardSort[] = ["changed", "worked", "name", "cost", "needs"];
 export const CARD_FILTERS: readonly CardFilter[] = ["active", "up", "needs", "archived"];
 
 export const CARDS_KEY = "spinner.cards.v1";
+
+/**
+ * The id the default sort was stored under until 2026-12-03, while it read his openings.
+ * A window that stored it keeps the sort that took its place.
+ */
+const SORT_BEFORE_CHANGED = "opened";
 
 export interface CardsChoice {
     filter: CardFilter;
@@ -30,10 +36,10 @@ export interface CardsChoice {
 }
 
 /**
- * A window without a stored choice: the active sessions, the last opened first, by
- * project.
+ * A window without a stored choice: the active sessions, the one he changed last first,
+ * by project.
  */
-export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "opened", grouped: true };
+export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "changed", grouped: true };
 
 /** True when the list is sorted or filtered another way than a fresh one. */
 export function cardsChanged(choice: CardsChoice): boolean {
@@ -312,21 +318,22 @@ function compareWorked(a: ListedSession, b: ListedSession): number {
 /**
  * The list after the filter, the query and the sort: one list, which `groupSessions`
  * (`session-groups.ts`) then draws by project. Archived rows stay out
- * of Active. `opened` is read by the sort `opened` only: the sessions the operator opened,
- * the most recent first, then the ones he never opened by their last work. The sort
- * `needs` puts the sessions that need him first, each part by the last work.
+ * of Active. `changed` is read by the sort `changed` only: the sessions the operator
+ * changed something in, the most recent change first, then the ones he never changed by
+ * their last work. The sort `needs` puts the sessions that need him first, each part by
+ * the last work.
  */
 export function visibleSessions(
     items: readonly ListedSession[],
     filter: CardFilter,
     query: string,
     sort: CardSort,
-    opened: Opened = {},
+    changed: Changed = {},
 ): ListedSession[] {
     const shown = items.filter((item) => passesFilter(item, filter) && matchesQuery(item, query));
     const copy = [...shown];
-    if (sort === "opened") {
-        copy.sort((a, b) => compareOpened(opened, a.dir, b.dir) || compareWorked(a, b));
+    if (sort === "changed") {
+        copy.sort((a, b) => compareChanged(changed, a.dir, b.dir) || compareWorked(a, b));
         return copy;
     }
     if (sort === "name") {
@@ -356,7 +363,7 @@ function known<T extends string>(value: unknown, names: readonly T[]): T | null 
 /**
  * The list's stored choice. A missing or broken record, or a field the list does not
  * offer, is the fresh choice. A record from before the groups says nothing of them and
- * reads as grouped.
+ * reads as grouped. A stored sort `opened` is the sort `changed`.
  */
 export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
     let parsed: unknown;
@@ -370,9 +377,10 @@ export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
         return DEFAULT_CARDS;
     }
     const record = parsed as { filter?: unknown; sort?: unknown; grouped?: unknown };
+    const sort = record.sort === SORT_BEFORE_CHANGED ? "changed" : record.sort;
     return {
         filter: known(record.filter, CARD_FILTERS) ?? DEFAULT_CARDS.filter,
-        sort: known(record.sort, CARD_SORTS) ?? DEFAULT_CARDS.sort,
+        sort: known(sort, CARD_SORTS) ?? DEFAULT_CARDS.sort,
         grouped: record.grouped !== false,
     };
 }

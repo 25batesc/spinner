@@ -20,6 +20,8 @@ import {
     type UsageResponse,
 } from "@spinner/protocol";
 
+import { reportWrite } from "./session-writes.ts";
+
 export const RECONNECT_DELAY_MS_MIN = 500;
 export const RECONNECT_DELAY_MS_MAX = 8000;
 
@@ -145,7 +147,9 @@ export async function fetchProjects(signal: AbortSignal): Promise<ProjectView[]>
 
 /**
  * Runs an action: POSTs the route and returns the job the daemon accepted. The UI never changes
- * a session itself; the change arrives as `session.updated` and `job.*` events.
+ * a session itself; the change arrives as `session.updated` and `job.*` events. Like every
+ * write helper, it reports a write the daemon did not refuse (`session-writes.ts`): that is
+ * how the sessions list knows he changed something in a session.
  */
 export async function postAction(path: string, body?: unknown): Promise<Job> {
     const response = await fetch(path, {
@@ -157,6 +161,7 @@ export async function postAction(path: string, body?: unknown): Promise<Job> {
         const text = await response.text();
         throw new Error(`POST ${path} failed (${response.status}): ${text}`);
     }
+    reportWrite("POST", path);
     return ((await response.json()) as JobResponse).job;
 }
 
@@ -187,6 +192,7 @@ export async function postAgent(path: string, body: unknown): Promise<void> {
     if (!response.ok) {
         throw new Error(postFailure(path, response.status, await response.text()));
     }
+    reportWrite("POST", path);
 }
 
 /** A `PUT` or a `DELETE` whose answer the page does not need: the event stream brings it. */
@@ -199,6 +205,7 @@ export async function sendJson(method: "PUT" | "DELETE", path: string, body?: un
     if (!response.ok) {
         throw new Error(postFailure(path, response.status, await response.text()));
     }
+    reportWrite(method, path);
 }
 
 /**

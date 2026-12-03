@@ -131,11 +131,12 @@ on the sample stack on every push.
 
 Home: the box of a new session, and the list of sessions beside it. The app starts in the
 session you opened last, and on Home the first time. Every session is one row of the
-list, under the header of its project, the last one you opened first. A click on a header
-folds its project, and its `+` starts a session in that project. A row says what the
-session needs or does, its pull requests by state, its stack and its cost. A click on a
-row shows the session: its chat and its panels. The title bar of a session says its
-project, then its name.
+list, under the header of its project, the one you changed last first. Opening a session
+does not move it; a message, an action or a saved file does. A click on a header folds
+its project, and its `+` starts a session in that project. A row says what the session
+needs or does, its pull requests by state, its stack and its cost. A click on a row
+shows the session: its chat and its panels. The title bar of a session says its project,
+then its name.
 
 ![The Library](docs/images/library-artifact.png)
 

@@ -12,7 +12,7 @@ import {
 import { useMenu } from "./useMenu.ts";
 
 const SORT_LABELS: Record<CardSort, string> = {
-    opened: "Last opened", worked: "Last worked", name: "Name", cost: "Cost",
+    changed: "Last changed by you", worked: "Last worked", name: "Name", cost: "Cost",
     needs: "Needs you first",
 };
 const FILTER_LABELS: Record<CardFilter, string> = {

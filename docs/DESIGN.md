@@ -323,17 +323,23 @@ still changes it. A project that is gone leaves the choice as it is. `Start` sto
 project as the last one, as before. The rule is `askedProject` in `session-groups.ts`.
 
 **A launch** is a load with no place in the address: no hash, `#` or `#/`. It shows the
-session he opened most recently, the latest entry of the record of `opened.ts`. Asked on
-2026-12-02 "Should launch open the session you were in last, instead of Home?", the
-operator said: "yes". The window decides before its first render, from the stored record
-alone, and writes the session's address over the launch's in the same history entry. So
-Home's box is not drawn on the way in, and Back does not return to the launch. With an
-empty record the launch shows Home, and the address becomes `#/new`. When the last session
-is gone or archived, the window learns it once the sessions have loaded and shows Home
-then, as for any link to a session that is not there; it does not pick an older session.
-That fallback replaces the stale address too. The dock is drawn empty for that moment, as
-it is at a reload inside a session. `+ New session`, the strip's `+`, `⌘N`, archiving the
-session he is in and every fallback go to `#/new`.
+session he was in last. Asked on 2026-12-02 "Should launch open the session you were in
+last, instead of Home?", the operator said: "yes". An entry into a session by any way
+stores it as the last one: its row, a mark of the strip, the switcher, `⌘J`, a
+notification, a link, or a reload inside it. `last-session.ts` keeps that one session and
+the time of the entry, in `localStorage` under `spinner.last-session.v1`. It is apart
+from the list's order, which reads his changes and not his entries (see *A change*). The
+window decides before its first render, from the stored value alone, and writes the
+session's address over the launch's in the same history entry. So Home's box is not
+drawn on the way in, and Back does not return to the launch. Without a stored value the
+launch shows Home, and the address becomes `#/new`. A window from before 2026-12-03 has
+no such value yet: its first launch reads the latest entry of the old record of openings
+(`spinner.opened.v1`). When the last session is gone or archived, the window learns it
+once the sessions have loaded and shows Home then, as for any link to a session that is
+not there; it does not pick an older session. That fallback replaces the stale address
+too. The dock is drawn empty for that moment, as it is at a reload inside a session.
+`+ New session`, the strip's `+`, `⌘N`, archiving the session he is in and every
+fallback go to `#/new`.
 
 **A session** is the dock with that session's panels: Agents, Library, Services, PRs,
 previews, the Terminal panels and the panels of the plugins. A click on its row shows it.
@@ -498,8 +504,9 @@ rows in the order of the sort. The sessions without a project are the group `No
 project`, which is last. A session whose project is gone keeps its group, under the name
 it recorded.
 
-A group stands where the sort puts its first row. So with `Last opened` the project he
-worked in last is on top. The rules are in `session-groups.ts`.
+A group stands where the sort puts its first row. So with `Last changed by you` the
+project he worked in last is on top: a project rises when he changes something in one of
+its sessions. The rules are in `session-groups.ts`.
 
 A header is one line of 28 px, lower than a row, in the tone of a label. It has a small
 chevron, the project's name, the count of its sessions in the dim tone, and `+` at the
@@ -536,20 +543,66 @@ three groups were by state: Needs you, Working and Quiet. They stay gone from th
 the switcher keeps them, and the strip's marks keep their order by state.
 
 A row says its state itself, in its second line and its dot. Without a stored choice the
-rows of a group are in the order he last opened them, the most recent first, whatever
-their state. An opening is an entry into the session by any way: its row, a mark of the
-strip, the switcher, `⌘J`, a notification, a link, a launch, or a reload inside it. A session he never opened comes after the opened ones, by
+rows of a group are in the order he last changed something in them, the most recent
+first, whatever their state. A session he never changed comes after the changed ones, by
 its last work. The row of the session he is in has the accent edge wherever it stands.
 
-`opened.ts` keeps the time of the last entry for each session, in `localStorage` under
-`spinner.opened.v1`, so the order is there the next day and two windows share it. The
-record drops the sessions that no longer exist and holds at most 500 entries. The list
-is on screen while he opens a session from it. It keeps its order while the pointer or
-the focus is in it and takes the new one when he leaves it, so the row he pressed does
-not move away. The groups keep their order the same way.
+Opening a session does not move it. The order of 2026-12-02 was by the last opening, and
+a look into a session put it on top. The operator, 2026-12-03: "clicking into a session
+and clicking somewhere should not make it move to The top of the most recently selected
+list, it should only move to the top if you've actually modified something". So the list
+says where he worked, not where he looked.
 
-A window without a stored choice sorts by `Last opened`. The menu also has `Last worked`,
-`Name`, `Cost` and `Needs you first`. The last one puts the sessions that need him before
+**A change** is a write he makes to the session. These are changes:
+
+- a message, a steer or an answer to an agent, compact, resume, a model, a thinking
+  level, a stop;
+- adding an agent, or saving an agent's context file;
+- the stack's up and down, a setup retry, a project attached, a spending limit;
+- an action of the pipeline: approve, post, merge, create a PR, hold, resume, rename a
+  group, a reply to a review thread;
+- a file saved, moved, renamed, trashed, restored, dropped in or attached, a new folder;
+- a comment, and an action on one;
+- a write of a plugin, such as linking a ticket;
+- starting the session: a new session is first from its first render.
+
+These are not changes:
+
+- opening a session, by any way, and a reload inside it;
+- selecting, scrolling, opening a panel, switching the agent, changing the layout;
+- typing in a terminal, and starting, moving or ending a shell: the Terminal panel starts
+  its first shell by itself when it shows;
+- a preview's request for a sign-in address, which the pane also sends by itself;
+- a refresh that reads GitHub again: the PRs panel's, and the review threads';
+- showing a file in the file manager, and copying it to Downloads;
+- a write the daemon refused.
+
+The rule is in one place. Every write to the daemon goes through a few helpers
+(`postAction`, `postAgent` and `sendJson` in `events-client.ts`, `send` and `postFile` in
+`remote.ts`; a plugin's calls use the first two). A helper reports a write the daemon
+did not refuse. `changedSession` in `session-writes.ts` turns the method and the path
+into a session or nothing: a write under `/sessions/<dir>/` is a change in that session,
+unless its path is one of the quiet ones named there. No caller says what its write
+means, so a new action counts without more code. The Terminal panel does not use the
+helpers, and its paths are among the quiet ones too.
+
+`changed.ts` keeps the time of his last change in each session, in `localStorage` under
+`spinner.changed.v1`, so the order is there the next day and two windows share it. The
+record drops the sessions that no longer exist and holds at most 500 entries. A window
+that has the record of openings of 2026-12-02 (`spinner.opened.v1`) and no newer one
+starts from its times, so his order does not jump on the day of the update. That old
+record is read until the first write of the new one; it is never written or deleted. A
+stored sort `opened` reads as the sort it became.
+
+The list is on screen while he changes a session. It keeps its order while the pointer
+or the focus is in it and takes the new one when he leaves it, so a row does not move
+away under his pointer. A message from the chat box, with the pointer there, moves the
+row at once: the focus is in the dock. The groups keep their order the same way.
+
+A window without a stored choice sorts by `Last changed by you`. The menu also has
+`Last worked`, which is the daemon's stamp of his last word to the session; it is the
+same in every window and it does not read this record. Then come `Name`, `Cost` and
+`Needs you first`. The last one puts the sessions that need him before
 the others, each part by its last work; it was removed while the list had groups by
 state and is back since the flat list. The menu says the order, so the list has no
 heading for it. A window keeps the choices he made (`spinner.cards.v1`, per window): the

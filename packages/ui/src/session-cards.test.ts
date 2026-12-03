@@ -214,18 +214,18 @@ describe("visibleSessions", () => {
     it("sorts the sessions that need him first, each part by the last work", () => {
         expect(visibleSessions(all, "active", "", "needs").map((item) => item.dir))
             .toEqual(["s011-needs", "s010-live", "s012-cost"]);
-        // An opening does not move a row of this sort.
-        const opened = { "s012-cost": "2026-12-02T10:00:00.000Z" };
-        expect(visibleSessions(all, "active", "", "needs", opened).map((item) => item.dir))
+        // A change of his does not move a row of this sort.
+        const changed = { "s012-cost": "2026-12-03T10:00:00.000Z" };
+        expect(visibleSessions(all, "active", "", "needs", changed).map((item) => item.dir))
             .toEqual(["s011-needs", "s010-live", "s012-cost"]);
     });
 
-    it("sorts by the last opening, and by the last work where he opened none", () => {
-        const opened = { "s012-cost": "2026-12-02T10:00:00.000Z" };
-        expect(visibleSessions(all, "active", "", "opened", opened).map((item) => item.dir))
+    it("sorts by his last change, and by the last work where he changed none", () => {
+        const changed = { "s012-cost": "2026-12-03T10:00:00.000Z" };
+        expect(visibleSessions(all, "active", "", "changed", changed).map((item) => item.dir))
             .toEqual(["s012-cost", "s010-live", "s011-needs"]);
         // Without a record the sort is the last work.
-        expect(visibleSessions(all, "active", "", "opened").map((item) => item.dir))
+        expect(visibleSessions(all, "active", "", "changed").map((item) => item.dir))
             .toEqual(["s010-live", "s011-needs", "s012-cost"]);
     });
 });
@@ -254,14 +254,33 @@ describe("loadCards", () => {
             setItem: () => undefined,
         });
         expect(loadCards(stored("{\"filter\":\"up\"}")))
-            .toEqual({ filter: "up", sort: "opened", grouped: true });
+            .toEqual({ filter: "up", sort: "changed", grouped: true });
         expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"oldest\"}")))
-            .toEqual({ filter: "up", sort: "opened", grouped: true });
+            .toEqual({ filter: "up", sort: "changed", grouped: true });
         // The flat list offers `Needs you first` again: a window that stored it keeps it.
         expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"needs\"}")))
             .toEqual({ filter: "up", sort: "needs", grouped: true });
         expect(loadCards(stored("{\"filter\":\"active\",\"sort\":\"worked\"}")))
             .toEqual({ filter: "active", sort: "worked", grouped: true });
+    });
+
+    it("reads a stored sort `opened` as `changed`, and stores the new id", () => {
+        const store: Record<string, string> = {
+            // What a window of 2026-12-02 stored for the default sort.
+            "spinner.cards.v1": "{\"filter\":\"up\",\"sort\":\"opened\",\"grouped\":false}",
+        };
+        const storage: SidebarStorage = {
+            getItem: (key) => store[key] ?? null,
+            setItem: (key, value) => {
+                store[key] = value;
+            },
+        };
+        const choice = loadCards(storage);
+        expect(choice).toEqual({ filter: "up", sort: "changed", grouped: false });
+        saveCards(storage, choice);
+        expect(store["spinner.cards.v1"])
+            .toBe("{\"filter\":\"up\",\"sort\":\"changed\",\"grouped\":false}");
+        expect(loadCards(storage)).toEqual(choice);
     });
 
     it("reads a choice from before the groups as grouped, and keeps a stored flat list", () => {
@@ -273,7 +292,7 @@ describe("loadCards", () => {
         expect(loadCards(stored("{\"filter\":\"active\",\"sort\":\"name\"}")).grouped)
             .toBe(true);
         expect(loadCards(stored("{\"filter\":\"active\",\"grouped\":false}")))
-            .toEqual({ filter: "active", sort: "opened", grouped: false });
+            .toEqual({ filter: "active", sort: "changed", grouped: false });
         // Only the stored `false` is the flat list: a value of another kind is the default.
         expect(loadCards(stored("{\"grouped\":\"no\"}")).grouped).toBe(true);
         expect(DEFAULT_CARDS.grouped).toBe(true);

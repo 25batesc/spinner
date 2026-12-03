@@ -9,11 +9,11 @@ import { useLayoutEffect, useRef, useState } from "react";
 
 import type { SessionView } from "@spinner/protocol";
 
+import type { Changed } from "./changed.ts";
 import {
     draggedWidth, DRAWER_KEY_STEP_PX, DRAWER_MAX_W, DRAWER_MIN_W, markLabel, markRoom,
     stripMarks, type DrawerSide,
 } from "./drawer.ts";
-import type { Opened } from "./opened.ts";
 import { Icon, IconButton } from "./PaneHead.tsx";
 import { SessionsPane, type ListArchive } from "./SessionsPane.tsx";
 import type { Seen } from "./sidebar.ts";
@@ -29,8 +29,8 @@ export interface SessionsDrawerProps {
     sessions: [string, SessionView][];
     /** The session the work area shows; undefined on Home and on a page. */
     current: string | undefined;
-    /** When he last opened each session: the list's sort `Last opened`. */
-    opened: Opened;
+    /** When he last changed something in each session: the sort `Last changed by you`. */
+    changed: Changed;
     /** The needs-you lines he has looked at: the dot of a row with another one. */
     seen: Seen;
     /** The other sessions that newly need him: the count at the top of the strip. */
@@ -309,7 +309,7 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
                     onArchive={props.onArchive}
                     pendingTitle={props.pendingTitle}
                     onLeave={props.onLeave}
-                    opened={props.opened}
+                    changed={props.changed}
                     seen={props.seen}
                     onNew={props.onNew}
                     onNewIn={props.onNewIn}

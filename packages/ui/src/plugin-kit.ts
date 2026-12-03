@@ -24,7 +24,8 @@ function routePath(id: string, dir: string, rest: string): string {
  * `POST /sessions/:dir/<id>/<rest>`: a route of the plugin's own daemon half. It resolves
  * when the daemon accepted it; the session's new view arrives on the event stream. It
  * rejects with the daemon's sentence. The request is made as the base makes its own, so
- * it carries what the daemon asks of every request.
+ * it carries what the daemon asks of every request, and a write the daemon accepted counts
+ * as a change he made in the session: its row rises in the sessions list.
  */
 export function pluginPost(
     id: string,

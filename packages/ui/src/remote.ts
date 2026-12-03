@@ -60,6 +60,7 @@ import type {
 } from "@spinner/protocol";
 
 import { accountRoute, loginRoute } from "./preview-login.ts";
+import { reportWrite } from "./session-writes.ts";
 
 async function failure(method: string, path: string, response: Response): Promise<Error> {
     return new Error(`${method} ${path} failed (${response.status}): ${await response.text()}`);
@@ -82,6 +83,7 @@ async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Pro
     if (!response.ok) {
         throw await failure(method, path, response);
     }
+    reportWrite(method, path);
     return (await response.json()) as T;
 }
 
@@ -259,6 +261,7 @@ async function postFile<T>(dir: string, route: string, body: unknown): Promise<T
     if (!response.ok) {
         throw await fileError("POST", path, response);
     }
+    reportWrite("POST", path);
     return (await response.json()) as T;
 }
 

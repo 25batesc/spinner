@@ -2,17 +2,19 @@
 // `route.ts`), the session the dock holds, the start box's draft, a session that is being
 // made, and the sessions that are leaving. `App` draws from what this answers. A pop-out
 // window (`?pane=`) shares it and has no place of its own.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { PaneName } from "@spinner/protocol";
 
+import {
+    loadChanged, mergeChanged, recordChange, saveChanged, type Changed,
+} from "./changed.ts";
 import { postAction } from "./events-client.ts";
 import { focusedDir, loadFocus, saveFocus, type Focus } from "./focus.ts";
-import {
-    loadOpened, mergeOpened, recordOpening, saveOpened, type Opened,
-} from "./opened.ts";
+import { saveLastSession } from "./last-session.ts";
 import { formatRoute, HOME_ROUTE, liveRoute, type Page, type SessionOpen } from "./route.ts";
 import { daemonSentence } from "./session-cards.ts";
+import { onSessionChange } from "./session-writes.ts";
 import {
     EMPTY_DRAFT, loadLastProject, saveLastProject, type ComposeDraft,
 } from "./SessionForms.tsx";
@@ -50,17 +52,16 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     // keeps its place in the hash of its URL (`route.ts`) and remembers the session it was
     // in last across a reload (`focus.ts`); a pane route takes its session from its URL.
     const inRoute = paneRoute !== undefined;
-    // When he last opened each session: the order of the list's rows, and where a launch
-    // starts.
-    const [opened, setOpened] = useState<Opened>(
-        () => (inRoute ? {} : loadOpened(storageOrUndefined())),
+    // When he last changed something in each session: the order of the list's rows.
+    const [changed, setChanged] = useState<Changed>(
+        () => (inRoute ? {} : loadChanged(storageOrUndefined())),
     );
     useEffect(() => {
         if (!inRoute) {
-            saveOpened(storageOrUndefined(), opened);
+            saveChanged(storageOrUndefined(), changed);
         }
-    }, [opened, inRoute]);
-    const [route, go] = useRoute(inRoute ? undefined : opened);
+    }, [changed, inRoute]);
+    const [route, go] = useRoute(!inRoute);
     const [focus, setFocus] = useState<Focus>(() =>
         paneRoute === undefined
             ? loadFocus(windowStorage())
@@ -116,6 +117,15 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     }, [closed]);
 
     const sessions = sortedSessions(state).filter(([dir]) => !leaving.includes(dir));
+    // A write he makes to a session is a change in it (`session-writes.ts`), and so is the
+    // start of a new one. Opening a session is not: the list's order is his work, not his
+    // looks. The listener outlives a render, so it reads the live sessions through a ref.
+    const live = useRef<readonly string[]>([]);
+    live.current = sessions.map(([dir]) => dir);
+    const markChanged = (dir: string) => setChanged((old) => recordChange(
+        mergeChanged(old, loadChanged(storageOrUndefined())), dir, new Date(), live.current,
+    ));
+    useEffect(() => (inRoute ? undefined : onSessionChange(markChanged)), [inRoute]);
     // Start was pressed: the window is inside the session that is being made, on its
     // creating view, before the session has a directory to name in the address.
     const starting = pending !== null;
@@ -164,15 +174,11 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
         }
     }, [looking, view === undefined ? null : needsHuman(view)]);
     // An entry into a session, by any way (its row, the strip, the switcher, `⌘J`, a
-    // notification, a link, a reload inside it), is an opening. The list holds its order
-    // while his pointer or the focus is in it (`SessionsPane.tsx`), so the row he pressed
-    // does not move under him.
+    // notification, a link, a reload inside it), makes it the one the next launch starts
+    // in. It does not move its row: only a change does.
     useEffect(() => {
         if (looking !== undefined && !inRoute) {
-            setOpened((old) => recordOpening(
-                mergeOpened(old, loadOpened(storageOrUndefined())),
-                looking, new Date(), sessions.map(([dir]) => dir),
-            ));
+            saveLastSession(storageOrUndefined(), looking, new Date());
         }
     }, [looking]);
     const busy = selected !== undefined && runningJob(state, selected) !== undefined;
@@ -194,6 +200,15 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
         setPending(null);
         setAgentPicked("lead");
     }, [pending?.dir, state.sessions]);
+    // A session he starts is changed at that moment. The record keeps live sessions only,
+    // so the moment is when its row is there: it stands first from its first render.
+    const started = pending?.dir ?? undefined;
+    const startedLive = started !== undefined && state.sessions[started] !== undefined;
+    useEffect(() => {
+        if (started !== undefined && startedLive) {
+            markChanged(started);
+        }
+    }, [started, startedLive]);
     useEffect(() => {
         if (pending === null || job?.state !== "failed") {
             return;
@@ -218,6 +233,9 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     const beginStart = (body: unknown, title: string, text: string = draft.text) => {
         saveLastProject(storageOrUndefined(), draft.project);
         setStartError(null);
+        // The job he watched before is not this start's: its session must not be taken for
+        // the new one while the daemon has not answered.
+        setWatched(undefined);
         setPending({ title, text, dir: null });
         postAction("/sessions", body).then(
             (accepted) => {
@@ -260,7 +278,7 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     return {
         sessions, selected, view, busy, run, job, actionError, dismiss,
         focus, inSession, route, enter, toPage, starting,
-        setActionError, draft, setDraft, seen, opened,
+        setActionError, draft, setDraft, seen, changed,
         agentPicked, setAgentPicked, archive,
         pending, startError, beginStart,
     };

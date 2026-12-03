@@ -821,7 +821,7 @@ export function App() {
                     hidden={!drawerShown}
                     sessions={sessions}
                     current={inSession ? selected : undefined}
-                    opened={app.opened}
+                    changed={app.changed}
                     seen={seen}
                     needs={stripCount(sessions, seen, inSession ? selected : undefined)}
                     // The dock is one layout for every session: a switch from the drawer

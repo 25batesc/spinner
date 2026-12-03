@@ -58,9 +58,9 @@ function groups(
     sort: CardSort,
     filter: CardFilter = "active",
     query = "",
-    opened: Record<string, string> = {},
+    changed: Record<string, string> = {},
 ): SessionGroup[] {
-    return groupSessions(visibleSessions(ITEMS, filter, query, sort, opened), PROJECTS);
+    return groupSessions(visibleSessions(ITEMS, filter, query, sort, changed), PROJECTS);
 }
 
 const shape = (list: readonly SessionGroup[]) => (
@@ -87,9 +87,9 @@ describe("the groups of the list", () => {
             ["legacy", "g1"],
             ["No project", "n2", "n1"],
         ]);
-        // He opened a webshop session last: its project is on top.
-        const opened = { w2: "2026-12-02T09:00:00.000Z", g1: "2026-12-02T08:00:00.000Z" };
-        expect(shape(groups("opened", "active", "", opened))).toEqual([
+        // He changed something in a webshop session last: its project is on top.
+        const changed = { w2: "2026-12-03T09:00:00.000Z", g1: "2026-12-03T08:00:00.000Z" };
+        expect(shape(groups("changed", "active", "", changed))).toEqual([
             ["webshop", "w2", "w1"],
             ["legacy", "g1"],
             ["arcade", "a1"],
@@ -107,6 +107,18 @@ describe("the groups of the list", () => {
                 expect(dirs).toEqual(flat.filter((dir) => dirs.includes(dir)));
             }
         }
+    });
+
+    it("rise when he changes something in one of their sessions, `No project` still last", () => {
+        // He changed none: the sort is the last work, as `Last worked` is.
+        expect(shape(groups("changed"))).toEqual(shape(groups("worked")));
+        const changed = { g1: "2026-12-03T09:00:00.000Z", n2: "2026-12-03T09:30:00.000Z" };
+        expect(shape(groups("changed", "active", "", changed))).toEqual([
+            ["legacy", "g1"],
+            ["arcade", "a1"],
+            ["webshop", "w1", "w2"],
+            ["No project", "n2", "n1"],
+        ]);
     });
 
     it("keep a gone project under the name it recorded, and say that it is gone", () => {
