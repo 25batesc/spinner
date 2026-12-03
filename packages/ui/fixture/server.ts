@@ -47,6 +47,7 @@ import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import { previewPage } from "./preview-page.ts";
+import { ShareFixture } from "./share.ts";
 import { loadFixturePlugins, type LoadedFixturePlugin } from "./plugins.ts";
 import {
     chromeSessions, FIXTURE_PORT, initialWorkSessions, setupDemoSessions,
@@ -170,8 +171,17 @@ class FixtureDaemon {
     projects = new Map(initialProjects().map((item) => [item.project.name, item]));
     /** The port the server listens on, set once it does: the fake viewer URLs name it. */
     port = FIXTURE_PORT;
-    /** The next `new` job fails, set by `POST /fixture/fail-next`. */
+    /** The next `new` or `import` job fails, set by `POST /fixture/fail-next`. */
     failNextNew = false;
+    /** Export, import and the check of the machine (`share.ts`). */
+    share = new ShareFixture(this);
+
+    /** True once after `POST /fixture/fail-next`; the job that asks is the one that fails. */
+    takeFailure(): boolean {
+        const fail = this.failNextNew;
+        this.failNextNew = false;
+        return fail;
+    }
 
     constructor() {
         for (const item of [
@@ -854,8 +864,7 @@ class FixtureDaemon {
         const stack = stackView(id, typeof project === "string" ? "down" : "none");
         // The directory exists before the lead, as the daemon's `new_session` does.
         this.update(view(dir, base, stack, prs, []));
-        const fail = this.failNextNew;
-        this.failNextNew = false;
+        const fail = this.takeFailure();
         return this.start(action, dir, async (log) => {
             log("creating worktrees");
             await sleep(700);
@@ -992,6 +1001,12 @@ class FixtureDaemon {
         const subagents = this.sessions.get(fish ?? "")?.subagents;
         if (fish !== undefined && handleGoldfish(method, path, subagents, response)) {
             return;
+        }
+        if (path.startsWith("/projects/") || path.startsWith("/fixture/")) {
+            const body = method === "POST" ? await readBody(request) : {};
+            if (this.share.handle(method, path, body, response)) {
+                return;
+            }
         }
         if (await this.projectRoute(request, response, method, path)) {
             return;

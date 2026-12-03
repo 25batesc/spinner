@@ -43,8 +43,13 @@ import type {
     PostView,
     ProjectCreateRequest,
     ProjectCreateResponse,
+    ProjectCheckLine,
+    ProjectCheckResponse,
     ProjectDetailResponse,
+    ProjectExportResponse,
     ProjectHelpResponse,
+    ProjectInspectRequest,
+    ProjectInspectResponse,
     ProjectSpecRequest,
     ThreadsView,
 } from "@spinner/protocol";
@@ -483,6 +488,42 @@ export async function deleteProject(name: string): Promise<void> {
     if (!response.ok) {
         throw await failure("DELETE", path, response);
     }
+}
+
+/** `GET /projects/:name/export`: the project as one file to send. Writes nothing. */
+export function fetchProjectExport(
+    name: string,
+    signal: AbortSignal,
+): Promise<ProjectExportResponse> {
+    return getJson(`/projects/${encodeURIComponent(name)}/export`, signal);
+}
+
+/** `POST /projects/import/inspect`: what a project file holds. Runs nothing. */
+export async function inspectProjectFile(
+    text: string,
+    signal: AbortSignal,
+): Promise<ProjectInspectResponse> {
+    const path = "/projects/import/inspect";
+    const body: ProjectInspectRequest = { text };
+    const response = await fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal,
+    });
+    if (!response.ok) {
+        throw await failure("POST", path, response);
+    }
+    return (await response.json()) as ProjectInspectResponse;
+}
+
+/** `GET /projects/:name/check`: what this machine lacks. It runs the project's checks. */
+export async function fetchProjectCheck(
+    name: string,
+    signal: AbortSignal,
+): Promise<ProjectCheckLine[]> {
+    const path = `/projects/${encodeURIComponent(name)}/check`;
+    return (await getJson<ProjectCheckResponse>(path, signal)).lines;
 }
 
 /** `GET /costs` over a span of local-zone days, grouped. The Usage section's report. */

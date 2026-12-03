@@ -178,7 +178,7 @@ files:
     FROM python:3.12
 ```
 
-The four steps:
+The four steps, as commands. The app has the same steps as screens: `Export…` on a project's page, `Import project` on the Projects page, and `This machine` at the end of the import and on a project's page.
 
 1. **Export.** `spinner project export acme --out acme.spinner.yaml` (or `GET /projects/acme/export`) writes the project as one file: the spec with its comments, `url` beside each repo's path, `${REPO_<KEY>}` in place of a repo's path inside commands and `env`, `$HOME` in place of the home directory inside commands, and the named files under `files:`. It prints a warning for each thing it could not make portable: a repo without an `origin`, a file too large to carry, and every absolute path left in a command that runs on the host, with its line. Nothing on the machine changes.
 2. **Send the file.** It is text. It never holds a secret: `pass_env` and `requires` name what is needed, and each person brings their own values and logins.

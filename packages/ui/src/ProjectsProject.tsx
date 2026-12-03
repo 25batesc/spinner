@@ -1,8 +1,14 @@
 // One project's page: the spec the daemon already serves, read-only. A fact the detail
-// route does not carry (the git remote, Show in Finder) is left out.
-import type { ProjectDetailResponse, ProjectServiceSummary } from "@spinner/protocol";
+// route does not carry (the git remote, Show in Finder) is left out. `Export…` shows the
+// project as one file to send; `This machine` is the check of what the machine lacks, which
+// runs when he presses its button, because it runs the project's own commands.
+import { useState, type ReactNode } from "react";
+
+import type { Job, ProjectDetailResponse, ProjectServiceSummary } from "@spinner/protocol";
 
 import { ProjectFacts } from "./PluginSlots.tsx";
+import { ProjectCheck } from "./ProjectCheck.tsx";
+import { ProjectExport } from "./ProjectExport.tsx";
 import { useLoaded } from "./remote.ts";
 import { fetchProjectDetail } from "./remote.ts";
 import "./hub-pages.css";
@@ -11,8 +17,11 @@ export interface ProjectsProjectProps {
     name: string;
     /** Changes when the project list is read again, so a save elsewhere shows up. */
     revision: string;
+    jobs: Readonly<Record<string, Job>>;
     onBack: () => void;
     onSession: (dir: string) => void;
+    /** Starts a session without a project whose first message is `text`. */
+    onAsk: (text: string) => void;
 }
 
 export function ProjectsProject(props: ProjectsProjectProps) {
@@ -21,6 +30,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
         (signal) => fetchProjectDetail(props.name, signal),
     );
     const detail = loaded.value;
+    const [exporting, setExporting] = useState(false);
     return (
         <section className="hub-page" aria-label={props.name}>
             <header className="hub-project-head ui-pane-head">
@@ -28,23 +38,47 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                     Projects
                 </button>
                 <h2>{props.name}</h2>
+                <button
+                    type="button"
+                    className="hub-export ui-btn"
+                    aria-expanded={exporting}
+                    onClick={() => setExporting((old) => !old)}
+                >
+                    Export…
+                </button>
             </header>
             <div className="hub-project-body">
+                {exporting && (
+                    <ProjectExport name={props.name} onClose={() => setExporting(false)} />
+                )}
                 {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
                 {detail === undefined && loaded.error === null && (
                     <p className="muted">Loading {props.name}…</p>
                 )}
                 {detail !== undefined && (
-                    <ProjectBody detail={detail} onSession={props.onSession} />
+                    <ProjectBody detail={detail} onSession={props.onSession}>
+                        <section className="hub-section">
+                            <h3 className="ui-label">This machine</h3>
+                            <ProjectCheck
+                                name={props.name}
+                                path={detail.project.path}
+                                jobs={props.jobs}
+                                auto={false}
+                                onAsk={props.onAsk}
+                            />
+                        </section>
+                    </ProjectBody>
                 )}
             </div>
         </section>
     );
 }
 
-function ProjectBody({ detail, onSession }: {
+function ProjectBody({ detail, onSession, children }: {
     detail: ProjectDetailResponse;
     onSession: (dir: string) => void;
+    /** The check of the machine, after the stack it is about. */
+    children: ReactNode;
 }) {
     const { summary } = detail;
     return (
@@ -74,6 +108,7 @@ function ProjectBody({ detail, onSession }: {
                 )}
                 {summary.services.length > 0 && <ServiceTable services={summary.services} />}
             </section>
+            {children}
             <section className="hub-section">
                 <h3 className="ui-label">Integrations</h3>
                 <dl className="hub-facts">

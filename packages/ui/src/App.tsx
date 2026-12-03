@@ -32,16 +32,20 @@ import { useDrawer } from "./useDrawer.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
 import { ServiceTable } from "./ServiceTable.tsx";
 import { opensOnChanges } from "./changes.ts";
+import { startBody } from "./compose.ts";
 import { JobNotice } from "./JobNotice.tsx";
 import { LayoutButton } from "./LayoutMenu.tsx";
 import { useLoaded } from "./remote.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
+import { ProjectImport } from "./ProjectImport.tsx";
 import { ProjectsHub } from "./ProjectsHub.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
-import { daemonSentence, memoryPastWarn, type ListedSession } from "./session-cards.ts";
+import {
+    daemonSentence, memoryPastWarn, pendingTitle as titleOf, type ListedSession,
+} from "./session-cards.ts";
 import { machineLine } from "./usage.ts";
 import { ComposeForm, SessionStarting, setupStep } from "./SessionForms.tsx";
 import { SessionSwitch } from "./SessionSwitch.tsx";
@@ -396,6 +400,11 @@ export function App() {
         toPage(HOME);
         setHomeAsk((old) => old + 1);
     };
+    const toImport = () => toPage({ tab: "import" });
+    // `Ask Spinner to finish the setup`: a session without a project, started with the text.
+    const askSpinner = (text: string) => {
+        app.beginStart(startBody(text, "", new Set(), []), titleOf(text), text);
+    };
     const projectName = page?.tab === "projects" ? page.project : undefined;
     const hub = projectName === undefined ? (
         <ProjectsHub
@@ -405,16 +414,36 @@ export function App() {
             now={new Date()}
             onOpen={(name) => toPage({ tab: "projects", project: name })}
             onAsk={askForProject}
+            onImport={toImport}
         />
     ) : (
         <PluginSettings.Provider value={state.settings}>
             <ProjectsProject
+                // A page per project: the export panel and the check of one are not the next's.
+                key={projectName}
                 name={projectName}
                 revision={projectsKey}
+                jobs={state.jobs}
                 onBack={() => toPage({ tab: "projects", project: undefined })}
                 onSession={openSession}
+                onAsk={askSpinner}
             />
         </PluginSettings.Provider>
+    );
+    const importPage = (
+        <ProjectImport
+            jobs={state.jobs}
+            projects={projects}
+            onBack={() => toPage({ tab: "projects", project: undefined })}
+            onStart={(name) => {
+                const path = projects.find((project) => project.name === name)?.path;
+                app.setDraft({ ...app.draft, project: path ?? app.draft.project });
+                toPage(HOME);
+                setHomeAsk((old) => old + 1);
+            }}
+            onOpen={(name) => toPage({ tab: "projects", project: name })}
+            onAsk={askSpinner}
+        />
     );
     const settingsPage = (
         <SettingsPage
@@ -643,6 +672,7 @@ export function App() {
                     onStart={app.beginStart}
                     error={app.startError}
                     focusAsk={homeAsk}
+                    onImport={toImport}
                 />
             }
         />
@@ -656,7 +686,7 @@ export function App() {
     const drawerPages: DrawerPage[] = [
         {
             id: "projects", label: "Projects", count: projects.length,
-            current: page?.tab === "projects",
+            current: page?.tab === "projects" || page?.tab === "import",
             onOpen: () => toPage({ tab: "projects", project: undefined }),
         },
         ...pluginPages.map((plugin) => ({
@@ -755,6 +785,7 @@ export function App() {
                     home={home}
                     archive={archivePage}
                     projects={hub}
+                    importing={importPage}
                     settings={settingsPage}
                     plugins={pluginPages}
                 />

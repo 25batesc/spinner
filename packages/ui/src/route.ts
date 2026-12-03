@@ -9,6 +9,8 @@
 //   #/new                   Home: the start box of a new session
 //   #/projects              Projects
 //   #/projects/<name>       one project's page
+//   #/projects/import       the import of a project file (a project cannot have this page
+//                           under the name `import`; its card would open the import)
 //   #/settings              Settings
 //   #/settings/<section>    one section of Settings
 //   #/archive/<dir>         the read-only page of an archived session
@@ -24,6 +26,7 @@
 export type Page =
     | { tab: "home" }
     | { tab: "projects"; project: string | undefined }
+    | { tab: "import" }
     | { tab: "settings"; section: string | undefined }
     | { tab: "archive"; dir: string }
     | { tab: "plugin"; id: string };
@@ -39,6 +42,9 @@ export type Route =
 
 export const HOME: Page = { tab: "home" };
 export const HOME_ROUTE: Route = { show: "page", page: HOME };
+
+/** The second segment of the import page's address, `#/projects/import`. */
+const IMPORT_SEGMENT = "import";
 
 /** Segments of one hash that are read; a real route has at most a path's worth. */
 const SEGMENTS_MAX = 64;
@@ -78,7 +84,9 @@ export function parseRoute(hash: string): Route {
         return second === undefined ? HOME_ROUTE : sessionRoute(second, rest);
     }
     if (head === "projects") {
-        return { show: "page", page: { tab: "projects", project: second } };
+        return second === IMPORT_SEGMENT
+            ? { show: "page", page: { tab: "import" } }
+            : { show: "page", page: { tab: "projects", project: second } };
     }
     if (head === "settings") {
         return { show: "page", page: { tab: "settings", section: second } };
@@ -125,6 +133,8 @@ function pageHash(page: Page): string {
             return "#/new";
         case "projects":
             return page.project === undefined ? "#/projects" : path("projects", page.project);
+        case "import":
+            return path("projects", IMPORT_SEGMENT);
         case "settings":
             return page.section === undefined ? "#/settings" : path("settings", page.section);
         case "archive":

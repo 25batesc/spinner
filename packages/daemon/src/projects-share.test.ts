@@ -625,6 +625,27 @@ describe("POST /projects/import", () => {
         expect(readFileSync(join(web, "README.md"), "utf8")).toBe("acme-web\n");
     });
 
+    it("the same request again uses the clone its first try made", async () => {
+        const { text, acme } = await exported_acme();
+        const b = await machine("b");
+        const repos = {
+            web: { clone_into: join(b.user_home, "made", "web") },
+            api: { clone_into: join(b.user_home, "made", "api") },
+        };
+        const gone = text.replace(acme.api_origin, join(root, "origins", "gone.git"));
+        const first = await finished(
+            b, await send(b, "POST", "/projects/import", { text: gone, repos }),
+        );
+        expect(first.state).toBe("failed");
+        expect(existsSync(join(repos.web.clone_into, ".git"))).toBe(true);
+        const again = await finished(b, await send(b, "POST", "/projects/import", { text, repos }));
+        expect(again.state).toBe("ok");
+        expect(again.log[0]).toBe(
+            `step 1 of 4: repo web: using the clone at ${repos.web.clone_into}`,
+        );
+        expect(again.log[1]).toMatch(/^step 2 of 4: repo api: git clone /);
+    });
+
     it("refuses a name that exists, and with replace keeps the old directory", async () => {
         const { text, acme } = await exported_acme();
         const b = await machine("b");

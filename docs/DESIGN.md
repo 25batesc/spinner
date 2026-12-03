@@ -327,6 +327,75 @@ for its own new window and `⌘T` for its own new tab. The desktop app's menu bi
 so the window gets them there. The page does not fight the browser for a key: in a browser
 tab the `+` of a group opens the New tab.
 
+## Sharing a project
+
+A teammate gets one file and has never written a `spinner.yaml`. Three screens take the
+file from one machine to the other: the export panel, the import page and the check list.
+They use the routes of [DAEMON_API.md](DAEMON_API.md#a-project-as-one-file-export-import-check).
+
+**The way in.** `Import project` stands beside `Ask Spinner to set up a project` on the
+Projects page. A home without a session has no list of sessions, so it has no way to
+Projects. On Home it has `Import a project file…` under the project chips while every
+project is one of `examples/`. Both open `#/projects/import`.
+
+**The import page** is one column. Its steps show in order on one page, and the result of
+each step stays above the next. It is not a wizard in a dialog: he can scroll back and read
+what he agreed to.
+
+1. *The file.* A button, a drop anywhere on the page, or a paste. The page keeps the text
+   for the window, so a reload reads the file again. A file that does not load shows its
+   problems as sentences with their lines, and no later step.
+2. *What it is.* The name, the repos with their URLs, the services with one line each, the
+   files with their sizes. A project of the same name is named here with what import does
+   to it. For the example and a linked project the page stops: import never writes over
+   them.
+3. *What it can run.* "This file runs commands on this Mac. Read them before you import."
+   Every command shows with the key it comes from, in a mono block of twelve lines that
+   scrolls. `I read them. Continue` is the one primary button.
+4. *Where the repos are.* One row per repo: each clone that was found (the first is
+   chosen), `Another folder…`, and `Clone it for me into` with the folder shown. A repo
+   without a URL has only the folder, and says why. `Import` is enabled when every repo has
+   a place and, for a project of the same name, `Replace the project` is ticked.
+5. *Importing.* The `step n of m` lines of the job as they come. A failure shows the
+   job's error and `Try again`; every choice stays and can be changed first.
+6. *This machine.* The check list, then `Start a session` and `Open the project`.
+
+The commands come before `Import` because a project file is code. Its `requires` checks
+run on import and its fixes run on a click. The page sends nothing to `POST
+/projects/import` before the confirm: the read (`POST /projects/import/inspect`) runs
+nothing. A reload asks for the confirm again.
+
+The focus moves with the steps. It goes to the commands when the file is read, and to
+the first repo's choice after the confirm. After a failure it goes to `Try again`, and at
+the end to `This machine`. Tab passes the folder field of a kind that is not chosen, so a walk by keys changes no
+choice. Problems and failures have `role="alert"`.
+
+**The check list** is one component, on the import page and under `This machine` on a
+project's page. A summary comes first (`All 9 present.`, `3 of 9 are missing.`) with
+`Check again`. Then comes one row per line, in the daemon's order. A row has a mark, the
+name, the first line of the detail and the `help` sentence. A line with a fix has a button
+with the fix's own label. The mark is
+a quiet tick for a line that is present, a dot in the warn tone for a missing one, and a
+hollow dot for one that could not be checked. Each mark has its word for a screen reader.
+More output of a failed `requires` check is under a fold.
+
+A fix is a job. Its last line shows on the row while it runs. When it ends the list is
+read again. A fix that failed shows the job's error and its last line on the row. While a
+line is open, `Ask Spinner to finish the setup` starts a session without a project. Its
+first message names the project, its file and each open line with its detail and help.
+
+The check runs the project's own commands, and Docker can take seconds to answer. So on a
+project's page it runs when he presses `Check this machine`, not when the page opens and
+not on a poll. On the import page it runs by itself, because he confirmed those commands a
+moment before.
+
+**Export.** `Export…` in the head of a project's page opens a panel above the page. One
+sentence says what the file holds and that it never holds a secret. The warnings are a
+list in the warn tone under `These lines still name this machine:`. The text is read-only
+and mono, and it scrolls. `Download <name>.spinner.yaml` is the primary button, beside
+`Copy` and `Close`. The daemon writes nothing; the file leaves by the download or the
+clipboard.
+
 ## How to check a change
 
 Open `/#style`. No tab leads to it. It draws every component on each layer

@@ -1,0 +1,163 @@
+/* Sharing a project: the import page (`ProjectImport.tsx`, `ps-`), the check list
+   (`ProjectCheck.tsx`, `pc-`) and the export panel (`ProjectExport.tsx`, `px-`). Flat: one
+   column, hairlines between steps and rows, mono for what the machine reads. Colour marks a
+   missing line (warn) and a failure (fail), nothing else. This sheet loads before `ui.css`,
+   so a rule that changes a `ui-` component names both classes. */
+
+/* The page is a drop target down to the window's edge, also under a short column. */
+.ps-page { min-height: 100%; box-sizing: border-box; }
+.ps { display: flex; flex-direction: column; max-width: 820px; }
+.ps-step {
+    display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
+    padding: var(--space-3) 0 var(--space-4); border-top: 1px solid var(--line-soft);
+}
+.ps-step:first-child { padding-top: 0; border-top: 0; }
+.ps-step:focus { outline: none; }
+.ps-step > * { max-width: 100%; }
+.ps-step p { margin: 0; }
+.ps-step > .ui-label { margin-bottom: var(--space-1); }
+.ps-file { display: flex; align-items: center; gap: var(--space-3); }
+.ps-choose {
+    display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
+    align-self: stretch;
+}
+.ps-paste.ui-textarea {
+    align-self: stretch; font-family: var(--font-mono); font-size: var(--text-dense);
+}
+.ps-fail { margin: 0; color: var(--fail); overflow-wrap: anywhere; }
+.ps-fail code { font-family: var(--font-mono); font-size: var(--text-dense); }
+.ps-problems { color: var(--fail); }
+.ps-problems ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
+.ps-problems li { font-family: var(--font-mono); font-size: var(--text-dense); line-height: 1.6; }
+
+.ps-name { font-size: var(--text-heading); font-weight: 600; }
+.ps-facts {
+    display: flex; flex-direction: column; gap: var(--space-2);
+    margin: 0; align-self: stretch;
+}
+.ps-fact-group { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: var(--space-3); }
+.ps-fact-group dt { color: var(--text-3); font-size: var(--text-dense); line-height: 20px; }
+.ps-fact-group dd { margin: 0; min-width: 0; }
+.ps-fact-group ul { margin: 0; padding: 0; list-style: none; }
+.ps-fact-group li {
+    display: grid; grid-template-columns: minmax(128px, max-content) minmax(0, 1fr);
+    gap: var(--space-3); font-size: var(--text-dense); line-height: 20px;
+}
+.ps-fact-group li span:last-child { color: var(--text-2); overflow-wrap: anywhere; }
+.ps-key {
+    font-family: var(--font-mono); font-size: var(--text-dense); color: var(--text);
+    overflow-wrap: anywhere;
+}
+
+.ps-mono {
+    margin: 0; box-sizing: border-box; overflow: auto; align-self: stretch;
+    padding: var(--space-2) var(--space-3); background: var(--bg-well);
+    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
+    font-family: var(--font-mono); font-size: var(--text-meta); line-height: 18px;
+}
+/* Twelve commands show; the rest scroll, by the wheel or the arrow keys. */
+.ps-commands { max-height: calc(12 * 18px + 2 * var(--space-2)); list-style: none; }
+.ps-commands li { display: flex; gap: var(--space-3); white-space: pre; }
+.ps-source {
+    flex: none; width: 200px; color: var(--text-3);
+    overflow: hidden; text-overflow: ellipsis;
+}
+.ps-commands code { font: inherit; }
+
+.ps-repo {
+    display: flex; flex-direction: column; gap: var(--space-1); align-self: stretch;
+    min-width: 0; margin: 0; padding: var(--space-2) 0; border: 0;
+    border-top: 1px solid var(--line-soft);
+}
+.ps-repo:first-of-type { border-top: 0; padding-top: 0; }
+.ps-repo legend { float: left; width: 100%; padding: 0; font-weight: 600; }
+.ps-option {
+    display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-row);
+    clear: both; font-size: var(--text-body);
+}
+.ps-option > span { flex: none; }
+.ps-option > .ps-path, .ps-field.ui-input {
+    flex: 1 1 auto; min-width: 0; font-family: var(--font-mono); font-size: var(--text-dense);
+}
+.ps-path { overflow-wrap: anywhere; }
+.ps-none, .ps-hint { margin: 0; padding-left: var(--space-5); font-size: var(--text-dense); }
+.ps-hint { color: var(--warn); }
+.ps-replace { display: flex; align-items: center; gap: var(--space-2); }
+
+.ps-log { align-self: stretch; margin: 0; padding: 0; list-style: none; }
+.ps-log:focus { outline: none; }
+.ps-log li {
+    display: flex; align-items: flex-start; gap: var(--space-2); min-height: 22px;
+    font-family: var(--font-mono); font-size: var(--text-dense); line-height: 22px;
+    color: var(--text-2); overflow-wrap: anywhere;
+}
+.ps-log li[data-state="running"] { color: var(--text); }
+.ps-log li[data-state="failed"] { color: var(--fail); }
+.ps-log-mark {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 16px; height: 22px; color: var(--text-3);
+}
+.ps-failed.ui-notice { align-self: stretch; justify-content: space-between; }
+.ps-failed span { overflow-wrap: anywhere; min-width: 0; }
+.ps-failed .ui-btn { flex: none; }
+.ps-actions { display: flex; gap: var(--space-2); }
+
+.pc {
+    display: flex; flex-direction: column; gap: var(--space-2); align-self: stretch;
+    max-width: 820px;
+}
+.pc-head { display: flex; align-items: center; gap: var(--space-3); }
+.pc-summary { margin: 0; font-weight: 600; }
+.pc-idle { font-weight: 400; color: var(--text-2); }
+.pc-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line-soft); }
+.pc-row {
+    display: flex; align-items: flex-start; gap: var(--space-2);
+    padding: 5px 0; border-bottom: 1px solid var(--line-soft);
+}
+.pc-mark {
+    display: inline-flex; align-items: center; justify-content: center; flex: none;
+    width: 16px; height: 18px; color: var(--text-3);
+}
+.pc-dot {
+    width: 8px; height: 8px; box-sizing: border-box; border-radius: var(--radius-control);
+    box-shadow: inset 0 0 0 1.5px var(--text-3);
+}
+.pc-row[data-state="missing"] .pc-dot { background: var(--warn); box-shadow: none; }
+.pc-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.pc-main p { margin: 0; }
+.pc-line {
+    display: flex; align-items: baseline; flex-wrap: wrap;
+    gap: 0 var(--space-3); line-height: 18px;
+}
+.pc-row[data-state="ok"] .pc-name { color: var(--text-2); }
+.pc-row[data-state="missing"] .pc-name { font-weight: 600; }
+.pc-detail {
+    min-width: 0; color: var(--text-2); font-family: var(--font-mono);
+    font-size: var(--text-meta); overflow-wrap: anywhere;
+}
+.pc-row[data-state="missing"] .pc-detail { color: var(--warn); }
+.pc-help, .pc-progress { font-size: var(--text-dense); color: var(--text-2); }
+.pc-progress { display: flex; align-items: center; gap: var(--space-2); }
+.pc-more summary { font-size: var(--text-dense); color: var(--text-2); cursor: pointer; }
+.pc-more pre { max-height: 180px; margin-top: var(--space-1); white-space: pre-wrap; }
+/* A fix's label is its command: the start shows, the whole is the button's title. */
+.pc-fix.ui-btn {
+    display: block; flex: none; max-width: 280px;
+    overflow: hidden; text-overflow: ellipsis;
+}
+.pc-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); }
+.pc-foot .muted { font-size: var(--text-dense); }
+
+.hub-export { margin-left: auto; }
+.hub-first { margin: 0 0 var(--space-3); }
+.px.ui-card {
+    gap: var(--space-2); margin-bottom: var(--space-5);
+    padding: var(--space-3); background: var(--bg-pane);
+}
+.px.ui-card:hover { border-color: var(--line); }
+.px p { margin: 0; }
+.px-warnings { color: var(--warn); font-size: var(--text-dense); }
+.px-warnings ul { margin: var(--space-1) 0 0; padding-left: var(--space-4); }
+.px-warnings li { line-height: 1.6; overflow-wrap: anywhere; }
+.px-text { max-height: 360px; white-space: pre; }
+.px-actions { display: flex; align-items: center; gap: var(--space-2); }

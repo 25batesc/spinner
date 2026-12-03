@@ -25,6 +25,8 @@ export interface PagesProps {
     /** The read-only page of the archived session the address names. */
     archive: ReactNode | undefined;
     projects: ReactNode;
+    /** The import of a project file. It stays mounted, so the file stays while he looks away. */
+    importing: ReactNode;
     settings: ReactNode;
     plugins: readonly PluginPage[];
 }
@@ -34,6 +36,7 @@ function pageName(page: Page, plugins: readonly PluginPage[]): string {
         case "home":
             return "Spinner";
         case "projects":
+        case "import":
             return "Projects";
         case "settings":
             return "Settings";
@@ -58,6 +61,7 @@ export function Pages(props: PagesProps) {
                 {tab === "home" && <div className="page">{props.home}</div>}
                 {tab === "archive" && <div className="page">{props.archive}</div>}
                 <div className="page" hidden={tab !== "projects"}>{props.projects}</div>
+                <div className="page" hidden={tab !== "import"}>{props.importing}</div>
                 {props.plugins.map((plugin) => (
                     <div
                         key={plugin.id}

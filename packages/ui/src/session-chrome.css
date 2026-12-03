@@ -89,6 +89,7 @@
 }
 .sc-compose:focus { outline: none; border-color: var(--accent); }
 .sc-projects { display: flex; flex-wrap: wrap; gap: 0; }
+.sc-import { align-self: flex-start; padding: 0; border: 0; font: inherit; }
 .sc-project { margin-left: -1px; border-radius: 0; }
 .sc-project:first-child {
     margin-left: 0; border-radius: var(--radius-control) 0 0 var(--radius-control);

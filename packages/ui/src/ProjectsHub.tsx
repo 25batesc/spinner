@@ -1,11 +1,14 @@
 // The Projects tab of the main view: a grid of cards under a search box. A card opens the
 // project's page. The tab names the page and counts the projects, so the page does not.
-// Creating a project stays with Spinner; this page does not edit a spec.
+// Creating a project stays with Spinner; this page does not edit a spec. A project file
+// from a teammate comes in through `Import project` (`ProjectImport.tsx`).
 import { useState } from "react";
 
 import type { ProjectView, SessionView } from "@spinner/protocol";
 
-import { filterCards, projectCards, usesOf, type ProjectCard } from "./projects-hub.ts";
+import {
+    filterCards, ownProject, projectCards, usesOf, type ProjectCard,
+} from "./projects-hub.ts";
 import "./hub-pages.css";
 
 export interface ProjectsHubProps {
@@ -16,6 +19,8 @@ export interface ProjectsHubProps {
     onOpen: (name: string) => void;
     /** Opens the new-session screen. The draft is filled by the caller. */
     onAsk: () => void;
+    /** Opens the import page. */
+    onImport: () => void;
 }
 
 export function ProjectsHub(props: ProjectsHubProps) {
@@ -30,6 +35,9 @@ export function ProjectsHub(props: ProjectsHubProps) {
                 <button type="button" className="ui-btn" onClick={props.onAsk}>
                     Ask Spinner to set up a project
                 </button>
+                <button type="button" className="ui-btn" onClick={props.onImport}>
+                    Import project
+                </button>
                 <input
                     className="hub-search ui-input"
                     type="search"
@@ -41,9 +49,10 @@ export function ProjectsHub(props: ProjectsHubProps) {
             </header>
             <div className="hub-body">
                 {props.error !== null && <p className="needs-human">{props.error}</p>}
-                {props.projects.length === 0 && props.error === null && (
-                    <p className="muted">
-                        No project yet. Ask Spinner to set up a project: it writes the
+                {!ownProject(props.projects) && props.error === null && (
+                    <p className="muted hub-first">
+                        You have no project of your own yet. Import the project file a
+                        teammate sent you, or ask Spinner to set up a project: it writes the
                         spinner.yaml, the repos and the stack.
                     </p>
                 )}

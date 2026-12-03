@@ -83,11 +83,22 @@ The session now shows in the UI with its services, and the preview shows
 `curl -H 'Host: api.s001.localhost' http://127.0.0.1/items`. `pnpm spinner close s001`
 removes the containers, the database clone and the worktree; the branch stays.
 
-A project can be sent to a teammate as one file. `pnpm spinner project export <name> --out
-acme.spinner.yaml` writes it; `pnpm spinner project import acme.spinner.yaml` shows what the
-file runs, finds or clones its repos and makes the project; `pnpm spinner project check
-<name>` says what the machine still lacks. See
-[Sharing a project](docs/STACK_SPEC.md#sharing-a-project).
+To share a project with a teammate:
+
+1. Open Projects, then the project, and press `Export…`.
+2. Read the warnings: each one is a line that still names your machine.
+3. Press `Download <name>.spinner.yaml`, or `Copy`.
+4. Send the file. It never holds a secret.
+
+The teammate opens Projects and presses `Import project`. A first start, with no session
+yet, has `Import a project file…` on Home. The page reads the file and shows every command
+it can run. After `I read them. Continue` each repo gets a place: a clone that was found,
+another folder, or `Clone it for me`. `Import` writes the project, and `This machine` lists
+what the Mac still lacks, with a `Fix` button where the file has a fix.
+
+The same three steps are commands: `pnpm spinner project export <name> --out
+acme.spinner.yaml`, `pnpm spinner project import acme.spinner.yaml` and `pnpm spinner
+project check <name>`. See [Sharing a project](docs/STACK_SPEC.md#sharing-a-project).
 
 ### The desktop app
 
@@ -135,6 +146,11 @@ layout.
 ![Settings, Integrations](docs/images/settings-plugins.png)
 
 Settings, Integrations: the Linear plugin switched on. It adds the Tickets page.
+
+![The import of a project file](docs/images/import-project.png)
+
+The import of a project file a teammate sent: the commands it can run, then a place for
+each repo.
 
 Keys: `Cmd+K` opens the session switcher, `Cmd+J` goes to the next session that needs you,
 `Cmd+B` pulls the list of sessions out and pushes it back, and `Cmd+N` shows Home for a new

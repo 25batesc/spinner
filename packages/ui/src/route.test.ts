@@ -10,6 +10,7 @@ const ROUTES: [string, Route][] = [
     ["#/new", HOME_ROUTE],
     ["#/projects", { show: "page", page: { tab: "projects", project: undefined } }],
     ["#/projects/webshop", { show: "page", page: { tab: "projects", project: "webshop" } }],
+    ["#/projects/import", { show: "page", page: { tab: "import" } }],
     ["#/settings", { show: "page", page: { tab: "settings", section: undefined } }],
     ["#/settings/integrations", {
         show: "page", page: { tab: "settings", section: "integrations" },

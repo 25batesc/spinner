@@ -11,14 +11,16 @@ import {
 } from "./compose.ts";
 import { cleanCommand } from "./command-text.ts";
 import { fetchProjects } from "./events-client.ts";
+import { ownProject } from "./projects-hub.ts";
 import { pendingTitle } from "./session-cards.ts";
 import { extractPrs } from "./remote.ts";
 import type { SidebarStorage } from "./sidebar.ts";
 
 export type RunAction = (path: string, body?: unknown) => Promise<void>;
 
-function useProjects(): ProjectView[] {
-    const [projects, setProjects] = useState<ProjectView[]>([]);
+/** The projects of this machine; null until the daemon answered. */
+function useProjects(): ProjectView[] | null {
+    const [projects, setProjects] = useState<ProjectView[] | null>(null);
     useEffect(() => {
         const abort = new AbortController();
         fetchProjects(abort.signal).then(setProjects, () => undefined);
@@ -187,6 +189,8 @@ export interface ComposeFormProps {
     error: string | null;
     /** Moves when `+ New session` or `⌘N` asks for the box while it already shows. */
     focusAsk: number;
+    /** Opens the import page: a first run's way to a project. */
+    onImport: () => void;
 }
 
 export interface ComposeDraft {
@@ -202,7 +206,9 @@ function grow(area: HTMLTextAreaElement): void {
 }
 
 /** The new-session box: a heading, the paste, the project, and Start. */
-export function ComposeForm({ draft, onDraft, onStart, error, focusAsk }: ComposeFormProps) {
+export function ComposeForm(
+    { draft, onDraft, onStart, error, focusAsk, onImport }: ComposeFormProps,
+) {
     const projects = useProjects();
     const { text, project } = draft;
     const setText = (next: string) => onDraft({ ...draft, text: next });
@@ -248,7 +254,14 @@ export function ComposeForm({ draft, onDraft, onStart, error, focusAsk }: Compos
                 rows={5}
                 autoFocus
             />
-            <ProjectRow projects={projects} value={project} onChange={setProject} />
+            <ProjectRow projects={projects ?? []} value={project} onChange={setProject} />
+            {projects !== null && !ownProject(projects) && (
+                // A first run has no project of his own and no list of sessions to reach
+                // Projects from, so the way to a teammate's project file is here.
+                <button type="button" className="ui-link sc-import" onClick={onImport}>
+                    Import a project file…
+                </button>
+            )}
             <PrChecklist extraction={extraction} onToggle={toggle} />
             {extraction.pending && <p className="muted sc-hint">Looking for PRs…</p>}
             {extraction.error !== null && <p className="sc-start-error">{extraction.error}</p>}

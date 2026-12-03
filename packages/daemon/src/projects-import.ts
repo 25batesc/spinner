@@ -308,8 +308,14 @@ export async function run_import(
         } else {
             assert.ok(repo.url !== undefined, `plan clones ${key} without a url`);
             const into = choice.clone_into;
-            log(`step ${index + 1} of ${total}: repo ${key}: git clone ${repo.url} ${into}`);
-            await clone_repo(repo.url, into);
+            if (clone_matches(into, repo.url)) {
+                // An import that failed at a later repo already cloned this one: the same
+                // request, sent again, goes on from there.
+                log(`step ${index + 1} of ${total}: repo ${key}: using the clone at ${into}`);
+            } else {
+                log(`step ${index + 1} of ${total}: repo ${key}: git clone ${repo.url} ${into}`);
+                await clone_repo(repo.url, into);
+            }
             paths[key] = into;
         }
     }

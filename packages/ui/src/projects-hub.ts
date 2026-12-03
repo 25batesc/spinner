@@ -35,6 +35,11 @@ export function usesOf(sessions: readonly [string, SessionView][]): ProjectUse[]
     });
 }
 
+/** False on a first run: every project is one of `examples/`, which comes with Spinner. */
+export function ownProject(projects: readonly ProjectView[]): boolean {
+    return projects.some((project) => project.source !== "examples");
+}
+
 /** Cards, last used first. A project no session uses yet sorts after those, by name. */
 export function projectCards(
     projects: readonly ProjectView[],

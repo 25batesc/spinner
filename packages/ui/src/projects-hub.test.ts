@@ -5,7 +5,7 @@ import type { ProjectView } from "@spinner/protocol";
 
 import { EMPTY_PLUGIN } from "./plugin-stub.ts";
 import { setUiPlugins } from "./plugins.ts";
-import { filterCards, projectCards, type ProjectUse } from "./projects-hub.ts";
+import { filterCards, ownProject, projectCards, type ProjectUse } from "./projects-hub.ts";
 
 const NOW = new Date("2026-11-30T12:00:00Z");
 
@@ -77,6 +77,14 @@ describe("projectCards", () => {
         expect(atlas?.lastUsedLabel).toBe("Last used 10 min ago");
         expect(cards[2]?.lastUsedLabel).toBe("Not used yet");
         expect(cards[1]?.servicesLabel).toBe("No services");
+    });
+
+    it("knows a first run: no project but the examples that come with Spinner", () => {
+        const example = project({ name: "sample-stack", source: "examples" });
+        expect(ownProject([])).toBe(false);
+        expect(ownProject([example])).toBe(false);
+        expect(ownProject([example, NOTES])).toBe(true);
+        expect(ownProject([project({ name: "relay", source: "local" })])).toBe(true);
     });
 
     it("searches the name, a repo and a plugin, and a blank query keeps every card", () => {

@@ -213,10 +213,11 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
         }
         setPending({ ...pending, dir: job.session });
     }, [job?.session, pending]);
-    const beginStart = (body: unknown, title: string) => {
+    // `text` is what the creating view shows: the draft, or a message a page wrote.
+    const beginStart = (body: unknown, title: string, text: string = draft.text) => {
         saveLastProject(windowStorage(), draft.project);
         setStartError(null);
-        setPending({ title, text: draft.text, dir: null });
+        setPending({ title, text, dir: null });
         postAction("/sessions", body).then(
             (accepted) => {
                 setWatched(accepted.id);
