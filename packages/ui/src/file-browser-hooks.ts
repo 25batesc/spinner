@@ -235,7 +235,26 @@ function typingTarget(target: EventTarget | null): boolean {
     );
 }
 
+/**
+ * Whether a key pressed on `target` is the file browser's. The listener is on the window,
+ * so a key reaches it from anywhere: it is the browser's when the focus is inside the
+ * browser, or on nothing while the browser is on screen. A key on a button of another
+ * panel is that panel's: before this rule, Down and Enter on any focused button moved the
+ * Library's selection and opened its file, and the button never got its Enter.
+ */
+export function keyBelongs(root: HTMLElement | null, target: EventTarget | null): boolean {
+    if (root === null || root.offsetParent === null) {
+        return false;
+    }
+    if (target instanceof Node && root.contains(target)) {
+        return true;
+    }
+    return target === root.ownerDocument.body;
+}
+
 export function useBrowserKeys(args: {
+    /** The browser's own element: the keys are its while the focus is in it. */
+    scope: { readonly current: HTMLElement | null };
     selected: readonly string[];
     order: readonly string[];
     kinds: ReadonlyMap<string, "file" | "dir">;
@@ -254,13 +273,13 @@ export function useBrowserKeys(args: {
     openRow: (row: BrowserRow) => void;
 }): void {
     const {
-        selected, order, kinds, one, rows, onSelection, onTrash,
+        scope, selected, order, kinds, one, rows, onSelection, onTrash,
         confirmOpen, onCancelConfirm, onUndo,
         beginRename, setDraft, menuOpen, setMenu, cursor, openRow,
     } = args;
     useEffect(() => {
         const keys = (event: globalThis.KeyboardEvent) => {
-            if (typingTarget(event.target)) {
+            if (typingTarget(event.target) || !keyBelongs(scope.current, event.target)) {
                 return;
             }
             if (confirmOpen) {

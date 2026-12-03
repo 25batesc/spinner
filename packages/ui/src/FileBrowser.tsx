@@ -87,6 +87,7 @@ function useBrowserActions(
     confirmOpen: boolean,
     onCancelConfirm: () => void,
     onUndo: (() => void) | undefined,
+    root: RefObject<HTMLDivElement | null>,
 ) {
     const openRow = (row: BrowserRow) => {
         if (row.entry.kind === "dir") {
@@ -97,6 +98,7 @@ function useBrowserActions(
         props.onOpenFile(row.entry.path);
     };
     useBrowserKeys({
+        scope: root,
         selected: props.selected,
         order: rows.order,
         kinds: rows.kinds,
@@ -185,6 +187,7 @@ export function FileBrowser(props: FileBrowserProps) {
         pendingTrash !== null,
         () => setPendingTrash(null),
         props.onUndo,
+        root,
     );
     return (
         <div className="fb" ref={root}>
