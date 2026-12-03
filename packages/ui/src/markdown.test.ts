@@ -23,6 +23,12 @@ it("renders a table in a scroll box, a task list as disabled boxes, a fence with
     expect(html).toContain('<span class="hljs-keyword">const</span>');
 });
 
+it("renders a table of the chat as the shared table, in the same scroll box", () => {
+    const html = renderChatMarkdownUnsafe("| Way | Time |\n|---|---|\n| join | 2 s |");
+    expect(html).toContain('<div class="table-wrap"><table class="ui-table">');
+    expect(html).toContain("</table></div>");
+});
+
 it("gives a heading its anchor id and opens a link in a new tab", () => {
     const html = renderMarkdown("## Done when\n\n[docs](https://example.test/x)");
     expect(html).toContain('<h2 id="done-when"');

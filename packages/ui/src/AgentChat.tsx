@@ -19,6 +19,7 @@ import {
     type AgentTranscriptResponse,
     type ProjectView,
     type SessionView,
+    type WaitingOnOperator,
 } from "@spinner/protocol";
 
 import {
@@ -34,6 +35,7 @@ import {
     foldClickCloses,
     imagesLabel,
     noticeOf,
+    operatorAsk,
     SPINNER_SENDER,
     splitPendingNotices,
     messageWithFiles,
@@ -54,6 +56,7 @@ import {
     workLabel,
     type ChatBlock,
     type HandledBlock,
+    type OperatorAsk,
     type SlashCommand,
     type WorkItem,
 } from "./chat.ts";
@@ -321,7 +324,33 @@ function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
     );
 }
 
-function BlockView({ block, who }: { block: ChatBlock; who: string }) {
+/**
+ * The question that waits on the operator: the one box of the chat with a warn edge. The
+ * region's name is its visible label, which is hidden from a screen reader so that it is
+ * heard once.
+ */
+function NeedsYou({ question }: { question: string }) {
+    return (
+        <section className="ui-notice ui-notice-warn chat-needs" aria-label="Needs you">
+            <span className="ui-dot ui-dot-warn" aria-hidden="true" />
+            <div className="chat-needs-text">
+                <div className="chat-needs-label" aria-hidden="true">Needs you</div>
+                <Answer text={question} />
+            </div>
+        </section>
+    );
+}
+
+function BlockView({
+    block,
+    who,
+    ask = null,
+}: {
+    block: ChatBlock;
+    who: string;
+    /** Set on the answer that waits on the operator: its asking part is drawn as the box. */
+    ask?: OperatorAsk | null;
+}) {
     switch (block.kind) {
         case "handled":
             return <HandledTurn block={block} who={who} />;
@@ -343,15 +372,18 @@ function BlockView({ block, who }: { block: ChatBlock; who: string }) {
                 </>
             );
         }
-        case "answer":
+        case "answer": {
+            const body = ask === null ? block.entry.text : ask.body;
             return (
                 <li className="chat-assistant">
-                    <Answer text={block.entry.text} />
+                    {body !== "" && <Answer text={body} />}
+                    {ask !== null && <NeedsYou question={ask.question} />}
                     {block.entry.error !== undefined && (
                         <div className="needs-human chat-error">ended: {block.entry.error}</div>
                     )}
                 </li>
             );
+        }
         case "work":
             return <WorkGroup block={block} />;
         case "note":
@@ -367,16 +399,22 @@ function BlockView({ block, who }: { block: ChatBlock; who: string }) {
 export function TranscriptView({
     transcript,
     who = ASSISTANT_NAME,
+    ask = null,
 }: {
     transcript: Transcript;
     /** The agent's name in the chat, for the brief of a turn it handled alone. */
     who?: string;
+    /** Whose wait the session view reports; null where no operator answers (a subagent). */
+    ask?: { agent: string; waiting: WaitingOnOperator | null } | null;
 }) {
     const [shown, setShown] = useState(CHAT_SHOWN_START);
     const blocks = useMemo(
         () => chatBlocks(transcript.entries, transcript.running),
         [transcript.entries, transcript.running],
     );
+    const asked = ask === null
+        ? null
+        : operatorAsk(blocks, ask.waiting, ask.agent, transcript.running);
     if (blocks.length === 0) {
         return <p className="muted chat-empty">Nothing here yet. Say hi, or say what you need.</p>;
     }
@@ -397,7 +435,12 @@ export function TranscriptView({
             {entries.map((block) => (
                 // The key is the index of the block's first entry, so a block keeps its
                 // state (an opened group) when a new entry arrives.
-                <BlockView key={`${block.kind}-${block.key}`} block={block} who={who} />
+                <BlockView
+                    key={`${block.kind}-${block.key}`}
+                    block={block}
+                    who={who}
+                    ask={block.kind === "answer" && asked?.key === block.key ? asked : null}
+                />
             ))}
         </ol>
     );
@@ -693,6 +736,9 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
             return;
         }
         const observer = new ResizeObserver(() => {
+            // The room a scrollbar takes at each side of the list, for the dock (`chat.css`).
+            const gutter = (node.offsetWidth - node.clientWidth) / 2;
+            node.parentElement?.style.setProperty("--chat-gutter", `${gutter}px`);
             if (!awayNow.current) {
                 node.scrollTop = node.scrollHeight;
             }
@@ -889,6 +935,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     const model = spec?.model ?? "";
     const thinking = spec?.thinking ?? "";
     const stops = working && text.trim() === "" && attached.length === 0;
+    const ask = { agent, waiting: view.waiting_on_operator ?? null };
     return (
         <div
             className="agent-chat"
@@ -900,7 +947,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         >
             <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
                 <div className="chat-column">
-                    <TranscriptView transcript={transcript} who={who} />
+                    <TranscriptView transcript={transcript} who={who} ask={ask} />
                     <div
                         className="chat-status"
                         role="status"

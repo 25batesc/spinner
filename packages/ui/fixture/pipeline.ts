@@ -37,6 +37,7 @@ export const MISSION = [
     "- [ ] 3. the Stripe call (backend)", "",
     "## Roster", "| Agent | Owns | Doing | Blocked? | Updated |",
     "|-------|------|-------|----------|---------|",
+    "| lead | session | the slow orders export: four options, one question | no | 10:12 |",
     "| backend | api | #3 the Stripe call | no | 10:00 |",
     "| frontend | web | form | waiting on api | 10:05 |", "",
     "## Contracts & decisions", "- 10:00 backend: POST /refunds", "",

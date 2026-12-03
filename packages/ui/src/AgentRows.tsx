@@ -472,10 +472,14 @@ export function ProfileHead(props: ProfileHeadProps) {
                 {row.usd !== null && <span className="pf-cost">{formatUsd(row.usd)}</span>}
                 <ProfileActions row={row} onAction={onAction} />
             </div>
-            {activity !== null && (
-                <div className="pf-doing" title={row.doingTitle}>{activity}</div>
+            {(activity !== null || children !== undefined) && (
+                <div className="pf-foot">
+                    {children !== undefined && <div className="pf-tabs">{children}</div>}
+                    {activity !== null && (
+                        <div className="pf-doing" title={row.doingTitle}>{activity}</div>
+                    )}
+                </div>
             )}
-            {children !== undefined && <div className="pf-tabs">{children}</div>}
         </header>
     );
 }

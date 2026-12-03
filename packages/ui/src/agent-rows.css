@@ -30,6 +30,19 @@
     flex: 1 1 0; min-height: 0; overflow: auto; box-sizing: border-box;
     padding: var(--space-3) var(--space-2);
 }
+/* A subagent's transcript stands in the chat's column. */
+.profile-body > .gf-transcript {
+    padding-inline: max(var(--space-2), calc((100% - var(--chat-width)) / 2));
+}
+/* The Context tab stands in the chat's column too. Prose and the rows' heads take the
+   column and add nothing to its width; a table that needs more widens it, up to the pane. */
+.context-column {
+    width: fit-content; min-width: min(100%, var(--chat-width)); max-width: 100%;
+    margin: 0 auto;
+}
+.context-column :is(.context-head, .commands, .context-file > p, .md > :not(.table-wrap)) {
+    contain: inline-size;
+}
 .gf-transcript .agent-status {
     margin: 0 0 var(--space-2); color: var(--text-2); font-size: var(--text-dense);
 }
@@ -41,12 +54,13 @@
 .profile-body .add-agent > h3 { display: none; }
 .profile-body .add-agent .field-label { color: var(--text-2); }
 
-/* One head on the pane. The name keeps a minimum so the right group wraps or drops the
-   model before the name collapses to a letter. */
+/* One head on the pane, on the edges of the chat's column (`chat.css`), so the chat starts
+   where the name does. The name keeps a minimum so the right group wraps or drops the model
+   before the name collapses to a letter. */
 .pf-head {
     position: relative; z-index: 2; flex: none;
     display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--space-2);
-    padding: var(--space-1) var(--space-2) 0;
+    padding: var(--space-1) max(var(--space-2), calc((100% - var(--chat-width)) / 2)) 0;
     background: var(--bg-pane); box-shadow: inset 0 -1px 0 var(--line);
 }
 .pf-head-empty { display: flex; padding: var(--space-2); background: none; box-shadow: none; }
@@ -61,9 +75,13 @@
 .pf-role, .pf-state { flex: none; font-size: var(--text-meta); color: var(--text-2); }
 .pf-state[data-state="working"] { color: var(--ok); }
 .pf-state[data-state="failed"] { color: var(--fail); }
+/* The head's second row: the tabs, and what the agent does at their right. */
+.pf-foot {
+    flex: 1 1 100%; display: flex; align-items: center; gap: 0 var(--space-2); min-width: 0;
+}
 .pf-doing {
-    flex: 1 1 100%; color: var(--text-2); font-size: var(--text-dense);
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    flex: 1 1 0; min-width: 0; text-align: right; color: var(--text-2);
+    font-size: var(--text-dense); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pf-facts {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
@@ -79,7 +97,7 @@
     display: inline-flex; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-2);
     box-shadow: inset 1px 0 0 var(--line);
 }
-.pf-tabs { flex: 1 1 100%; margin-top: 2px; }
+.pf-tabs { flex: none; }
 .pf-tabs .tabs { height: 28px; border-bottom: 0; }
 
 .sw {
@@ -143,7 +161,10 @@
 @container agents (width < 760px) {
     .pf-model { display: none; }
 }
+/* A narrow pane has no room for the line beside the tabs: it takes its own row over them. */
 @container agents (width < 400px) {
+    .pf-foot { flex-wrap: wrap; }
+    .pf-doing { order: -1; flex-basis: 100%; text-align: left; }
     .pf-role { display: none; }
     .pf-facts { gap: var(--space-1); }
     .pf-actions:not(:empty) { margin-left: 0; padding-left: var(--space-1); }

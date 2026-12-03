@@ -195,7 +195,11 @@ it("GET /costs: 30 days by default, grouped by week on request, 400 for a bad sp
     const sessions = (await (await fetch(`${base}/sessions`)).json()) as SessionsResponse;
     const refund = sessions.sessions.find((s) => s.summary.dir === "s17-refund-flow");
     expect(refund?.cost?.usd).toBeGreaterThan(0);
-    expect(refund?.cost?.agents["backend"]?.model).toBe("anthropic/claude-fable-5-1");
+    expect(Object.keys(refund?.cost?.agents ?? {})).toEqual([
+        "lead", "backend", "frontend", "worker",
+    ]);
+    expect(refund?.cost?.agents["lead"]?.model).toBe("anthropic/claude-fable-5-1");
+    expect(refund?.cost?.agents["backend"]?.model).toBe("anthropic/claude-sonnet-5-5");
     expect(sessions.sessions.find((s) => s.summary.dir === "s001-bootstrap")?.cost?.usd).toBe(0);
 });
 

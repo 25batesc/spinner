@@ -1,26 +1,44 @@
 /* The chat: prose on the pane, the operator's message as a raised box, work folded to one
    line, and a composer whose edges match the column. The composer is a well, the tone of
    the start box. Colour is a state mark, not a tint. */
+
+/* The chat's measures, in one place. The column holds about 85 letters of the chat's text
+   to a line; the agent's head (`agent-rows.css`) and the Context tab stand on its edges.
+   A turn starts one turn gap under the last, the blocks of a turn stand a block gap apart,
+   and the work row sits a work gap over the answer it led to. */
+.agents-view {
+    --chat-width: 600px;
+    --chat-turn-gap: var(--space-5);
+    --chat-block-gap: var(--space-3);
+    --chat-work-gap: var(--space-1);
+}
 .agent-chat {
     flex: 1 1 0; min-height: 260px; display: flex; flex-direction: column; min-width: 0;
-    --chat-width: 820px;
 }
+/* A scrollbar that takes space gets the same room at both sides, so the column stays in the
+   middle; `--chat-gutter` is that room as `AgentChat` measures it, for the dock. */
 .chat-scroll {
     flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--space-3) var(--space-2);
+    scrollbar-gutter: stable both-edges;
 }
 .agent-chat, .agent-chat * { box-sizing: border-box; }
-.chat-column, .chat-dock { width: 100%; max-width: var(--chat-width); margin: 0 auto; }
+.chat-column { width: 100%; max-width: var(--chat-width); margin: 0 auto; }
 .chat-list {
     list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;
-    gap: var(--space-3); overflow-wrap: anywhere; font-size: var(--text-body); line-height: 1.55;
+    overflow-wrap: anywhere; font-size: var(--text-title); line-height: 1.55;
 }
+.chat-list > li + li { margin-top: var(--chat-block-gap); }
+.chat-list > li + .chat-user, .chat-list > .chat-assistant + .chat-notice {
+    margin-top: var(--chat-turn-gap);
+}
+.chat-list > .chat-work + .chat-assistant { margin-top: var(--chat-work-gap); }
 .chat-earlier { text-align: center; }
 .chat-empty { text-align: center; margin: var(--space-4) 0; color: var(--text-2); }
 
 .chat-user {
-    align-self: flex-end; max-width: 80%; padding: var(--space-2) var(--space-3);
+    align-self: flex-end; max-width: 75%; padding: var(--space-2) var(--space-3);
     border: 1px solid var(--line); border-radius: var(--radius-box);
-    background: var(--bg-raised); margin: var(--space-2) 0;
+    background: var(--bg-raised);
 }
 .chat-user-text { white-space: pre-wrap; }
 .chat-user-images {
@@ -54,12 +72,23 @@
 .chat-answer > :first-child { margin-top: 0; }
 .chat-answer > :last-child { margin-bottom: 0; }
 .chat-answer pre { overflow-x: auto; }
+/* The chat's text is one step over the body size, so a heading must not be under it. */
+.md.chat-answer :is(h1, h2) { font-size: var(--text-heading); }
+.md.chat-answer :is(h3, h4, h5, h6) { font-size: 1em; }
+/* The question that waits on the operator: a notice on the group surface with the warn
+   edge, at the end of the answer. Nothing else in the chat has this look. */
+.chat-assistant .chat-needs {
+    align-items: baseline; padding: var(--space-2) var(--space-3); background: var(--bg-group);
+}
+.chat-answer + .chat-needs { margin-top: var(--space-2); }
+.chat-needs-text { min-width: 0; }
+.chat-needs-label { font-weight: 600; color: var(--text-strong); }
 
 .chat-work { display: flex; flex-direction: column; min-width: 0; }
 .chat-work-head {
     display: inline-flex; align-items: center; gap: var(--space-2); align-self: flex-start;
     background: none; border: 0; padding: 2px 0; color: var(--text-2); font: inherit;
-    cursor: pointer; max-width: 100%; min-width: 0;
+    font-size: var(--text-body); cursor: pointer; max-width: 100%; min-width: 0;
 }
 .chat-work-head:hover { color: var(--text); }
 .chat-work-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
@@ -110,9 +139,13 @@
 }
 .chat-status[data-quiet="true"] { color: var(--warn); }
 
+/* The dock's box is the column's: the same side padding as the list, and the room of the
+   list's scrollbar when it takes any. */
 .chat-dock {
+    --chat-side: calc(var(--space-2) + var(--chat-gutter, 0px));
     flex: none; position: relative; display: flex; flex-direction: column; gap: var(--space-1);
-    padding: 0 var(--space-2) var(--space-2);
+    width: 100%; max-width: calc(var(--chat-width) + 2 * var(--chat-side)); margin: 0 auto;
+    padding: 0 var(--chat-side) var(--space-2);
 }
 .chat-jump { position: absolute; left: 50%; transform: translateX(-50%); top: -36px; z-index: 1; }
 .chat-error { margin: 0; }
@@ -124,7 +157,7 @@
 .chat-box:focus-within { border-color: var(--accent); }
 .agent-chat[data-dropping="true"] .chat-box { border-color: var(--accent); border-style: dashed; }
 .chat-input {
-    width: 100%; min-width: 0; resize: none; font: inherit; font-size: var(--text-body);
+    width: 100%; min-width: 0; resize: none; font: inherit; font-size: var(--text-title);
     line-height: 1.5; padding: var(--space-1) 0; max-height: 280px; border: 0;
     background: none; color: var(--text); outline: none; box-shadow: none;
 }

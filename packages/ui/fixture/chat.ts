@@ -27,10 +27,19 @@ function at(seconds: number): number {
     return START_MS + seconds * 1000;
 }
 
-function assistant(seconds: number, text: string, calls: PiToolCall[]): PiEvent {
+function assistant(
+    seconds: number,
+    text: string,
+    calls: PiToolCall[],
+    thinking = "",
+): PiEvent {
     const message: PiAssistantMessage = {
         role: "assistant",
-        content: [...(text === "" ? [] : [{ type: "text" as const, text }]), ...calls],
+        content: [
+            ...(thinking === "" ? [] : [{ type: "thinking" as const, thinking }]),
+            ...(text === "" ? [] : [{ type: "text" as const, text }]),
+            ...calls,
+        ],
         api: "fixture", provider: "fixture", model: "fixture", usage: USAGE,
         stopReason: calls.length > 0 ? "toolUse" : "stop", timestamp: at(seconds),
     };
@@ -61,6 +70,118 @@ const ANSWER = [
         + "them as the API names them today. My notes for the team are in "
         + "`artifacts/team-writeup.md`.",
 ].join("\n");
+
+function user(seconds: number, text: string): PiEvent {
+    const message = { role: "user" as const, content: text, timestamp: at(seconds) };
+    return { type: "message_end", message };
+}
+
+/** `<dir>/<agent>` of the long chat whose agent asked the operator and waits. */
+export const WAITING_CHAT_KEY = "s17-refund-flow/lead";
+/** `<dir>/<agent>` of the chat whose agent is in the middle of a turn. */
+export const WORKING_CHAT_KEY = "s17-refund-flow/worker";
+
+/** The asking paragraph of the long answer; its start is the session's waiting excerpt. */
+export const WAITING_QUESTION = "Which of the 4 do you want me to build, and has the data "
+    + "team agreed to the one-table change?";
+
+const LONG_ANSWER = [
+    "The export is slow because it reads each order's refunds one order at a time. For the "
+        + "12,000 orders of a normal month that is 12,001 queries, and the report takes about "
+        + "41 seconds. Nothing else in the path is slow: the CSV writer and the upload take "
+        + "under a second together.",
+    "",
+    "## Options",
+    "",
+    "1. **Join in one query.** Replace the loop in `export_orders()` with one `LEFT JOIN` "
+        + "on `refunds.order_id`. It needs no schema change and no new job. The report drops "
+        + "to about 2 seconds, and the change is about 40 lines with its tests.",
+    "2. **Read in batches.** Keep the loop and fetch the refunds of 500 orders at a time with "
+        + "`WHERE order_id IN (...)`. It is the smallest diff, but the report still takes "
+        + "about 6 seconds and the batch size becomes a setting someone has to own.",
+    "3. **One table for the report.** Write `order_refund_totals` when a refund is saved and "
+        + "let the export read only that table. It is the fastest to read, but every writer of "
+        + "`refunds` has to keep it right, and the data team reads `refunds` directly today.",
+    "4. **Export in the background.** Leave the query as it is, run the export as a job and "
+        + "send a link when the file is ready. Nobody waits on the page, but the report is "
+        + "not faster and the job needs a place to keep the file.",
+    "",
+    "| Option | Report time | Schema change | Size |",
+    "| --- | --- | --- | --- |",
+    "| 1. Join | about 2 s | none | 40 lines |",
+    "| 2. Batches | about 6 s | none | 25 lines |",
+    "| 3. One table | under 1 s | one table, one trigger | 160 lines |",
+    "| 4. Background | 41 s, not on the page | one table for jobs | 220 lines |",
+    "",
+    "### What option 1 looks like",
+    "",
+    "```sql",
+    "SELECT o.id, o.placed_at, o.total_cents,",
+    "       COALESCE(SUM(r.amount_cents), 0) AS refunded_cents",
+    "FROM orders o",
+    "LEFT JOIN refunds r ON r.order_id = o.id",
+    "WHERE o.placed_at >= $1 AND o.placed_at < $2",
+    "GROUP BY o.id",
+    "ORDER BY o.placed_at;",
+    "```",
+    "",
+    "### What I checked",
+    "",
+    "- The 41 seconds are the median of five runs against last month's orders on the "
+        + "session's stack. The slowest run took 44 seconds.",
+    "- `EXPLAIN ANALYZE` of the joined query uses `refunds_order_id_idx`, so it needs no "
+        + "new index.",
+    "- The CSV has the same 9 columns in the same order in all four options.",
+    "",
+    "I would build option 1 now. It removes the cause, it changes no table, and it does not "
+        + "close the way to option 3 later if the report grows. Option 3 is the only one that "
+        + "touches what the data team reads, so it needs their word before I start.",
+    "",
+    WAITING_QUESTION,
+].join("\n");
+
+export function waitingChat(): PiEvent[] {
+    return [
+        user(300, "hello"),
+        assistant(300, "", [
+            call("w1", "read", { path: "notes.md" }),
+            call("w2", "read", { path: "artifacts/team-writeup.md" }),
+            call("w3", "bash", { command: "gh pr list --state open" }),
+            call("w4", "read", { path: "repos/api/src/export.ts" }),
+            call("w5", "bash", { command: "git -C repos/api log --oneline -5" }),
+        ]),
+        result(300, "w1", "read", "# Refund flow"),
+        result(300, "w2", "read", "## Notes for the team"),
+        result(300, "w3", "bash", "412  Refund button and form\n87  POST /refunds"),
+        result(300, "w4", "read", "export async function export_orders(range) {"),
+        result(300, "w5", "bash", "a1b2c3d refunds: store the reason"),
+        assistant(300, "Hello. I read the session's notes and the two open pull requests. "
+            + "Say what you need.", []),
+        user(420, "what are our options for the slow orders export? keep it short"),
+        assistant(435, LONG_ANSWER, [], "The export loops over orders and queries refunds for "
+            + "each. Four ways out: a join, batches, a summary table, a background job."),
+    ];
+}
+
+export function workingChat(): PiEvent[] {
+    return [
+        user(600, "build option 1 and run the export tests"),
+        assistant(604, "I replace the loop with one join and keep the CSV writer as it is.", [
+            call("k1", "read", { path: "repos/api/src/export.ts" }),
+            call("k2", "edit", { path: "repos/api/src/export.ts" }),
+        ]),
+        result(605, "k1", "read", "export async function export_orders(range) {"),
+        result(611, "k2", "edit", "ok"),
+        assistant(640, "The query is one join now. Two tests of the old loop no longer apply; "
+            + "I rewrite them against the joined rows.", []),
+        user(700, "keep the column order of the CSV as it is today"),
+        assistant(706, "", [
+            call("k3", "edit", { path: "repos/api/test/export.test.ts" }),
+            call("k4", "bash", { command: "pnpm --filter api test export" }),
+        ]),
+        result(709, "k3", "edit", "ok"),
+    ];
+}
 
 export function seededChat(): PiEvent[] {
     return [

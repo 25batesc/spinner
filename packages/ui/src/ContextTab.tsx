@@ -146,42 +146,44 @@ export function ContextTab({ base, revision }: ContextTabProps) {
     const commandsSection = sectionFor(COMMANDS_KEY);
     return (
         <div className="context" aria-label="Context">
-            <div className="context-toolbar">
-                <button className="link" onClick={() => setOpenPaths(new Set())}>
-                    collapse all
-                </button>
-                <button className="link" onClick={() => setOpenPaths(new Set(keys))}>
-                    expand all
-                </button>
-            </div>
-            <ul className="context-list">
-                {files.map((file) => (
-                    <FileRow
-                        key={file.path}
-                        base={base}
-                        file={file}
-                        section={sectionFor(file.path)}
-                    />
-                ))}
-            </ul>
-            <div className="context-file" data-open={commandsSection.open}>
-            <SectionHead section={commandsSection} label="skills and commands">
-                <span className="context-title">Skills and commands</span>
-                <span className="muted context-size">{commands.length} loaded</span>
-            </SectionHead>
-            {!commandsSection.open ? null : commands.length === 0 ? (
-                <p className="muted">None reported. pi reports them while the agent runs.</p>
-            ) : (
-                <ul className="commands">
-                    {commands.map((command) => (
-                        <li key={`${command.kind}:${command.name}`}>
-                            <span className="badge">{command.kind}</span>{" "}
-                            <code>{command.name}</code>{" "}
-                            <span className="muted">{command.description}</span>
-                        </li>
+            <div className="context-column">
+                <div className="context-toolbar">
+                    <button className="link" onClick={() => setOpenPaths(new Set())}>
+                        collapse all
+                    </button>
+                    <button className="link" onClick={() => setOpenPaths(new Set(keys))}>
+                        expand all
+                    </button>
+                </div>
+                <ul className="context-list">
+                    {files.map((file) => (
+                        <FileRow
+                            key={file.path}
+                            base={base}
+                            file={file}
+                            section={sectionFor(file.path)}
+                        />
                     ))}
                 </ul>
-            )}
+                <div className="context-file" data-open={commandsSection.open}>
+                <SectionHead section={commandsSection} label="skills and commands">
+                    <span className="context-title">Skills and commands</span>
+                    <span className="muted context-size">{commands.length} loaded</span>
+                </SectionHead>
+                {!commandsSection.open ? null : commands.length === 0 ? (
+                    <p className="muted">None reported. pi reports them while the agent runs.</p>
+                ) : (
+                    <ul className="commands">
+                        {commands.map((command) => (
+                            <li key={`${command.kind}:${command.name}`}>
+                                <span className="badge">{command.kind}</span>{" "}
+                                <code>{command.name}</code>{" "}
+                                <span className="muted">{command.description}</span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                </div>
             </div>
         </div>
     );

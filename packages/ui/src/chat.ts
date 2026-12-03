@@ -6,6 +6,7 @@ import {
     SPINNER_TEXT_STARTS,
     type AgentActivity,
     type AgentEnded,
+    type WaitingOnOperator,
 } from "@spinner/protocol";
 
 import type { Entry } from "./transcript.ts";
@@ -348,6 +349,110 @@ function turnBlocks(
         }
     }
     return blocks;
+}
+
+/** The mark that opens and closes a fenced code block, when a line is one. */
+const FENCE = /^\s*(```|~~~)/;
+/** The second line of a table: dashes between pipes. */
+const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
+
+/**
+ * A markdown text as its blocks: what blank lines part. A fenced code block is one block
+ * with its blank lines, and it starts a block even when no blank line stands before it.
+ */
+function markdownBlocks(text: string): string[] {
+    const blocks: string[] = [];
+    let lines: string[] = [];
+    let fence: string | null = null;
+    const flush = (): void => {
+        if (lines.length > 0) {
+            blocks.push(lines.join("\n"));
+        }
+        lines = [];
+    };
+    for (const line of text.split("\n")) {
+        const mark = FENCE.exec(line)?.[1] ?? null;
+        if (fence !== null) {
+            lines.push(line);
+            if (mark === fence) {
+                fence = null;
+                flush();
+            }
+        } else if (mark !== null) {
+            flush();
+            lines.push(line);
+            fence = mark;
+        } else if (line.trim() === "") {
+            flush();
+        } else {
+            lines.push(line);
+        }
+    }
+    flush();
+    return blocks;
+}
+
+/** A block the box can hold: a paragraph, a list or a heading; not code and not a table. */
+function isProse(block: string): boolean {
+    const [first = "", second = ""] = block.split("\n");
+    return !FENCE.test(first) && !(second.includes("-") && TABLE_RULE.test(second));
+}
+
+/**
+ * An answer that asks the operator, as the block that asks and the text around it. The
+ * daemon's waiting `excerpt` is the start of the asking paragraph, so the block is the last
+ * one of prose that holds it; an excerpt found nowhere (cut, or `asks you a question` for a
+ * dialog) falls back to the last block of prose. A code block or a table is never the
+ * question: it stays where it is in `body`. An answer of one block has an empty `body`, so
+ * the chat draws it once. Null when the answer has no prose.
+ */
+export function askingParts(
+    text: string,
+    excerpt: string,
+): { body: string; question: string } | null {
+    const blocks = markdownBlocks(text);
+    const needle = excerpt.trim();
+    const named = needle === ""
+        ? -1
+        : blocks.findLastIndex((block) => isProse(block) && block.includes(needle));
+    const at = named === -1 ? blocks.findLastIndex(isProse) : named;
+    const question = blocks[at];
+    if (question === undefined) {
+        return null;
+    }
+    const body = blocks.filter((_, index) => index !== at).join("\n\n");
+    return { body, question: question.trim() };
+}
+
+/** The answer the chat marks as the question that waits on the operator. */
+export interface OperatorAsk {
+    /** The `key` of the answer's block. */
+    key: number;
+    body: string;
+    question: string;
+}
+
+/**
+ * The answer that waits on the operator, or null. It is the chat's last block, finished,
+ * of the agent the session view names, while that agent does not work: a message he sends
+ * is then the last block, and a turn that starts makes the agent work, so both remove the
+ * mark before the daemon clears the wait.
+ */
+export function operatorAsk(
+    blocks: readonly ChatBlock[],
+    waiting: WaitingOnOperator | null | undefined,
+    agent: string,
+    working: boolean,
+): OperatorAsk | null {
+    const last = blocks.at(-1);
+    if (working || waiting === null || waiting === undefined || waiting.agent !== agent) {
+        return null;
+    }
+    if (last?.kind !== "answer" || !last.entry.done) {
+        return null;
+    }
+    const parts = askingParts(last.entry.text, waiting.excerpt);
+    return parts === null ? null : { key: last.key, ...parts };
 }
 
 /** `8s`, `2m 29s`, `1h 4m`. */

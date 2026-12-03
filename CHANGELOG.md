@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**A chat that is easier to follow**
+
+- The chat is a narrower column: 600 px with the text one step larger, about 85 letters to a line where it had about 125. It shows about a third less of a long answer on one screen; the shorter line was chosen because it is easier to follow.
+- The gaps are one scale: 24 px before a new turn, 12 px between the blocks of a turn, and 4 px between the row of the agent's work and the answer it led to.
+- The chat box and the status row have exactly the column's edges, also when the message list has a scrollbar that takes space. Your own message is at most 75% of the column.
+- The agent's head is aligned with the column and one row shorter: what the agent does now stands at the right of the `chat` and `context` tabs. The Context tab stands in the same column, and a file with a wide table can use the pane's width.
+- When the lead ended its turn with a question to you, the question is marked: one `Needs you` box at the end of the answer. It goes when you send a message.
+- A table in an answer has the look of the other tables. Headings, bold words and list numbers are a step brighter than the text.
+
 **A little more depth**
 
 - The surfaces are a ladder with one rule in every theme: a lighter surface is nearer. The sessions list, the title bar and the tab rows stand on the chrome, which is darker than it was; the panes keep their tone; buttons, menus and selected rows are a clearer step lighter. In the light theme the pane is a light grey and raised things are white.

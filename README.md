@@ -14,7 +14,8 @@ change, and follows the feature's pull requests until they merge.
 - Each session runs its own copy of the **stack**: Docker services and host services from
   the project's `spinner.yaml`. A preview shows each service at its own hostname.
 - Spinner reads GitHub every minute for the session's pull requests: checks, reviews and
-  review threads. The PRs panel and the list of sessions say what needs you.
+  review threads. The PRs panel and the list of sessions say what needs you, and the
+  chat marks the question the lead asks you.
 - The **Library** shows the session's files. An agent leaves documents and HTML pages
   there; you read them, edit them and comment on a passage.
 - Terminal panels are shells in the session's worktrees. You open as many as you want.

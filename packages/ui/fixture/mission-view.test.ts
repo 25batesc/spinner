@@ -15,7 +15,10 @@ it("parses the fixture mission into the structured view", () => {
     expect(view.plan.map((i) => [i.id, i.state, i.owner])).toEqual([
         [1, "done", "backend"], [2, "next", "frontend"], [3, "doing", "backend"],
     ]);
-    expect(view.roster[1]?.blocked).toBe("waiting on api");
+    expect(view.roster.map((row) => [row.agent, row.blocked])).toEqual([
+        ["lead", "no"], ["backend", "no"], ["frontend", "waiting on api"],
+    ]);
+    expect(view.roster[0]?.doing).toBe("the slow orders export: four options, one question");
     expect(view.contracts[0]).toEqual({
         id: 1, ts: "10:00", author: "backend", text: "POST /refunds",
     });

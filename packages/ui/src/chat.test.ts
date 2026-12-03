@@ -8,6 +8,7 @@ import {
     boxRows,
     dragsFiles,
     foldClickCloses,
+    askingParts,
     BRIEF_CHARS_MAX,
     chatBlocks,
     durationText,
@@ -15,6 +16,7 @@ import {
     isSpinnerNotice,
     restingLine,
     noticeOf,
+    operatorAsk,
     splitPendingNotices,
     unconfirmedSent,
     messageWithFiles,
@@ -528,6 +530,104 @@ it("says how long a working agent has been quiet and which tool call still runs"
     };
     expect(runningTool([{ ...call, state: "ok" }, call])).toBe("bash node play.mjs");
     expect(runningTool([{ ...call, state: "ok" }])).toBe("");
+});
+
+describe("the part of an answer that asks the operator", () => {
+    const ASK = "Which of the two do you want?";
+
+    it("is the paragraph that starts with the waiting excerpt, taken out of the text", () => {
+        const text = `Two ways exist.\n\n${ASK} I would take the first.\n\nA note after it.`;
+        expect(askingParts(text, ASK)).toEqual({
+            body: "Two ways exist.\n\nA note after it.",
+            question: `${ASK} I would take the first.`,
+        });
+    });
+
+    it("is the whole paragraph when the excerpt stands inside it", () => {
+        const text = `Two ways exist.\n\nBoth pass the tests. ${ASK}`;
+        expect(askingParts(text, ASK)).toEqual({
+            body: "Two ways exist.", question: `Both pass the tests. ${ASK}`,
+        });
+    });
+
+    it("is the list when the excerpt stands in one of its items", () => {
+        const list = `- The join is ready.\n- ${ASK}`;
+        expect(askingParts(`Two things are left.\n\n${list}`, ASK)).toEqual({
+            body: "Two things are left.", question: list,
+        });
+    });
+
+    it("is the last paragraph when the excerpt is found nowhere", () => {
+        const text = "Two ways exist.\n\nSay which one.";
+        expect(askingParts(text, "asks you a question")).toEqual({
+            body: "Two ways exist.", question: "Say which one.",
+        });
+        expect(askingParts(text, "")?.question).toBe("Say which one.");
+    });
+
+    it("is the whole answer, once, when the answer is one paragraph", () => {
+        expect(askingParts(`${ASK}\n`, ASK)).toEqual({ body: "", question: ASK });
+    });
+
+    it("is the last paragraph before a code block or a table, which stays in place", () => {
+        const code = "```sql\nSELECT 1;\n\nSELECT 2;\n```";
+        expect(askingParts(`A start.\n\n${ASK}\n${code}`, "SELECT 2;")).toEqual({
+            body: `A start.\n\n${code}`, question: ASK,
+        });
+        const table = "| Way | Time |\n| --- | --- |\n| join | 2 s |";
+        expect(askingParts(`A start.\n\n${ASK}\n\n${table}`, "| Way | Time |")).toEqual({
+            body: `A start.\n\n${table}`, question: ASK,
+        });
+    });
+
+    it("finds an excerpt that holds markdown, and one cut at the daemon's length", () => {
+        const ask = "Should I merge **now**, or after `api#87` is green?";
+        expect(askingParts(`Done.\n\n${ask}`, ask)?.question).toBe(ask);
+        const long = `${"Shall I go on with the long plan as written? ".repeat(4)}Say so.`;
+        expect(askingParts(`Done.\n\n${long}\n\nThanks.`, long.slice(0, 120))).toEqual({
+            body: "Done.\n\nThanks.", question: long,
+        });
+    });
+
+    it("is nothing for an empty answer, and for one that is only code", () => {
+        expect(askingParts("", ASK)).toBeNull();
+        expect(askingParts("  \n\n", ASK)).toBeNull();
+        expect(askingParts("```\nls\n```", ASK)).toBeNull();
+    });
+});
+
+describe("the answer that waits on the operator", () => {
+    const ASK = "Which of the two do you want?";
+    const waiting = { since: "2026-12-01T12:00:00Z", agent: "lead", excerpt: ASK };
+    const answer = (text: string, done = true): Entry => (
+        { kind: "assistant", text, thinking: "", done }
+    );
+    const asked: Entry[] = [{ kind: "user", text: "hello" }, answer(`Two ways.\n\n${ASK}`)];
+
+    it("is the last answer of the agent the session names, while that agent is idle", () => {
+        const blocks = chatBlocks(asked, false);
+        expect(operatorAsk(blocks, waiting, "lead", false)).toEqual({
+            key: 1, body: "Two ways.", question: ASK,
+        });
+        expect(operatorAsk(blocks, waiting, "backend", false)).toBeNull();
+        expect(operatorAsk(blocks, null, "lead", false)).toBeNull();
+        expect(operatorAsk(blocks, undefined, "lead", false)).toBeNull();
+    });
+
+    it("is none once he sent a message, and none while the agent works", () => {
+        const sent: Entry[] = [...asked, { kind: "user", text: "the first" }];
+        expect(operatorAsk(chatBlocks(sent, false), waiting, "lead", false)).toBeNull();
+        expect(operatorAsk(chatBlocks(asked, true), waiting, "lead", true)).toBeNull();
+    });
+
+    it("is none beside an answer that still streams, a turn's work, or an empty chat", () => {
+        const streaming: Entry[] = [asked[0] ?? answer(""), answer(`Two ways.\n\n${ASK}`, false)];
+        expect(operatorAsk(chatBlocks(streaming, false), waiting, "lead", false)).toBeNull();
+        const ran = tool("bash", { command: "ls" });
+        const work: Entry[] = [...asked, { kind: "user", text: "go" }, ran];
+        expect(operatorAsk(chatBlocks(work, false), waiting, "lead", false)).toBeNull();
+        expect(operatorAsk([], waiting, "lead", false)).toBeNull();
+    });
 });
 
 describe("restingLine", () => {

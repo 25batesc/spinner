@@ -350,6 +350,60 @@ name. A session without a project shows its name alone. A project that is gone s
 name without a link. The bar of Home and of a page did not change, and the other controls
 of the bar did not move. The rule is `barProject` in `session-groups.ts`.
 
+**The chat** is one column in the middle of the Agents panel (the operator, 2026-12-03:
+"right now my issue is that the chat in the middle feels a little spacey or wide"; "i
+just think we can massage values and chat width or other stuff a little to make it even
+better and more balanced and focus the chat more"). Its measures are four custom
+properties on `.agents-view`, in `chat.css`:
+
+| Property | Value | What it is |
+|---|---|---|
+| `--chat-width` | 600 px | The column: the messages, the status row and the chat box. |
+| `--chat-turn-gap` | `--space-5`, 24 px | From the end of a turn to his next message. |
+| `--chat-block-gap` | `--space-3`, 12 px | Between the blocks of a turn, and over the status row. |
+| `--chat-work-gap` | `--space-1`, 4 px | From a work row to the answer it led to. |
+
+The chat's text is `--text-title` (14 px), one step over the body size, at a line height
+of 1.55. A line of the 600 px column holds about 85 letters; the 820 px column with 13 px
+text held about 125, which is too long to follow. The cost is density: the column shows
+about a third less of a long answer on one screen than the 820 px column did. The work
+rows and the status row keep the body size, so they are quieter than the answer. A
+heading of an answer is not smaller than the text: `h1` and `h2` are `--text-heading`,
+`h3` and smaller are the text's size. Headings, bold words and the numbers of a list are
+`--text-strong` in all rendered markdown. A table of an answer is the shared `.ui-table`
+in a wrap that scrolls, and a code block scrolls inside itself; neither is wider than
+the column.
+
+In a pane wider than the column, the column is centred with equal margins. In a narrower
+pane it fills the pane. His message is a raised box at the column's right edge, at most
+75% of the column. The chat box and the status row have the column's left and right
+edges. The message list keeps room for a scrollbar at both sides (`scrollbar-gutter:
+stable both-edges`), and `AgentChat` gives the chat box the same room (`--chat-gutter`),
+so the edges are equal also when a scrollbar takes space.
+
+The agent's head stands on the column's edges, on the `chat` tab and on the `context`
+tab. It has two rows: the agent's name, role and state with the model, the context
+figure and the cost; then the tabs, with what the agent does at their right. Under
+400 px the first row wraps as it did, and the line of what the agent does takes its own
+row over the tabs. The Context tab's list is the column too. A file with a table that
+needs more room widens the list, up to the pane's width; prose does not. A subagent's
+transcript stands in the same column.
+
+**The Needs-you box** marks the question that waits on him (the operator, 2026-12-03:
+"lets go with B for all choices in the page"). It shows at the end of the last answer
+when three things are true: the session view names this agent in `waiting_on_operator`,
+the agent does not work, and that answer is finished and is the chat's last block. A
+message he sends is at once the last block, and a turn that starts makes the agent work,
+so each removes the box before the daemon clears the wait. The daemon sets the wait for
+the lead only, so today only the lead's chat has the box. The box holds the block of the
+answer that asks: the last paragraph or list that contains the wait's excerpt, or the
+last one when the excerpt is found nowhere. That block is drawn in the box and not in
+the answer, so nothing is said twice. A code block or a table is never the question and
+stays in its place. The rules are `askingParts` and `operatorAsk` in `chat.ts`. The box
+is a `.ui-notice` on `--bg-group` with the 2 px warn edge, a warn dot and a bold `Needs
+you`. Nothing else in the chat has this look. A screen reader hears a region named
+`Needs you`, once.
+
 **A page** is Projects (and one project), the page of each plugin that is on (`Tickets`),
 Settings, or the read-only page of an archived session. A page shows in the work area,
 with the list beside it, under a title bar that says its name. Projects and the plugins'

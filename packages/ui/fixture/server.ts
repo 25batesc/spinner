@@ -39,7 +39,9 @@ import {
 } from "@spinner/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 
-import { SEEDED_CHAT_KEY, seededChat } from "./chat.ts";
+import {
+    SEEDED_CHAT_KEY, WAITING_CHAT_KEY, WORKING_CHAT_KEY, seededChat, waitingChat, workingChat,
+} from "./chat.ts";
 import { costsReport } from "./costs.ts";
 import { FixtureTerminals } from "./terminals.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
@@ -208,9 +210,14 @@ class FixtureDaemon {
                     "https://github.com/example/web/pull/9" }),
             ]),
         );
-        const chat = seededChat();
-        this.history.set(SEEDED_CHAT_KEY, chat);
-        this.seqs.set(SEEDED_CHAT_KEY, chat.length);
+        for (const [key, chat] of [
+            [SEEDED_CHAT_KEY, seededChat()],
+            [WAITING_CHAT_KEY, waitingChat()],
+            [WORKING_CHAT_KEY, workingChat()],
+        ] as const) {
+            this.history.set(key, chat);
+            this.seqs.set(key, chat.length);
+        }
     }
 
     /** Archived sessions the filter and the read-only page read. Close moves one here. */
@@ -692,6 +699,10 @@ class FixtureDaemon {
                     + "Raise or remove the limit to lift the pause.";
                 sendJson(response, { error: message }, 409);
                 return true;
+            }
+            // As the daemon: a message from the operator ends the session's wait on him.
+            if (body["source"] === "operator" && (current.waiting_on_operator ?? null) !== null) {
+                this.update({ ...current, waiting_on_operator: null });
             }
             if (match[3] === "steer") {
                 sendJson(response, { ok: true });

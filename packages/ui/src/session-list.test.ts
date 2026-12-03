@@ -133,9 +133,18 @@ describe("the state text of a row", () => {
     const state = (item: ListedSession) => listRow(item, NOW, {}).state;
 
     it("is why the session needs him, in the warn tone", () => {
+        const needs = state(live("s1", made("s1", { needs_human: "approve the copy" })));
+        expect(needs).toMatchObject({ text: "approve the copy", tone: "warn" });
+        expect(needs.tip).toBe("approve the copy");
+        // The lead's question to him stands before the session's needs-you line.
         const refund = state(fixture("s17-refund-flow"));
-        expect(refund).toMatchObject({ text: "Approve the refund copy in PR #412", tone: "warn" });
-        expect(refund.tip).toBe("Approve the refund copy in PR #412");
+        expect(refund).toMatchObject({
+            text: "Which of the 4 do you want me to build, and has the dat…", tone: "warn",
+        });
+        expect(refund.tip).toBe(
+            "Which of the 4 do you want me to build, and has the data team agreed to the "
+            + "one-table change?",
+        );
         // A lead that still works is not lost: the tooltip has its line under the reason.
         const both = made("s1", { needs_human: "approve the copy", agents: RUNNING });
         both.activity = {
@@ -269,9 +278,10 @@ describe("the row for a screen reader", () => {
     it("says the title, the state and the counts in words", () => {
         const refund = fixture("s17-refund-flow");
         expect(listRow(refund, NOW, {}).label).toBe(
-            "Refund flow. working. needs you: Approve the refund copy in PR #412, not seen yet. "
+            "Refund flow. working. needs you: "
+            + "Which of the 4 do you want me to build, and has the dat…, not seen yet. "
             + "5 open pull requests, a check fails. 10 merged pull requests. "
-            + "4 closed pull requests. stack up. cost $3.27",
+            + "4 closed pull requests. stack up. cost $9.78",
         );
         const seen = { [refund.dir]: needsHuman(refund.view) ?? "" };
         expect(listRow(refund, NOW, seen).label).not.toContain("not seen yet");

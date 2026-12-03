@@ -18,6 +18,7 @@ import {
     type StackView,
 } from "@spinner/protocol";
 
+import { WAITING_QUESTION } from "./chat.ts";
 import { sessionCost } from "./costs.ts";
 import { FIXTURE_SITE_TOKEN } from "./files.ts";
 import { crowdGoldfish, fixtureGoldfish } from "./goldfish.ts";
@@ -704,8 +705,10 @@ export function initialSessions(): SessionView[] {
             api: { path: "~/code/api", worktree: "repos/api", changed: false },
         },
         agents: {
-            backend: { harness: "tty", model: "anthropic/claude-fable-5-1", process: "running" },
-            frontend: { harness: "rpc", model: "anthropic/claude-sonnet-5-5", process: "idle" },
+            lead: { harness: "rpc", model: "anthropic/claude-fable-5-1", process: "idle" },
+            backend: { harness: "tty", model: "anthropic/claude-sonnet-5-5", process: "running" },
+            frontend: { harness: "rpc", model: "anthropic/claude-fable-5-1", process: "idle" },
+            worker: { harness: "rpc", model: "anthropic/claude-sonnet-5-5", process: "running" },
         },
     });
     const boot = session({
@@ -734,10 +737,22 @@ export function initialSessions(): SessionView[] {
         }),
     ];
     const refundView = view(
-        "s17-refund-flow", refund, stackView("s17", "up"), refundPrs, ["backend"],
+        "s17-refund-flow", refund, stackView("s17", "up"), refundPrs,
+        ["lead", "backend", "worker"],
     );
-    const grouped = {
+    const grouped: SessionView = {
         ...refundView,
+        waiting_on_operator: {
+            since: new Date(Date.now() - 4 * 60_000).toISOString(),
+            agent: "lead",
+            excerpt: WAITING_QUESTION,
+        },
+        activity: {
+            worker: {
+                kind: "tool", since: new Date(Date.now() - 20_000).toISOString(),
+                tool: "bash", summary: "pnpm --filter api test export",
+            },
+        },
         groups: [{
             id: "g1", name: "Refund flow", purpose: "A buyer can ask for money back",
         }],
@@ -750,7 +765,7 @@ export function initialSessions(): SessionView[] {
     return [
         view("s001-bootstrap", boot, stackView("s001", "down")),
         // The hosted backend's figure shows plain; the stopped frontend's is unknown.
-        withContext(grouped, { backend: 45, frontend: null }),
+        withContext(grouped, { lead: 38, backend: 45, frontend: null, worker: 12 }),
     ];
 }
 

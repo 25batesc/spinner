@@ -34,7 +34,9 @@
 .md li + li { margin-top: 0.2em; }
 .md li > ul, .md li > ol { margin: 0.2em 0 0; }
 .md li > p { margin: 0 0 0.4em; }
-.md strong { font-weight: 600; }
+.md strong { font-weight: 600; color: var(--text-strong); }
+.md a strong { color: inherit; }
+.md ol > li::marker { color: var(--text-strong); }
 .md a { color: var(--accent); text-decoration: none; }
 .md a:hover { text-decoration: underline; text-underline-offset: 2px; }
 /* A session file an agent names in the chat: the link opens it in the Files view. The
@@ -77,8 +79,11 @@
 }
 .md pre.code code { padding: 0; background: none; font-size: inherit; }
 .md pre .hljs { background: none; color: inherit; padding: 0; }
+/* The language's name stands on the well's own tone, so a long first line of code goes under
+   it and is not drawn through it. */
 .md pre.code[data-lang]::before {
     content: attr(data-lang); position: absolute; top: 4px; right: 8px;
+    padding-left: var(--space-2); background: var(--bg-well);
     color: var(--text-2); font: var(--text-meta) var(--font-mono);
 }
 .md blockquote {
