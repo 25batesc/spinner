@@ -24,24 +24,24 @@ function project(partial: Partial<ProjectView> & Pick<ProjectView, "name">): Pro
 const SAMPLE = project({
     name: "sample-stack", source: "examples", repos: ["web", "api"], services: ["web", "api"],
 });
-const KNIT = project({
-    name: "knit", repos: ["app", "api", "infra"],
+const ATLAS = project({
+    name: "atlas", repos: ["app", "api", "infra"],
     services: ["web", "api", "db", "queue", "worker", "mail"],
 });
 const NOTES = project({ name: "notes", repos: ["notes"] });
 const ARCADE = project({ name: "arcade", repos: ["game"], services: ["web"] });
-const PROJECTS = [SAMPLE, KNIT, NOTES, ARCADE];
+const PROJECTS = [SAMPLE, ATLAS, NOTES, ARCADE];
 
 const USES: ProjectUse[] = [
     { project: "notes", at: "2026-11-28T10:00:00Z" },
-    { project: "knit", at: "2026-11-20T10:00:00Z" },
-    { project: "knit", at: "2026-11-30T10:00:00Z" },
+    { project: "atlas", at: "2026-11-20T10:00:00Z" },
+    { project: "atlas", at: "2026-11-30T10:00:00Z" },
     { project: undefined, at: "2026-12-01T10:00:00Z" },
 ];
 
 describe("the fact line of a row", () => {
     it("says the repos and the services in words, one of each in the singular", () => {
-        expect(factLine(KNIT)).toBe("3 repos · 6 services");
+        expect(factLine(ATLAS)).toBe("3 repos · 6 services");
         expect(factLine(ARCADE)).toBe("1 repo · 1 service");
     });
 
@@ -59,21 +59,21 @@ describe("the menu's rows", () => {
     it("start with No project, then the last used first, then the unused by name", () => {
         const rows = pickerRows(PROJECTS, USES);
         expect(rows.map((row) => row.name))
-            .toEqual(["No project", "knit", "notes", "arcade", "sample-stack"]);
+            .toEqual(["No project", "atlas", "notes", "arcade", "sample-stack"]);
         expect(rows[0]).toBe(NO_PROJECT_ROW);
         expect(NO_PROJECT_ROW.fact).toBe("a script, a report, files");
     });
 
     it("carry the spec's path as the value Start sends, and the fact line", () => {
-        expect(pickerRows([KNIT], [])[1]).toEqual({
-            value: "/home/projects/knit/spinner.yaml", name: "knit",
+        expect(pickerRows([ATLAS], [])[1]).toEqual({
+            value: "/home/projects/atlas/spinner.yaml", name: "atlas",
             fact: "3 repos · 6 services",
         });
     });
 
     it("are by name alone while no session has used a project", () => {
         expect(pickerRows(PROJECTS, []).map((row) => row.name))
-            .toEqual(["No project", "arcade", "knit", "notes", "sample-stack"]);
+            .toEqual(["No project", "arcade", "atlas", "notes", "sample-stack"]);
     });
 
     it("are No project alone on a home without a project", () => {
@@ -85,7 +85,7 @@ describe("the search", () => {
     const rows = pickerRows(PROJECTS, USES);
 
     it("keeps the rows whose name holds the text, whatever its case", () => {
-        expect(filterRows(rows, "  NIT ").map((row) => row.name)).toEqual(["knit"]);
+        expect(filterRows(rows, "  TLA ").map((row) => row.name)).toEqual(["atlas"]);
         expect(filterRows(rows, "no").map((row) => row.name)).toEqual(["No project", "notes"]);
     });
 
@@ -121,7 +121,7 @@ describe("the chosen row and the button", () => {
     const rows = pickerRows(PROJECTS, USES);
 
     it("is the row whose value is the draft's project", () => {
-        expect(chosenIndex(rows, KNIT.path)).toBe(1);
+        expect(chosenIndex(rows, ATLAS.path)).toBe(1);
         expect(chosenIndex(rows, "")).toBe(0);
         expect(chosenIndex(rows, "/gone/spinner.yaml")).toBe(-1);
     });
@@ -132,8 +132,8 @@ describe("the chosen row and the button", () => {
     });
 
     it("reads the folder of the spec until the projects arrive", () => {
-        expect(pickerLabel([NO_PROJECT_ROW], KNIT.path)).toBe("knit");
-        expect(pickerLabel([NO_PROJECT_ROW], "knit")).toBe("knit");
+        expect(pickerLabel([NO_PROJECT_ROW], ATLAS.path)).toBe("atlas");
+        expect(pickerLabel([NO_PROJECT_ROW], "atlas")).toBe("atlas");
     });
 });
 
