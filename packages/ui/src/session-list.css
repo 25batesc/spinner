@@ -56,9 +56,10 @@
    green banner on sessions with a stack up that say stack up"). Words, so nothing has to be
    learned; the tint and the tone are the ok tokens. A stack that is starting says that in
    the warn tone. */
-.sl-row .sl-stack { border-color: transparent; }
-.sl-row .sl-stack.ui-badge-ok { background: var(--ok-tint); }
-.sl-row .sl-stack.ui-badge-warn { background: var(--warn-tint); }
+.sl-row .sl-stack.ui-badge-ok { background: var(--ok-tint); border-color: var(--ok-tint); }
+.sl-row .sl-stack.ui-badge-warn {
+    background: var(--warn-tint); border-color: var(--warn-tint);
+}
 .sl-pending { cursor: default; }
 
 .sl-line { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }
