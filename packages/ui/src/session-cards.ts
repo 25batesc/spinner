@@ -25,10 +25,15 @@ export const CARDS_KEY = "spinner.cards.v1";
 export interface CardsChoice {
     filter: CardFilter;
     sort: CardSort;
+    /** `Group by project`: the rows stand under their project's header. Off is a flat list. */
+    grouped: boolean;
 }
 
-/** A window without a stored choice: the active sessions, the last opened first. */
-export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "opened" };
+/**
+ * A window without a stored choice: the active sessions, the last opened first, by
+ * project.
+ */
+export const DEFAULT_CARDS: CardsChoice = { filter: "active", sort: "opened", grouped: true };
 
 /** True when the list is sorted or filtered another way than a fresh one. */
 export function cardsChanged(choice: CardsChoice): boolean {
@@ -305,7 +310,8 @@ function compareWorked(a: ListedSession, b: ListedSession): number {
 }
 
 /**
- * The list after the filter, the query and the sort: one flat list. Archived rows stay out
+ * The list after the filter, the query and the sort: one list, which `groupSessions`
+ * (`session-groups.ts`) then draws by project. Archived rows stay out
  * of Active. `opened` is read by the sort `opened` only: the sessions the operator opened,
  * the most recent first, then the ones he never opened by their last work. The sort
  * `needs` puts the sessions that need him first, each part by the last work.
@@ -349,7 +355,8 @@ function known<T extends string>(value: unknown, names: readonly T[]): T | null 
 
 /**
  * The list's stored choice. A missing or broken record, or a field the list does not
- * offer, is the fresh choice.
+ * offer, is the fresh choice. A record from before the groups says nothing of them and
+ * reads as grouped.
  */
 export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
     let parsed: unknown;
@@ -362,10 +369,11 @@ export function loadCards(storage: SidebarStorage | undefined): CardsChoice {
     if (typeof parsed !== "object" || parsed === null) {
         return DEFAULT_CARDS;
     }
-    const record = parsed as { filter?: unknown; sort?: unknown };
+    const record = parsed as { filter?: unknown; sort?: unknown; grouped?: unknown };
     return {
         filter: known(record.filter, CARD_FILTERS) ?? DEFAULT_CARDS.filter,
         sort: known(record.sort, CARD_SORTS) ?? DEFAULT_CARDS.sort,
+        grouped: record.grouped !== false,
     };
 }
 

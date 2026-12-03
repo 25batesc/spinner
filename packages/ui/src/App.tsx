@@ -45,6 +45,8 @@ import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
+import { askedProject, type NewFrom } from "./session-groups.ts";
+import { SessionProject } from "./SessionProject.tsx";
 import {
     daemonSentence, memoryPastWarn, pendingTitle as titleOf, type ListedSession,
 } from "./session-cards.ts";
@@ -213,8 +215,16 @@ export function App() {
             dock.activate("agents");
         }
     }, [starting, inRoute, dock]);
-    const composeNew = () => {
-        const project = preselectedProject(app.draft.project, state.settings);
+    const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
+    const projectsKey = `${sessions.length}#${jobsDone}`;
+    const projectsLoaded = useLoaded(projectsKey, fetchProjects);
+    const projects = projectsLoaded.value ?? [];
+    const projectNames = projectsLoaded.value?.map((project) => project.name);
+    // Home with the start box focused. Asked from a project's header or from inside a
+    // session, the box takes that project and keeps the text he typed.
+    const composeNew = (from: NewFrom) => {
+        const project = askedProject(from, projects)
+            ?? preselectedProject(app.draft.project, state.settings);
         if (project !== app.draft.project) {
             app.setDraft({ ...app.draft, project });
         }
@@ -235,6 +245,10 @@ export function App() {
         archived: archived.map((entry) => entry.view.summary.dir),
     });
     const drawerShown = drawerShows(sessions.length, archived.length, starting);
+    // Where `+ New session`, `⌘N` and the strip's `+` are pressed: in a session, or not.
+    const here: NewFrom = inSession && view !== undefined
+        ? { kind: "session", project: view.summary.session.project }
+        : { kind: "page" };
     useWindowKeys({
         enabled: route === undefined,
         inSession,
@@ -248,7 +262,7 @@ export function App() {
         // The way back in finds the dock as he left it: no panel is brought forward.
         onEnter: enter,
         onHome: () => toPage(HOME),
-        onNew: composeNew,
+        onNew: () => composeNew(here),
         onNewTab: () => keyNewTab(),
         onNextNeeds: () => {
             const next = nextNeeding(sessions, inSession ? selected : undefined);
@@ -312,6 +326,7 @@ export function App() {
             onSelect={openSession}
             onArchive={app.archive}
             pendingTitle={pendingTitle}
+            projects={projectNames}
         />
     );
     const agentsPane = (
@@ -393,10 +408,6 @@ export function App() {
             );
         }
     }
-    const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
-    const projectsKey = `${sessions.length}#${jobsDone}`;
-    const projectsLoaded = useLoaded(projectsKey, fetchProjects);
-    const projects = projectsLoaded.value ?? [];
     const askForProject = () => {
         const project = preselectedProject(app.draft.project, state.settings);
         app.setDraft({
@@ -718,13 +729,16 @@ export function App() {
                 <div className="window-session" inert={!inSession}>
                     <ContextBar
                         title={
-                            <SessionSwitch
-                                title={view?.summary.session.title ?? app.pending?.title}
-                                sessions={sessions}
-                                current={selected}
-                                onPick={openSession}
-                                openAsk={switcherAsk}
-                            />
+                            <>
+                                <SessionProject view={view} projects={projectNames} />
+                                <SessionSwitch
+                                    title={view?.summary.session.title ?? app.pending?.title}
+                                    sessions={sessions}
+                                    current={selected}
+                                    onPick={openSession}
+                                    openAsk={switcherAsk}
+                                />
+                            </>
                         }
                         toolbar={
                             <SessionToolbar
@@ -825,7 +839,9 @@ export function App() {
                         onDelete: (dir) => setDeleting(dir),
                     }}
                     pendingTitle={pendingTitle}
-                    onNew={composeNew}
+                    onNew={() => composeNew(here)}
+                    onNewIn={(project) => composeNew({ kind: "group", project })}
+                    projects={projectNames}
                     atHome={page?.tab === "home"}
                     pages={drawerPages}
                     onLeave={() => focusWork(inSession)}

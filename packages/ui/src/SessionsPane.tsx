@@ -1,10 +1,11 @@
 // The sessions list: the one list of the window. A head with the search and the sort and
-// filter, the row `+ New session`, then one flat list: a row of the same height per
-// session, in the order the sort menu says (asked on 2026-12-02 whether the list should
-// be one flat list instead of three groups, the operator said: "yes"). The window's drawer
-// draws it beside the work (`SessionsDrawer.tsx`), and a pop-out window draws it alone
-// (`?pane=sessions`). What a row says is decided in `session-list.ts`, which rows show and
-// in which order in `session-cards.ts`.
+// filter, the row `+ New session`, then a row of the same height per session, in the order
+// the sort menu says, under a header per project (the operator, 2026-12-03: "i like the
+// idea of organizing sessions by project on the side bar"). `Group by project` off is the
+// one flat list he asked for on 2026-12-02 instead of three groups by state. The window's
+// drawer draws it beside the work (`SessionsDrawer.tsx`), and a pop-out window draws it
+// alone (`?pane=sessions`). What a row says is decided in `session-list.ts`, which rows
+// show and in which order in `session-cards.ts`, the groups in `session-groups.ts`.
 import {
     useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent,
     type ReactNode,
@@ -28,9 +29,15 @@ import {
     type CardSort,
     type ListedSession,
 } from "./session-cards.ts";
+import {
+    foldedMarks, foldKey, GROUP_HEAD_PX, groupLabel, groupSessions, groupStop, listStops,
+    loadFolds, NEW_STOP, newInLabel, nextStop, NO_PROJECT, pruneFolds, rowStop, saveFolds,
+    SEARCH_STOP, toggleFold, type Folds, type SessionGroup,
+} from "./session-groups.ts";
 import { listRow, ROW_PX } from "./session-list.ts";
 import { SessionTools } from "./SessionTools.tsx";
 import type { Seen } from "./sidebar.ts";
+import { storageOrUndefined } from "./useDock.ts";
 
 import "./session-list.css";
 
@@ -64,6 +71,10 @@ export interface SessionsPaneProps {
     onNew?: (() => void) | undefined;
     /** Home shows: the first row is where he is. */
     atHome?: boolean | undefined;
+    /** The names of the machine's projects; undefined until the daemon answered. */
+    projects?: readonly string[] | undefined;
+    /** A header's `+`: Home, with the group's project chosen. A pop-out has none. */
+    onNewIn?: ((project: string) => void) | undefined;
     archive?: ListArchive | undefined;
     /** What the drawer puts before and after the search in the head: its toggle, its menu. */
     lead?: ReactNode;
@@ -92,6 +103,7 @@ export function useMinuteClock(): Date {
 
 const NEVER_OPENED: Opened = {};
 const NONE_SEEN: Seen = {};
+const NONE_FOLDED: Folds = [];
 
 /**
  * The record the sort `Last opened` reads. The list is on screen while he opens a session
@@ -177,6 +189,7 @@ function Row(props: {
                 type="button"
                 className="sl-row"
                 style={{ height: ROW_PX }}
+                data-stop={rowStop(item.dir)}
                 data-selected={props.selected ? "" : undefined}
                 data-stack={row.stack ?? undefined}
                 aria-current={props.selected ? "true" : undefined}
@@ -242,9 +255,72 @@ function Row(props: {
     );
 }
 
+/**
+ * A group's header: one line that folds the group, and `+` for a new session in its
+ * project. Folded, it says what its rows would: the dot of a session that needs him, and
+ * the edge of the session he is in. The button's name says open or folded in words, so it
+ * carries no `aria-expanded` that would say it twice.
+ */
+function GroupHead(props: {
+    group: SessionGroup;
+    open: boolean;
+    selected: string | undefined;
+    seen: Seen;
+    onFold: () => void;
+    onNew: (() => void) | undefined;
+}) {
+    const { group, open } = props;
+    const marks = foldedMarks(group, props.selected, props.seen);
+    return (
+        <div
+            className="sl-group-head"
+            style={{ height: GROUP_HEAD_PX }}
+            data-current={!open && marks.current ? "" : undefined}
+        >
+            <button
+                type="button"
+                className="sl-group-fold"
+                data-stop={groupStop(group.project)}
+                aria-label={groupLabel(group, open, marks.needs)}
+                onClick={props.onFold}
+                onKeyDown={(event) => {
+                    if (foldKey(event.key, open) !== null) {
+                        props.onFold();
+                        event.preventDefault();
+                        event.stopPropagation();
+                    }
+                }}
+            >
+                <Icon name="chevron" />
+                <span className="sl-group-name" title={group.name}>{group.name}</span>
+                <span className="sl-count">{group.rows.length}</span>
+                {!open && marks.needs > 0 && (
+                    <span
+                        className="dot sl-unseen"
+                        title={marks.needs === 1
+                            ? "1 session needs you"
+                            : `${marks.needs} sessions need you`}
+                    />
+                )}
+            </button>
+            {props.onNew !== undefined && (
+                <button
+                    type="button"
+                    className="icon-button sl-group-new"
+                    aria-label={newInLabel(group)}
+                    title={newInLabel(group)}
+                    onClick={props.onNew}
+                >
+                    <Icon name="plus" />
+                </button>
+            )}
+        </div>
+    );
+}
+
 export function SessionsPane(props: SessionsPaneProps) {
     const now = useMinuteClock();
-    const { archive, onShowPrs } = props;
+    const { archive, onShowPrs, onNewIn } = props;
     const filters = archive === undefined
         ? CARD_FILTERS.filter((filter) => filter !== "archived")
         : CARD_FILTERS;
@@ -274,6 +350,9 @@ export function SessionsPane(props: SessionsPaneProps) {
         return () => observer.disconnect();
     }, []);
     const [query, setQuery] = useState("");
+    // The folded groups, remembered across restarts as the dock's layout is. A search
+    // shows every group open and leaves the record alone.
+    const [folds, setFolds] = useState(() => loadFolds(storageOrUndefined()));
     const [asking, setAsking] = useState<string | null>(null);
     const [menu, setMenu] = useState<{ item: ListedSession; x: number; y: number } | null>(null);
     const search = useRef<HTMLInputElement>(null);
@@ -301,20 +380,35 @@ export function SessionsPane(props: SessionsPaneProps) {
     const live: ListedSession[] = props.sessions.map(([dir, view]) => ({
         dir, view, archived: false,
     }));
-    const rows = visibleSessions(
-        [...live, ...(archive?.items ?? [])], choice.filter, query, choice.sort, opened,
-    );
+    const listed = [...live, ...(archive?.items ?? [])];
+    const rows = visibleSessions(listed, choice.filter, query, choice.sort, opened);
+    const groups = choice.grouped ? groupSessions(rows, props.projects) : null;
+    const searching = query.trim() !== "";
+    const shut = searching ? NONE_FOLDED : folds;
+    const fold = (project: string) => {
+        if (searching) {
+            return;
+        }
+        const recorded = listed.map((item) => item.view.summary.session.project ?? NO_PROJECT);
+        const known = props.projects === undefined
+            ? undefined
+            : [...props.projects, ...recorded];
+        const next = pruneFolds(toggleFold(folds, project), known);
+        setFolds(next);
+        saveFolds(storageOrUndefined(), next);
+    };
     const setFilter = (filter: CardFilter) => setChoice((old) => ({ ...old, filter }));
     const setSort = (sort: CardSort) => setChoice((old) => ({ ...old, sort }));
-    // The keys of the search box and the rows. The filter's menu and an archive question
-    // keep theirs.
+    const setGrouped = (grouped: boolean) => setChoice((old) => ({ ...old, grouped }));
+    // The keys of the search box, the headers and the rows. The filter's menu, a header's
+    // `+` and an archive question keep theirs.
     const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
         const target = event.target;
         if (!(target instanceof HTMLElement)) {
             return;
         }
         const box = search.current;
-        const row = target.closest<HTMLElement>("button.sl-row, button.sl-new");
+        const row = target.closest<HTMLElement>("[data-stop]");
         if (target !== box && row === null) {
             return;
         }
@@ -341,12 +435,16 @@ export function SessionsPane(props: SessionsPaneProps) {
         if (event.key === "Enter") {
             return;
         }
-        const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(
-            "button.sl-row, button.sl-new",
-        )];
-        const at = row === null ? -1 : rows.indexOf(row);
-        const next = at + (event.key === "ArrowDown" ? 1 : -1);
-        const goal = next === -1 ? box : rows[next];
+        // A row that shows its archive question has no button to stand on.
+        const stops = listStops(props.onNew !== undefined, rows, groups, shut)
+            .filter((stop) => asking === null || stop !== rowStop(asking));
+        const next = nextStop(
+            stops, row?.dataset["stop"] ?? null, event.key === "ArrowDown" ? 1 : -1,
+        );
+        const goal = next === SEARCH_STOP
+            ? box
+            : [...event.currentTarget.querySelectorAll<HTMLElement>("[data-stop]")]
+                .find((element) => element.dataset["stop"] === next);
         if (goal !== null && goal !== undefined) {
             goal.focus();
             event.preventDefault();
@@ -358,6 +456,52 @@ export function SessionsPane(props: SessionsPaneProps) {
             run(menu.item.dir);
         }
     };
+    const drawRow = (item: ListedSession) => (asking === item.dir ? (
+        <li key={item.dir} className="sl-item" data-dir={item.dir}>
+            <div className="sc-confirm" role="group" aria-label="Confirm archive">
+                <p>{ARCHIVE_QUESTION}</p>
+                <span className="sc-confirm-actions">
+                    <button
+                        type="button"
+                        className="danger"
+                        onClick={() => {
+                            setAsking(null);
+                            props.onArchive(item.dir);
+                        }}
+                    >
+                        archive
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => setAsking(null)}
+                        autoFocus
+                    >
+                        cancel
+                    </button>
+                </span>
+            </div>
+        </li>
+    ) : (
+        <Row
+            key={item.dir}
+            item={item}
+            now={now}
+            seen={props.seen ?? NONE_SEEN}
+            selected={!item.archived && item.dir === props.selected}
+            width={width}
+            popovers={popovers}
+            onOpen={() => (item.archived
+                ? archive?.onOpen(item.dir)
+                : props.onSelect(item.dir))}
+            onShowPrs={item.archived || onShowPrs === undefined
+                ? undefined
+                : () => {
+                    popovers.close();
+                    onShowPrs(item.dir);
+                }}
+            onMenu={(x, y) => setMenu({ item, x, y })}
+        />
+    ));
     return (
         <section
             ref={pane}
@@ -385,6 +529,7 @@ export function SessionsPane(props: SessionsPaneProps) {
                     filters={filters}
                     onSort={setSort}
                     onFilter={setFilter}
+                    onGrouped={setGrouped}
                     inputRef={search}
                 />
                 {props.trail}
@@ -394,6 +539,7 @@ export function SessionsPane(props: SessionsPaneProps) {
                     <button
                         type="button"
                         className="sl-new"
+                        data-stop={NEW_STOP}
                         aria-current={props.atHome === true ? "page" : undefined}
                         title="New session (⌘N)"
                         onClick={props.onNew}
@@ -418,54 +564,32 @@ export function SessionsPane(props: SessionsPaneProps) {
                         </span>
                     </div>
                 )}
-                <ul className="sl-list">
-                    {rows.map((item) => (asking === item.dir ? (
-                        <li key={item.dir} className="sl-item" data-dir={item.dir}>
-                            <div className="sc-confirm" role="group" aria-label="Confirm archive">
-                                <p>{ARCHIVE_QUESTION}</p>
-                                <span className="sc-confirm-actions">
-                                    <button
-                                        type="button"
-                                        className="danger"
-                                        onClick={() => {
-                                            setAsking(null);
-                                            props.onArchive(item.dir);
-                                        }}
-                                    >
-                                        archive
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setAsking(null)}
-                                        autoFocus
-                                    >
-                                        cancel
-                                    </button>
-                                </span>
-                            </div>
-                        </li>
-                    ) : (
-                        <Row
-                            key={item.dir}
-                            item={item}
-                            now={now}
-                            seen={props.seen ?? NONE_SEEN}
-                            selected={!item.archived && item.dir === props.selected}
-                            width={width}
-                            popovers={popovers}
-                            onOpen={() => (item.archived
-                                ? archive?.onOpen(item.dir)
-                                : props.onSelect(item.dir))}
-                            onShowPrs={item.archived || onShowPrs === undefined
-                                ? undefined
-                                : () => {
-                                    popovers.close();
-                                    onShowPrs(item.dir);
-                                }}
-                            onMenu={(x, y) => setMenu({ item, x, y })}
-                        />
-                    )))}
-                </ul>
+                {groups === null ? (
+                    <ul className="sl-list">{rows.map(drawRow)}</ul>
+                ) : groups.map((group) => {
+                    const open = !shut.includes(group.project);
+                    return (
+                        <div
+                            key={group.project}
+                            className="sl-group"
+                            role="group"
+                            aria-label={group.name}
+                            data-folded={open ? undefined : ""}
+                        >
+                            <GroupHead
+                                group={group}
+                                open={open}
+                                selected={props.selected}
+                                seen={props.seen ?? NONE_SEEN}
+                                onFold={() => fold(group.project)}
+                                onNew={onNewIn === undefined || !group.known
+                                    ? undefined
+                                    : () => onNewIn(group.project)}
+                            />
+                            {open && <ul className="sl-list">{group.rows.map(drawRow)}</ul>}
+                        </div>
+                    );
+                })}
                 {rows.length === 0 && (
                     <p className="sl-none">
                         {choice.filter === "archived" ? "No archived sessions." : "No sessions."}

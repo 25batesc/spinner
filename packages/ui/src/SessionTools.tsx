@@ -1,7 +1,8 @@
 // The row above a list of sessions: a search box, and the sort and the filter behind one
 // small icon (the operator's word of 2026-12-01: two selects took a row of their own for
 // choices he rarely changes). The icon is lit while a choice is not the default, so a
-// filtered list never looks like the whole list. The sessions list draws it in its head.
+// filtered list never looks like the whole list. Under the two is `Group by project`, which
+// hides nothing and so does not light the icon. The sessions list draws it in its head.
 import type { Ref } from "react";
 
 import { Icon, IconButton } from "./PaneHead.tsx";
@@ -27,6 +28,7 @@ export interface SessionToolsProps {
     filters: readonly CardFilter[];
     onSort: (sort: CardSort) => void;
     onFilter: (filter: CardFilter) => void;
+    onGrouped: (grouped: boolean) => void;
     /** The search box, for the caller that moves the focus to it (`⌘K` outside a session). */
     inputRef?: Ref<HTMLInputElement>;
 }
@@ -77,6 +79,20 @@ export function SessionTools(props: SessionToolsProps) {
                     {props.filters.map((filter) =>
                         item(FILTER_LABELS[filter], choice.filter === filter,
                             () => props.onFilter(filter)))}
+                    <div className="sl-menu-foot">
+                        <button
+                            type="button"
+                            className="ui-menu-item"
+                            role="menuitemcheckbox"
+                            aria-checked={choice.grouped}
+                            onClick={() => props.onGrouped(!choice.grouped)}
+                        >
+                            <span className="sc-check">
+                                {choice.grouped && <Icon name="check" />}
+                            </span>
+                            Group by project
+                        </button>
+                    </div>
                 </div>
             )}
         </div>

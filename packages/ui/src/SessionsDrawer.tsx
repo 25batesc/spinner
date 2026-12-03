@@ -43,6 +43,10 @@ export interface SessionsDrawerProps {
     pendingTitle: string | null;
     /** `+ New session`: Home, with the start box focused. */
     onNew: () => void;
+    /** The `+` of a project's header in the list: Home, with that project chosen. */
+    onNewIn: (project: string) => void;
+    /** The names of the machine's projects; undefined until the daemon answered. */
+    projects: readonly string[] | undefined;
     /** The work area shows Home. */
     atHome: boolean;
     /** Projects and each plugin's page, in the order of the foot. */
@@ -308,6 +312,8 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
                     opened={props.opened}
                     seen={props.seen}
                     onNew={props.onNew}
+                    onNewIn={props.onNewIn}
+                    projects={props.projects}
                     atHome={props.atHome}
                     archive={props.archive}
                     lead={toggle}

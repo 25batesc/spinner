@@ -75,6 +75,12 @@ function rowState(item: ListedSession, now: Date): RowState {
     return { text: age, tone: "dim", tip: age === "" ? "" : `last worked ${age}` };
 }
 
+/** True for a session with a needs-you line he has not looked at. An archived one has none. */
+export function unseenNeed(item: ListedSession, seen: Seen): boolean {
+    const line = needsHuman(item.view);
+    return !item.archived && line !== null && seen[item.dir] !== line;
+}
+
 /** What one row of the list says, in its two lines, its tooltips and its spoken name. */
 export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     const { view } = item;
@@ -82,8 +88,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     const cells = rowCells(view, now);
     const state = rowState(item, now);
     const needs = !item.archived && cells.state === "needs";
-    const line = needsHuman(view);
-    const unseen = !item.archived && line !== null && seen[item.dir] !== line;
+    const unseen = unseenNeed(item, seen);
     const marks = prMarks(view);
     const stackState = view.stack.state;
     const stack = !item.archived && (stackState === "up" || stackState === "starting")

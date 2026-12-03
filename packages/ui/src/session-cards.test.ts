@@ -239,11 +239,13 @@ describe("loadCards", () => {
                 store[key] = value;
             },
         };
-        saveCards(storage, { filter: "archived", sort: "cost" });
-        expect(loadCards(storage)).toEqual({ filter: "archived", sort: "cost" });
+        saveCards(storage, { filter: "archived", sort: "cost", grouped: false });
+        expect(loadCards(storage)).toEqual({ filter: "archived", sort: "cost", grouped: false });
+        saveCards(storage, { filter: "archived", sort: "cost", grouped: true });
+        expect(loadCards(storage)).toEqual({ filter: "archived", sort: "cost", grouped: true });
         store["spinner.cards.v1"] = "{";
-        expect(loadCards(storage)).toEqual({ filter: "active", sort: "opened" });
-        expect(loadCards(undefined)).toEqual({ filter: "active", sort: "opened" });
+        expect(loadCards(storage)).toEqual(DEFAULT_CARDS);
+        expect(loadCards(undefined)).toEqual(DEFAULT_CARDS);
     });
 
     it("takes the fresh choice for a field the record does not say or the list lacks", () => {
@@ -251,14 +253,30 @@ describe("loadCards", () => {
             getItem: () => value,
             setItem: () => undefined,
         });
-        expect(loadCards(stored("{\"filter\":\"up\"}"))).toEqual({ filter: "up", sort: "opened" });
+        expect(loadCards(stored("{\"filter\":\"up\"}")))
+            .toEqual({ filter: "up", sort: "opened", grouped: true });
         expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"oldest\"}")))
-            .toEqual({ filter: "up", sort: "opened" });
+            .toEqual({ filter: "up", sort: "opened", grouped: true });
         // The flat list offers `Needs you first` again: a window that stored it keeps it.
         expect(loadCards(stored("{\"filter\":\"up\",\"sort\":\"needs\"}")))
-            .toEqual({ filter: "up", sort: "needs" });
+            .toEqual({ filter: "up", sort: "needs", grouped: true });
         expect(loadCards(stored("{\"filter\":\"active\",\"sort\":\"worked\"}")))
-            .toEqual({ filter: "active", sort: "worked" });
+            .toEqual({ filter: "active", sort: "worked", grouped: true });
+    });
+
+    it("reads a choice from before the groups as grouped, and keeps a stored flat list", () => {
+        const stored = (value: string): SidebarStorage => ({
+            getItem: () => value,
+            setItem: () => undefined,
+        });
+        // What a window of 2026-12-02 stored: the flat list had no such field.
+        expect(loadCards(stored("{\"filter\":\"active\",\"sort\":\"name\"}")).grouped)
+            .toBe(true);
+        expect(loadCards(stored("{\"filter\":\"active\",\"grouped\":false}")))
+            .toEqual({ filter: "active", sort: "opened", grouped: false });
+        // Only the stored `false` is the flat list: a value of another kind is the default.
+        expect(loadCards(stored("{\"grouped\":\"no\"}")).grouped).toBe(true);
+        expect(DEFAULT_CARDS.grouped).toBe(true);
     });
 });
 
@@ -397,6 +415,8 @@ describe("pendingTitle and daemonSentence", () => {
         expect(cardsChanged(DEFAULT_CARDS)).toBe(false);
         expect(cardsChanged({ ...DEFAULT_CARDS, sort: "cost" })).toBe(true);
         expect(cardsChanged({ ...DEFAULT_CARDS, filter: "archived" })).toBe(true);
-        expect(cardsChanged({ filter: "active", sort: "worked" })).toBe(true);
+        expect(cardsChanged({ filter: "active", sort: "worked", grouped: true })).toBe(true);
+        // `Group by project` hides no session, so it does not light the icon.
+        expect(cardsChanged({ ...DEFAULT_CARDS, grouped: false })).toBe(false);
     });
 });

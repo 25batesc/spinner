@@ -873,10 +873,13 @@ class FixtureDaemon {
                 ? pr(500 + index, "web")
                 : pr(Number(parts[2]), parts[1] ?? "web", { url });
         });
+        // The session records the project's name, as the daemon's attach does, also when
+        // the body named the spec by its path.
+        const named = PROJECTS.find((item) => item.path === project)?.name ?? project;
         const base = session({
             id, slug: slug || "session", title, created: new Date().toISOString(),
             stage: urls.length > 0 ? "peer-review" : "planned",
-            ...(typeof project === "string" ? { project } : {}),
+            ...(typeof named === "string" ? { project: named } : {}),
         });
         const stack = stackView(id, typeof project === "string" ? "down" : "none");
         // The directory exists before the lead, as the daemon's `new_session` does.

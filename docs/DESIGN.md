@@ -312,6 +312,16 @@ Escape closes the menu and nothing else: it does not leave Home. Every way the m
 puts the focus back in the text. The picker has no shortcut of its own, because the app
 has no free key that other tools use for it.
 
+**The project the box takes** follows where he asked for the new session (the operator,
+2026-12-03: "if we create a new session in the project it will auto grab those
+settings"). The `+` of a project's header in the list chooses that project, and the `+`
+of `No project` chooses `No project`. `+ New session`, `⌘N` and the strip's `+`, pressed
+while a session is on screen, choose that session's project. A session without a project
+chooses `No project`. Pressed on Home or on a page, they keep what the box has: the
+project he started last. A text he typed stays; only the project changes, and the picker
+still changes it. A project that is gone leaves the choice as it is. `Start` stores the
+project as the last one, as before. The rule is `askedProject` in `session-groups.ts`.
+
 **A launch** is a load with no place in the address: no hash, `#` or `#/`. It shows the
 session he opened most recently, the latest entry of the record of `opened.ts`. Asked on
 2026-12-02 "Should launch open the session you were in last, instead of Home?", the
@@ -331,6 +341,14 @@ The title bar is the session's name, which is the switcher, then the stack contr
 and `…`. `Working` puts the Library in the dock's leftmost column, beside the drawer. The
 dock stays mounted under Home and under a page, so the way back finds the chat as he left
 it.
+
+The title bar says the project before the session (the operator, 2026-12-03: "it will say
+at the top what project and session we are in"): `webshop › Refund flow`. The project's
+name is dim and is a link to the project's page; the separator is quiet. A long project
+name is cut with an ellipsis before the session's name is, and its tooltip has the full
+name. A session without a project shows its name alone. A project that is gone shows its
+name without a link. The bar of Home and of a page did not change, and the other controls
+of the bar did not move. The rule is `barProject` in `session-groups.ts`.
 
 **A page** is Projects (and one project), the page of each plugin that is on (`Tickets`),
 Settings, or the read-only page of an archived session. A page shows in the work area,
@@ -352,7 +370,8 @@ stored choice starts with the list pulled out, at the left edge.
 
 - Open, it is the list (`SessionsPane.tsx`, rules in `session-list.ts`). Its head has the
   toggle, the search box, the sort and filter behind one icon, and `…`. The first row is
-  `+ New session`. Then come the rows of the sessions, as one flat list. At the foot are
+  `+ New session`. Then come the rows of the sessions, under a header per project. At the
+  foot are
   the pages as quiet rows: `Projects n`, then each plugin's page. The row of what the
   work area shows has the 2 px accent edge: a session's row, a page's row, or
   `+ New session` on Home. A divider on the inner edge sets the width between 220 and 420 px, by a drag
@@ -420,15 +439,54 @@ cost alone. The age is in the tooltip when the state text is something else. The
 activity under a needs-you line is in the state's tooltip. A stack that is down says
 nothing on the row, as it said nothing on the card.
 
-The rows are one flat list, with no group and no label: after `+ New session` come the
-rows, in the order of the sort. Asked on 2026-12-02 "Should the list be one flat "Recent"
-list [...] instead of three groups?", the operator said: "yes". The groups Needs you,
-Working and Quiet of that morning are gone from the list; the switcher keeps them, and
-the strip's marks keep their order by state. A row says its state itself, in its second
-line and its dot. Without a stored choice the rows are in the order he last opened them,
-the most recent first, whatever their state. An opening is an entry into the session by
-any way: its row, a mark of the strip, the switcher, `⌘J`, a notification, a link, a
-launch, or a reload inside it. A session he never opened comes after the opened ones, by
+The rows stand in groups by project (the operator, 2026-12-03: "i like the idea of
+organizing sessions by project on the side bar"). After `+ New session` comes one group
+per project that has a session in the list. A group is a header, then that project's
+rows in the order of the sort. The sessions without a project are the group `No
+project`, which is last. A session whose project is gone keeps its group, under the name
+it recorded.
+
+A group stands where the sort puts its first row. So with `Last opened` the project he
+worked in last is on top. The rules are in `session-groups.ts`.
+
+A header is one line of 28 px, lower than a row, in the tone of a label. It has a small
+chevron, the project's name, the count of its sessions in the dim tone, and `+` at the
+right. It is not a card and has no box; a hairline stands between two groups. The `+`
+starts a session in that project (see *The project the box takes*). The group of a
+project that is gone has no `+`. A row does not repeat the project's name: the header
+says it once.
+
+The rows are not indented under their header. A row is 44 px with its title 12 px from
+the list's edge, in a group as in a flat list, so no title loses width. The chevron
+stands in that 12 px margin, and the header's name starts at the edge of the titles. The
+height and the tone of the header say that it is a header.
+
+A click on a header folds its group. A folded header also says what its rows would say.
+It has the warn dot when a session in it needs him with a line he has not seen. It has
+the accent edge when it hides the session he is in. A search shows every group open and
+does not change the fold. A group without a match is not drawn. The filter `Archived`
+is grouped the same way.
+
+The folded projects are remembered across restarts in `localStorage`
+(`spinner.session-folds.v1`), as the dock's layout is. The record holds at most 200
+names, and a write drops the projects that are gone.
+
+Up and Down walk the headers and the rows in order, and skip the rows of a folded group.
+Enter or Space on a header folds or unfolds it. Right unfolds and Left folds, as in a
+tree. Tab after a header reaches its `+`. A screen reader hears `webshop, 4 sessions,
+expanded`, and `collapsed, 1 needs you` for a folded group with such a session.
+
+The sort menu has `Group by project`, which is on for a window without a stored choice.
+Off, the list is one flat list with no header: after `+ New session` come the rows, in
+the order of the sort. This is the list of 2026-12-02. Asked that day "Should the list be
+one flat "Recent" list [...] instead of three groups?", the operator said: "yes". Those
+three groups were by state: Needs you, Working and Quiet. They stay gone from the list;
+the switcher keeps them, and the strip's marks keep their order by state.
+
+A row says its state itself, in its second line and its dot. Without a stored choice the
+rows of a group are in the order he last opened them, the most recent first, whatever
+their state. An opening is an entry into the session by any way: its row, a mark of the
+strip, the switcher, `⌘J`, a notification, a link, a launch, or a reload inside it. A session he never opened comes after the opened ones, by
 its last work. The row of the session he is in has the accent edge wherever it stands.
 
 `opened.ts` keeps the time of the last entry for each session, in `localStorage` under
@@ -436,14 +494,15 @@ its last work. The row of the session he is in has the accent edge wherever it s
 record drops the sessions that no longer exist and holds at most 500 entries. The list
 is on screen while he opens a session from it. It keeps its order while the pointer or
 the focus is in it and takes the new one when he leaves it, so the row he pressed does
-not move away.
+not move away. The groups keep their order the same way.
 
 A window without a stored choice sorts by `Last opened`. The menu also has `Last worked`,
 `Name`, `Cost` and `Needs you first`. The last one puts the sessions that need him before
-the others, each part by its last work; it was removed while the list had groups and is
-back with the flat list. The menu says the order, so the list has no heading. The filter
-`Archived` is a flat list too. A window keeps the choice he made (`spinner.cards.v1`, per
-window).
+the others, each part by its last work; it was removed while the list had groups by
+state and is back since the flat list. The menu says the order, so the list has no
+heading for it. A window keeps the choices he made (`spinner.cards.v1`, per window): the
+sort, the filter and `Group by project`. A choice stored before 2026-12-03 reads as
+grouped.
 
 The open drawer pushes the work area; it does not cover it. A switch from the drawer
 brings no panel forward: the dock is one layout for every session. The `…` on its head

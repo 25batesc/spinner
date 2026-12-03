@@ -129,10 +129,12 @@ on the sample stack on every push.
 ![Home](docs/images/home.png)
 
 Home: the box of a new session, and the list of sessions beside it. The app starts in the
-session you opened last, and on Home the first time. Every session is one row of one flat
-list, the last one you opened first. A row says what the session needs or does, its
-pull requests by state, its stack and its cost. A click on a row shows the session: its chat and its
-panels.
+session you opened last, and on Home the first time. Every session is one row of the
+list, under the header of its project, the last one you opened first. A click on a header
+folds its project, and its `+` starts a session in that project. A row says what the
+session needs or does, its pull requests by state, its stack and its cost. A click on a
+row shows the session: its chat and its panels. The title bar of a session says its
+project, then its name.
 
 ![The Library](docs/images/library-artifact.png)
 
@@ -159,7 +161,9 @@ each repo.
 
 Keys: `Cmd+K` opens the session switcher, `Cmd+J` goes to the next session that needs you,
 `Cmd+B` pulls the list of sessions out and pushes it back, and `Cmd+N` shows Home for a new
-session from anywhere. In a session, `Cmd+T` opens a New tab in the panel group you are in.
+session from anywhere. Pressed in a session, `Cmd+N` chooses that session's project. In
+the list, Up and Down walk the headers and the rows, and Left and Right fold and unfold a
+header. In a session, `Cmd+T` opens a New tab in the panel group you are in.
 A browser tab keeps `Cmd+N` and `Cmd+T` for itself; the desktop app has both. Projects and
 the pages of plugins are at the foot of the list. The gear in the bottom-left corner opens
 Settings from every screen.

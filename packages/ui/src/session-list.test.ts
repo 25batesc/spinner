@@ -1,5 +1,6 @@
-// Goal: the sessions list is one flat list in the order of its sort, by default by when
-// the operator last opened each session; a row says the title, one state
+// Goal: the rows of the sessions list are in the order of its sort, by default by when
+// the operator last opened each session (their groups by project are tested in
+// `session-groups.test.ts`); a row says the title, one state
 // text and at most three facts, and names all of it in words for a screen reader. Method:
 // `visibleSessions` and the pure rules of `session-list.ts` on built views and on the
 // fixture's.
@@ -66,7 +67,7 @@ describe("the rows of the list", () => {
         { dir: "s4", view: made("s4", { title: "A2", agents: RUNNING }), archived: false },
         { dir: "s0", view: made("s0", { title: "Old" }), archived: true },
     ];
-    const dirs = (choice: CardsChoice, query = "") => (
+    const dirs = (choice: Pick<CardsChoice, "filter" | "sort">, query = "") => (
         visibleSessions(items, choice.filter, query, choice.sort, {}).map((item) => item.dir)
     );
 
@@ -90,7 +91,7 @@ describe("the rows of the list", () => {
     it("have five sorts; only `Needs you first` puts the needing ones first", () => {
         expect(CARD_SORTS).toEqual(["opened", "worked", "name", "cost", "needs"]);
         expect(dirs({ filter: "active", sort: "needs" })).toEqual(["s2", "s1", "s3", "s4"]);
-        expect(DEFAULT_CARDS).toEqual({ filter: "active", sort: "opened" });
+        expect(DEFAULT_CARDS).toEqual({ filter: "active", sort: "opened", grouped: true });
     });
 });
 
