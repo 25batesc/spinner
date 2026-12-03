@@ -160,7 +160,7 @@ export function DockTabs(props: DockTabsProps) {
                         type="button"
                         className="dock-add"
                         aria-label="New tab"
-                        title="New tab"
+                        title="New tab (⌘T)"
                         onClick={props.onNewTab}
                     >
                         +

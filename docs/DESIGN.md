@@ -122,11 +122,25 @@ another group ends then, and a minimized group opens, so what he chose is on scr
 pull request's row has a `↗` at its right that opens GitHub and does not choose the row.
 
 Down and Up walk every row from the search box, which is the top. Escape empties the
-search; in an empty search it closes the tab and returns the focus to the `+` that opened
-it. The row under the keyboard is raised with the 2 px accent edge. The keys are read on
+search. In an empty search it closes the tab and returns the focus to where it was. That
+is the `+` that opened it, or what held the focus when `⌘T` opened it. The row under the
+keyboard is raised with the 2 px accent edge. The keys are read on
 the page, so the chat box and a terminal keep theirs. Each section is a labelled list, and
 a row's name says what it is: `Open the Services panel`, `Pull request web#412: Refund
 button and form, open`, `File refund-notes.md in artifacts`.
+
+`⌘T` opens the New tab from the keyboard, in a session. Asked on 2026-12-03 if the free
+key must open a new tab, the operator said "yes". It opens in the group that holds the
+keyboard focus: the group of the chat box, the terminal or the tab he is in. With the
+focus in no group (the sessions list, the title bar) it opens in the group that was last
+active. Without one it opens in the first group. The rule is `newTabGroup` in
+`new-tab.ts`.
+
+The search box takes the focus. A New tab that is open in that group comes to the front,
+and one in another group moves, as with the `+`. A maximize of another group ends then, so
+the tab is on screen. The key holds in the chat box and in a terminal, which hands it to
+the window. Home and a page have no dock: the key does nothing there, and the window
+leaves it alone. The tooltip of the `+` names the key.
 
 There is one New tab at most: a `+` in another group moves it there. It drags, splits,
 minimizes and maximizes as a panel. Its `×` closes it and changes nothing else: the tab it
@@ -306,10 +320,12 @@ strip's icons and the gear stand in one column while the drawer is at the left.
 anywhere in a session: a box that filters, the sessions in three groups by who has to act
 (Needs you, Working, Quiet) with their one line, Enter to switch, Escape to close. On Home and on a page `⌘K` goes to the
 list's search box and pulls the drawer out for it. `⌘J` goes to the next session that
-needs him, in list order, wrapping. `⌘B` pulls the drawer out and pushes it back. The
-four hold in the chat box and in a terminal. `⌘⇧H` went with the main view and does
-nothing. A browser tab keeps `⌘N` for its own new window; the desktop app's menu does
-not bind it.
+needs him, in list order, wrapping. `⌘B` pulls the drawer out and pushes it back. `⌘T`
+opens the dock's [New tab](#the-new-tab) in a session. The five hold in the chat box and
+in a terminal. `⌘⇧H` went with the main view and does nothing. A browser tab keeps `⌘N`
+for its own new window and `⌘T` for its own new tab. The desktop app's menu binds neither,
+so the window gets them there. The page does not fight the browser for a key: in a browser
+tab the `+` of a group opens the New tab.
 
 ## How to check a change
 

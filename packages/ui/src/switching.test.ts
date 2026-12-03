@@ -98,6 +98,7 @@ describe("the window's shortcuts", () => {
             expect(appShortcut({ ...none, meta: true, typing, key: "k" })).toBe("switcher");
             expect(appShortcut({ ...none, meta: true, typing, key: "j" })).toBe("next-needs");
             expect(appShortcut({ ...none, meta: true, typing, key: "n" })).toBe("new-session");
+            expect(appShortcut({ ...none, meta: true, typing, key: "t" })).toBe("new-tab");
         }
     });
 
@@ -105,6 +106,8 @@ describe("the window's shortcuts", () => {
         expect(appShortcut({ ...none, ctrl: true, key: "k" })).toBe("switcher");
         expect(appShortcut({ ...none, ctrl: true, key: "j" })).toBe("next-needs");
         expect(appShortcut({ ...none, ctrl: true, key: "n" })).toBe("new-session");
+        expect(appShortcut({ ...none, ctrl: true, key: "t" })).toBe("new-tab");
+        expect(appShortcut({ ...none, ctrl: true, typing: true, key: "t" })).toBeNull();
         expect(appShortcut({ ...none, ctrl: true, typing: true, key: "n" })).toBeNull();
         expect(appShortcut({ ...none, ctrl: true, typing: true, key: "k" })).toBeNull();
         expect(appShortcut({ ...none, ctrl: true, typing: true, key: "j" })).toBeNull();
@@ -116,6 +119,8 @@ describe("the window's shortcuts", () => {
         // The key of the main view is gone with it; a new window's `⌘⇧N` is not ours.
         expect(appShortcut({ ...none, meta: true, shift: true, key: "H" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, shift: true, key: "N" })).toBeNull();
+        // `⌘⇧T` is a browser's closed tab, not the dock's New tab.
+        expect(appShortcut({ ...none, meta: true, shift: true, key: "T" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, shift: true, key: "k" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, alt: true, key: "j" })).toBeNull();
         expect(appShortcut({ ...none, meta: true, ctrl: true, key: "k" })).toBeNull();

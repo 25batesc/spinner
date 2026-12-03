@@ -212,10 +212,11 @@ export function reconnectDelay(attempt: number): number | null {
 
 /**
  * Cmd+B (and Ctrl+B, the same side-column shortcut) goes to the window. So do the window's
- * own Cmd+K (the session switcher), Cmd+J (the next session that needs him) and
- * Cmd+N (Home, for a new session): they are not text, and they must work from a shell too.
- * Cmd+C copies when there is a selection and otherwise goes to the window, never to the
- * shell as Ctrl+C. Cmd+V pastes. Ctrl+C, Ctrl+K and Ctrl+J stay with the shell.
+ * own Cmd+K (the session switcher), Cmd+J (the next session that needs him), Cmd+N (Home,
+ * for a new session) and Cmd+T (the dock's New tab): they are not text, and they must work
+ * from a shell too. Cmd+C copies when there is a selection and otherwise goes to the
+ * window, never to the shell as Ctrl+C. Cmd+V pastes. Ctrl+C, Ctrl+K, Ctrl+J and Ctrl+T
+ * stay with the shell.
  */
 export function keyDecision(input: KeyInput): KeyDecision {
     const key = input.key.toLowerCase();
@@ -231,7 +232,7 @@ export function keyDecision(input: KeyInput): KeyDecision {
     if (key === "v") {
         return "paste";
     }
-    if (!input.shift && (key === "k" || key === "j" || key === "n")) {
+    if (!input.shift && (key === "k" || key === "j" || key === "n" || key === "t")) {
         return "app";
     }
     return "terminal";

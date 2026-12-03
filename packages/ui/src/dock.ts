@@ -1062,16 +1062,20 @@ export function layoutTree(stored: StoredDock): DockTree {
 
 /**
  * Opens the New tab as the last tab of `groupId`, in front. There is one at most: an open
- * one in another group closes first.
+ * one in another group closes first. A group maximized over it gives way and a minimized
+ * one opens, as for a panel that is chosen: `⌘T` can name a group that is not on screen.
  */
 export function openNewTab(stored: StoredDock, groupId: string): StoredDock {
+    const maximized = stored.maximized === groupId ? groupId : null;
     if (groupOf(stored.tree, NEW_TAB) === groupId) {
-        return revealPanel({ ...stored, tree: setActive(stored.tree, NEW_TAB) }, NEW_TAB);
+        const tree = setActive(stored.tree, NEW_TAB);
+        return revealPanel({ ...stored, tree, maximized }, NEW_TAB);
     }
     const closed = closeNewTab(stored);
     return revealPanel({
         ...closed,
         tree: openIn(closed.tree, NEW_TAB, groupId),
+        maximized,
         newTabOver: groupNode(closed.tree, groupId)?.active,
     }, NEW_TAB);
 }

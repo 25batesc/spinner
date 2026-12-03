@@ -55,7 +55,7 @@ export function nextNeeding(
     return order.find(([dir, view]) => dir !== current && sessionState(view) === "needs")?.[0];
 }
 
-export type AppShortcut = "switcher" | "next-needs" | "new-session";
+export type AppShortcut = "switcher" | "next-needs" | "new-session" | "new-tab";
 
 export interface ShortcutKey {
     key: string;
@@ -68,9 +68,10 @@ export interface ShortcutKey {
 }
 
 /**
- * The window's shortcut for a key, or null. `⌘K`, `⌘J` and `⌘N` are not text, so they hold
- * everywhere, also in the chat box and a terminal. The same keys with Ctrl are for a
- * keyboard without `⌘`; a shell and a text box use those, so they hold only outside them.
+ * The window's shortcut for a key, or null. `⌘K`, `⌘J`, `⌘N` and `⌘T` are not text, so
+ * they hold everywhere, also in the chat box and a terminal. The same keys with Ctrl are
+ * for a keyboard without `⌘`; a shell and a text box use those, so they hold only outside
+ * them.
  */
 export function appShortcut(input: ShortcutKey): AppShortcut | null {
     if (input.alt || input.meta === input.ctrl) {
@@ -88,6 +89,9 @@ export function appShortcut(input: ShortcutKey): AppShortcut | null {
     }
     if (key === "n" && !input.shift) {
         return "new-session";
+    }
+    if (key === "t" && !input.shift) {
+        return "new-tab";
     }
     return null;
 }

@@ -52,7 +52,7 @@ export interface DockApi {
     reset(): void;
     close(panel: PanelId): void;
     open(panel: PanelId): void;
-    /** A group's `+`: the New tab opens there, or moves there. */
+    /** A group's `+`, or `⌘T`: the New tab opens there, or moves there. */
     newTab(groupId: string): void;
     /** What was chosen on the New tab takes its place, or shows where it already is. */
     choose(panel: PanelId): void;

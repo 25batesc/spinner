@@ -688,7 +688,8 @@ function panelId(value: string | undefined): PanelId | undefined {
     return dockPanels().find((panel) => panel === value);
 }
 
-function groupIdOf(target: EventTarget | null): string | null {
+/** The dock group an element is in, or null. */
+export function groupIdOf(target: EventTarget | null): string | null {
     if (!(target instanceof Element)) {
         return null;
     }

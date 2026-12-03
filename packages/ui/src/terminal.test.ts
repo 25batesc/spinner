@@ -81,6 +81,18 @@ describe("terminal panel rules", () => {
         expect(keyDecision({ ...cmd, key: "k", alt: true })).toBe("terminal");
     });
 
+    it("hands the window its key of the dock's New tab, and keeps the shell's Ctrl+T", () => {
+        const none = { meta: false, ctrl: false, alt: false, shift: false, selection: false };
+        const cmd = { ...none, meta: true };
+        expect(keyDecision({ ...cmd, key: "t" })).toBe("app");
+        expect(keyDecision({ ...cmd, key: "T" })).toBe("app");
+        expect(keyDecision({ ...cmd, key: "T", shift: true })).toBe("terminal");
+        expect(keyDecision({ ...cmd, key: "t", alt: true })).toBe("terminal");
+        // Ctrl+T is the shell's: it swaps the two characters at the cursor.
+        expect(keyDecision({ ...none, key: "t", ctrl: true })).toBe("terminal");
+        expect(keyDecision({ ...none, key: "t" })).toBe("terminal");
+    });
+
     it("sends a resize only when the host is visible and the cells changed", () => {
         const next = { cols: 80, rows: 24 };
         expect(resizeToSend(null, next, 0, 400)).toBeNull();

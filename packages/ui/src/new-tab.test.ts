@@ -6,10 +6,10 @@ import { describe, expect, it } from "vitest";
 import type { ChangePr, ChangeView, SessionFileEntry, SessionView } from "@spinner/protocol";
 
 import { initialSessions, session, stackView, view } from "../fixture/data.ts";
-import { closePanel, DEFAULT_TREE } from "./dock.ts";
+import { closePanel, DEFAULT_TREE, EMPTY_NODE } from "./dock.ts";
 import {
-    entryName, entryPanel, fileEntries, panelEntries, prEntries, searchEntries, searching,
-    sectionRows, SECTION_ROWS, SECTION_ROWS_MAX, type NewTabEntry,
+    entryName, entryPanel, fileEntries, newTabGroup, panelEntries, prEntries, searchEntries,
+    searching, sectionRows, SECTION_ROWS, SECTION_ROWS_MAX, type NewTabEntry,
 } from "./new-tab.ts";
 import { EMPTY_PLUGIN } from "./plugin-stub.ts";
 import { setUiPlugins } from "./plugins.ts";
@@ -42,6 +42,31 @@ function file(path: string, mtime: string): SessionFileEntry {
 }
 
 const NO_TERMINALS = terminalAddEntries(new Set(), [], {});
+
+describe("the group `⌘T` opens the New tab in", () => {
+    const facts = { inSession: true, tree: DEFAULT_TREE, focus: null, last: null };
+
+    it("is the group that holds the keyboard focus", () => {
+        expect(newTabGroup({ ...facts, focus: "g-side" })).toBe("g-side");
+        expect(newTabGroup({ ...facts, focus: "g-work", last: "g-side" })).toBe("g-work");
+    });
+
+    it("is the group that was last active when the focus is in no group", () => {
+        expect(newTabGroup({ ...facts, last: "g-side" })).toBe("g-side");
+    });
+
+    it("is the first group when the dock knows no last one, or that one is gone", () => {
+        expect(newTabGroup(facts)).toBe("g-work");
+        expect(newTabGroup({ ...facts, last: "g-gone" })).toBe("g-work");
+        expect(newTabGroup({ ...facts, focus: "g-gone", last: "g-side" })).toBe("g-side");
+    });
+
+    it("is none where no dock shows: on Home, on a page, and in a dock with no group", () => {
+        expect(newTabGroup({ ...facts, inSession: false, focus: "g-side" })).toBeUndefined();
+        expect(newTabGroup({ ...facts, tree: { root: EMPTY_NODE }, last: "g-side" }))
+            .toBeUndefined();
+    });
+});
 
 describe("the Panels section", () => {
     it("has New terminal alone while every panel of the default layout is open", () => {

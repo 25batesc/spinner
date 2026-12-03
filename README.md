@@ -132,8 +132,10 @@ Settings, Integrations: the Linear plugin switched on. It adds the Tickets page.
 
 Keys: `Cmd+K` opens the session switcher, `Cmd+J` goes to the next session that needs you,
 `Cmd+B` pulls the list of sessions out and pushes it back, and `Cmd+N` shows Home for a new
-session from anywhere. Projects and the pages of plugins are at the foot of the list. The
-gear in the bottom-left corner opens Settings from every screen.
+session from anywhere. In a session, `Cmd+T` opens a New tab in the panel group you are in.
+A browser tab keeps `Cmd+N` and `Cmd+T` for itself; the desktop app has both. Projects and
+the pages of plugins are at the foot of the list. The gear in the bottom-left corner opens
+Settings from every screen.
 
 ## How it works
 

@@ -1,6 +1,7 @@
 // The window's keys: `⌘K` (the session switcher), `⌘J` (the next session that needs the
-// operator), `⌘N` (Home, for a new session), `⌘B` (the sessions drawer) and Escape. The
-// rules are pure (`switching.ts`); this hook reads the event and calls what `App` hands it.
+// operator), `⌘N` (Home, for a new session), `⌘T` (the dock's New tab), `⌘B` (the sessions
+// drawer) and Escape. The rules are pure (`switching.ts`); this hook reads the event and
+// calls what `App` hands it.
 import { useEffect, useRef } from "react";
 
 import { appShortcut, escapeGoes } from "./switching.ts";
@@ -36,6 +37,8 @@ export interface WindowKeys {
     onHome: () => void;
     /** `⌘N`: Home, with the start box focused. */
     onNew: () => void;
+    /** `⌘T`: the dock's New tab. False where no dock shows, and the key is left alone. */
+    onNewTab: () => boolean;
     onNextNeeds: () => void;
     onSwitcher: () => void;
 }
@@ -88,6 +91,12 @@ export function useWindowKeys(keys: WindowKeys): void {
                 typing: isTyping(event.target),
             });
             if (shortcut === null) {
+                return;
+            }
+            if (shortcut === "new-tab") {
+                if (now.onNewTab()) {
+                    event.preventDefault();
+                }
                 return;
             }
             event.preventDefault();

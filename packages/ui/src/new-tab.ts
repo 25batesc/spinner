@@ -2,12 +2,13 @@
 // the tab becomes (the operator, 2026-12-03: "a multi-faceted tab where we can choose the
 // content"). The page lists the closed panels, the session's pull requests and its
 // artifact files, with one search over all three. This file is the rules, so `NewTab.tsx`
-// only draws: the entries of each section, the search, the bounds, and each row's name.
-// What a choice does to the dock is `choosePanel` in `dock.ts`.
+// only draws: the entries of each section, the search, the bounds, each row's name, and
+// the group `⌘T` opens the tab in. What a choice does to the dock is `choosePanel` in
+// `dock.ts`.
 import { SESSION_FILES_PLANS_ROOT, terminal_slot_number } from "@spinner/protocol";
 import type { SessionFileEntry, SessionView } from "@spinner/protocol";
 
-import { allPanels, isOpen, panelLabel, type DockTree, type PanelId } from "./dock.ts";
+import { allPanels, isOpen, panelLabel, walk, type DockTree, type PanelId } from "./dock.ts";
 import { fileCardParts } from "./file-links.ts";
 import { sessionPrs, type PopoverRow } from "./pr-marks.ts";
 import type { TerminalAddEntry } from "./terminal.ts";
@@ -16,6 +17,30 @@ import type { TerminalAddEntry } from "./terminal.ts";
 export const SECTION_ROWS = 5;
 /** A section shows at most this many rows, after `n more` and under a search. */
 export const SECTION_ROWS_MAX = 100;
+
+export interface KeyFacts {
+    /** The work area shows a session. Home and a page show no dock. */
+    inSession: boolean;
+    tree: DockTree;
+    /** The group of the element that holds the keyboard focus, or null. */
+    focus: string | null;
+    /** The group that was last active, if the dock knows one. */
+    last: string | null;
+}
+
+/**
+ * The group `⌘T` opens the New tab in: the one that holds the keyboard focus; with the
+ * focus in no group, the one that was last active; else the first. Undefined where no dock
+ * shows and in a dock with no group: the key does nothing there.
+ */
+export function newTabGroup(facts: KeyFacts): string | undefined {
+    if (!facts.inSession) {
+        return undefined;
+    }
+    const groups = walk(facts.tree).groups;
+    const known = (id: string | null) => groups.find((group) => group.id === id)?.id;
+    return known(facts.focus) ?? known(facts.last) ?? groups[0]?.id;
+}
 
 /** A closed panel, or `New terminal` (`fresh`: the panel opens and a shell starts in it). */
 export interface PanelEntry {

@@ -17,14 +17,14 @@ import {
 } from "./Preview.tsx";
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
 import { useTerminalDock } from "./terminalDock.tsx";
-import { DockArea } from "./DockArea.tsx";
+import { DockArea, groupIdOf } from "./DockArea.tsx";
 import { DOCK_LAYOUT_EVENT } from "./dock-drag.ts";
 import { useDock } from "./useDock.ts";
 import {
     groupNode, groupOf, isOpen, NEW_TAB,
     type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
-import { entryPanel, panelEntries, type NewTabEntry } from "./new-tab.ts";
+import { entryPanel, newTabGroup, panelEntries, type NewTabEntry } from "./new-tab.ts";
 import { NewTab } from "./NewTab.tsx";
 import { drawerColumns, drawerShows, stripCount } from "./drawer.ts";
 import { SessionsDrawer, type DrawerPage } from "./SessionsDrawer.tsx";
@@ -239,6 +239,7 @@ export function App() {
         onEnter: enter,
         onHome: () => toPage(HOME),
         onNew: composeNew,
+        onNewTab: () => keyNewTab(),
         onNextNeeds: () => {
             const next = nextNeeding(sessions, inSession ? selected : undefined);
             if (next !== undefined) {
@@ -488,22 +489,49 @@ export function App() {
                 )
                 : agentsPane;
     const terminalDock = useTerminalDock(selected, dock.tree, dock);
-    // A count that moves when a group's `+` opens the New tab, and the group of that `+`.
+    // A count that moves when a group's `+` or `⌘T` opens the New tab, the group it opened
+    // in, and what held the keyboard focus when `⌘T` opened it.
     const [newTabAsk, setNewTabAsk] = useState(0);
     const newTabFrom = useRef<string | null>(null);
+    const newTabHeld = useRef<HTMLElement | null>(null);
     const openNewTab = (groupId: string) => {
         newTabFrom.current = groupId;
+        newTabHeld.current = null;
         dock.newTab(groupId);
         setNewTabAsk((old) => old + 1);
+    };
+    const keyNewTab = () => {
+        const held = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const groupId = newTabGroup({
+            inSession, tree: dock.tree, focus: groupIdOf(held), last: focusedGroup,
+        });
+        if (groupId === undefined) {
+            return false;
+        }
+        // Pressed again on the New tab's own page, the key keeps where Escape returns to.
+        const onPage = held !== null && held.closest(`[data-panel="${NEW_TAB}"]`) !== null;
+        if (!onPage) {
+            newTabFrom.current = groupId;
+            newTabHeld.current = held;
+        }
+        setFocusedGroup(groupId);
+        dock.newTab(groupId);
+        setNewTabAsk((old) => old + 1);
+        return true;
     };
     const closeNewTab = () => {
         dock.close(NEW_TAB);
         const from = newTabFrom.current;
+        const held = newTabHeld.current;
         queueMicrotask(() => {
-            const add = document.querySelector<HTMLElement>(
-                `[data-dock-group="${from}"] .dock-add`,
-            ) ?? document.querySelector<HTMLElement>(".dock-add");
-            add?.focus();
+            held?.focus();
+            // The `+` of the group, when `+` opened the tab or what held the focus is gone.
+            if (document.activeElement !== held) {
+                const add = document.querySelector<HTMLElement>(
+                    `[data-dock-group="${from}"] .dock-add`,
+                ) ?? document.querySelector<HTMLElement>(".dock-add");
+                add?.focus();
+            }
         });
     };
     const chooseNewTab = (entry: NewTabEntry) => {

@@ -820,6 +820,18 @@ describe("the New tab", () => {
         expect(choosePanel(start, "library")).toBe(start);
     });
 
+    it("ends a maximize of another group when it opens, and keeps one of its own group", () => {
+        const max: StoredDock = { ...start, maximized: "g-side" };
+        const other = openNewTab(max, "g-work");
+        expect(other.maximized).toBeNull();
+        expect(active(other.tree, "g-work")).toBe(NEW_TAB);
+        expect(openNewTab(max, "g-side").maximized).toBe("g-side");
+        // Open already in the group that is asked for, behind the maximized one.
+        const behind: StoredDock = { ...inSide, maximized: "g-work" };
+        expect(openNewTab(behind, "g-side").maximized).toBeNull();
+        expect(openNewTab(behind, "g-work").maximized).toBe("g-work");
+    });
+
     it("is not kept in the stored dock: a reload shows the dock without it", () => {
         const storage = memory();
         saveDock(storage, inSide);
