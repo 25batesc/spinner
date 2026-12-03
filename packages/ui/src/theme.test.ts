@@ -1,6 +1,7 @@
-import { BUILTIN_THEMES, type ThemeEntry } from "@spinner/protocol";
+import { BUILTIN_THEMES, derive_layers, type ThemeEntry } from "@spinner/protocol";
 import { describe, expect, it } from "vitest";
 
+import { contrastRatio } from "./contrast.ts";
 import {
     layerVariable, paletteFor, paletteVariables, schemeOf, terminalVariable,
 } from "./theme.ts";
@@ -41,6 +42,15 @@ describe("the theme helpers", () => {
         expect(variables["--link"]).toBeUndefined();
         expect(paletteVariables(BUILTIN_THEMES.dark)["--bg-chrome"]).toBe("#181818");
         expect(paletteVariables(BUILTIN_THEMES.dark)["--terminal-background"]).toBe("#141414");
+    });
+
+    it("gives every built-in a merged tone that reads on the pane and on a raised row", () => {
+        for (const palette of Object.values(BUILTIN_THEMES)) {
+            const layers = derive_layers(palette);
+            expect(paletteVariables(palette)["--merged"]).toBe(layers.merged);
+            expect(contrastRatio(layers.merged, layers.bg_pane)).toBeGreaterThanOrEqual(3);
+            expect(contrastRatio(layers.merged, layers.bg_raised)).toBeGreaterThanOrEqual(3);
+        }
     });
 
     it("resolves a theme name: system to null, built-ins, a listed custom, else null", () => {

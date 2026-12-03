@@ -206,20 +206,26 @@ describe("the right end of a row", () => {
         state: "open" as const, checks,
     });
 
-    it("counts the pull requests in flight, and says when a check fails", () => {
-        const refund = listRow(fixture("s17-refund-flow"), NOW, {});
-        expect(refund.prs).toEqual({ open: 4, failing: true });
-        expect(refund.factsTip).toContain("closed");
-        expect(refund.factsTip).toContain("merged");
+    const counts = (item: ListedSession) => (
+        listRow(item, NOW, {}).marks.map((mark) => [mark.state, mark.count, mark.tone])
+    );
+
+    it("has a mark per state of its pull requests, and says when a check fails", () => {
+        const refund = fixture("s17-refund-flow");
+        expect(counts(refund)).toEqual([
+            ["open", 5, "fail"], ["merged", 10, "merged"], ["closed", 4, "dim"],
+        ]);
+        expect(listRow(refund, NOW, {}).factsTip).toContain("closed");
+        expect(listRow(refund, NOW, {}).factsTip).toContain("merged");
         const quiet = made("s1");
         quiet.changes = [change("c1", { state: "PR open", prs: [pull(7)] })];
-        expect(listRow(live("s1", quiet), NOW, {}).prs).toEqual({ open: 1, failing: false });
+        expect(counts(live("s1", quiet))).toEqual([["open", 1, "ok"]]);
     });
 
-    it("has no pull-request mark when every one is merged or closed, or there is none", () => {
-        expect(listRow(fixture("s229-dogfood"), NOW, {}).prs).toBeNull();
+    it("has the merged mark alone when every one is merged, and none without one", () => {
+        expect(counts(fixture("s229-dogfood"))).toEqual([["merged", 1, "merged"]]);
         expect(listRow(fixture("s229-dogfood"), NOW, {}).factsTip).toContain("1 merged");
-        expect(listRow(live("s1", made("s1")), NOW, {}).prs).toBeNull();
+        expect(listRow(live("s1", made("s1")), NOW, {}).marks).toEqual([]);
     });
 
     it("shows the stack only while it is up or starting", () => {
@@ -263,7 +269,8 @@ describe("the row for a screen reader", () => {
         const refund = fixture("s17-refund-flow");
         expect(listRow(refund, NOW, {}).label).toBe(
             "Refund flow. working. needs you: Approve the refund copy in PR #412, not seen yet. "
-            + "4 open pull requests, a check fails. stack up. cost $3.27",
+            + "5 open pull requests, a check fails. 10 merged pull requests. "
+            + "4 closed pull requests. stack up. cost $3.27",
         );
         const seen = { [refund.dir]: needsHuman(refund.view) ?? "" };
         expect(listRow(refund, NOW, seen).label).not.toContain("not seen yet");

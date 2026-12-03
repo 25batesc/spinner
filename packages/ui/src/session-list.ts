@@ -1,10 +1,12 @@
 // The rules of a row of the sessions list, the one list of the window (the operator,
 // 2026-12-02: "each session is equally sized on the session list"): what one row says in
-// its two lines. A row is the title, then one state text and at most three facts; the rest
-// of what is known is in its tooltips. Which rows the list shows, in which order, is
+// its two lines. A row is the title, then one state text, a mark per state of its pull
+// requests (`pr-marks.ts`), the stack and the cost; the rest of what is known is in its
+// tooltips. Which rows the list shows, in which order, is
 // `visibleSessions` (`session-cards.ts`). Pure, so `SessionsPane.tsx` only draws.
 import { formatUsd } from "./costs.ts";
-import { cardFace, workedAt, type CardPrBit, type ListedSession } from "./session-cards.ts";
+import { prMarks, type PrMark } from "./pr-marks.ts";
+import { cardFace, workedAt, type ListedSession } from "./session-cards.ts";
 import { rowCells } from "./session-rows.ts";
 import type { Seen } from "./sidebar.ts";
 import { agoText, needsHuman } from "./state.ts";
@@ -29,8 +31,8 @@ export interface ListRow {
     /** The session has a needs-you line he has not seen: the dot after the title. */
     unseen: boolean;
     state: RowState;
-    /** The pull requests in flight; null without one. */
-    prs: { open: number; failing: boolean } | null;
+    /** A mark per state that has a pull request: open, merged, closed. */
+    marks: PrMark[];
     /** The stack's dot. A stack that is down, failed or absent has none. */
     stack: "up" | "starting" | null;
     cost: string | null;
@@ -40,19 +42,6 @@ export interface ListRow {
     factsTip: string;
     /** The row for a screen reader: title, state and counts in words. */
     label: string;
-}
-
-const FINISHED_BITS: readonly string[] = ["closed", "merged"];
-
-function openPrs(bits: readonly CardPrBit[]): ListRow["prs"] {
-    const live = bits.filter((bit) => !FINISHED_BITS.includes(bit.text));
-    if (live.length === 0) {
-        return null;
-    }
-    return {
-        open: live.reduce((sum, bit) => sum + bit.count, 0),
-        failing: live.some((bit) => bit.tone === "fail"),
-    };
 }
 
 /**
@@ -86,10 +75,6 @@ function rowState(item: ListedSession, now: Date): RowState {
     return { text: age, tone: "dim", tip: age === "" ? "" : `last worked ${age}` };
 }
 
-function plural(count: number, one: string): string {
-    return count === 1 ? `1 ${one}` : `${count} ${one}s`;
-}
-
 /** What one row of the list says, in its two lines, its tooltips and its spoken name. */
 export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     const { view } = item;
@@ -99,7 +84,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     const needs = !item.archived && cells.state === "needs";
     const line = needsHuman(view);
     const unseen = !item.archived && line !== null && seen[item.dir] !== line;
-    const prs = openPrs(cells.prs);
+    const marks = prMarks(view);
     const stackState = view.stack.state;
     const stack = !item.archived && (stackState === "up" || stackState === "starting")
         ? stackState
@@ -121,9 +106,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
         needs
             ? `needs you: ${state.text}${unseen ? ", not seen yet" : ""}`
             : state.tone === "dim" ? state.tip : state.text,
-        prs === null
-            ? ""
-            : `${plural(prs.open, "open pull request")}${prs.failing ? ", a check fails" : ""}`,
+        ...marks.map((mark) => mark.label),
         stack === null ? "" : `stack ${stack}`,
         cost === null ? "" : `cost ${cost}`,
     ].filter((part) => part !== "").join(". ");
@@ -132,7 +115,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
         working: face.working && !item.archived,
         unseen,
         state,
-        prs,
+        marks,
         stack,
         cost,
         costWarn: face.costWarn,

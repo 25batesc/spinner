@@ -75,6 +75,7 @@ export const LAYER_COLOR_KEYS = [
     "accent_select",
     "focus",
     "info",
+    "merged",
 ] as const;
 
 export type LayerColorKey = (typeof LAYER_COLOR_KEYS)[number];
@@ -166,7 +167,9 @@ function is_color(value: unknown): value is string {
  * Light: `bg_chrome` 92% toward black, `bg_well` 84%, `line_soft` mixes `border`
  * 40% into `bg`, `text_3` mixes `muted` 72% into `bg`, `accent_fill` mixes `accent`
  * 82% toward black, `accent_select` mixes `accent` 14% into `bg`.
- * Either scheme: `info` mixes `accent` 40% into `ok`. State tints stay in CSS.
+ * Either scheme: `info` mixes `accent` 40% into `ok`; `merged`, the tone of a merged
+ * pull request, is the terminal block's `magenta`, the violet every theme file has.
+ * State tints stay in CSS.
  */
 export function derive_layers(palette: ThemePalette): ThemeLayers {
     const bg = palette.bg;
@@ -188,6 +191,7 @@ export function derive_layers(palette: ThemePalette): ThemeLayers {
         accent_select: pick("accent_select", mix(palette.accent, dark ? 22 : 14, bg)),
         focus: pick("focus", palette.accent),
         info: pick("info", mix(palette.accent, 40, palette.ok)),
+        merged: pick("merged", palette.terminal.magenta),
     };
 }
 

@@ -20,7 +20,8 @@ is a sunken well. `--line` and `--line-soft` are the hairlines. `--text`,
 edge, focus and link. `--accent-fill` is the darker primary fill, white text
 on it (`--on-accent`). `--accent-select` is kept for themes; a selected row is
 raised with a 2 px accent edge, not a blue block. `--ok`, `--warn`, `--fail`
-and `--info` each have one `-tint`.
+and `--info` each have one `-tint`. `--merged` is the violet of a merged pull
+request, a state as the other four are; it has no tint.
 
 `theme: system` is A dark, or A light when the OS is light. Named themes:
 `light` and `dark` are A. `workbench` and `ink` are directions B and C, dark
@@ -29,7 +30,10 @@ still loads. A file with only the ten old keys still validates. `derive_layers`
 in `packages/protocol/src/theme.ts` fills the rest: pane, raised, line and
 secondary text copy the old keys; chrome, well, hint, accent fill and select
 are fixed `color-mix` rules, dark or light by the background luma. `info` mixes
-accent 40% into ok.
+accent 40% into ok. `merged` is the theme's terminal `magenta`, a key every
+theme file has, so a file from before the token loads unchanged and gets its
+own violet; a file may set `merged` itself. The built-ins take the derived
+value: it is at least 3:1 on the pane and on the raised layer in each.
 
 The old names were aliases during the migration and are removed.
 
@@ -166,9 +170,30 @@ kinds of fact in the same places, so the eye reads down the list.
   warning about its agents, as a stall or a spend pause (warn); a failed stack (fail);
   what it does now; its age by the last work (dim). The tooltip has the full text, and
   under it each state that also holds and is not shown.
-- The right end of line 2 is fixed and never cut: a pull-request mark with the count of
-  the ones in flight, red when a check fails; the stack's dot while it is up or starting;
-  the cost, in the warn tone while the session is paused at its limit.
+- The right end of line 2 is fixed and never cut: the pull-request marks; the stack's dot
+  while it is up or starting; the cost, in the warn tone while the session is paused at
+  its limit.
+- A pull-request mark is a glyph and a count, one per state that has a pull request, in
+  the order open, merged, closed. It counts pull requests, one per repo of a change; a
+  draft is open. Each state has its own glyph, so the shape says the state; the colour
+  repeats it: open is `--ok`, or `--fail` while a check of an open one fails; merged is
+  `--merged`; closed is `--text-3`, because a closed pull request is over and red is kept
+  for a failure. The state text keeps the room of about 14 letters: a list too narrow
+  for that drops the closed mark first, then the merged one, and the tooltip of the
+  right end says what is not drawn (`pr-marks.ts`).
+- A mark is a button of its own beside the row's button, after it in the Tab order; its
+  name is `13 merged pull requests`. The row keeps the marks' room on line 2 with a copy
+  that is not drawn, and a layer over the row draws the buttons in that place.
+- Pointing at a mark for 150 ms, or focusing it, shows the list of the pull requests of
+  that state: a menu's box (`.ui-menu`) beside the sessions list, over the work area,
+  level with the row and inside the window. A row of it is a link to the pull request on
+  GitHub, in two lines: the title, cut with an ellipsis; then, small, the state's glyph,
+  `repo#number`, `+additions −deletions` in ok and fail, the checks of an open one in the
+  PRs panel's words while they fail or run, and the author. The newest are first; past
+  eight, one line `n more in the PRs panel` enters the session at that panel. The list
+  stays while the pointer is on the mark or on it, and 300 ms after; a click on the mark
+  pins it. Escape, a press elsewhere and a scroll of the sessions list close it. One is
+  open at a time, and the list's order holds while one is.
 - The row's name for a screen reader says the title, the state and the counts in words.
 - A right-click, or the `…` that shows on hover and on focus, opens the row's menu:
   `Archive`, which asks first. Under the filter `Archived` the rows are the archived

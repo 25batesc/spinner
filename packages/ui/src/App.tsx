@@ -689,6 +689,10 @@ export function App() {
                     // The dock is one layout for every session: a switch from the drawer
                     // brings no panel forward.
                     onSelect={(dir) => enter(dir)}
+                    onShowPrs={(dir) => {
+                        enter(dir);
+                        dock.show("prs");
+                    }}
                     onArchive={app.archive}
                     archive={{
                         items: archivedRows,

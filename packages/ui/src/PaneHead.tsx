@@ -22,6 +22,8 @@ export type IconName =
     | "minimize"
     | "gear"
     | "pull-request"
+    | "pr-merged"
+    | "pr-closed"
     | "projects"
     | "comment"
     | "ping"
@@ -76,6 +78,14 @@ const GLYPHS: Record<IconName, string> = {
     "pull-request":
         "M4 5v8M4 5a1.5 1.5 0 1 0 0-3a1.5 1.5 0 0 0 0 3M4 13a1.5 1.5 0 1 0 0 3" +
         "M12 13V8a3 3 0 0 0-3-3H7M9 3L7 5l2 2M12 13a1.5 1.5 0 1 0 0 3",
+    // The same two ends as `pull-request`: a branch that joined the line, and one that
+    // ended at a cross.
+    "pr-merged":
+        "M4 5v8M4 5a1.5 1.5 0 1 0 0-3a1.5 1.5 0 0 0 0 3M4 13a1.5 1.5 0 1 0 0 3" +
+        "M4 5c0 3 2.5 4.5 6.5 4.5M12 8a1.5 1.5 0 1 0 0 3a1.5 1.5 0 0 0 0-3",
+    "pr-closed":
+        "M4 5v8M4 5a1.5 1.5 0 1 0 0-3a1.5 1.5 0 0 0 0 3M4 13a1.5 1.5 0 1 0 0 3" +
+        "M12 13V9.5M12 13a1.5 1.5 0 1 0 0 3M10.2 3.2l3.6 3.6M13.8 3.2l-3.6 3.6",
     // Stacked layers: the projects and their stacks.
     projects: "M8 2.5l5.5 3-5.5 3-5.5-3zM2.5 8.5l5.5 3 5.5-3M2.5 11l5.5 3 5.5-3",
     // A speech bubble: comment on the preview (s054), and an agent's message in the chat.

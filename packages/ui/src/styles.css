@@ -21,6 +21,7 @@
     --warn: #cca700;
     --fail: #f14c4c;
     --info: #2a9d8f;
+    --merged: var(--terminal-magenta);
     --ok-tint: color-mix(in srgb, var(--ok) 16%, var(--bg-pane));
     --warn-tint: color-mix(in srgb, var(--warn) 18%, var(--bg-pane));
     --fail-tint: color-mix(in srgb, var(--fail) 16%, var(--bg-pane));

@@ -487,7 +487,7 @@ function withHref(href: string | undefined): { href: string } | Record<string, n
 }
 
 /** `✓ CI green`, `✗ CI failing: lint, test`, `… CI running`; absent without checks. */
-function ciLine(pr: ChangePr): PrLineItem | null {
+export function ciLine(pr: ChangePr): PrLineItem | null {
     if (pr.checks === undefined || !isOpenPr(pr)) {
         return null;
     }

@@ -6,7 +6,8 @@
 // (`?pane=sessions`). What a row says is decided in `session-list.ts`, which rows show and
 // in which order in `session-cards.ts`.
 import {
-    useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode,
+    useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent,
+    type ReactNode,
 } from "react";
 
 import type { SessionView } from "@spinner/protocol";
@@ -14,6 +15,8 @@ import type { SessionView } from "@spinner/protocol";
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import type { Opened } from "./opened.ts";
 import { Icon } from "./PaneHead.tsx";
+import { droppedTip, fittedMarks } from "./pr-marks.ts";
+import { MarkFace, PrMarks, useMarkPopovers, type MarkPopovers } from "./PrMarks.tsx";
 import {
     CARD_FILTERS,
     CARD_SORTS,
@@ -46,6 +49,8 @@ export interface SessionsPaneProps {
     sessions: [string, SessionView][];
     selected: string | undefined;
     onSelect: (dir: string) => void;
+    /** `n more in the PRs panel` of a mark's list. A pop-out has none. */
+    onShowPrs?: ((dir: string) => void) | undefined;
     onArchive: (dir: string) => void;
     /** An optimistic row at the top while Start has not been answered. */
     pendingTitle?: string | null;
@@ -139,18 +144,37 @@ function RowMenu(props: {
 
 /**
  * One session: two lines at one height. The row is a button; its menu is a second button
- * beside it, drawn on hover and on focus, and the right-click of the row.
+ * beside it, drawn on hover and on focus, and the right-click of the row. The pull-request
+ * marks are buttons too, so they stand beside the row's button and over it: the row keeps
+ * their room on line 2 with a copy that is not drawn, and the layer over the row draws the
+ * marks and keeps the room of the stack and the cost the same way.
  */
 function Row(props: {
     item: ListedSession;
     selected: boolean;
     now: Date;
     seen: Seen;
+    /** The width of the list: a narrow one draws fewer marks. */
+    width: number;
+    popovers: MarkPopovers;
     onOpen: () => void;
+    onShowPrs: (() => void) | undefined;
     onMenu: (x: number, y: number) => void;
 }) {
     const { item } = props;
     const row = listRow(item, props.now, props.seen);
+    const { shown, dropped } = fittedMarks(row.marks, {
+        width: props.width, stack: row.stack !== null, cost: row.cost,
+    });
+    const factsTip = [row.factsTip, droppedTip(dropped)].filter((tip) => tip !== "").join("\n");
+    const rest = (
+        <>
+            {row.stack !== null && <span className={`dot dot-${row.stack}`} />}
+            {row.cost !== null && (
+                <span data-tone={row.costWarn ? "warn" : undefined}>{row.cost}</span>
+            )}
+        </>
+    );
     return (
         <li className="sl-item" data-dir={item.dir}>
             <button
@@ -179,26 +203,32 @@ function Row(props: {
                     >
                         {row.state.text}
                     </span>
-                    <span
-                        className="sl-facts"
-                        title={row.factsTip === "" ? undefined : row.factsTip}
-                    >
-                        {row.prs !== null && (
-                            <span
-                                className="sl-prs"
-                                data-tone={row.prs.failing ? "fail" : undefined}
-                            >
-                                <Icon name="pull-request" />
-                                {row.prs.open}
+                    <span className="sl-facts" title={factsTip === "" ? undefined : factsTip}>
+                        {shown.length > 0 && (
+                            <span className="sl-marks" aria-hidden="true">
+                                {shown.map((mark) => (
+                                    <span key={mark.state} className="sl-mark">
+                                        <MarkFace mark={mark} />
+                                    </span>
+                                ))}
                             </span>
                         )}
-                        {row.stack !== null && <span className={`dot dot-${row.stack}`} />}
-                        {row.cost !== null && (
-                            <span data-tone={row.costWarn ? "warn" : undefined}>{row.cost}</span>
-                        )}
+                        {rest}
                     </span>
                 </span>
             </button>
+            {shown.length > 0 && (
+                <span className="sl-facts sl-over">
+                    <PrMarks
+                        dir={item.dir}
+                        view={item.view}
+                        marks={shown}
+                        popovers={props.popovers}
+                        onMore={props.onShowPrs}
+                    />
+                    {rest}
+                </span>
+            )}
             <button
                 type="button"
                 className="icon-button sl-more"
@@ -217,7 +247,7 @@ function Row(props: {
 
 export function SessionsPane(props: SessionsPaneProps) {
     const now = useMinuteClock();
-    const { archive } = props;
+    const { archive, onShowPrs } = props;
     const filters = archive === undefined
         ? CARD_FILTERS.filter((filter) => filter !== "archived")
         : CARD_FILTERS;
@@ -229,7 +259,23 @@ export function SessionsPane(props: SessionsPaneProps) {
     });
     const [pointerIn, setPointerIn] = useState(false);
     const [focusIn, setFocusIn] = useState(false);
-    const opened = useSettled(props.opened ?? NEVER_OPENED, pointerIn || focusIn);
+    const popovers = useMarkPopovers();
+    const opened = useSettled(
+        props.opened ?? NEVER_OPENED, pointerIn || focusIn || popovers.open !== null,
+    );
+    const pane = useRef<HTMLElement>(null);
+    const [width, setWidth] = useState(0);
+    useLayoutEffect(() => {
+        const element = pane.current;
+        if (element === null) {
+            return;
+        }
+        const measure = () => setWidth(element.getBoundingClientRect().width);
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
     const [query, setQuery] = useState("");
     const [asking, setAsking] = useState<string | null>(null);
     const [menu, setMenu] = useState<{ item: ListedSession; x: number; y: number } | null>(null);
@@ -317,6 +363,7 @@ export function SessionsPane(props: SessionsPaneProps) {
     };
     return (
         <section
+            ref={pane}
             className="pane sessions-pane"
             aria-label="Sessions"
             onKeyDown={onKeyDown}
@@ -407,9 +454,17 @@ export function SessionsPane(props: SessionsPaneProps) {
                             now={now}
                             seen={props.seen ?? NONE_SEEN}
                             selected={!item.archived && item.dir === props.selected}
+                            width={width}
+                            popovers={popovers}
                             onOpen={() => (item.archived
                                 ? archive?.onOpen(item.dir)
                                 : props.onSelect(item.dir))}
+                            onShowPrs={item.archived || onShowPrs === undefined
+                                ? undefined
+                                : () => {
+                                    popovers.close();
+                                    onShowPrs(item.dir);
+                                }}
                             onMenu={(x, y) => setMenu({ item, x, y })}
                         />
                     )))}

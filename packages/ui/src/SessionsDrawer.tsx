@@ -36,6 +36,8 @@ export interface SessionsDrawerProps {
     /** The other sessions that newly need him: the count at the top of the strip. */
     needs: number;
     onSelect: (dir: string) => void;
+    /** `n more in the PRs panel` of a row's pull-request marks. */
+    onShowPrs: (dir: string) => void;
     onArchive: (dir: string) => void;
     archive: ListArchive;
     pendingTitle: string | null;
@@ -299,6 +301,7 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
                     sessions={props.sessions}
                     selected={props.current}
                     onSelect={props.onSelect}
+                    onShowPrs={props.onShowPrs}
                     onArchive={props.onArchive}
                     pendingTitle={props.pendingTitle}
                     onLeave={props.onLeave}

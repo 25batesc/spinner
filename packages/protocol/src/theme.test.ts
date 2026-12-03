@@ -59,6 +59,20 @@ describe("derive_layers", () => {
         expect(layers.info).toBe("color-mix(in srgb, #6c9cff 40%, #3fb66f)");
     });
 
+    it("gives a theme file without `merged` its terminal magenta, and keeps a set one", () => {
+        const old = validate_palette(JSON.parse(JSON.stringify(TEN_KEY)));
+        expect(old.ok).toBe(true);
+        if (!old.ok) {
+            return;
+        }
+        expect("merged" in old.palette).toBe(false);
+        expect(derive_layers(old.palette).merged).toBe(TEN_KEY.terminal.magenta);
+        expect(derive_layers({ ...old.palette, merged: "#8250df" }).merged).toBe("#8250df");
+        for (const palette of Object.values(BUILTIN_THEMES)) {
+            expect(derive_layers(palette).merged).toBe(palette.terminal.magenta);
+        }
+    });
+
     it("steps a light background toward black instead of treating it as dark", () => {
         const check = validate_palette({ ...TEN_KEY, bg: "#f6f7f9" });
         expect(check.ok).toBe(true);
