@@ -19,6 +19,7 @@
 
 /* A page's title bar says its name, where a session's says the session's. */
 .page-bar { position: relative; z-index: 5; }
+.page-bar .page-close { margin-left: auto; }
 
 /* One page at a time; each scrolls by itself, so a page keeps its place. */
 .page-body { position: relative; z-index: 5; background: var(--bg-pane); }

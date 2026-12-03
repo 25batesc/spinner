@@ -7,6 +7,8 @@
 // places what `App` hands it (`window.css` has the grid).
 import type { ReactNode } from "react";
 
+import { IconButton } from "./PaneHead.tsx";
+
 import type { Page } from "./route.ts";
 import "./window.css";
 
@@ -29,6 +31,11 @@ export interface PagesProps {
     importing: ReactNode;
     settings: ReactNode;
     plugins: readonly PluginPage[];
+    /**
+     * Leaves the page for the session he came from, as Escape does. Undefined when there is
+     * nowhere to go back to, and on Home, which is where a page without a session ends.
+     */
+    onClose: (() => void) | undefined;
 }
 
 function pageName(page: Page, plugins: readonly PluginPage[]): string {
@@ -56,6 +63,14 @@ export function Pages(props: PagesProps) {
                 <span className="context-title">
                     {page === undefined ? "" : pageName(page, props.plugins)}
                 </span>
+                {props.onClose !== undefined && tab !== "home" && (
+                    <IconButton
+                        icon="close"
+                        label="Close (Esc)"
+                        className="page-close"
+                        onClick={props.onClose}
+                    />
+                )}
             </header>
             <main className="page-body">
                 {tab === "home" && <div className="page">{props.home}</div>}

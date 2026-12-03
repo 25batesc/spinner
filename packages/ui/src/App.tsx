@@ -222,6 +222,8 @@ export function App() {
         && sessions.some(([dir]) => dir === app.focus.session)
         ? app.focus.session
         : undefined;
+    // Leaving a page by its close control or by the gear pressed again: where Escape goes.
+    const closePage = () => (cameFrom === undefined ? toPage(HOME) : enter(cameFrom));
     const pluginTabs = mainTabsOn(state.settings);
     // The page the work area shows; undefined while it shows a session.
     const page = inSession || app.route.show !== "page" ? undefined : shownPage(app.route.page, {
@@ -629,9 +631,12 @@ export function App() {
                     type="button"
                     className="status-settings"
                     aria-label="Settings"
-                    title="Settings"
+                    title={page?.tab === "settings" ? "Close Settings" : "Settings"}
                     aria-current={page?.tab === "settings" ? "page" : undefined}
-                    onClick={() => toPage({ tab: "settings", section: undefined })}
+                    // Pressed again on its own page, the gear closes it.
+                    onClick={() => (page?.tab === "settings"
+                        ? closePage()
+                        : toPage({ tab: "settings", section: undefined }))}
                 >
                     <Icon name="gear" />
                 </button>
@@ -791,6 +796,7 @@ export function App() {
                     importing={importPage}
                     settings={settingsPage}
                     plugins={pluginPages}
+                    onClose={closePage}
                 />
                 <SessionsDrawer
                     drawer={drawer}
