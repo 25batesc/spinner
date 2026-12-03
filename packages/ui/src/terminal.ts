@@ -139,6 +139,47 @@ export function moveTargets(
     ));
 }
 
+/** What a Terminal panel knows when it decides whether to start a shell by itself. */
+export interface SelfStart {
+    /** The panel is the tab in front of a group on screen. */
+    shown: boolean;
+    /** The daemon has answered with this session's terminals. */
+    listed: boolean;
+    /** Terminals in this panel. */
+    count: number;
+    /** The panel shows a refusal, or an older host holds the terminals. */
+    blocked: boolean;
+    /** This window has already seen or started a terminal in this panel and session. */
+    had: boolean;
+}
+
+/**
+ * A panel he looks at that never had a shell starts one, so the Terminal tab is a
+ * terminal and not a question (the operator, 2026-12-02: "the terminal tab should just
+ * have one instead of asking me to make a new one"). A panel whose shells he ended, or
+ * whose shell exited, stays empty: a shell that came back by itself would undo his end.
+ */
+export function startsByItself(panel: SelfStart): boolean {
+    return panel.shown && panel.listed && panel.count === 0 && !panel.blocked && !panel.had;
+}
+
+/** Upper bound on the panels a window remembers as having had a terminal. */
+export const HAD_KEYS_MAX = 1024;
+
+/** Adds `key` to the set; past `max` the oldest key goes. */
+export function noteKey(keys: Set<string>, key: string, max: number): void {
+    if (keys.has(key)) {
+        return;
+    }
+    if (keys.size >= max) {
+        const oldest = keys.values().next();
+        if (oldest.done !== true) {
+            keys.delete(oldest.value);
+        }
+    }
+    keys.add(key);
+}
+
 /** The terminals whose xterm stays mounted: the most recently shown, up to `max`. */
 export function keptScreens(recency: readonly string[], max: number): Set<string> {
     return new Set(recency.slice(0, Math.max(0, max)));

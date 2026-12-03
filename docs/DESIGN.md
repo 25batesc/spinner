@@ -74,7 +74,9 @@ with one shell has no inner strip, and its dock tab names the place
 (`web · 1`, or `web · vim` when the shell sets a title). The pane has no second
 header. A group's `+` lists each closed Terminal panel that holds shells
 (`Terminal 2 · web · vim`) and `New terminal panel`. Closing a panel ends
-nothing; the strip's `×` ends a shell, after a confirm.
+nothing; the strip's `×` ends a shell, after a confirm. A Terminal panel he looks at
+that never had a shell in this window starts one by itself (`startsByItself`); a panel
+whose shells he ended, or whose shell exited, stays empty and offers `New terminal`.
 
 ## The window
 

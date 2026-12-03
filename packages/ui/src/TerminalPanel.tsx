@@ -15,6 +15,7 @@ import {
     moveTargets,
     placeIndex,
     slotLabel,
+    startsByItself,
     tabTitle,
     terminalSocketUrl,
     type ScreenStatus,
@@ -67,6 +68,24 @@ export function TerminalPanel(props: TerminalPanelProps) {
         setAsk(null);
         setMenu(false);
     }, [dir]);
+    const selfStart = dir !== undefined && props.openSlots.has(slot) && startsByItself({
+        shown,
+        listed: store.listed,
+        count: mine.length,
+        blocked: store.error !== null || store.olderHost !== null,
+        had: terminals.had(dir, slot),
+    });
+    // While the shell he did not have to ask for starts, the pane does not offer one.
+    const [starting, setStarting] = useState(false);
+    useEffect(() => {
+        if (selfStart) {
+            setStarting(true);
+            void terminals.create(slot).then((id) => {
+                setSelected(id);
+                setStarting(false);
+            });
+        }
+    }, [selfStart, slot]);
 
     if (!props.openSlots.has(slot)) {
         // A closed panel keeps no xterm. Its shells run on in the terminal host.
@@ -173,7 +192,8 @@ export function TerminalPanel(props: TerminalPanelProps) {
                             End all terminals
                         </button>
                     </p>
-                ) : mine.length === 0 && store.error === null ? (
+                ) : mine.length === 0 && store.error === null && store.listed && !selfStart
+                    && !starting ? (
                     <p className="term-line">
                         No terminal in this session.
                         <button type="button" className="ui-btn" onClick={() => create()}>

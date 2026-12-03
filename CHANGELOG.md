@@ -9,6 +9,7 @@
 - Every session is one row of the same height in the list: the title, then one line with what it needs from you or what it does now, its open pull requests, its stack and its cost. A dot marks a session that needs you with a line you have not seen. The tooltips have the rest.
 - The app starts in the session you opened last. It starts on Home the first time, and when that session is archived or gone. Home's address is `#/new`, so a reload on Home stays on Home; an address without a place (`#/`) is a start of the app.
 - The rows are one flat list, in the order you last opened them, the most recent first; the order is kept across a restart. `Last opened` is a choice of the sort menu beside `Last worked`, `Name`, `Cost` and `Needs you first`.
+- A Terminal panel starts its first shell by itself when you look at it. It asks with `New terminal` only after you ended its shells or the shell exited.
 - Projects and the pages of plugins are rows at the foot of the list, and show beside it. With the list closed to its strip, one button at the strip's foot has them, and `+` shows Home.
 - The filter `Archived` of the list shows the archived sessions. A click on one opens its read-only page; `Restore` and `Delete` are on the row's menu (right-click, or `…` on hover) and on the page. Archiving the session you are in lands on Home.
 - A session that was archived and restored in the same window shows again without a reload.

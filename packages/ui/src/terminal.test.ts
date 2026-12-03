@@ -9,17 +9,20 @@ import { describe, expect, it } from "vitest";
 
 import { contrastRatio } from "./contrast.ts";
 import {
+    HAD_KEYS_MAX,
     keptScreens,
     keyDecision,
     LIVE_SCREENS_MAX,
     lowestUnusedSlot,
     moveTargets,
+    noteKey,
     placeIndex,
     reconnectDelay,
     resizeToSend,
     shownFirst,
     slotHoldings,
     slotLabel,
+    startsByItself,
     slotTabLabel,
     tabTitle,
     terminalAddEntries,
@@ -168,5 +171,38 @@ describe("terminal panels", () => {
         expect(recency).toEqual(["a", "c", "b"]);
         expect([...keptScreens(recency, 2)]).toEqual(["a", "c"]);
         expect(keptScreens(recency, LIVE_SCREENS_MAX).has("b")).toBe(true);
+    });
+});
+
+describe("a Terminal panel that starts its first shell by itself", () => {
+    const fresh = { shown: true, listed: true, count: 0, blocked: false, had: false };
+
+    it("starts one when he looks at a panel that never had a shell", () => {
+        expect(startsByItself(fresh)).toBe(true);
+    });
+
+    it("waits for the daemon's list, and for the panel to be in front", () => {
+        expect(startsByItself({ ...fresh, listed: false })).toBe(false);
+        expect(startsByItself({ ...fresh, shown: false })).toBe(false);
+    });
+
+    it("starts none beside a shell, a refusal or an older host", () => {
+        expect(startsByItself({ ...fresh, count: 1 })).toBe(false);
+        expect(startsByItself({ ...fresh, blocked: true })).toBe(false);
+    });
+
+    it("leaves a panel empty whose shells he ended or that exited", () => {
+        expect(startsByItself({ ...fresh, had: true })).toBe(false);
+    });
+
+    it("remembers a bounded number of panels, the oldest dropped first", () => {
+        const keys = new Set<string>();
+        noteKey(keys, "s1/terminal", 2);
+        noteKey(keys, "s1/terminal", 2);
+        noteKey(keys, "s2/terminal", 2);
+        expect([...keys]).toEqual(["s1/terminal", "s2/terminal"]);
+        noteKey(keys, "s3/terminal", 2);
+        expect([...keys]).toEqual(["s2/terminal", "s3/terminal"]);
+        expect(HAD_KEYS_MAX).toBeGreaterThan(256);
     });
 });

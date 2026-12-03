@@ -10,7 +10,7 @@ import type {
     TerminalsResponse,
 } from "@spinner/protocol";
 
-import { shownFirst, type ScreenStatus } from "./terminal.ts";
+import { HAD_KEYS_MAX, noteKey, shownFirst, type ScreenStatus } from "./terminal.ts";
 
 export type TermScreen = (props: {
     url: string;
@@ -22,6 +22,8 @@ export type TermScreen = (props: {
 export interface TerminalsState {
     dir: string | undefined;
     terminals: TerminalInfo[];
+    /** The daemon has answered for `dir`: an empty list is then a session without shells. */
+    listed: boolean;
     places: TerminalPlace[];
     /** Terminals of every session. */
     total: number;
@@ -37,6 +39,7 @@ export interface TerminalsState {
 const EMPTY: TerminalsState = {
     dir: undefined,
     terminals: [],
+    listed: false,
     places: [],
     total: 0,
     olderHost: null,
@@ -48,6 +51,8 @@ const EMPTY: TerminalsState = {
 
 let state = EMPTY;
 let loading = false;
+/** `<dir>/<slot>` of every panel that had a terminal in this window, oldest first. */
+const had = new Set<string>();
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<TerminalsState>): void {
@@ -106,8 +111,12 @@ async function refresh(): Promise<void> {
     }
     const body = (await response.json()) as TerminalsResponse;
     const ids = new Set(body.terminals.map((item) => item.id));
+    for (const item of body.terminals) {
+        noteKey(had, `${dir}/${item.slot}`, HAD_KEYS_MAX);
+    }
     set({
         terminals: body.terminals,
+        listed: true,
         places: body.places,
         total: body.total,
         olderHost: body.older_host?.count ?? null,
@@ -151,12 +160,21 @@ export const terminals = {
         void refresh();
     },
     refresh,
-    /** The new terminal's id, or null when it did not start (the panel shows why). */
+    /** Whether this window saw or started a terminal in this panel of the session. */
+    had(dir: string, slot: string): boolean {
+        return had.has(`${dir}/${slot}`);
+    },
+    /**
+     * The new terminal's id, or null when it did not start (the panel shows why). The
+     * panel is noted before the request: the panel that opens for this shell must not
+     * start a second one while the list is on its way, and a refusal is not asked again.
+     */
     async create(slot: string, where?: string): Promise<string | null> {
         const dir = state.dir;
         if (dir === undefined) {
             return null;
         }
+        noteKey(had, `${dir}/${slot}`, HAD_KEYS_MAX);
         const body = JSON.stringify(where === undefined ? { slot } : { slot, where });
         const response = await change(() => fetch(sessionUrl(dir), {
             method: "POST",
