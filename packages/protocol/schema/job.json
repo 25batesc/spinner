@@ -17,7 +17,7 @@
                         "string",
                         "null"
                     ],
-                    "description": "Session directory name. Null for `adopt` until the job created the session; the `job.finished` event then names it."
+                    "description": "Session directory name. Null for `adopt` until the job created the session; the `job.finished` event then names it. Always null for `import` and `fix`, which work on a project."
                 },
                 "state": {
                     "$ref": "#/definitions/JobState"
@@ -73,7 +73,9 @@
                 "approve",
                 "land",
                 "change",
-                "setup"
+                "setup",
+                "import",
+                "fix"
             ],
             "description": "The actions the daemon runs as jobs."
         },

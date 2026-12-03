@@ -6,8 +6,9 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { parse } from "yaml";
-import type { StackSpec } from "@spinner/protocol";
+import { LineCounter, isNode, parse, parseDocument, type Document } from "yaml";
+import { expand_repo_variables, share_problems } from "@spinner/protocol";
+import type { SpecPath, StackSpec } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 
 export const SPEC_FILE = "spinner.yaml";
@@ -58,13 +59,18 @@ export function find_spec(project: string | undefined, home: SpinnerHome, cwd: s
     return found;
 }
 
-/** Reads and checks a spec file. Repo paths and the seed dump become absolute. */
+/**
+ * Reads and checks a spec file. Repo paths and the seed dump become absolute, and
+ * `${REPO_<KEY>}` becomes the repo's path, so nothing after the loader knows the variable.
+ */
 export function load_spec(path: string): LoadedSpec {
     assert.ok(isAbsolute(path), `spec path must be absolute: ${path}`);
-    const parsed: unknown = parse(readFileSync(path, "utf8"));
+    const text = readFileSync(path, "utf8");
+    const parsed: unknown = parse(text);
     const problem = check_spec_shape(parsed);
     if (problem !== null) {
-        throw new Error(`${path}: ${problem}`);
+        // The same problem, with its line when it is one of the sharing keys.
+        throw new Error(`${path}: ${spec_text_problems(text)[0] ?? problem}`);
     }
     const spec = structuredClone(parsed as StackSpec);
     const dir = dirname(path);
@@ -80,7 +86,45 @@ export function load_spec(path: string): LoadedSpec {
             service.dockerfile = resolve(dir, expand_home(service.dockerfile));
         }
     }
+    const paths = Object.entries(spec.repos).map(([key, repo]) => [key, repo.path]);
+    expand_repo_variables(spec, Object.fromEntries(paths));
     return { path, spec };
+}
+
+/**
+ * Everything wrong with a spec text, one sentence each: the YAML errors, else the first
+ * problem of the shape, else every problem of the sharing keys with its line. Empty for a
+ * text that loads.
+ */
+export function spec_text_problems(text: string): string[] {
+    const lines = new LineCounter();
+    const document = parseDocument(text, { lineCounter: lines });
+    if (document.errors.length > 0) {
+        // The first line of a YAML error names the line and column; the rest draws the place.
+        return document.errors.map(
+            (error) => `The file is not YAML: ${error.message.split("\n")[0] ?? ""}`,
+        );
+    }
+    const parsed: unknown = document.toJS();
+    const shape = check_basic_shape(parsed);
+    if (shape !== null) {
+        return [shape];
+    }
+    return share_problems(parsed).map((problem) => {
+        const line = line_of(document, lines, problem.path);
+        return line === null ? problem.message : `line ${line}: ${problem.message}`;
+    });
+}
+
+/** The line of the deepest node on `path` that the file has. */
+function line_of(document: Document, lines: LineCounter, path: SpecPath): number | null {
+    for (let length = path.length; length > 0; length -= 1) {
+        const node = document.getIn(path.slice(0, length), true);
+        if (isNode(node) && node.range !== undefined && node.range !== null) {
+            return lines.linePos(node.range[0]).line;
+        }
+    }
+    return null;
 }
 
 /**
@@ -88,6 +132,11 @@ export function load_spec(path: string): LoadedSpec {
  * relies on. The JSON schema in the protocol package is the full definition.
  */
 export function check_spec_shape(value: unknown): string | null {
+    return check_basic_shape(value) ?? share_problems(value)[0]?.message ?? null;
+}
+
+/** The shape every spec has had; the sharing keys are checked by `share_problems`. */
+function check_basic_shape(value: unknown): string | null {
     if (typeof value !== "object" || value === null) {
         return "not a YAML mapping";
     }

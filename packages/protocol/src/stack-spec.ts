@@ -28,6 +28,11 @@ export type PreviewMode = "frame" | "top-level";
 export interface StackRepo {
     /** Path of the repo on this machine. May start with `~`, or be relative to the spec file. */
     path: string;
+    /**
+     * The git URL of the repo. Export fills it from the primary checkout's `origin`; import
+     * finds a clone by it, or clones from it. `path` then is a hint for the next machine.
+     */
+    url?: string;
     /** Branch the worktree starts from and the PR targets. Overrides the top-level `base`. */
     base?: string;
     /**
@@ -173,6 +178,26 @@ export interface HarnessConfig {
     pi?: { trust_projects?: boolean };
 }
 
+/**
+ * One thing a machine needs before the project runs there, which no other key says: a tool,
+ * a login, a file. `spinner project check` runs each `check` and offers `fix` for a miss.
+ */
+export interface StackRequirement {
+    /** What the line is called in the check list. */
+    name: string;
+    /** A shell command; exit 0 means the machine has it. */
+    check: string;
+    /** A shell command Spinner runs when the person asks for the fix. */
+    fix?: string;
+    /** One sentence for the person, shown when the check fails. */
+    help?: string;
+    /**
+     * A key of `repos`: the commands run in that repo's primary checkout. Without it they run
+     * in the project directory.
+     */
+    repo?: string;
+}
+
 /** The whole of `spinner.yaml`. `pipeline` is typed by the board's `pipeline.ts`. */
 export interface StackSpec {
     name: string;
@@ -186,6 +211,14 @@ export interface StackSpec {
     pass_env?: string[];
     harness?: HarnessConfig;
     pipeline?: Record<string, unknown>;
+    /** What a machine needs for this project, checked in order. At most 32 lines. */
+    requires?: StackRequirement[];
+    /**
+     * Small text files a shared project file carries: relative path to content. Import writes
+     * them beside the spec; export fills them from the files the spec names beside itself
+     * (a `dockerfile`). At most 16 files of 64 KB.
+     */
+    files?: Record<string, string>;
     /**
      * Where a design doc went while Spinner ran EGM as a lifecycle (removed on 2026-11-23).
      * A `spinner.yaml` written before that can carry the block; nothing reads it.

@@ -83,6 +83,12 @@ The session now shows in the UI with its services, and the preview shows
 `curl -H 'Host: api.s001.localhost' http://127.0.0.1/items`. `pnpm spinner close s001`
 removes the containers, the database clone and the worktree; the branch stays.
 
+A project can be sent to a teammate as one file. `pnpm spinner project export <name> --out
+acme.spinner.yaml` writes it; `pnpm spinner project import acme.spinner.yaml` shows what the
+file runs, finds or clones its repos and makes the project; `pnpm spinner project check
+<name>` says what the machine still lacks. See
+[Sharing a project](docs/STACK_SPEC.md#sharing-a-project).
+
 ### The desktop app
 
 ```bash

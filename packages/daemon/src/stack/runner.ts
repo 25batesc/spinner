@@ -103,7 +103,7 @@ export type Log = (line: string) => void;
 export const SESSION_SPEC = join("stack", "spinner.yaml");
 export const COMPOSE_FILE = join("stack", "compose.yaml");
 const ENV_FILE = join("stack", ".env");
-const PROXY_PORT_DEFAULT = 80;
+export const PROXY_PORT_DEFAULT = 80;
 const POSTGRES_VERSION_DEFAULT = "16";
 
 /**

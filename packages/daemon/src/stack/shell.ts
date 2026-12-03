@@ -20,6 +20,8 @@ export interface RunResult {
     /** A string, or a Buffer when `encoding: "buffer"` was asked for. */
     stdout: string | Buffer;
     stderr: string;
+    /** True when the command was killed: it ran past `timeout_ms`, or printed past the bound. */
+    killed: boolean;
 }
 
 /** Default bound on one command. Image builds and pulls are the slow ones. */
@@ -48,7 +50,7 @@ export function run(
             },
             (error, stdout, stderr) => {
                 const code = error === null ? 0 : exit_code(error.code);
-                resolve({ code, stdout, stderr: String(stderr) });
+                resolve({ code, stdout, stderr: String(stderr), killed: error?.killed === true });
             },
         );
         if (options.input !== undefined) {

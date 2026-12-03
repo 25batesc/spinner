@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Shared projects**
+
+- A project can be sent as one file. `spinner project export <name>` writes the project's `spinner.yaml` with each repo's git URL, `${REPO_<KEY>}` and `$HOME` in place of this machine's paths, and the small files it names beside itself, and warns about every path it could not make portable. The file never holds a secret.
+- `spinner project import <file>` makes that file an ordinary project on another machine. It shows the repos with the clones it found, and every command the file can run, and asks before anything is done. Each repo is a clone that was found, a path you give, or a new clone. A project of the same name is kept as `<name>.replaced-<time>` when you pass `--replace`.
+- `spinner project check <name>` says what this machine lacks for a project, one line per fact: the repos, the files a worktree copies, the `pass_env` names, Docker, the proxy's port, the database and its template, the images, then the project's own `requires` lines. `spinner project fix <name> <id>` runs the fix of a line that has one.
+- `spinner.yaml` has four optional additions: `repos.<key>.url`, `requires`, `files` and the variable `${REPO_<KEY>}`. A file without them loads as before.
+- The daemon has the routes for all of it: `GET /projects/:name/export`, `POST /projects/import/inspect`, `POST /projects/import`, `GET /projects/:name/check` and `POST /projects/:name/check/:id/fix`. The UI for them is not built yet.
+
 **The window**
 
 - The window is one level again. The list of sessions is at the left, and beside it one work area shows Home, a session or a page. The main view, its tabs and its `‹ Main view` button are gone.

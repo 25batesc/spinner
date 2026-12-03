@@ -920,5 +920,54 @@ The UI's `Projects` view shows every project, its settings, and every session's 
 
 The answers: 404 for an unknown name. `PUT` answers 400 with the reason for a spec that does not load, names a repo path that is not a git checkout, or has another name, and 409 for a project of `examples/`. `DELETE` answers 409 while a live session uses the project, for a directory that holds other files, and for a project only under `local/` or `examples/`. It never removes anything through a link. `POST /projects/link` answers 400 when the path is not absolute or the spec does not load, and 409 when the name is taken.
 
+### A project as one file: export, import, check
+
+The types are in `@spinner/protocol` (`packages/protocol/src/api.ts`); the bounds and `SpecCommand` are in `stack-share.ts`. The file format is in [STACK_SPEC.md](STACK_SPEC.md#sharing-a-project).
+
+| Route | Body | Answer | What it does |
+|---|---|---|---|
+| `GET /projects/:name/export` | none | `ProjectExportResponse` | `{file_name, text, warnings[]}`: the project's spec as one file to send. Writes nothing. 404 unknown. |
+| `POST /projects/import/inspect` | `ProjectInspectRequest` `{text}` | `ProjectInspectResponse` | What the file holds. Runs nothing and writes nothing. |
+| `POST /projects/import` | `ProjectImportRequest` `{text, repos, replace?}` | 202 `JobResponse` | Starts the `import` job. |
+| `GET /projects/:name/check` | none | `ProjectCheckResponse` `{lines[]}` | What this machine lacks for the project. |
+| `POST /projects/:name/check/:id/fix` | none | 202 `JobResponse` | Starts the `fix` job of one line. |
+
+**Export.** `text` is the spec with its comments kept, `url` added to each repo from its primary checkout's `origin`, `path` written from `~`, `${REPO_<KEY>}` and `$HOME` in place of this machine's paths, and the files the spec names beside itself under `files:`. `warnings` has one sentence per repo without an `origin`, per file left out, and per absolute path that a command on the host would still read, as `line <n>: <key> names <path>, …`. Every project exports, also one of `examples/` and a linked one.
+
+**Inspect.** The answer is 200 also for a file that does not load: `problems` then lists why, one sentence each, with the line where the file has one (`line 8: requires[1] needs a \`check\`.`), `name` is null and the lists are empty. Otherwise `problems` is empty and:
+
+- `name`, and `existing`: null, or `{path, source, linked, replaceable}` of the project of that name here. `replaceable` is true only for a plain directory under `<home>/projects`.
+- `repos[]`: `{key, url, hint, clones[], clone_into}`. `url` is null for a file without one. `hint` is the file's `path` as written. `clones` are absolute paths of the clones whose `origin` is `url`: the hinted path first, then those a search of the home directory found (three levels deep, at most 4000 directories and 2 seconds; only `.git/config` is read; `Library`, `node_modules` and dot directories are skipped). `git@host:org/repo(.git)`, `https://host/org/repo(.git)` and `ssh://` forms compare equal. `clone_into` is the default folder for a new clone, `~/spinner-projects/<name>/<key>` as an absolute path.
+- `services[]`: `{name, line}`, one line each. `files[]`: `{path, bytes}`.
+- `commands[]`: `{source, command}`, every command the file can run on this machine: `requires[2].check`, `requires[2].fix`, `database.seed.migrate`, `database.seed.fixtures`, and each service's `wrapper`, `install`, `preflight` and `command`. Show them before the person confirms.
+
+400 for a body without `text` or one larger than the bound (`SPEC_TEXT_BYTES_MAX`, 512 KB of text).
+
+**Import.** `repos` has one choice per repo key of the file: `{"path": "<clone>"}` or `{"clone_into": "<folder>"}`, absolute or from `~`. Refused at once, with nothing done: 400 for a file that does not load, a repo without a choice, a relative path, or `clone_into` for a repo without a `url`; 409 when a project of that name exists (`replace: true` replaces a plain directory under `<home>/projects`; the example and a linked project are never written over). The job has `action: "import"` and `session: null`, and its log says `step n of m: …` for each step, as the `setup` job does:
+
+1. One step per repo. `path`: the folder must be a git clone whose `origin` is the file's `url`; a mismatch fails the job with both URLs. `clone_into`: the folder must not exist or must be empty; `git clone <url> <folder>` runs with the person's own credentials and no prompt; a failure keeps git's sentence.
+2. Write. `<home>/projects/<name>/spinner.yaml` with this machine's paths in `repos.<key>.path` and the comments kept, and the `files:` entries beside it. It is written to a directory beside the project's and renamed into place, so a failed job leaves nothing under the project's name. A replaced project's directory is kept as `<name>.replaced-<time>` and is not listed as a project.
+3. Check: the lines of `GET /projects/:name/check`, one log line each. A missing line does not fail the job.
+
+**Check.** `lines[]` is `{id, name, state, detail, help?, fix?}` with `state` `ok`, `missing` or `unknown`. The built-in lines come first, in this order, then the `requires` lines:
+
+| `id` | The fact | Fix |
+|---|---|---|
+| `repo.<key>` | The repo's path is a git clone whose `origin` is its `url` (any clone when the file has no `url`). | |
+| `seed.<key>.<n>` | The n-th `seed_files` then `seed_links` path exists in the primary checkout. | |
+| `env.<NAME>` | The daemon has a value for the `pass_env` name. The value is never shown. | |
+| `docker` | Docker answers (`docker info`). | |
+| `proxy-port` | `proxy.http_port` is free, or `spinner-proxy` runs. | |
+| `database` | Only with `server: external`: the server answers. | |
+| `template` | Only with `mode: template`: the template database exists. A server that does not answer is `missing`. | The seed rebuild, when the spec has `database.seed`. |
+| `image.<service>` | An image Spinner builds (the spec's `dockerfile`, else the repo's `Dockerfile.dev`) is built; one line per image. `unknown` while Docker does not answer. | The build. |
+| `requires.<n>` | The n-th `requires` line: its `check` exits 0. | Its `fix`. |
+
+`help` is present on a line that is not `ok` and has a sentence; `fix` (`{label}`) on a `missing` line that has a fix. A `requires` check runs through `sh -c` in the project directory or the named repo's primary checkout, with the daemon's environment without `PI_*` and `SPINNER_*`, for at most 20 seconds (then `unknown`, `timed out`); on a failure `detail` is the end of its output, at most 4 KB. The built-in lines only read. Checks run one at a time, in order. 404 for an unknown project.
+
+**Fix.** 404 for an unknown project or line, 409 for a line without a fix. The job has `action: "fix"` and `session: null`; a `requires` fix's output is in the job's log, and a non-zero exit fails the job. Call the check again for the result.
+
+The daemon's log has one line per export, import and fix, with the project's name, and never a command's output.
+
 A session holds its own copy of the spec, `<session>/stack/spinner.yaml`, written when the project is attached. A save does not change it. `POST /sessions/:dir/attach` with the same project writes the copy again; the project page calls this `update its copy`. The Stacks section of the view lists every live session with a project, newest first, with `run local` (`POST /sessions/:dir/up`) and `stop local` (`POST /sessions/:dir/down`).
 

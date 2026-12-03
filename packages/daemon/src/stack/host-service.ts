@@ -95,7 +95,8 @@ function shell_quote(value: string): string {
 function host_wrapper(wrapper: string, worktree: string): string {
     const [first, ...rest] = wrapper.trim().split(/\s+/);
     assert.ok(first !== undefined && first.length > 0, "wrapper must not be empty");
-    const on_path = first.startsWith("/") || !first.includes("/");
+    // `$HOME/bin/x` and an expanded `${REPO_<KEY>}/bin/x` are whole paths, as `/bin/x` is.
+    const on_path = first.startsWith("/") || first.startsWith("$") || !first.includes("/");
     return [on_path ? first : join(worktree, first), ...rest].join(" ");
 }
 

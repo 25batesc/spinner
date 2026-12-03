@@ -56,3 +56,14 @@ database:
 proxy:
   http_port: 80
   strip_frame_headers: [temporal]
+
+# What a machine needs for this stack that the keys above do not say. `spinner project
+# check sample` runs each `check` (exit 0: the machine has it) after its own lines.
+requires:
+  - name: docker compose v2
+    check: docker compose version
+    help: Install Docker Desktop or OrbStack; both ship Compose v2.
+  - name: the sample's own files
+    check: test -f examples/sample-stack/api/server.js
+    help: The repo must be a checkout of Spinner with examples/sample-stack in it.
+    repo: app

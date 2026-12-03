@@ -44,6 +44,20 @@
                     "type": "object",
                     "additionalProperties": {}
                 },
+                "requires": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/StackRequirement"
+                    },
+                    "description": "What a machine needs for this project, checked in order. At most 32 lines."
+                },
+                "files": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "description": "Small text files a shared project file carries: relative path to content. Import writes them beside the spec; export fills them from the files the spec names beside itself (a `dockerfile`). At most 16 files of 64 KB."
+                },
                 "designs": {
                     "description": "Where a design doc went while Spinner ran EGM as a lifecycle (removed on 2026-11-23). A `spinner.yaml` written before that can carry the block; nothing reads it."
                 }
@@ -63,6 +77,10 @@
                 "path": {
                     "type": "string",
                     "description": "Path of the repo on this machine. May start with `~`, or be relative to the spec file."
+                },
+                "url": {
+                    "type": "string",
+                    "description": "The git URL of the repo. Export fills it from the primary checkout's `origin`; import finds a clone by it, or clones from it. `path` then is a hint for the next machine."
                 },
                 "base": {
                     "type": "string",
@@ -352,6 +370,37 @@
                 }
             },
             "additionalProperties": false
+        },
+        "StackRequirement": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "What the line is called in the check list."
+                },
+                "check": {
+                    "type": "string",
+                    "description": "A shell command; exit 0 means the machine has it."
+                },
+                "fix": {
+                    "type": "string",
+                    "description": "A shell command Spinner runs when the person asks for the fix."
+                },
+                "help": {
+                    "type": "string",
+                    "description": "One sentence for the person, shown when the check fails."
+                },
+                "repo": {
+                    "type": "string",
+                    "description": "A key of `repos`: the commands run in that repo's primary checkout. Without it they run in the project directory."
+                }
+            },
+            "required": [
+                "name",
+                "check"
+            ],
+            "additionalProperties": false,
+            "description": "One thing a machine needs before the project runs there, which no other key says: a tool, a login, a file. `spinner project check` runs each `check` and offers `fix` for a miss."
         }
     },
     "$id": "https://spinner.dev/schema/stack-spec.json",

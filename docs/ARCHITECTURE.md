@@ -111,6 +111,8 @@ spinner pr <session> [--repo <key>]             spinner board            # all s
 spinner post <session> [--to <reviewer>]        spinner seed rebuild <session>
 spinner land <session>                          spinner daemon start|stop|status|logs|install
 spinner close <session>                         spinner doctor
+spinner project export <name> [--out <file>]    spinner project import <file> [--repo <key>=<path>]...
+spinner project check <name>                    spinner project fix <name> <id>
 ```
 
 ### Agent adapter (packages/daemon/src/agents)
@@ -235,6 +237,8 @@ Nothing private can reach the public repo by accident:
 - `spinner doctor` (planned for M2; today `spinner new` does the first check) refuses a `~/.spinner` that sits inside a git repository and warns if a worktree contains session files.
 
 ### Stack runner (packages/daemon/src/stack)
+
+A project is one `spinner.yaml`, and it can travel: `projects-export.ts` writes a project as one file with git URLs and `${REPO_<KEY>}` in place of this machine's paths, `projects-import.ts` makes such a file an ordinary project under `<home>/projects/` (it reads the file and lists its commands first, then finds or clones the repos, and writes the file with this machine's paths), and `projects-check.ts` says what the machine lacks for a project and runs the fix of a line. The loader expands `${REPO_<KEY>}`, so the sessions and the runner see a spec like any other. See [Sharing a project](STACK_SPEC.md#sharing-a-project).
 
 One `docker compose` project per session, generated from the project's `spinner.yaml` ([STACK_SPEC.md](STACK_SPEC.md)). Source code is bind-mounted from the session's worktrees so dev servers hot-reload; dependencies live in named volumes keyed by lockfile hash so sessions with the same lockfile share an install.
 

@@ -31,8 +31,11 @@ import {
     TerminalHost,
 } from "./terminals/index.js";
 import type {
+    ProjectCheckResponse,
     ProjectCreateResponse,
     ProjectDetailResponse,
+    ProjectExportResponse,
+    ProjectInspectResponse,
     GithubAccess,
     AgentCommandResponse,
     AgentEventsResponse,
@@ -149,6 +152,16 @@ import {
     ProjectRefusal,
     save_project_spec,
 } from "./projects.js";
+import { machine_probes, ProjectChecker, type MachineProbes } from "./projects-check.js";
+import { export_project } from "./projects-export.js";
+import {
+    import_request_of,
+    inspect_import,
+    plan_import,
+    run_import,
+    IMPORT_BODY_MAX,
+    type ImportDeps,
+} from "./projects-import.js";
 import {
     parse_add_agent,
     parse_adopt,
@@ -269,6 +282,13 @@ export interface DaemonOptions {
      * publishes; subscribing after `start_daemon` returns misses them when the machine is busy.
      */
     on_bus?: (bus: EventBus) => void;
+    /**
+     * The person's home directory: where import looks for clones and what export writes as
+     * `$HOME` and `~`. `os.homedir()` when absent; tests pass a temporary directory.
+     */
+    user_home?: string;
+    /** The machine as a project's check sees it; Docker and Postgres when absent. */
+    probes?: MachineProbes;
 }
 
 export interface Daemon {
@@ -344,6 +364,10 @@ export interface AppDeps {
     refusals?: RefusalLog;
     /** The home's site-file key. The site route 404s a token that is not this key's. */
     site_key: Buffer;
+    /** The person's home directory, for a project's export and import; the system's when absent. */
+    user_home?: string | undefined;
+    /** The machine as a project's check sees it; Docker and Postgres when absent. */
+    probes?: MachineProbes | undefined;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -479,6 +503,8 @@ export function create_app(deps: AppDeps): Hono {
             return c.json(body);
         }),
     );
+
+    mount_project_sharing(app, deps);
 
     app.get("/sessions", (c) => {
         const result = list_sessions(deps.home);
@@ -1178,6 +1204,90 @@ function running_agent(deps: AppDeps, dir: string, name: string): AgentHandle | 
     return deps.agents.get(summary.dir, name);
 }
 
+/**
+ * A project as one file: export, the two calls of import, and the check with its fixes.
+ * A refusal is answered with its status; any other failure of a spec is a 400 sentence.
+ */
+function mount_project_sharing(app: Hono, deps: AppDeps): void {
+    const user_home = deps.user_home ?? homedir();
+    const probes = deps.probes ?? machine_probes(deps.home, process.env);
+    const checker = new ProjectChecker(deps.home, probes, deps.log);
+    const import_deps: ImportDeps = {
+        home: deps.home,
+        user_home,
+        log: deps.log,
+        now: () => new Date(),
+        check: (name) => checker.check(name),
+    };
+    const answered = async (c: Context, answer: () => Response | Promise<Response>) => {
+        try {
+            return await answer();
+        } catch (error) {
+            const status = error instanceof ProjectRefusal ? error.status : 400;
+            return c.json(error_body(describe_error(error)), status);
+        }
+    };
+
+    app.get("/projects/:name/export", (c) =>
+        answered(c, () => {
+            const name = c.req.param("name");
+            const body: ProjectExportResponse =
+                export_project(deps.home, name, user_home, deps.log);
+            return c.json(body);
+        }),
+    );
+
+    app.post("/projects/import/inspect", (c) =>
+        answered(c, async () => {
+            const input = await import_body(c);
+            const text = (input as Record<string, unknown> | null | undefined)?.["text"];
+            if (typeof text !== "string") {
+                throw new ProjectRefusal("`text` is required: the project file as text", 400);
+            }
+            const body: ProjectInspectResponse = inspect_import(deps.home, text, user_home);
+            return c.json(body);
+        }),
+    );
+
+    app.post("/projects/import", (c) =>
+        answered(c, async () => {
+            const plan = plan_import(import_deps, import_request_of(await import_body(c)));
+            return start_job(c, deps, "import", null, async (log) => {
+                await run_import(import_deps, plan, log);
+            });
+        }),
+    );
+
+    app.get("/projects/:name/check", (c) =>
+        answered(c, async () => {
+            const body: ProjectCheckResponse = {
+                lines: await checker.check(c.req.param("name")),
+            };
+            return c.json(body);
+        }),
+    );
+
+    app.post("/projects/:name/check/:id/fix", (c) =>
+        answered(c, () => {
+            const work = checker.fix(c.req.param("name"), c.req.param("id"));
+            return start_job(c, deps, "fix", null, work);
+        }),
+    );
+}
+
+/** The JSON body of an import call. A body past the bound is refused before it is parsed. */
+async function import_body(c: Context): Promise<unknown> {
+    const too_large = new ProjectRefusal(`the body is larger than ${IMPORT_BODY_MAX} bytes`, 400);
+    if (Number(c.req.header("content-length") ?? "0") > IMPORT_BODY_MAX) {
+        throw too_large;
+    }
+    const text = await c.req.text();
+    if (text.length > IMPORT_BODY_MAX) {
+        throw too_large;
+    }
+    return parse_json_text(text);
+}
+
 /** Starts the job and answers 202, or 409 when the session is busy. */
 function start_job(
     c: Context,
@@ -1574,6 +1684,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ui_origins,
         refusals,
         site_key,
+        user_home: options.user_home,
+        probes: options.probes,
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             // Refold only notices transcripts that changed, so a limit saved after the

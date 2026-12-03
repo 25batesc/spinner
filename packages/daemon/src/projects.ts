@@ -34,6 +34,12 @@ import { SPEC_FILE, check_spec_shape, expand_home, load_spec } from "./stack/spe
 /** Upper bound on project directories scanned per source. */
 const PROJECT_DIRS_MAX = 200;
 
+/**
+ * In the name of a directory an import kept when it replaced a project
+ * (`<name>.replaced-<time>`). It holds a spec of the same name and is not a project.
+ */
+export const REPLACED_MARK = ".replaced-";
+
 /** This file is `packages/daemon/{src,dist}/projects.{ts,js}`; three levels up is the checkout. */
 function checkout_root(): string {
     return resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -113,6 +119,8 @@ function spec_files_in(dir: string): string[] {
     const entries = readdirSync(dir, { withFileTypes: true })
         .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
         .map((entry) => entry.name)
+        // Not the copies a replacing import kept, nor an import's directory while it writes.
+        .filter((name) => !name.startsWith(".") && !name.includes(REPLACED_MARK))
         .sort()
         .slice(0, PROJECT_DIRS_MAX);
     return entries
@@ -250,7 +258,7 @@ export function project_help(): ProjectHelpResponse {
 }
 
 /** The project `GET /projects` lists under `name`: the first one, in the list's order. */
-function find_project(
+export function find_project(
     home: SpinnerHome,
     name: string,
     log: (line: string) => void,

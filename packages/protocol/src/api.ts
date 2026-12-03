@@ -29,6 +29,7 @@ import type { GoldfishView } from "./subagents.js";
 import type { SessionCost } from "./costs.js";
 import type { DatabaseMode, DatabaseServer, PreviewMode } from "./stack-spec.js";
 import type { PluginJson } from "./plugin.js";
+import type { SpecCommand } from "./stack-share.js";
 import type { ThreadView, ThreadsView } from "./threads.js";
 
 export const DAEMON_HOST = "127.0.0.1";
@@ -71,6 +72,35 @@ export const ROUTES = {
      * files, and for a project only under `local/` or `examples/`.
      */
     "DELETE /projects/:name": "OkResponse",
+    /**
+     * The project as ONE file a person can send: its `spinner.yaml` with each repo's `url`,
+     * `${REPO_<KEY>}` and `$HOME` in place of this machine's paths, and the files it names
+     * beside itself under `files:`. Writes nothing. 404 unknown.
+     */
+    "GET /projects/:name/export": "ProjectExportResponse",
+    /**
+     * Read a project file before importing it. Body: ProjectInspectRequest. Runs nothing
+     * and writes nothing: the answer lists the repos with the clones found on this machine
+     * and every command the file can run. A file that does not load is answered 200 with
+     * `problems`; 400 for a body without `text` or a text over `SPEC_TEXT_BYTES_MAX`.
+     */
+    "POST /projects/import/inspect": "ProjectInspectResponse",
+    /**
+     * Import a project file as `<home>/projects/<name>/`. Body: ProjectImportRequest. The
+     * job (`import`) finds or clones each repo, writes the file with this machine's paths
+     * and ends with the check. 400 for a file that does not load or a repo without a
+     * choice, 409 when the name exists (a home project is replaced with `replace: true`;
+     * never a linked one or one of `examples/`).
+     */
+    "POST /projects/import": "JobResponse",
+    /** What this machine lacks for the project, one line per fact, in a fixed order. */
+    "GET /projects/:name/check": "ProjectCheckResponse",
+    /**
+     * Run the fix of one check line (`ProjectCheckLine.id`) as a job (`fix`); the next
+     * check shows the result. 404 for an unknown project or line, 409 for a line without
+     * a fix.
+     */
+    "POST /projects/:name/check/:id/fix": "JobResponse",
     /** Every session under `~/.spinner/sessions`, as the daemon currently sees it. */
     "GET /sessions": "SessionsResponse",
     /** One session by directory name. 404 when it does not exist. */
@@ -533,6 +563,109 @@ export interface ProjectDetailResponse {
     sessions: ProjectSessionRef[];
 }
 
+/** `GET /projects/:name/export`: the project as one file to send. Nothing is written. */
+export interface ProjectExportResponse {
+    /** A name for the file: `<project>.spinner.yaml`. */
+    file_name: string;
+    /** The whole file. It never holds a secret: the spec names what is needed, not values. */
+    text: string;
+    /**
+     * What the author should know before sending: a repo without an `origin`, a file left
+     * out, and one sentence per absolute path still in the text, with its line.
+     */
+    warnings: string[];
+}
+
+/** `POST /projects/import/inspect`. */
+export interface ProjectInspectRequest {
+    /** The project file as text, at most `SPEC_TEXT_BYTES_MAX` bytes. */
+    text: string;
+}
+
+/** A project of the file's name that this machine already has. */
+export interface ProjectInspectExisting {
+    /** Absolute path of its spec file. */
+    path: string;
+    source: ProjectView["source"];
+    /** True for a link under `<home>/projects`, or a project found only under `local/`. */
+    linked: boolean;
+    /** True when `replace: true` may write over it: a plain directory under the home. */
+    replaceable: boolean;
+}
+
+/** One repo of a project file, and where it is on this machine. */
+export interface ProjectInspectRepo {
+    key: string;
+    /** `repos.<key>.url`; null for a file written before export filled it. */
+    url: string | null;
+    /** `repos.<key>.path` as the file writes it: where the author keeps the repo. */
+    hint: string;
+    /**
+     * Absolute paths of the clones of `url` found here: the hinted path first, then the
+     * ones a bounded search of the home directory found.
+     */
+    clones: string[];
+    /** Where "clone it for me" puts it by default: `~/spinner-projects/<name>/<key>`. */
+    clone_into: string;
+}
+
+/** `POST /projects/import/inspect`: what the file holds. Nothing ran, nothing was written. */
+export interface ProjectInspectResponse {
+    /**
+     * Why the file cannot be imported, one sentence each, with the line where the file has
+     * one. Empty for a file that loads; otherwise the other fields say only what could be
+     * read (`name` may be null and the lists empty).
+     */
+    problems: string[];
+    name: string | null;
+    /** The project of that name on this machine, or null. */
+    existing: ProjectInspectExisting | null;
+    repos: ProjectInspectRepo[];
+    /** One line per service: where it runs, what it runs, its preview host. */
+    services: { name: string; line: string }[];
+    /** The `files:` entries import writes beside the spec, with their sizes in bytes. */
+    files: { path: string; bytes: number }[];
+    /** Every command the file can run on this machine, with the key it comes from. */
+    commands: SpecCommand[];
+}
+
+/** Where one repo of an imported project is: a clone to use, or a folder to clone into. */
+export type ProjectImportRepo = { path: string } | { clone_into: string };
+
+/** `POST /projects/import`. */
+export interface ProjectImportRequest {
+    text: string;
+    /** One choice per repo key of the file. Paths are absolute or start with `~`. */
+    repos: Record<string, ProjectImportRepo>;
+    /**
+     * Write over a project of that name under `<home>/projects`. Its directory is kept as
+     * `<name>.replaced-<time>` beside it.
+     */
+    replace?: boolean;
+}
+
+export type ProjectCheckState = "ok" | "missing" | "unknown";
+
+/** One fact about this machine and a project. */
+export interface ProjectCheckLine {
+    /** Stable within one spec and safe in a URL: `repo.app`, `docker`, `requires.2`. */
+    id: string;
+    name: string;
+    /** `unknown`: the check could not run; `detail` says why. */
+    state: ProjectCheckState;
+    /** What was found. For a failed `requires` check, the end of its output. */
+    detail: string;
+    /** One sentence on what to do, for a line that is not `ok`. */
+    help?: string;
+    /** Present when `POST /projects/:name/check/:id/fix` can run a fix for this line. */
+    fix?: { label: string };
+}
+
+/** `GET /projects/:name/check`: the built-in lines, then the `requires` lines. */
+export interface ProjectCheckResponse {
+    lines: ProjectCheckLine[];
+}
+
 /** `GET /projects/help`: what an agent needs to write a spec. */
 export interface ProjectHelpResponse {
     /** Absolute path of `docs/STACK_SPEC.md`, the spec's reference. */
@@ -887,7 +1020,9 @@ export type JobAction =
     | "approve"
     | "land"
     | "change"
-    | "setup";
+    | "setup"
+    | "import"
+    | "fix";
 
 export const JOB_ACTIONS: readonly JobAction[] = [
     "new",
@@ -902,6 +1037,8 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "land",
     "change",
     "setup",
+    "import",
+    "fix",
 ];
 
 export type JobState = "running" | "ok" | "failed";
@@ -912,7 +1049,8 @@ export interface Job {
     action: JobAction;
     /**
      * Session directory name. Null for `adopt` until the job created the session; the
-     * `job.finished` event then names it.
+     * `job.finished` event then names it. Always null for `import` and `fix`, which work
+     * on a project.
      */
     session: string | null;
     state: JobState;
