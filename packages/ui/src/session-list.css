@@ -51,26 +51,14 @@
 }
 .sl-item:hover > .sl-row, .sl-item:focus-within > .sl-row { background: var(--bg-pane); }
 .sl-row[data-selected] { background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent); }
-/* A session whose stack runs has a glowing green outline around its row (the operator,
-   2026-12-03: "move the green dot to be a green glowing outline for sessions that the stack
-   is up"; a sharp line was "highlighter sharp", and a fill under the whole row was wrong:
-   "go back to the outline, just make it more glowy", "it shouldnt be the full session
-   button"). The one glow of the app: a running stack holds memory and ports, so it may be
-   seen from across the list. Two layers under the row's text, each the token's own tone at
-   a low opacity, so no colour is written here: a soft line, and a halo on both sides of
-   it. Nothing fills the row. A stack that is still starting glows in the warn tone. */
-.sl-row[data-stack] { position: relative; isolation: isolate; --sl-glow: var(--ok); }
-.sl-row[data-stack="starting"] { --sl-glow: var(--warn); }
-.sl-row[data-stack]::before, .sl-row[data-stack]::after {
-    content: ""; position: absolute; inset: 3px var(--space-1); z-index: -1;
-    pointer-events: none; border-radius: var(--radius-box);
-}
-.sl-row[data-stack]::before {
-    border: 1px solid var(--sl-glow); opacity: 0.55; filter: blur(0.4px);
-}
-.sl-row[data-stack]::after {
-    box-shadow: 0 0 9px 1px var(--sl-glow), inset 0 0 7px var(--sl-glow); opacity: 0.45;
-}
+/* A session whose stack runs says so in a small green label after its title (the operator,
+   2026-12-03, after a dot, a line and a glow: "ok the glow looks dumb - can we add a small
+   green banner on sessions with a stack up that say stack up"). Words, so nothing has to be
+   learned; the tint and the tone are the ok tokens. A stack that is starting says that in
+   the warn tone. */
+.sl-row .sl-stack { border-color: transparent; }
+.sl-row .sl-stack.ui-badge-ok { background: var(--ok-tint); }
+.sl-row .sl-stack.ui-badge-warn { background: var(--warn-tint); }
 .sl-pending { cursor: default; }
 
 .sl-line { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }

@@ -33,7 +33,7 @@ export interface ListRow {
     state: RowState;
     /** A mark per state that has a pull request: open, merged, closed. */
     marks: PrMark[];
-    /** The line around the row. A stack that is down, failed or absent has none. */
+    /** The label after the title. A stack that is down, failed or absent has none. */
     stack: "up" | "starting" | null;
     cost: string | null;
     /** The session is paused at its spend limit. */

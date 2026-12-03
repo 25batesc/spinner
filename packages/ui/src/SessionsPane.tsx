@@ -159,8 +159,8 @@ function RowMenu(props: {
  * beside it, drawn on hover and on focus, and the right-click of the row. The pull-request
  * marks are buttons too, so they stand beside the row's button and over it: the row keeps
  * their room on line 2 with a copy that is not drawn, and the layer over the row draws the
- * marks and keeps the room of the cost the same way. A running stack is the line around
- * the row (`data-stack`), not a mark on it.
+ * marks and keeps the room of the cost the same way. A running stack is a small label
+ * after the title.
  */
 function Row(props: {
     item: ListedSession;
@@ -191,7 +191,6 @@ function Row(props: {
                 style={{ height: ROW_PX }}
                 data-stop={rowStop(item.dir)}
                 data-selected={props.selected ? "" : undefined}
-                data-stack={row.stack ?? undefined}
                 aria-current={props.selected ? "true" : undefined}
                 aria-label={row.label}
                 onClick={props.onOpen}
@@ -202,6 +201,15 @@ function Row(props: {
             >
                 <span className="sl-line">
                     <span className="sl-title" title={row.title}>{row.title}</span>
+                    {row.stack !== null && (
+                        <span
+                            className={`ui-badge sl-stack ${
+                                row.stack === "up" ? "ui-badge-ok" : "ui-badge-warn"
+                            }`}
+                        >
+                            {row.stack === "up" ? "stack up" : "stack starting"}
+                        </span>
+                    )}
                     {row.working && <span className="dot session-working" title="Working" />}
                     {row.unseen && <span className="dot sl-unseen" title="Not seen yet" />}
                 </span>
