@@ -672,7 +672,9 @@ export function App() {
                     onStart={app.beginStart}
                     error={app.startError}
                     focusAsk={homeAsk}
+                    sessions={sessions}
                     onImport={toImport}
+                    onAsk={askForProject}
                 />
             }
         />

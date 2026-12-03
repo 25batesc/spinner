@@ -81,25 +81,23 @@
     display: flex; flex-direction: column; gap: var(--space-2); max-width: 640px; width: 100%;
 }
 .sc-start h2 { margin: 0; font-size: var(--text-heading); font-weight: 600; }
+/* The start box: the text on top and one footer row inside the same border, as the chat
+   box (`chat.css`). The row holds the project picker (`project-picker.css`) and `Start`. */
+.sc-box {
+    display: flex; flex-direction: column; background: var(--bg-well);
+    border: 1px solid var(--line); border-radius: var(--radius-box);
+}
+.sc-box:has(.sc-compose:focus) { border-color: var(--accent); }
 .sc-compose {
     width: 100%; min-height: 120px; max-height: 280px; resize: none; box-sizing: border-box;
     padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-body);
-    line-height: 1.5; color: var(--text); background: var(--bg-well);
-    border: 1px solid var(--line); border-radius: var(--radius-box);
+    line-height: 1.5; color: var(--text); background: none; border: 0;
 }
-.sc-compose:focus { outline: none; border-color: var(--accent); }
-.sc-projects { display: flex; flex-wrap: wrap; gap: 0; }
-.sc-import { align-self: flex-start; padding: 0; border: 0; font: inherit; }
-.sc-project { margin-left: -1px; border-radius: 0; }
-.sc-project:first-child {
-    margin-left: 0; border-radius: var(--radius-control) 0 0 var(--radius-control);
+.sc-compose:focus { outline: none; }
+.sc-foot {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+    padding: 0 var(--space-2) var(--space-2);
 }
-.sc-project:last-child { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
-.sc-project[aria-pressed="true"] {
-    position: relative; z-index: 1; background: var(--bg-raised);
-    box-shadow: inset 2px 0 0 var(--accent);
-}
-.sc-start .ui-btn-primary { align-self: flex-end; }
 .sc-hint { margin: 0; font-size: var(--text-meta); }
 .sc-start-error { margin: 0; color: var(--fail); font-size: var(--text-dense); }
 

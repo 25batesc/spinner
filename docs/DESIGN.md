@@ -165,12 +165,47 @@ session list", and "clicking into a session brings up the session chat and the e
 panels".
 
 **Home** is the start box of a new session, centred in the work area: `What should Spinner
-build?`, the box, the project chips, `Start`. It is the composer with its draft and its
-reading of pull-request links. Nothing else is on Home. Its address is `#/new`, so a
-reload on Home stays on Home. `+ New session` and `⌘N` show it from anywhere with the box
-focused. The session he was in stays in the list, one click away, and Escape in the empty
+build?` and one box. It is the composer with its draft and its reading of pull-request
+links. Nothing else is on Home. Its address is `#/new`, so a reload on Home stays on Home.
+`+ New session` and `⌘N` show it from anywhere with the box focused. The session he was in stays in the list, one click away, and Escape in the empty
 box returns to it. `Start` enters the new session. A home without a session, live or
 archived, shows Home alone, without the drawer.
+
+**The start box** is one bordered box, the sibling of the chat box. The text is on top, and
+its placeholder is the hint: `Paste a ticket, a PR link, or a sentence`. Under the text,
+inside the same border, is one footer row: the project picker at the left and `Start` at
+the right. `Start` is the one primary control of Home, and its tooltip names its key,
+`⌘Enter`. The box has the accent border while the text has the focus. The pull requests
+found in the text, and an error, show under the box.
+
+The choices of a new session are inside the box because they belong to the message, not
+to the page. Until 2026-12-03 the projects were a row of chips under the box. Ten projects
+wrapped to two rows, and only a thin edge marked the chosen one. The operator asked: "can
+we make the project selection for this screen a lot cleaner? its kinda messy. how would
+other top of the line software manage a screen like this". The tools that start from a
+message box put its context in the footer of the box. They do not lay a list of choices
+out on the page.
+
+**The project picker** is a quiet button that reads the chosen project and a chevron, or
+`No project`. The button cuts a long name with an ellipsis. Its menu is the session
+switcher's pattern: a search box on top (`Find a project`), then the rows. `No project` is
+first, with what it is for: a script, a report, files. The projects follow, the one a
+session used last first, then by name, as on the Projects page.
+
+A row has the name and a dim line of what the project holds, in words: `3 repos · 6
+services`. The number on a chip was the count of repos. The example that comes with
+Spinner is marked `example`. The chosen row has the accent edge and is checked for a
+screen reader. At the foot, under a hairline, are the two ways to a project that is not
+there yet: `Import a project file…` and `Ask Spinner to set up a project`.
+
+Typing filters by name. A miss is one line. The menu draws 200 rows at most and counts the
+rest. It opens under the button, or above it when the pane has no room below. Tab from the
+text reaches the picker, and Enter, Space or Down opens the menu with the search focused.
+Up and Down move through the rows and the two actions of the foot, and Enter chooses.
+
+Escape closes the menu and nothing else: it does not leave Home. Every way the menu closes
+puts the focus back in the text. The picker has no shortcut of its own, because the app
+has no free key that other tools use for it.
 
 **A launch** is a load with no place in the address: no hash, `#` or `#/`. It shows the
 session he opened most recently, the latest entry of the record of `opened.ts`. Asked on
@@ -339,8 +374,8 @@ They use the routes of [DAEMON_API.md](DAEMON_API.md#a-project-as-one-file-expor
 
 **The way in.** `Import project` stands beside `Ask Spinner to set up a project` on the
 Projects page. A home without a session has no list of sessions, so it has no way to
-Projects. On Home it has `Import a project file…` under the project chips while every
-project is one of `examples/`. Both open `#/projects/import`.
+Projects. On Home, `Import a project file…` is at the foot of the project picker's menu,
+on a first run and after it. Both open `#/projects/import`.
 
 **The import page** is one column. Its steps show in order on one page, and the result of
 each step stays above the next. It is not a wizard in a dialog: he can scroll back and read

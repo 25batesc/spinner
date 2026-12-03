@@ -1,17 +1,20 @@
-// The form that starts a session: one large box for the paste, the PRs the daemon pulled out
-// of the paste as checkboxes, the project, and `Start`. It is Home, centred in the work
-// area: `+ New session` and `⌘N` show it from anywhere, and a first launch shows it. The App
-// clears the draft once the job that creates the session finishes and selects the session.
+// The form that starts a session: one box with the paste on top and, in its footer row, the
+// project picker and `Start`; under it the PRs the daemon pulled out of the paste as
+// checkboxes. It is Home, centred in the work area: `+ New session` and `⌘N` show it from
+// anywhere, and a first launch shows it. The App clears the draft once the job that creates
+// the session finishes and selects the session.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import type { ProjectView } from "@spinner/protocol";
+import type { ProjectView, SessionView } from "@spinner/protocol";
 
 import {
     EXTRACT_PAUSE_MS, nextTicks, prKey, startBody, toggleTick, type ExtractedPr,
 } from "./compose.ts";
 import { cleanCommand } from "./command-text.ts";
 import { fetchProjects } from "./events-client.ts";
-import { ownProject } from "./projects-hub.ts";
+import { pickerRows } from "./project-picker.ts";
+import { ProjectPicker } from "./ProjectPicker.tsx";
+import { usesOf } from "./projects-hub.ts";
 import { pendingTitle } from "./session-cards.ts";
 import { extractPrs } from "./remote.ts";
 import type { SidebarStorage } from "./sidebar.ts";
@@ -31,7 +34,7 @@ function useProjects(): ProjectView[] | null {
 
 const LAST_PROJECT_KEY = "spinner.last-project.v1";
 
-/** The project the operator started last, or "" for no project. */
+/** The project the operator started last, or "" for no project. Kept across restarts. */
 export function loadLastProject(storage: SidebarStorage | undefined): string {
     return storage?.getItem(LAST_PROJECT_KEY) ?? "";
 }
@@ -42,39 +45,6 @@ export function saveLastProject(storage: SidebarStorage | undefined, project: st
     } catch {
         // A full quota keeps the choice for this page only.
     }
-}
-
-function ProjectRow(props: {
-    projects: ProjectView[];
-    value: string;
-    onChange: (value: string) => void;
-}) {
-    const options = [
-        { path: "", name: "no project", repos: 0 },
-        ...props.projects.map((project) => ({
-            path: project.path, name: project.name, repos: project.repos.length,
-        })),
-    ];
-    return (
-        <div className="sc-projects" role="radiogroup" aria-label="Project">
-            {options.map((option) => (
-                <button
-                    key={option.path === "" ? "none" : option.path}
-                    type="button"
-                    className="sc-project ui-btn"
-                    role="radio"
-                    aria-checked={props.value === option.path}
-                    aria-pressed={props.value === option.path}
-                    onClick={() => props.onChange(option.path)}
-                >
-                    {option.name}
-                    {option.path !== "" && (
-                        <span className="muted"> {option.repos}</span>
-                    )}
-                </button>
-            ))}
-        </div>
-    );
 }
 
 export interface Extraction {
@@ -189,8 +159,12 @@ export interface ComposeFormProps {
     error: string | null;
     /** Moves when `+ New session` or `⌘N` asks for the box while it already shows. */
     focusAsk: number;
+    /** The live sessions: the picker lists the project used last first. */
+    sessions: readonly [string, SessionView][];
     /** Opens the import page: a first run's way to a project. */
     onImport: () => void;
+    /** Asks Spinner to set up a project, as the Projects page does. */
+    onAsk: () => void;
 }
 
 export interface ComposeDraft {
@@ -205,9 +179,9 @@ function grow(area: HTMLTextAreaElement): void {
     area.style.height = `${Math.min(area.scrollHeight, 280)}px`;
 }
 
-/** The new-session box: a heading, the paste, the project, and Start. */
+/** The new-session box: a heading, the paste, and a footer row with the project and Start. */
 export function ComposeForm(
-    { draft, onDraft, onStart, error, focusAsk, onImport }: ComposeFormProps,
+    { draft, onDraft, onStart, error, focusAsk, sessions, onImport, onAsk }: ComposeFormProps,
 ) {
     const projects = useProjects();
     const { text, project } = draft;
@@ -241,37 +215,44 @@ export function ComposeForm(
     return (
         <form className="sc-start" onSubmit={onSubmit} aria-label="New session">
             <h2>What should Spinner build?</h2>
-            <textarea
-                ref={area}
-                className="sc-compose ui-textarea"
-                value={text}
-                onChange={(event) => {
-                    setText(event.target.value);
-                    grow(event.target);
-                }}
-                onKeyDown={onKey}
-                aria-label="What this is about"
-                rows={5}
-                autoFocus
-            />
-            <ProjectRow projects={projects ?? []} value={project} onChange={setProject} />
-            {projects !== null && !ownProject(projects) && (
-                // A first run has no project of his own and no list of sessions to reach
-                // Projects from, so the way to a teammate's project file is here.
-                <button type="button" className="ui-link sc-import" onClick={onImport}>
-                    Import a project file…
-                </button>
-            )}
+            <div className="sc-box">
+                <textarea
+                    ref={area}
+                    className="sc-compose ui-textarea"
+                    value={text}
+                    onChange={(event) => {
+                        setText(event.target.value);
+                        grow(event.target);
+                    }}
+                    onKeyDown={onKey}
+                    aria-label="What this is about"
+                    placeholder="Paste a ticket, a PR link, or a sentence"
+                    rows={5}
+                    autoFocus
+                />
+                <div className="sc-foot">
+                    <ProjectPicker
+                        rows={pickerRows(projects ?? [], usesOf(sessions))}
+                        value={project}
+                        onChange={setProject}
+                        onDone={() => area.current?.focus()}
+                        onImport={onImport}
+                        onAsk={onAsk}
+                    />
+                    <button
+                        type="submit"
+                        className="ui-btn ui-btn-primary"
+                        title="Start (⌘Enter)"
+                        disabled={text.trim() === ""}
+                    >
+                        Start
+                    </button>
+                </div>
+            </div>
             <PrChecklist extraction={extraction} onToggle={toggle} />
             {extraction.pending && <p className="muted sc-hint">Looking for PRs…</p>}
             {extraction.error !== null && <p className="sc-start-error">{extraction.error}</p>}
             {error !== null && <p className="sc-start-error">{error}</p>}
-            <button type="submit" className="ui-btn ui-btn-primary" disabled={text.trim() === ""}>
-                Start
-            </button>
-            <p className="muted sc-hint">
-                Paste a ticket, a PR link, or a sentence. Cmd+Enter starts.
-            </p>
         </form>
     );
 }

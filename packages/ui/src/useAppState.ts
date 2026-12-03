@@ -86,7 +86,8 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     // created session clears it.
     const [draft, setDraft] = useState<ComposeDraft>(() => ({
         ...EMPTY_DRAFT,
-        project: inRoute ? "" : loadLastProject(windowStorage()),
+        // In `localStorage`: the app that starts the next day opens on his project.
+        project: inRoute ? "" : loadLastProject(storageOrUndefined()),
     }));
     const [pending, setPending] = useState<{
         title: string; text: string; dir: string | null;
@@ -215,7 +216,7 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     }, [job?.session, pending]);
     // `text` is what the creating view shows: the draft, or a message a page wrote.
     const beginStart = (body: unknown, title: string, text: string = draft.text) => {
-        saveLastProject(windowStorage(), draft.project);
+        saveLastProject(storageOrUndefined(), draft.project);
         setStartError(null);
         setPending({ title, text, dir: null });
         postAction("/sessions", body).then(
