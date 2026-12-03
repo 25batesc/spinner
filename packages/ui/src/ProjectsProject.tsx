@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import type { Job, ProjectDetailResponse, ProjectServiceSummary } from "@spinner/protocol";
 
 import { ProjectFacts } from "./PluginSlots.tsx";
+import { ProjectAccounts } from "./ProjectAccounts.tsx";
 import { ProjectCheck } from "./ProjectCheck.tsx";
 import { ProjectExport } from "./ProjectExport.tsx";
 import { useLoaded } from "./remote.ts";
@@ -57,6 +58,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                 )}
                 {detail !== undefined && (
                     <ProjectBody detail={detail} onSession={props.onSession}>
+                        <ProjectAccounts name={props.name} />
                         <section className="hub-section">
                             <h3 className="ui-label">This machine</h3>
                             <ProjectCheck
@@ -77,7 +79,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
 function ProjectBody({ detail, onSession, children }: {
     detail: ProjectDetailResponse;
     onSession: (dir: string) => void;
-    /** The check of the machine, after the stack it is about. */
+    /** The accounts and the check of the machine, after the stack they are about. */
     children: ReactNode;
 }) {
     const { summary } = detail;

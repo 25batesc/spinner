@@ -34,6 +34,7 @@ Callers, and how each passes:
 - The desktop app's main process calls `GET /health` and `GET /sessions` with Node `fetch`, and opens `/events?client=desktop` with Node's `WebSocket`. Neither sends `Origin`. The windows load `http://127.0.0.1:<port>`, including pop-out panes. Preview views load the preview host, not the daemon. Devtools is Electron, not an API call.
 - The CLI (`spinner daemon`, `spinner doctor`) calls `GET /health` from Node, with no `Origin` and no extra headers.
 - The pi extension calls the daemon from Node with `content-type: application/json` and no `Origin`.
+- The sign-in page of a preview is served on a service's own host and passes by its token alone; see [Signing in to a session's previews](#signing-in-to-a-sessions-previews).
 - Session previews go through Traefik on their own port (`web.s17.localhost`) to the session's services, not to the daemon. Preview comments use `postMessage` to the Spinner page. No injected script calls the daemon. A preview page that fetched the daemon would be refused.
 - Plugin UI in the Spinner page uses the same relative `fetch` as the built UI. Plugin code in the daemon is in-process, not an HTTP caller.
 - Tests and curl send no `Origin`. The gate is not a login. A process on this machine can still call the API. The closed door is a browser page that is not Spinner's.
@@ -919,6 +920,36 @@ The UI's `Projects` view shows every project, its settings, and every session's 
 `writable` is false for a project of `examples/`, which the repository tracks. `linked` is true for a link under `<home>/projects` and for a project found only under `local/`. The summary fills in what the daemon fills in: a repo's `base` from the spec's, a service's `preview` as `frame`, the database's `server` as `spinner-postgres` and its `template` as `<name>_seed`, and the pipeline's defaults from `pipeline_config_from_spec`. A repo's `git` is false when its path holds no `.git`.
 
 The answers: 404 for an unknown name. `PUT` answers 400 with the reason for a spec that does not load, names a repo path that is not a git checkout, or has another name, and 409 for a project of `examples/`. `DELETE` answers 409 while a live session uses the project, for a directory that holds other files, and for a project only under `local/` or `examples/`. It never removes anything through a link. `POST /projects/link` answers 400 when the path is not absolute or the spec does not load, and 409 when the name is taken.
+
+### Signing in to a session's previews
+
+The spec keys are in [STACK_SPEC.md](STACK_SPEC.md#signing-in-to-previews); the types are in `api.ts` and the bounds in `stack-login.ts`.
+
+| Route | Body | Answer | What it does |
+|---|---|---|---|
+| `GET /projects/:name/accounts` | none | `ProjectAccountsResponse` | `{accounts: [{name, label, fields[], services[], entered}]}`: each account of the spec and whether this machine has a value for every field. Never a value. 404 unknown project. |
+| `PUT /projects/:name/accounts/:account` | `{values: {<field>: text}}` | `ProjectAccountsResponse` | Enters the account: every field is required, each at most 512 characters; a field the account lacks is refused. 400 with a sentence that names the field and never its value; 404 for an unknown account. Writes `<home>/accounts/<project>.json` (700 directory, 600 file) through a temporary file and a rename. |
+| `DELETE /projects/:name/accounts/:account` | none | `ProjectAccountsResponse` | Removes the account's values; the file goes with the last account. |
+| `POST /sessions/:dir/services/:service/login` | `{next?}` | `{url}` | A sign-in address: `http://<service host>/__spinner/login/<token>?next=<path>`. `next` is a path on the service's host, `/` when absent; 400 when it is not a path. 409 with a sentence when the session's project is gone or its spec does not load, the service has no `login`, the account is not entered, the stack is not up, no proxy runs, or the proxy does not answer the sign-in path within 6 seconds. 404 for an unknown session or service. Before it answers, the route makes sure the proxy has the sign-in route (below). |
+| `GET /__spinner/login/<token>` | none | HTML | The sign-in page, on the service's own host through the proxy. `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Robots-Tag: noindex`, and a `Content-Security-Policy` that allows the page's own script and style by nonce, frames and requests of its own origin, and nothing else. |
+| `POST /__spinner/login/<token>/done` | `{result, reason?}` | 204 | The page's one report: `result` is `signed-in`, `already` or `by-hand`; `reason` is `no-form`, `stayed` or `unreadable`. The daemon logs one line and publishes `preview.login` `{session, service, result, reason?}`. |
+
+`GET /projects/:name/check` has one line per account a service uses, `account.<name>`, after the `env.` lines: `ok`, or `missing` with the help `Enter it under Accounts on the project's page.` `POST /projects/import/inspect` answers `accounts`: the accounts the file will ask for. A service of a `SessionView` with a `login` carries `login: {account, label, entered}`.
+
+**The live spec.** `accounts` and `login` are read from the project's spec as it is now (`preview-login/live.ts`), found by `session.project` as the plugins' `spec_block` finds it (`project_spec_path` in `stack/spec.ts`). This holds for `ServiceView.login`, the sign-in address, the page's fill rules (read again when the page is served) and the check line. There is no fallback to the session's copy: a project that is gone or does not load gives no `login` on the view and a 409 with one sentence. The service, its host and the proxy's port come from the session's own copy and record. A service of the live `login` that the session's stack does not have is ignored.
+
+**The route of a stack that is already up.** `POST …/login` calls `write_session_routes` (`stack/runner.ts`), the one writer of `<proxy dir>/spinner-<id>.yaml`, which `up` calls too: the session's host routes and upstreams from its own copy and process record, plus one sign-in route per service of the live `login`. The file is written through a temporary file (a name the proxy does not read) and a rename, and is not written at all when it already holds the same bytes. The directory is the one the running proxy watches (`docker inspect spinner-proxy`, read only); without a running proxy the answer is 409 `The proxy of <id> was not found; run up again, then sign in.` The proxy runs with `--providers.file.watch=true` and takes the file by itself. The route then asks the proxy on loopback, with the service's `Host`, for a sign-in path without a token, every 250 ms for at most 6 seconds (`LOGIN_ROUTE_WAIT_MS`), until the answer is the daemon's own 403 sentence. After that bound the answer is 409 `The proxy does not send the sign-in path of <host> to Spinner yet; try again in a moment, or run up again.` So the address is answered only once the page request will reach the daemon.
+
+**The one gate exception.** The two `/__spinner/login/` routes are the only ones that answer a `Host` that is not the daemon's. The rule, in `gate.ts` and `preview-login/tokens.ts`:
+
+- The path is exactly `/__spinner/login/<64 hex>` with `GET`, or that path plus `/done` with `POST`.
+- The token is one the daemon made: 32 random bytes, kept in memory only (at most 256; the oldest is dropped; a restart ends them all).
+- `Host` is exactly the host of that session's service, with the proxy's port unless it is 80 (`web.s17.localhost`, `web.s17.localhost:8080`).
+- For the page: the token is less than 60 seconds old and the page was not served before. For the report: the page was served, less than 60 seconds ago, and no report came before.
+
+Every other request under `/__spinner/`, from any `Host`, the daemon's own included, is 403 and one sentence that does not say which rule failed: `This sign-in address is not valid; open the preview from Spinner again.` `Origin` and `Sec-Fetch-Site` are not asked on these two routes: the token is the proof, as on the site route. Every other route still refuses a service's `Host`.
+
+A value of an account leaves the daemon in one place: the body of the sign-in page, which is the app's own origin. It is in no address, log line, event, session file, job log, export or error sentence.
 
 ### A project as one file: export, import, check
 

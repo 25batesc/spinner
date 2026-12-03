@@ -19,6 +19,12 @@ export interface GateInput {
     sec_fetch_site?: string | undefined;
     /** Terminal writes must be JSON. Other routes do not care. */
     require_json?: boolean;
+    /**
+     * True when the request is a step of a preview's sign-in whose token is live for this
+     * Host and method (`preview-login/tokens.ts`). The caller asks the token store; the gate
+     * stays pure.
+     */
+    login_admitted?: boolean;
 }
 
 export type GateResult =
@@ -118,6 +124,41 @@ function host_sentence(host: string | undefined, port: number): string {
     return `This host (${shown}) is not the daemon. Open Spinner at ${ip} or http://localhost:${port}.`;
 }
 
+/** Paths the proxy sends to the daemon from a service's own host. */
+export const SPINNER_PATH_PREFIX = "/__spinner/";
+
+/** One sentence for every refused `/__spinner/` request. It does not say which rule failed. */
+export const LOGIN_REFUSED =
+    "This sign-in address is not valid; open the preview from Spinner again.";
+
+/**
+ * The sign-in path the daemon itself asks the proxy for, to learn if the proxy sends the
+ * prefix to it (`preview-login/route.ts`). It holds no token, so the answer is the refusal
+ * like any other; it is the daemon's own question, so it is not written to the log.
+ */
+export const LOGIN_ROUTE_PROBE_PATH = `${SPINNER_PATH_PREFIX}login/route`;
+
+/**
+ * The step of a preview's sign-in a request asks for, by method and path alone: `GET
+ * /__spinner/login/<token>` is the page, `POST /__spinner/login/<token>/done` its report.
+ * Any other method or `/__spinner/` path is none.
+ */
+export function login_step(
+    method: string,
+    path: string,
+): { step: "page" | "report"; token: string } | null {
+    const match = /^\/__spinner\/login\/([0-9a-f]{64})(\/done)?$/.exec(path);
+    const token = match?.[1];
+    if (token === undefined) {
+        return null;
+    }
+    const report = match?.[2] !== undefined;
+    if (report ? method !== "POST" : method !== "GET") {
+        return null;
+    }
+    return { step: report ? "report" : "page", token };
+}
+
 /**
  * A read of the site route. The 32-hex segment is the capability (`site-key.ts`).
  * Headers cannot tell an artifact's own subresource from an attacker's image, so this
@@ -174,6 +215,16 @@ function json_type(value: string | undefined): boolean {
 export function gate_request(input: GateInput): GateResult {
     const extra = input.extra_origins ?? [];
     const path = input.path ?? "";
+    // The one path that passes from a Host that is not the daemon's: a service's own host,
+    // through the proxy. The live token is the proof, so Host, Origin and fetch metadata are
+    // not asked; without it nothing under the prefix is answered, from any Host.
+    if (path === SPINNER_PATH_PREFIX.slice(0, -1) || path.startsWith(SPINNER_PATH_PREFIX)) {
+        if (input.login_admitted === true) {
+            return { ok: true, origin: undefined };
+        }
+        const log_key = path === LOGIN_ROUTE_PROBE_PATH ? undefined : "sign-in address";
+        return { ok: false, status: 403, error: LOGIN_REFUSED, log_key };
+    }
     if (!host_allowed(input.host, input.port)) {
         return {
             ok: false,

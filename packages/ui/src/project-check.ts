@@ -39,6 +39,11 @@ export function openLines(lines: readonly ProjectCheckLine[]): ProjectCheckLine[
     return lines.filter((line) => line.state !== "ok");
 }
 
+/** True for the line of an account the project's page takes: its help is a link there. */
+export function isAccountLine(line: ProjectCheckLine): boolean {
+    return line.id.startsWith("account.");
+}
+
 /** A line's detail as the row shows it: its first line, and the rest for the fold. */
 export function detailParts(detail: string): { first: string; rest: string } {
     const lines = detail.trim().split("\n");

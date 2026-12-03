@@ -24,6 +24,8 @@ import type {
     ThreadsView,
     UpRequest,
 } from "@spinner/protocol";
+import { DAEMON_PORT } from "@spinner/protocol";
+import { load_config } from "./config.js";
 import type { SpinnerHome } from "./home.js";
 import { end_terminals_of } from "./terminals/live.js";
 import { adopt_into_session, adopt_prs } from "./pipeline/adopt.js";
@@ -71,6 +73,8 @@ import {
     type UpResult,
 } from "./stack/runner.js";
 import { list_projects } from "./projects.js";
+import { session_login_routes, session_logins } from "./preview-login/live.js";
+import type { LoginRoute } from "./stack/host-service.js";
 import { find_spec, load_spec } from "./stack/spec.js";
 import { ensure_setup_done } from "./stack/setup.js";
 import { create_session, read_session, write_session } from "./store/session-store.js";
@@ -94,6 +98,12 @@ export interface ActionContext {
      * unset, so installs run in the attach call.
      */
     begin_setup?: (summary: SessionSummary) => void;
+    /**
+     * The port this daemon listens on, for the proxy route of a preview's sign-in. The
+     * daemon sets it. The CLI leaves it unset: the port of `<home>/config.yaml` and
+     * `SPINNER_PORT` is used, which is where a daemon on this home listens.
+     */
+    daemon_port?: () => number;
 }
 
 /** The Slack client for a session: real with `SLACK_USER_TOKEN`, else the fixture. */
@@ -328,12 +338,29 @@ export async function up(
     log: Log,
 ): Promise<UpResult> {
     const on_change = await on_change_for_up(ctx, summary, input.change, log);
-    const result = await stack_up(ctx.home, on_change, { build: input.build === true }, log);
+    const daemon_port =
+        ctx.daemon_port?.() ??
+        load_config(ctx.home, ctx.env ?? process.env).config.port ??
+        DAEMON_PORT;
+    const logins = up_login_routes(ctx, on_change, daemon_port);
+    const options = { build: input.build === true, logins };
+    const result = await stack_up(ctx.home, on_change, options, log);
     for (const [service, host] of Object.entries(result.hosts)) {
         log(`${service.padEnd(12)} http://${host}`);
     }
     log(`up in ${(result.elapsed_ms / 1000).toFixed(1)} s`);
     return result;
+}
+
+/** The sign-in routes `up` writes: from the project's spec as it is now (`live.ts`). */
+function up_login_routes(
+    ctx: ActionContext,
+    summary: SessionSummary,
+    daemon_port: number,
+): LoginRoute[] {
+    const { spec } = read_session_spec(summary);
+    const found = session_logins(ctx.home, ctx.cwd, summary, spec);
+    return session_login_routes(found, spec, daemon_port);
 }
 
 /**

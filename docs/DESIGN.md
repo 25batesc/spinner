@@ -435,6 +435,20 @@ and mono, and it scrolls. `Download <name>.spinner.yaml` is the primary button, 
 `Copy` and `Close`. The daemon writes nothing; the file leaves by the download or the
 clipboard.
 
+## Signing in to previews
+
+**Accounts.** A project's page has `Accounts` above `This machine`, when its spec names an account. One row per account: the label, which services sign in with it, then one input per field and `Save`. A field named `password` is masked. Nothing is ever filled in from the daemon: it does not send a value back. An entered account shows `Entered.` with `Change` and `Remove`; `Change` shows empty inputs. One sentence above the rows says where the values are kept and that only this user can read the file. The check list's `account.<name>` line is a link to the section.
+
+**The preview.** For a service with a `login` whose account is entered, the previews pane asks the daemon for a sign-in address the first time that preview is shown in the window, shows `Signing in to <service>…` while it asks, and loads the address once. The bar's address stays the app's own, so a reload never loads a used address. `Sign in again` in the bar asks for a new one. `Open it in a tab` and the globe open a tab that signs in first. The pane says one quiet line above the page, and only when there is something to do:
+
+- The account is not entered: `Enter <label> on the project's page to be signed in here.` The line is a link.
+- The daemon refused: `Spinner did not sign in to <service>.` and the daemon's sentence.
+- The form was not found: `Spinner did not find the login form of <service>. Sign in on the app's own page.`
+- The app stayed on its login pages: `<service> stayed on its login pages with the account <account> (a wrong password, or a second step). Sign in on the app's own page, or change the account on the project's page.`
+- The login page could not be read: `Spinner could not read the login page of <service> (a single sign-on, or a page that refuses a frame). Sign in on the app's own page.`
+
+A sign-in that worked says nothing. A service marked `preview: top-level` is not signed in inside a frame of the browser UI, where its cookie cannot be kept; the tab and the desktop app's view are.
+
 ## How to check a change
 
 Open `/#style`. No tab leads to it. It draws every component on each layer

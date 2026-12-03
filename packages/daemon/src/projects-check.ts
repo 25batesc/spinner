@@ -1,7 +1,8 @@
 // `GET /projects/:name/check`: what this machine lacks for a project, one line per fact.
 // The built-in lines come from the spec with no work by its author, in a fixed order: the
-// repos, the files a worktree copies from them, the `pass_env` names, Docker, the proxy's
-// port, the database and its template, the images. The author's `requires` lines follow.
+// repos, the files a worktree copies from them, the `pass_env` names, the accounts a
+// service signs in with, Docker, the proxy's port, the database and its template, the
+// images. The author's `requires` lines follow.
 // A built-in line only reads; a `requires` check is the author's command. A line that has a
 // fix says so, and `fix` runs it as a job.
 import { existsSync } from "node:fs";
@@ -14,6 +15,8 @@ import type {
     StackRequirement,
     StackSpec,
 } from "@spinner/protocol";
+import { spec_accounts } from "@spinner/protocol";
+import { account_views } from "./accounts.js";
 import { checkout_origin, same_repo_url } from "./git/clones.js";
 import type { SpinnerHome } from "./home.js";
 import { ProjectRefusal, find_project } from "./projects.js";
@@ -176,6 +179,7 @@ export class ProjectChecker {
             ...repo_items(loaded.spec),
             ...seed_path_items(loaded.spec),
             ...pass_env_items(loaded.spec, this.probes.env),
+            ...account_items(loaded.spec, this.home),
             docker_item(docker_once),
             proxy_item(loaded.spec, this.probes),
             ...database_items(loaded, this.probes),
@@ -256,6 +260,24 @@ function pass_env_items(spec: StackSpec, env: NodeJS.ProcessEnv): CheckItem[] {
         look: async () =>
             (env[name] ?? "") === "" ? missing("the daemon has no value") : ok("has a value"),
     }));
+}
+
+/** One line per account a service's `login` names. An account no service uses asks nothing. */
+function account_items(spec: StackSpec, home: SpinnerHome): CheckItem[] {
+    return spec_accounts(spec)
+        .filter((account) => account.services.length > 0)
+        .map((account) => ({
+            id: `account.${account.name}`,
+            name: `account ${account.name}`,
+            help: "Enter it under Accounts on the project's page.",
+            // Whether it is entered, read when the line is looked at; never a value.
+            look: async () => {
+                const views = account_views(home, spec);
+                const entered = views.find((view) => view.name === account.name)?.entered;
+                const used = `signs in to ${account.services.join(", ")}`;
+                return entered === true ? ok(`entered; ${used}`) : missing(`not entered; ${used}`);
+            },
+        }));
 }
 
 function docker_item(docker: () => ReturnType<MachineProbes["docker"]>): CheckItem {

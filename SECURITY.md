@@ -33,6 +33,18 @@ A report about one of these is a security report:
   checkout. A path that makes the daemon load code from another place is a bug.
 - **Secrets.** A secret from `~/.spinner/env` or from the environment that reaches a log,
   a session file or a page is a bug.
+- **Accounts for previews.** The values of an account you enter for a project are kept in
+  `<home>/accounts/<project>.json`, mode 600 in a directory of mode 700: your user can read
+  them, and so can every program that runs as you. They are not encrypted. The daemon puts
+  them in one place only, the sign-in page it serves on the app's own host, and never in an
+  address. A value in a log, an event, a session file, an export or an answer of the API is
+  a bug.
+- **The sign-in address.** `/__spinner/login/<token>` is the one path the daemon answers
+  for a host that is not its own. The token is 32 random bytes, good for one load within
+  60 seconds, bound to one session and one service's host, and kept in memory. A request
+  that gets the sign-in page without such a token, or any other route through a service's
+  host, is a bug ([docs/DAEMON_API.md](docs/DAEMON_API.md), "Signing in to a session's
+  previews").
 
 ## Not a boundary
 
@@ -47,3 +59,6 @@ Spinner does not protect against these, and a report about one is not a vulnerab
 - **The gate is not a login.** A process on your machine can call the daemon's API.
 - **A stack runs what its `spinner.yaml` says.** A project's spec starts containers and
   host commands as you.
+- **An app sees the account you enter for it.** A project's `login` block names where the
+  values are typed for you. The app's own pages, and so the code of the session's
+  worktree, see them, as they do when you type them.

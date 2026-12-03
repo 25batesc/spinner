@@ -86,6 +86,8 @@ import {
     is_spinner_leader,
     homes_in_route_files,
     proxy_routes_path,
+    type HostRoute,
+    type LoginRoute,
     route_files_in,
     run_preflight,
     start_host_service,
@@ -487,6 +489,12 @@ export function spec_hosts(spec: StackSpec, session_id: string): Record<string, 
 export interface UpOptions {
     /** Rebuild dev images even when they exist. */
     build?: boolean;
+    /**
+     * The sign-in routes of the session: `/__spinner/` on the host of each service with a
+     * `login` goes to the daemon. The caller reads them from the project's current spec
+     * (`preview-login/live.ts`); none when absent.
+     */
+    logins?: LoginRoute[];
 }
 
 export interface UpResult {
@@ -598,7 +606,14 @@ async function start_stack(
     if (Object.keys(services).length > 0) {
         await compose(target, ["up", "--detach", "--remove-orphans", "--quiet-pull"]);
     }
-    const processes = await start_host_services(proxy_dir, summary, spec, rendered, log);
+    const processes = await start_host_services(
+        proxy_dir,
+        summary,
+        spec,
+        rendered,
+        options.logins ?? [],
+        log,
+    );
     await wait_healthy(summary, target, spec, processes, log);
     const http_port = spec.proxy?.http_port ?? PROXY_PORT_DEFAULT;
     await wait_routes(route_probes(spec, rendered.hosts), http_port);
@@ -614,12 +629,12 @@ async function start_host_services(
     summary: SessionSummary,
     spec: StackSpec,
     rendered: Rendered,
+    logins: LoginRoute[],
     log: Log,
 ): Promise<Record<string, HostProcess>> {
     const session = summary.session;
     const current = session.stack.processes ?? {};
     const processes: Record<string, HostProcess> = {};
-    const routes: { name: string; host: string; port: number }[] = [];
     const db = session_db(session.id);
     const variables = {
         ...session_variables({ id: session.id, branch: session.branch, dir: summary.path, db }),
@@ -660,10 +675,29 @@ async function start_host_services(
             processes[name] = start_host_service(input);
             log(`started ${name} on the host (pid ${processes[name].pid}, port ${port})`);
         }
-        if (service.host !== undefined) {
-            routes.push({ name, host: service.host, port });
-        }
     }
+    write_session_routes(proxy_dir, summary, spec, processes, logins);
+    return processes;
+}
+
+/**
+ * Writes the session's route file in the proxy's directory, or nothing when the session has
+ * no route there. This is the one writer of that file. `up` calls it once the host services
+ * run, and a sign-in request calls it for a stack that an older build brought up
+ * (`preview-login/route.ts`): the same session, processes and sign-in routes give the same
+ * bytes, and a file that already holds them is not touched.
+ *
+ * `spec` is the session's own copy and `processes` its record: what the stack is does not
+ * change under a running session. Only `logins` comes from the project's current spec.
+ */
+export function write_session_routes(
+    proxy_dir: string,
+    summary: SessionSummary,
+    spec: StackSpec,
+    processes: Record<string, HostProcess>,
+    logins: LoginRoute[],
+): void {
+    const routes: HostRoute[] = [];
     // Upstreams of every service, container or host, go through the same file: the route
     // only needs the hostname and the outside URL.
     const upstreams: UpstreamRoute[] = [];
@@ -671,14 +705,18 @@ async function start_host_services(
         if (service.host === undefined) {
             continue;
         }
+        const process_info = processes[name];
+        if (service.runtime === "host" && process_info !== undefined) {
+            routes.push({ name, host: service.host, port: process_info.port });
+        }
         for (const [prefix, url] of Object.entries(service.upstreams ?? {})) {
             upstreams.push({ name, host: service.host, prefix, url });
         }
     }
-    if (routes.length > 0 || upstreams.length > 0) {
-        write_proxy_routes(proxy_dir, session.id, routes, upstreams, summary.path);
+    if (routes.length > 0 || upstreams.length > 0 || logins.length > 0) {
+        const id = summary.session.id;
+        write_proxy_routes(proxy_dir, id, routes, upstreams, summary.path, logins);
     }
-    return processes;
 }
 
 async function stop_host_services(
@@ -832,11 +870,16 @@ async function ensure_shared_containers(
 
 /** The directory the running proxy watches, else the configured one. */
 async function current_proxy_dir(home: SpinnerHome): Promise<string> {
+    return (await running_proxy_dir(home)) ?? home.proxy;
+}
+
+/** The directory the running proxy watches; null when no proxy runs. Asks Docker, reads only. */
+export async function running_proxy_dir(home: SpinnerHome): Promise<string | null> {
     const info = await container_info(PROXY_CONTAINER);
     if (info.state === "running") {
         return proxy_mount_of(info.config) ?? home.proxy;
     }
-    return home.proxy;
+    return null;
 }
 
 /** Builds each distinct image that has a dev Dockerfile and is missing, or all with `force`. */

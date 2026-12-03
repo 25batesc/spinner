@@ -30,6 +30,7 @@ function answer(partial: Partial<ProjectInspectResponse> = {}): ProjectInspectRe
     return {
         problems: [], name: "acme", existing: null, repos: [WEB, WORKER, DOCS], services: [],
         files: [], commands: [{ source: "requires[0].check", command: "doppler me" }],
+        accounts: [],
         ...partial,
     };
 }

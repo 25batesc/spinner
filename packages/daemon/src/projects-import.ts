@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { parseDocument, type Document } from "yaml";
-import { SPEC_TEXT_BYTES_MAX, spec_commands } from "@spinner/protocol";
+import { SPEC_TEXT_BYTES_MAX, spec_accounts, spec_commands } from "@spinner/protocol";
 import type {
     ProjectCheckLine,
     ProjectImportRepo,
@@ -100,6 +100,7 @@ export function inspect_import(
             services: [],
             files: [],
             commands: [],
+            accounts: [],
         };
     }
     const spec = parseDocument(text).toJS() as StackSpec;
@@ -117,6 +118,7 @@ export function inspect_import(
             bytes: Buffer.byteLength(content),
         })),
         commands: spec_commands(spec),
+        accounts: spec_accounts(spec),
     };
 }
 

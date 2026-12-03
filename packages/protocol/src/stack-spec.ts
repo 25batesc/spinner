@@ -112,6 +112,45 @@ export interface StackService {
     publish?: number[];
     /** How the UI embeds the preview. Defaults to `frame`. */
     preview?: PreviewMode;
+    /**
+     * How Spinner signs in to this service before a preview shows it. Needs a `host`. The
+     * values come from the account a person entered on his machine; the spec holds none.
+     */
+    login?: ServiceLogin;
+}
+
+/**
+ * An account a person enters once per project on his machine: what it is called where he
+ * enters it, and the names of its fields. The values never enter the spec.
+ */
+export interface StackAccount {
+    /** One line, shown where the person enters the account. */
+    label: string;
+    /** 1 to 6 field names. A field named `password` is masked and never shown back. */
+    fields: string[];
+}
+
+/** One field of the account and the CSS selector of the input it goes into. */
+export interface LoginFill {
+    field: string;
+    into: string;
+}
+
+/** How a service's own login form is filled (docs/STACK_SPEC.md, "Signing in to previews"). */
+export interface ServiceLogin {
+    /** A key of `accounts`. */
+    account: string;
+    /** A path on the service's host that shows the login form, for example `/auth/signIn`. */
+    page: string;
+    /** 1 to 6 entries: which field goes into which input. */
+    fill: LoginFill[];
+    /** The CSS selector of the control that is pressed after the fields are filled. */
+    submit: string;
+    /**
+     * A path prefix: the app is signed in when the page's path no longer starts with it.
+     * Defaults to `page`.
+     */
+    left?: string;
 }
 
 export type DatabaseMode = "template" | "per-session";
@@ -207,6 +246,11 @@ export interface StackSpec {
     services: Record<string, StackService>;
     database?: StackDatabase;
     proxy?: StackProxy;
+    /**
+     * The accounts a service's `login` can name, by a short name. At most 8. Each person
+     * enters the values on his own machine; a shared file carries the names only.
+     */
+    accounts?: Record<string, StackAccount>;
     /** Host environment variables copied into every service. */
     pass_env?: string[];
     harness?: HarnessConfig;

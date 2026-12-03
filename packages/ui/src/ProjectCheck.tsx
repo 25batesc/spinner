@@ -10,8 +10,11 @@ import type { Job, ProjectCheckLine } from "@spinner/protocol";
 import { postAction } from "./events-client.ts";
 import { Icon } from "./PaneHead.tsx";
 import {
-    checkSummary, detailParts, finishSetupText, lastLogLine, openLines, stateWord,
+    checkSummary, detailParts, finishSetupText, isAccountLine, lastLogLine, openLines,
+    stateWord,
 } from "./project-check.ts";
+import { projectAddress } from "./preview-login.ts";
+import { ACCOUNTS_ID } from "./ProjectAccounts.tsx";
 import { fetchProjectCheck } from "./remote.ts";
 import { daemonSentence } from "./session-cards.ts";
 import "./project-share.css";
@@ -109,6 +112,7 @@ export function ProjectCheck({ name, path, jobs, auto, onAsk }: ProjectCheckProp
                     {lines.map((line) => (
                         <CheckRow
                             key={line.id}
+                            project={name}
                             line={line}
                             job={jobs[fixes[line.id] ?? ""]}
                             refused={refused[line.id]}
@@ -140,7 +144,8 @@ export function ProjectCheck({ name, path, jobs, auto, onAsk }: ProjectCheckProp
     );
 }
 
-function CheckRow({ line, job, refused, onFix }: {
+function CheckRow({ project, line, job, refused, onFix }: {
+    project: string;
     line: ProjectCheckLine;
     job: Job | undefined;
     refused: string | undefined;
@@ -165,7 +170,21 @@ function CheckRow({ line, job, refused, onFix }: {
                         <pre className="ps-mono" tabIndex={0}>{detail.rest}</pre>
                     </details>
                 )}
-                {line.help !== undefined && <p className="pc-help">{line.help}</p>}
+                {line.help !== undefined && !isAccountLine(line) && (
+                    <p className="pc-help">{line.help}</p>
+                )}
+                {line.help !== undefined && isAccountLine(line) && (
+                    <p className="pc-help">
+                        <a
+                            href={projectAddress(project)}
+                            onClick={() => {
+                                document.getElementById(ACCOUNTS_ID)?.scrollIntoView();
+                            }}
+                        >
+                            {line.help}
+                        </a>
+                    </p>
+                )}
                 {running && (
                     <p className="pc-progress" role="status">
                         <span className="dot session-working" aria-hidden="true" />

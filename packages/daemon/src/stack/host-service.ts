@@ -4,6 +4,7 @@
 // platform. The process outlives the CLI; `down` and `close` stop it by pid.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import {
     closeSync,
     existsSync,
@@ -11,6 +12,7 @@ import {
     openSync,
     readdirSync,
     readFileSync,
+    renameSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -19,6 +21,7 @@ import { request as http_request } from "node:http";
 import { dirname, join } from "node:path";
 import type { HostProcess, StackService } from "@spinner/protocol";
 import { stringify } from "yaml";
+import { SPINNER_PATH_PREFIX } from "../gate.js";
 import { terminal_protected_pids } from "../terminals/record.js";
 import { compose_project, hostname } from "./compose.js";
 import { run } from "./shell.js";
@@ -802,12 +805,27 @@ export interface UpstreamRoute {
     url: string;
 }
 
+/** A service with a `login`: `/__spinner/` on its hostname goes to the daemon. */
+export interface LoginRoute {
+    name: string;
+    host: string;
+    /** The port the daemon listens on. */
+    port: number;
+}
+
+/**
+ * Above every other router of the hostname. Traefik's own priority is the length of the
+ * rule, so a long `upstreams` prefix could outrank the sign-in rule without this.
+ */
+export const LOGIN_ROUTE_PRIORITY = 100_000;
+
 export function write_proxy_routes(
     proxy_dir: string,
     session_id: string,
     routes: HostRoute[],
     upstreams: UpstreamRoute[] = [],
     home_root = "",
+    logins: LoginRoute[] = [],
 ): string {
     const project = compose_project(session_id);
     const routers: Record<string, unknown> = {};
@@ -845,6 +863,22 @@ export function write_proxy_routes(
             loadBalancer: { passHostHeader: false, servers: [{ url: upstream.url }] },
         };
     }
+    for (const login of logins) {
+        const key = `${project}-${login.name}-login`;
+        // The Host header is passed on (Traefik's default): the daemon's gate lets the
+        // sign-in page through for the service's own hostname only.
+        routers[key] = {
+            rule:
+                `Host(\`${hostname(login.host, session_id)}\`) && ` +
+                `PathPrefix(\`${SPINNER_PATH_PREFIX}\`)`,
+            entryPoints: ["web"],
+            priority: LOGIN_ROUTE_PRIORITY,
+            service: key,
+        };
+        services[key] = {
+            loadBalancer: { servers: [{ url: `http://host.docker.internal:${login.port}` }] },
+        };
+    }
     const http: Record<string, unknown> = { routers, services };
     if (Object.keys(middlewares).length > 0) {
         http["middlewares"] = middlewares;
@@ -852,7 +886,16 @@ export function write_proxy_routes(
     const path = join(proxy_dir, `${project}.yaml`);
     mkdirSync(dirname(path), { recursive: true });
     // The header names the home, so `down --shared` can find that home's pid files.
-    writeFileSync(path, `# home: ${home_root}\n${stringify({ http })}`);
+    const text = `# home: ${home_root}\n${stringify({ http })}`;
+    // The proxy watches this directory. A file that already says this is left alone, so the
+    // proxy reloads nothing; a new one arrives by a rename, so it never reads half a file.
+    // The temporary name does not end in `.yaml`: the proxy and `route_files_in` skip it.
+    if (existsSync(path) && readFileSync(path, "utf8") === text) {
+        return path;
+    }
+    const temp = join(proxy_dir, `.${project}.${randomBytes(4).toString("hex")}.tmp`);
+    writeFileSync(temp, text);
+    renameSync(temp, path);
     return path;
 }
 

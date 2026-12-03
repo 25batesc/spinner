@@ -1525,6 +1525,10 @@
                     "$ref": "#/definitions/PreviewMode",
                     "description": "`services.<name>.preview` of the spec, `frame` when the spec leaves it out."
                 },
+                "login": {
+                    "$ref": "#/definitions/ServiceLoginView",
+                    "description": "Present for a service whose spec has a `login`: the account a preview signs in with."
+                },
                 "usage": {
                     "anyOf": [
                         {
@@ -1574,6 +1578,27 @@
                 "top-level"
             ],
             "description": "How the UI embeds the service's preview. `frame` (the default) is an iframe. `top-level` marks an app that needs its own top-level page, for example one whose login cookie is `SameSite=Lax`: the desktop app shows it in a `WebContentsView`, and the browser UI keeps the iframe but tells the operator to open it in a tab."
+        },
+        "ServiceLoginView": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "type": "string"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "entered": {
+                    "type": "boolean"
+                }
+            },
+            "required": [
+                "account",
+                "label",
+                "entered"
+            ],
+            "additionalProperties": false,
+            "description": "The account of a service's `login`, and whether this machine has its values."
         },
         "ServiceUsage": {
             "type": "object",

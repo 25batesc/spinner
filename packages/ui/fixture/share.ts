@@ -31,6 +31,8 @@ export interface ShareHost {
     ): Job;
     /** True once after `POST /fixture/fail-next`: the next job fails. */
     takeFailure(): boolean;
+    /** The `account.<name>` lines of a project's check (`login.ts`). */
+    login: { checkLines(project: string): ProjectCheckLine[] };
 }
 
 const HOME = "/home/fixture";
@@ -358,7 +360,7 @@ export class ShareFixture {
         if (problems.length > 0 || read.name === null) {
             return {
                 problems, name: null, existing: null, repos: [], services: [], files: [],
-                commands: [],
+                commands: [], accounts: [],
             };
         }
         const name = read.name;
@@ -378,6 +380,7 @@ export class ShareFixture {
             })),
             files: read.files,
             commands: commandsOf(read),
+            accounts: [],
         };
     }
 
@@ -509,6 +512,7 @@ export class ShareFixture {
                     + `repos.${repo.key}.path in the project file.`,
             }));
         lines.push(
+            ...this.host.login.checkLines(name),
             { id: "docker", name: "Docker answers", state: "ok", detail: "Docker 28.1.1" },
             { id: "proxy-port", name: "port 80 for the proxy", state: "ok",
               detail: "port 80 is free" },

@@ -568,6 +568,10 @@ button.context-title {
     flex: 1; min-width: 0; margin: 0 var(--space-1); font-size: var(--text-dense);
     border-radius: var(--radius-control);
 }
+/* `Sign in again`: words, so smaller than the bar's field and no wider than they need. */
+.browser-signin.ui-btn { flex: none; margin-right: var(--space-1); font-size: var(--text-dense); }
+.preview-signing { margin: 0; padding: var(--space-3); }
+.preview-signin a { color: inherit; text-decoration: underline; }
 .browser-menu { position: relative; }
 .menu {
     position: absolute; right: 0; top: 26px; z-index: 5;

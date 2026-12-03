@@ -10,6 +10,7 @@ import type {
     AgentActivity,
     GoldfishView,
     PluginJson,
+    ServiceLoginView,
     ServiceStatus,
     WaitingOnOperator,
     ServiceView,
@@ -27,6 +28,7 @@ import { derive_stage } from "../pipeline/derive-stage.js";
 import { config_for } from "../pipeline/poller.js";
 import { facts_from_session, session_prs } from "../pipeline/tracker.js";
 import { changes_view } from "../pipeline/changes.js";
+import { login_views, session_logins } from "../preview-login/live.js";
 import { SESSION_SPEC, read_session_spec } from "../stack/runner.js";
 
 /** What the stack observer saw last for one session. */
@@ -79,6 +81,10 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
             spec,
             ctx.observation(summary.dir),
             ctx.usage?.(summary.dir) ?? null,
+            // The one fact of a service that is the project's as it is now, not the session's.
+            spec === null
+                ? {}
+                : login_views(ctx.home, session_logins(ctx.home, ctx.cwd, summary, spec)),
         ),
         agents_running: ctx.agents_running(summary.dir),
         ...(cost === undefined ? {} : { cost }),
@@ -128,6 +134,7 @@ export function build_stack(
     spec: StackSpec | null,
     observation: StackObservation | null,
     usage: SessionUsage | null = null,
+    logins: Record<string, ServiceLoginView> = {},
 ): StackView {
     const stack: SessionSummary["session"]["stack"] = summary.session.stack ?? { state: "none" };
     if (spec === null) {
@@ -146,6 +153,7 @@ export function build_stack(
     for (const [name, service] of Object.entries(spec.services)) {
         const host = stack.hosts?.[name] ?? null;
         const process = stack.processes?.[name] ?? null;
+        const login = logins[name];
         services.push({
             name,
             where: service.runtime === "host" ? "host" : "container",
@@ -154,6 +162,7 @@ export function build_stack(
             url: host === null ? null : service_url(host, http_port),
             process,
             preview: service.preview ?? "frame",
+            ...(login === undefined ? {} : { login }),
             usage: usage?.services[name] ?? null,
         });
     }

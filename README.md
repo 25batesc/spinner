@@ -96,6 +96,11 @@ it can run. After `I read them. Continue` each repo gets a place: a clone that w
 another folder, or `Clone it for me`. `Import` writes the project, and `This machine` lists
 what the Mac still lacks, with a `Fix` button where the file has a fix.
 
+A service whose spec has a `login` is signed in for you: enter the account once under
+`Accounts` on the project's page, and every session's preview of that service signs in
+before it shows the page. The values stay in a file on your Mac that only your user can
+read. See [Signing in to previews](docs/STACK_SPEC.md#signing-in-to-previews).
+
 The same three steps are commands: `pnpm spinner project export <name> --out
 acme.spinner.yaml`, `pnpm spinner project import acme.spinner.yaml` and `pnpm spinner
 project check <name>`. See [Sharing a project](docs/STACK_SPEC.md#sharing-a-project).

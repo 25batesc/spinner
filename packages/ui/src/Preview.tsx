@@ -3,7 +3,9 @@
 // In a browser it is an iframe. In the desktop app the preview is a native top-level view that
 // the main process positions over an empty box rendered here; this file measures the box and
 // sends the rectangle. Nothing else in the UI changes.
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import {
+    useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent,
+} from "react";
 
 import { DOCK_LAYOUT_EVENT } from "./dock-drag.ts";
 import type {
@@ -20,6 +22,7 @@ import type {
 } from "@spinner/protocol";
 
 import { Icon, IconButton } from "./PaneHead.tsx";
+import { firstAddress, type SignInOpen } from "./preview-login.ts";
 import { PreviewComment } from "./PreviewComment.tsx";
 
 export interface PreviewProps {
@@ -43,6 +46,48 @@ export interface PreviewProps {
      * not reload it.
      */
     shown?: boolean | undefined;
+    /** What a service with a `login` whose account is entered adds; absent for any other. */
+    login?: PreviewLoginProps | undefined;
+}
+
+/** Signing a preview in. The pane asks the daemon; the preview only loads what it is given. */
+export interface PreviewLoginProps {
+    /**
+     * A sign-in address to load once, in place of `url`. The address dies with its first
+     * load, so `url` stays what the bar shows, what a reload loads and what the desktop
+     * keeps for the view.
+     */
+    signIn: SignInOpen | undefined;
+    /** The preview handed the address to its frame or view. */
+    onUsed: (seq: number) => void;
+    /**
+     * `Sign in again`, with the address the preview is at. Absent where the preview cannot
+     * hold a login (a frame of an app that needs a top-level page).
+     */
+    onAgain: ((current: string) => void) | undefined;
+    /** A fresh sign-in address for a browser tab, which has a cookie jar of its own. */
+    tabAddress: (current: string) => Promise<string>;
+}
+
+/**
+ * Opens `address` in a tab. With `signedIn`, the tab opens at once (a browser blocks one
+ * opened after a wait) and goes to the sign-in address when the daemon answered it, or to
+ * `address` when it refused.
+ */
+function openTab(address: string, signedIn: PreviewLoginProps["tabAddress"] | undefined): void {
+    if (signedIn === undefined) {
+        window.open(address, "_blank", "noreferrer");
+        return;
+    }
+    const tab = window.open("about:blank", "_blank");
+    if (tab === null) {
+        return;
+    }
+    tab.opener = null;
+    signedIn(address).then(
+        (url) => tab.location.replace(url),
+        () => tab.location.replace(address),
+    );
 }
 
 /** The session facts comment mode needs: who can get a comment, and the open pins. */
@@ -218,6 +263,8 @@ export interface BrowserBarProps {
     onDevtools?: (() => void) | undefined;
     /** Freezes the page for a comment (s054). Desktop only, and only where comments go. */
     onComment?: (() => void) | undefined;
+    /** `Sign in again`, for a service whose spec says how its login form is filled. */
+    onSignIn?: (() => void) | undefined;
     /** The ellipsis menu: zoom, find in page, clear storage. Desktop only. */
     menu?:
         | {
@@ -320,7 +367,7 @@ function BrowserMenu({
  */
 export function BrowserBar(props: BrowserBarProps) {
     const { nav, onNavigate, onReload, onOpenExternal, onBack, onForward, onDevtools } = props;
-    const { menu, onComment } = props;
+    const { menu, onComment, onSignIn } = props;
     const [draft, setDraft] = useState(nav.url);
     const [editing, setEditing] = useState(false);
     const [finding, setFinding] = useState(false);
@@ -373,6 +420,11 @@ export function BrowserBar(props: BrowserBarProps) {
                     onChange={(event) => setDraft(event.target.value)}
                 />
             </form>
+            {onSignIn !== undefined && (
+                <button type="button" className="browser-signin ui-btn" onClick={onSignIn}>
+                    Sign in again
+                </button>
+            )}
             {onComment !== undefined && (
                 <IconButton icon="comment" label="Comment on this page" onClick={onComment} />
             )}
@@ -406,7 +458,8 @@ function BridgePreview({
     url,
     comments,
     shown = true,
-}: Pick<PreviewProps, "previewKey" | "url" | "comments" | "shown"> & {
+    login,
+}: Pick<PreviewProps, "previewKey" | "url" | "comments" | "shown" | "login"> & {
     bridge: SpinnerDesktop;
 }) {
     const box = useRef<HTMLDivElement>(null);
@@ -468,6 +521,20 @@ function BridgePreview({
         };
     }, [bridge, previewKey, url, isFrozen, shown]);
 
+    // After the effect above made the view at `url`: the sign-in address loads in it once.
+    // The view's own URL stays `url`, so a view the desktop makes again never loads a dead
+    // address.
+    const signIn = login?.signIn;
+    const onUsed = login?.onUsed;
+    const onAgain = login?.onAgain;
+    useEffect(() => {
+        if (signIn === undefined || isFrozen || !shown) {
+            return;
+        }
+        void bridge.previews.navigate(previewKey, signIn.url);
+        onUsed?.(signIn.seq);
+    }, [bridge, previewKey, signIn?.seq, isFrozen, shown]);
+
     useEffect(() => {
         if (note === null) {
             return;
@@ -507,6 +574,7 @@ function BridgePreview({
                 onForward={call((key) => bridge.previews.forward(key))}
                 onDevtools={call((key) => bridge.previews.devtools(key))}
                 onComment={canComment && !isFrozen ? freeze : undefined}
+                onSignIn={onAgain === undefined ? undefined : () => onAgain(nav.url)}
                 menu={{
                     onZoom: (direction) => void bridge.previews.zoom(previewKey, direction),
                     onFind: (text) => bridge.previews.find(previewKey, text),
@@ -544,11 +612,27 @@ const NOTE_MS = 6000;
  * at the typed URL. The frame's own history and title are out of reach across origins, so
  * back and forward stay disabled and the menu is absent.
  */
-function FramePreview({ url, title, topLevel, focus }: Omit<PreviewProps, "previewKey">) {
+function FramePreview(props: Omit<PreviewProps, "previewKey">) {
+    const { url, title, topLevel, focus, login } = props;
     const [address, setAddress] = useState(url);
     const [reloads, setReloads] = useState(0);
+    // The sign-in address this frame was given. The pane forgets it once it is handed over
+    // (it must not load twice), so the frame keeps it: its `src` must not change under it.
+    const given = login?.signIn;
+    const [signIn, setSignIn] = useState(given);
+    // The sign-in address a reload or a typed address replaced: it loads once, never again.
+    const [used, setUsed] = useState(0);
     const frame = useRef<HTMLIFrameElement>(null);
     useEffect(() => setAddress(url), [url]);
+    useEffect(() => {
+        if (given !== undefined) {
+            setSignIn(given);
+            login?.onUsed(given.seq);
+        }
+    }, [given?.seq]);
+    const leaveSignIn = () => setUsed(signIn?.seq ?? 0);
+    const tabAddress = login?.tabAddress;
+    const onAgain = login?.onAgain;
     // The frame is keyed on the address, so a navigation mounts a new one and focuses it too.
     useEffect(() => {
         if (focus === true) {
@@ -560,36 +644,50 @@ function FramePreview({ url, title, topLevel, focus }: Omit<PreviewProps, "previ
             <BrowserBar
                 nav={initialNavigation(address)}
                 onNavigate={(to) => {
+                    leaveSignIn();
                     setAddress(to);
                     setReloads((count) => count + 1);
                 }}
-                onReload={() => setReloads((count) => count + 1)}
-                onOpenExternal={() => window.open(address, "_blank", "noreferrer")}
+                onReload={() => {
+                    leaveSignIn();
+                    setReloads((count) => count + 1);
+                }}
+                onOpenExternal={() => openTab(address, tabAddress)}
+                onSignIn={onAgain === undefined ? undefined : () => onAgain(address)}
             />
-            {topLevel && <TopLevelNote url={url} />}
+            {topLevel && <TopLevelNote url={url} tabAddress={tabAddress} />}
             <iframe
                 ref={frame}
                 className="preview-frame"
-                key={`${address}#${reloads}`}
-                src={address}
+                key={`${address}#${reloads}#${signIn?.seq ?? 0}#${used}`}
+                src={firstAddress(address, signIn, used)}
                 title={title}
             />
         </>
     );
 }
 
-function TopLevelNote({ url }: Pick<PreviewProps, "url">) {
+function TopLevelNote({ url, tabAddress }: Pick<PreviewProps, "url"> & {
+    tabAddress: PreviewLoginProps["tabAddress"] | undefined;
+}) {
+    const open = (event: MouseEvent) => {
+        if (tabAddress !== undefined) {
+            event.preventDefault();
+            openTab(url, tabAddress);
+        }
+    };
     return (
         <p className="preview-note ui-notice ui-notice-warn">
             This app keeps its login in cookies and needs a top-level page; inside this frame it
-            logs out again. <a href={url} target="_blank" rel="noreferrer">Open it in a tab</a>{" "}
+            logs out again.{" "}
+            <a href={url} target="_blank" rel="noreferrer" onClick={open}>Open it in a tab</a>{" "}
             or use the desktop app. The frame below is for a look only.
         </p>
     );
 }
 
 export function Preview({
-    previewKey, url, title, topLevel, focus, comments, shown = true,
+    previewKey, url, title, topLevel, focus, comments, shown = true, login,
 }: PreviewProps) {
     const bridge = window.spinnerDesktop;
     if (bridge !== undefined) {
@@ -600,8 +698,11 @@ export function Preview({
                 url={url}
                 comments={comments}
                 shown={shown}
+                login={login}
             />
         );
     }
-    return <FramePreview url={url} title={title} topLevel={topLevel} focus={focus} />;
+    return (
+        <FramePreview url={url} title={title} topLevel={topLevel} focus={focus} login={login} />
+    );
 }

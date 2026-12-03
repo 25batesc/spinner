@@ -210,6 +210,7 @@ it("checks a project: ok, missing with and without a fix, and unknown, in order"
     expect(lines.map((line) => [line.id, line.state, line.fix?.label ?? null])).toEqual([
         ["repo.web", "ok", null],
         ["repo.api", "missing", null],
+        ["account.dev", "ok", null],
         ["docker", "ok", null],
         ["proxy-port", "ok", null],
         ["requires.0", "missing", "Run: doppler login"],
@@ -217,8 +218,8 @@ it("checks a project: ok, missing with and without a fix, and unknown, in order"
         ["requires.2", "missing", null],
         ["requires.3", "unknown", null],
     ]);
-    expect(lines[4]?.help).toBe("Each person logs in to Doppler with their own account.");
-    expect(lines[6]?.detail.split("\n")).toHaveLength(3);
+    expect(lines[5]?.help).toBe("Each person logs in to Doppler with their own account.");
+    expect(lines[7]?.detail.split("\n")).toHaveLength(3);
     expect(lines[0]?.help).toBeUndefined();
     const quiet = await check(base, "notes");
     expect(quiet.every((line) => line.state === "ok")).toBe(true);

@@ -352,6 +352,13 @@ function WhatStep({ inspected }: { inspected: Inspected }) {
                         key: entry.path, value: fileSize(entry.bytes),
                     }))}
                 />
+                <Facts
+                    label="Accounts"
+                    rows={answer.accounts.map((account) => ({
+                        key: account.name,
+                        value: `${account.label}: you enter ${account.fields.join(", ")}`,
+                    }))}
+                />
             </dl>
         </section>
     );

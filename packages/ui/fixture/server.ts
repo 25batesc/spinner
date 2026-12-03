@@ -47,6 +47,7 @@ import { extract } from "./extract.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import { previewPage } from "./preview-page.ts";
+import { LoginFixture } from "./login.ts";
 import { ShareFixture } from "./share.ts";
 import { loadFixturePlugins, type LoadedFixturePlugin } from "./plugins.ts";
 import {
@@ -175,6 +176,8 @@ class FixtureDaemon {
     failNextNew = false;
     /** Export, import and the check of the machine (`share.ts`). */
     share = new ShareFixture(this);
+    /** A project's accounts and a preview's sign-in (`login.ts`). */
+    login = new LoginFixture(this);
 
     /** True once after `POST /fixture/fail-next`; the job that asks is the one that fails. */
     takeFailure(): boolean {
@@ -188,7 +191,7 @@ class FixtureDaemon {
             ...setupDemoSessions(),
             ...initialSessions(), ...initialWorkSessions(), ...chromeSessions(),
         ]) {
-            this.sessions.set(item.summary.dir, item);
+            this.sessions.set(item.summary.dir, this.login.withLogin(item));
         }
         const old = session({
             id: "s200", slug: "archived-deck", title: "Archived deck",
@@ -480,7 +483,8 @@ class FixtureDaemon {
         }
     }
 
-    update(next: SessionView): void {
+    update(view: SessionView): void {
+        const next = this.login.withLogin(view);
         const dir = next.summary.dir;
         const known = this.sessions.has(dir);
         this.sessions.set(dir, next);
@@ -1001,6 +1005,15 @@ class FixtureDaemon {
         const subagents = this.sessions.get(fish ?? "")?.subagents;
         if (fish !== undefined && handleGoldfish(method, path, subagents, response)) {
             return;
+        }
+        if (this.login.page(path, response)) {
+            return;
+        }
+        if (/^\/(projects|fixture|sessions\/[^/]+\/services)\//.test(path)) {
+            const body = method === "POST" || method === "PUT" ? await readBody(request) : {};
+            if (this.login.handle(method, path, body, response)) {
+                return;
+            }
         }
         if (path.startsWith("/projects/") || path.startsWith("/fixture/")) {
             const body = method === "POST" ? await readBody(request) : {};

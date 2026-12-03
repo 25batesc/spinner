@@ -36,7 +36,7 @@ import { list_projects } from "../projects.js";
 import { read_settings, type SettingsPlugin } from "../settings.js";
 import { plugin_store } from "./store.js";
 import { SESSION_SPEC } from "../stack/runner.js";
-import { find_spec, load_spec } from "../stack/spec.js";
+import { load_spec, project_spec_path } from "../stack/spec.js";
 import {
     is_session_key,
     list_sessions,
@@ -206,13 +206,8 @@ export class PluginHost {
 
     /** The spec `project` names as it is now; null when `find_spec` finds no such file. */
     private project_spec(project: string | undefined): SpecRead | null {
-        let path: string;
-        try {
-            path = find_spec(project, this.deps.home, this.deps.cwd);
-        } catch {
-            return null;
-        }
-        return this.read_spec(path);
+        const path = project_spec_path(project, this.deps.home, this.deps.cwd);
+        return path === null ? null : this.read_spec(path);
     }
 
     /**

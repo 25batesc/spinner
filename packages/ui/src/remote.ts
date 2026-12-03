@@ -43,6 +43,11 @@ import type {
     PostView,
     ProjectCreateRequest,
     ProjectCreateResponse,
+    PreviewLoginRequest,
+    PreviewLoginResponse,
+    ProjectAccountRequest,
+    ProjectAccountsResponse,
+    ProjectAccountView,
     ProjectCheckLine,
     ProjectCheckResponse,
     ProjectDetailResponse,
@@ -53,6 +58,8 @@ import type {
     ProjectSpecRequest,
     ThreadsView,
 } from "@spinner/protocol";
+
+import { accountRoute, loginRoute } from "./preview-login.ts";
 
 async function failure(method: string, path: string, response: Response): Promise<Error> {
     return new Error(`${method} ${path} failed (${response.status}): ${await response.text()}`);
@@ -524,6 +531,48 @@ export async function fetchProjectCheck(
 ): Promise<ProjectCheckLine[]> {
     const path = `/projects/${encodeURIComponent(name)}/check`;
     return (await getJson<ProjectCheckResponse>(path, signal)).lines;
+}
+
+/** `GET /projects/:name/accounts`: what the spec asks for and whether it is entered. */
+export async function fetchProjectAccounts(
+    name: string,
+    signal: AbortSignal,
+): Promise<ProjectAccountView[]> {
+    const path = `/projects/${encodeURIComponent(name)}/accounts`;
+    return (await getJson<ProjectAccountsResponse>(path, signal)).accounts;
+}
+
+/** `PUT /projects/:name/accounts/:account`: the values go to this machine's file only. */
+export async function putProjectAccount(
+    name: string,
+    account: string,
+    body: ProjectAccountRequest,
+): Promise<ProjectAccountView[]> {
+    const answer = await send<ProjectAccountsResponse>("PUT", accountRoute(name, account), body);
+    return answer.accounts;
+}
+
+/** `DELETE /projects/:name/accounts/:account`. */
+export async function deleteProjectAccount(
+    name: string,
+    account: string,
+): Promise<ProjectAccountView[]> {
+    const path = accountRoute(name, account);
+    const response = await fetch(path, { method: "DELETE" });
+    if (!response.ok) {
+        throw await failure("DELETE", path, response);
+    }
+    return ((await response.json()) as ProjectAccountsResponse).accounts;
+}
+
+/** `POST /sessions/:dir/services/:service/login`: a one-use address that signs in. */
+export async function postPreviewLogin(
+    dir: string,
+    service: string,
+    next: string,
+): Promise<string> {
+    const body: PreviewLoginRequest = { next };
+    return (await send<PreviewLoginResponse>("POST", loginRoute(dir, service), body)).url;
 }
 
 /** `GET /costs` over a span of local-zone days, grouped. The Usage section's report. */

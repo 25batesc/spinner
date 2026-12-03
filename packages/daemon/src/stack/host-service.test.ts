@@ -8,8 +8,10 @@ import {
     existsSync,
     mkdirSync,
     mkdtempSync,
+    readdirSync,
     readFileSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -133,6 +135,93 @@ describe("host services", () => {
         expect(text).toContain("prefixes:\n          - /upstream/legacy");
         expect(text).toContain("passHostHeader: false");
         expect(text).toContain("url: https://api.acme.example");
+    });
+
+    it("writes the same bytes as before for a session without a login", () => {
+        const home = mkdtempSync(join(tmpdir(), "spinner-proxy-"));
+        const routes = [{ name: "api", host: "api", port: 21700 }];
+        const path = write_proxy_routes(home, "s17", routes, [], "/home/op/.spinner");
+        expect(readFileSync(path, "utf8")).toMatchInlineSnapshot(`
+          "# home: /home/op/.spinner
+          http:
+            routers:
+              spinner-s17-api:
+                rule: Host(\`api.s17.localhost\`)
+                entryPoints:
+                  - web
+                service: spinner-s17-api
+            services:
+              spinner-s17-api:
+                loadBalancer:
+                  servers:
+                    - url: http://host.docker.internal:21700
+          "
+        `);
+        const with_none = write_proxy_routes(home, "s17", routes, [], "/home/op/.spinner", []);
+        expect(readFileSync(with_none, "utf8")).toBe(readFileSync(path, "utf8"));
+    });
+
+    it("routes /__spinner/ on a login service's host to the daemon, above its own route", () => {
+        const home = mkdtempSync(join(tmpdir(), "spinner-proxy-"));
+        // `web` is a container service: its own route is a label, its sign-in route is here.
+        // `api` is a host service: both routes are in this file. The port is the one the
+        // running daemon listens on, whatever it is.
+        const logins = [
+            { name: "web", host: "web", port: 7833 },
+            { name: "api", host: "api", port: 7833 },
+        ];
+        const routes = [{ name: "api", host: "api", port: 21700 }];
+        const path = write_proxy_routes(home, "s17", routes, [], "/home/op/.spinner", logins);
+        expect(readFileSync(path, "utf8")).toMatchInlineSnapshot(`
+          "# home: /home/op/.spinner
+          http:
+            routers:
+              spinner-s17-api:
+                rule: Host(\`api.s17.localhost\`)
+                entryPoints:
+                  - web
+                service: spinner-s17-api
+              spinner-s17-web-login:
+                rule: Host(\`web.s17.localhost\`) && PathPrefix(\`/__spinner/\`)
+                entryPoints:
+                  - web
+                priority: 100000
+                service: spinner-s17-web-login
+              spinner-s17-api-login:
+                rule: Host(\`api.s17.localhost\`) && PathPrefix(\`/__spinner/\`)
+                entryPoints:
+                  - web
+                priority: 100000
+                service: spinner-s17-api-login
+            services:
+              spinner-s17-api:
+                loadBalancer:
+                  servers:
+                    - url: http://host.docker.internal:21700
+              spinner-s17-web-login:
+                loadBalancer:
+                  servers:
+                    - url: http://host.docker.internal:7833
+              spinner-s17-api-login:
+                loadBalancer:
+                  servers:
+                    - url: http://host.docker.internal:7833
+          "
+        `);
+    });
+
+    it("leaves a file that already says the same alone, and replaces one by a rename", () => {
+        const home = mkdtempSync(join(tmpdir(), "spinner-proxy-"));
+        const routes = [{ name: "api", host: "api", port: 21700 }];
+        const path = write_proxy_routes(home, "s17", routes);
+        const first = statSync(path);
+        write_proxy_routes(home, "s17", routes);
+        const second = statSync(path);
+        expect([second.ino, second.mtimeMs]).toEqual([first.ino, first.mtimeMs]);
+        write_proxy_routes(home, "s17", routes, [], "", [{ name: "api", host: "api", port: 7 }]);
+        // A new inode: the file came by a rename, and no temporary file stays behind.
+        expect(statSync(path).ino).not.toBe(first.ino);
+        expect(readdirSync(home)).toEqual(["spinner-s17.yaml"]);
     });
 });
 

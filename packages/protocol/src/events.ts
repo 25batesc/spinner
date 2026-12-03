@@ -13,6 +13,7 @@ import type {
 } from "./api.js";
 import type { CommentState, CommentWaitingOn } from "./comments.js";
 import type { CostTotals, SessionCost } from "./costs.js";
+import type { PreviewLoginReason, PreviewLoginResult } from "./stack-login.js";
 import type { Settings } from "./theme.js";
 import type { AgentProcessState, PullRequest, Stage, StackStateName } from "./session.js";
 
@@ -281,6 +282,18 @@ export interface NotifyEvent {
 }
 
 /**
+ * A preview's sign-in ended: the page Spinner serves on the service's own host reported how.
+ * The event never carries a value of the account.
+ */
+export interface PreviewLoginEvent extends EventBase {
+    type: "preview.login";
+    service: string;
+    result: PreviewLoginResult;
+    /** Present for `by-hand`: why Spinner left the sign-in to the person. */
+    reason?: PreviewLoginReason;
+}
+
+/**
  * The query the desktop app's main process adds to the `/events` URL. The daemon counts the
  * sockets that carry it: while one is open, a notification is the `notify` event alone.
  */
@@ -313,6 +326,7 @@ export type SpinnerEvent =
     | SettingsEvent
     | CostsEvent
     | CommentUpdatedEvent
+    | PreviewLoginEvent
     | NotifyEvent;
 
 export type SpinnerEventType = SpinnerEvent["type"];
@@ -344,5 +358,6 @@ export const EVENT_TYPES: readonly SpinnerEventType[] = [
     "settings",
     "costs",
     "comment.updated",
+    "preview.login",
     "notify",
 ];

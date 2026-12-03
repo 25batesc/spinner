@@ -30,6 +30,13 @@
                 "proxy": {
                     "$ref": "#/definitions/StackProxy"
                 },
+                "accounts": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/StackAccount"
+                    },
+                    "description": "The accounts a service's `login` can name, by a short name. At most 8. Each person enters the values on his own machine; a shared file carries the names only."
+                },
                 "pass_env": {
                     "type": "array",
                     "items": {
@@ -199,6 +206,10 @@
                 "preview": {
                     "$ref": "#/definitions/PreviewMode",
                     "description": "How the UI embeds the preview. Defaults to `frame`."
+                },
+                "login": {
+                    "$ref": "#/definitions/ServiceLogin",
+                    "description": "How Spinner signs in to this service before a preview shows it. Needs a `host`. The values come from the account a person entered on his machine; the spec holds none."
                 }
             },
             "additionalProperties": false
@@ -229,6 +240,59 @@
                 "top-level"
             ],
             "description": "How the UI embeds the service's preview. `frame` (the default) is an iframe. `top-level` marks an app that needs its own top-level page, for example one whose login cookie is `SameSite=Lax`: the desktop app shows it in a `WebContentsView`, and the browser UI keeps the iframe but tells the operator to open it in a tab."
+        },
+        "ServiceLogin": {
+            "type": "object",
+            "properties": {
+                "account": {
+                    "type": "string",
+                    "description": "A key of `accounts`."
+                },
+                "page": {
+                    "type": "string",
+                    "description": "A path on the service's host that shows the login form, for example `/auth/signIn`."
+                },
+                "fill": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/LoginFill"
+                    },
+                    "description": "1 to 6 entries: which field goes into which input."
+                },
+                "submit": {
+                    "type": "string",
+                    "description": "The CSS selector of the control that is pressed after the fields are filled."
+                },
+                "left": {
+                    "type": "string",
+                    "description": "A path prefix: the app is signed in when the page's path no longer starts with it. Defaults to `page`."
+                }
+            },
+            "required": [
+                "account",
+                "page",
+                "fill",
+                "submit"
+            ],
+            "additionalProperties": false,
+            "description": "How a service's own login form is filled (docs/STACK_SPEC.md, \"Signing in to previews\")."
+        },
+        "LoginFill": {
+            "type": "object",
+            "properties": {
+                "field": {
+                    "type": "string"
+                },
+                "into": {
+                    "type": "string"
+                }
+            },
+            "required": [
+                "field",
+                "into"
+            ],
+            "additionalProperties": false,
+            "description": "One field of the account and the CSS selector of the input it goes into."
         },
         "StackDatabase": {
             "type": "object",
@@ -351,6 +415,28 @@
                 }
             },
             "additionalProperties": false
+        },
+        "StackAccount": {
+            "type": "object",
+            "properties": {
+                "label": {
+                    "type": "string",
+                    "description": "One line, shown where the person enters the account."
+                },
+                "fields": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "1 to 6 field names. A field named `password` is masked and never shown back."
+                }
+            },
+            "required": [
+                "label",
+                "fields"
+            ],
+            "additionalProperties": false,
+            "description": "An account a person enters once per project on his machine: what it is called where he enters it, and the names of its fields. The values never enter the spec."
         },
         "HarnessConfig": {
             "type": "object",

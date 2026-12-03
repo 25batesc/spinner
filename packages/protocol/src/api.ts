@@ -30,6 +30,7 @@ import type { SessionCost } from "./costs.js";
 import type { DatabaseMode, DatabaseServer, PreviewMode } from "./stack-spec.js";
 import type { PluginJson } from "./plugin.js";
 import type { SpecCommand } from "./stack-share.js";
+import type { SpecAccount } from "./stack-login.js";
 import type { ThreadView, ThreadsView } from "./threads.js";
 
 export const DAEMON_HOST = "127.0.0.1";
@@ -101,6 +102,26 @@ export const ROUTES = {
      * a fix.
      */
     "POST /projects/:name/check/:id/fix": "JobResponse",
+    /**
+     * The accounts of the project's spec: label, field names and whether this machine has
+     * the values. Never a value. 404 for an unknown project.
+     */
+    "GET /projects/:name/accounts": "ProjectAccountsResponse",
+    /**
+     * Enter an account on this machine. Body: ProjectAccountRequest, every field of the
+     * account, each at most `ACCOUNT_VALUE_CHARS_MAX` characters. The values go to
+     * `<home>/accounts/<project>.json` (mode 600) and nowhere else. 400 with the reason.
+     */
+    "PUT /projects/:name/accounts/:account": "ProjectAccountsResponse",
+    /** Remove an account's values from this machine. */
+    "DELETE /projects/:name/accounts/:account": "ProjectAccountsResponse",
+    /**
+     * A one-use address that signs a preview in: `http://<service host>/__spinner/login/
+     * <token>?next=<path>`. Body: PreviewLoginRequest. 409 with a sentence when the service
+     * has no `login`, the account is not entered or the stack is not up; 400 when `next` is
+     * not a path.
+     */
+    "POST /sessions/:dir/services/:service/login": "PreviewLoginResponse",
     /** Every session under `~/.spinner/sessions`, as the daemon currently sees it. */
     "GET /sessions": "SessionsResponse",
     /** One session by directory name. 404 when it does not exist. */
@@ -627,6 +648,8 @@ export interface ProjectInspectResponse {
     files: { path: string; bytes: number }[];
     /** Every command the file can run on this machine, with the key it comes from. */
     commands: SpecCommand[];
+    /** The accounts the project will ask the person to enter. The file holds no value. */
+    accounts: SpecAccount[];
 }
 
 /** Where one repo of an imported project is: a clone to use, or a folder to clone into. */
@@ -666,6 +689,39 @@ export interface ProjectCheckResponse {
     lines: ProjectCheckLine[];
 }
 
+/** One account of a project's spec on this machine. It never carries a value. */
+export interface ProjectAccountView {
+    name: string;
+    label: string;
+    fields: string[];
+    /** The services whose `login` names the account. */
+    services: string[];
+    /** True when this machine has a value for every field. */
+    entered: boolean;
+}
+
+/** `GET /projects/:name/accounts`, and the answer of the routes that change one. */
+export interface ProjectAccountsResponse {
+    accounts: ProjectAccountView[];
+}
+
+/** `PUT /projects/:name/accounts/:account`. */
+export interface ProjectAccountRequest {
+    /** One value per field of the account. */
+    values: Record<string, string>;
+}
+
+/** `POST /sessions/:dir/services/:service/login`. */
+export interface PreviewLoginRequest {
+    /** The path on the service's host to show after the sign-in. `/` when absent. */
+    next?: string;
+}
+
+export interface PreviewLoginResponse {
+    /** Good for one load within a minute. It holds a token and no value of the account. */
+    url: string;
+}
+
 /** `GET /projects/help`: what an agent needs to write a spec. */
 export interface ProjectHelpResponse {
     /** Absolute path of `docs/STACK_SPEC.md`, the spec's reference. */
@@ -695,8 +751,17 @@ export interface ServiceView {
     process: HostProcess | null;
     /** `services.<name>.preview` of the spec, `frame` when the spec leaves it out. */
     preview: PreviewMode;
+    /** Present for a service whose spec has a `login`: the account a preview signs in with. */
+    login?: ServiceLoginView;
     /** The last usage sample for this service, or null when the stack is down or unsampled. */
     usage?: ServiceUsage | null;
+}
+
+/** The account of a service's `login`, and whether this machine has its values. */
+export interface ServiceLoginView {
+    account: string;
+    label: string;
+    entered: boolean;
 }
 
 /**

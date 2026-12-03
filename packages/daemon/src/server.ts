@@ -22,6 +22,7 @@ import {
     extra_origins,
     gate_request,
     is_terminal_http,
+    login_step,
     RefusalLog,
     terminal_socket_path,
 } from "./gate.js";
@@ -31,6 +32,7 @@ import {
     TerminalHost,
 } from "./terminals/index.js";
 import type {
+    ProjectAccountsResponse,
     ProjectCheckResponse,
     ProjectCreateResponse,
     ProjectDetailResponse,
@@ -145,6 +147,7 @@ import { snapshot_ui } from "./ui-snapshot.js";
 import {
     create_project,
     delete_project,
+    find_project,
     link_project,
     list_projects,
     project_detail,
@@ -153,6 +156,16 @@ import {
     save_project_spec,
 } from "./projects.js";
 import { machine_probes, ProjectChecker, type MachineProbes } from "./projects-check.js";
+import {
+    account_views,
+    delete_account,
+    parse_account_values,
+    write_account,
+} from "./accounts.js";
+import { mount_preview_login_routes } from "./preview-login/routes.js";
+import { machine_login_proxy, type LoginProxy } from "./preview-login/route.js";
+import { LoginTokens } from "./preview-login/tokens.js";
+import { load_spec } from "./stack/spec.js";
 import { export_project } from "./projects-export.js";
 import {
     import_request_of,
@@ -289,6 +302,8 @@ export interface DaemonOptions {
     user_home?: string;
     /** The machine as a project's check sees it; Docker and Postgres when absent. */
     probes?: MachineProbes;
+    /** The proxy as a preview's sign-in sees it; Docker and the proxy's port when absent. */
+    login_proxy?: LoginProxy;
 }
 
 export interface Daemon {
@@ -368,6 +383,10 @@ export interface AppDeps {
     user_home?: string | undefined;
     /** The machine as a project's check sees it; Docker and Postgres when absent. */
     probes?: MachineProbes | undefined;
+    /** The open sign-ins of previews. A route test gets its own on the system clock. */
+    login_tokens?: LoginTokens;
+    /** The proxy as a preview's sign-in sees it; Docker and the proxy's port when absent. */
+    login_proxy?: LoginProxy | undefined;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -384,14 +403,18 @@ export function create_app(deps: AppDeps): Hono {
     const slices = plugins === undefined ? undefined : plugins.project_slices.bind(plugins);
     const ui_origins = deps.ui_origins ?? extra_origins(process.env);
     const refusals = deps.refusals ?? new RefusalLog();
+    const login_tokens = deps.login_tokens ?? new LoginTokens(() => Date.now());
     // One gate for every route, including /health. OPTIONS is answered here and never
     // reaches a handler. A named page origin is echoed; `*` is never sent.
     app.use("*", async (c, next) => {
+        const host = c.req.header("host");
+        const login = login_step(c.req.method, c.req.path);
         const gate = gate_request({
             method: c.req.method,
             path: c.req.path,
             origin: c.req.header("origin"),
-            host: c.req.header("host"),
+            host,
+            login_admitted: login !== null && login_tokens.admits(login.step, login.token, host),
             referer: c.req.header("referer"),
             content_type: c.req.header("content-type"),
             sec_fetch_site: c.req.header("sec-fetch-site"),
@@ -505,6 +528,15 @@ export function create_app(deps: AppDeps): Hono {
     );
 
     mount_project_sharing(app, deps);
+    mount_preview_login_routes(app, {
+        home: deps.home,
+        cwd: deps.ctx.cwd,
+        log: deps.log,
+        bus: deps.bus,
+        tokens: login_tokens,
+        daemon_port: () => deps.listen_port?.() ?? 0,
+        proxy: deps.login_proxy ?? machine_login_proxy(deps.home),
+    });
 
     app.get("/sessions", (c) => {
         const result = list_sessions(deps.home);
@@ -1273,6 +1305,69 @@ function mount_project_sharing(app: Hono, deps: AppDeps): void {
             return start_job(c, deps, "fix", null, work);
         }),
     );
+    mount_account_routes(app, deps, answered);
+}
+
+/**
+ * A project's accounts on this machine. No answer, sentence or log line of these routes
+ * holds a value: they say which accounts the spec has and whether each is entered.
+ */
+function mount_account_routes(
+    app: Hono,
+    deps: AppDeps,
+    answered: (c: Context, answer: () => Response | Promise<Response>) => Promise<Response>,
+): void {
+    const spec_of = (name: string): StackSpec =>
+        load_spec(find_project(deps.home, name, deps.log).path).spec;
+    const answer = (c: Context, spec: StackSpec): Response => {
+        const body: ProjectAccountsResponse = { accounts: account_views(deps.home, spec) };
+        return c.json(body);
+    };
+    // The session views say whether a service's account is entered; they follow a change.
+    const changed = (spec: StackSpec, account: string, what: string): void => {
+        deps.log(`projects: account ${account} of ${spec.name} ${what}`);
+        for (const summary of list_sessions(deps.home).sessions) {
+            if (summary.session.project === spec.name) {
+                void deps.refresh(summary.dir);
+            }
+        }
+    };
+    const account_of = (spec: StackSpec, name: string) => {
+        const account = spec.accounts?.[name];
+        if (account === undefined) {
+            throw new ProjectRefusal(`the project ${spec.name} has no account "${name}"`, 404);
+        }
+        return account;
+    };
+
+    app.get("/projects/:name/accounts", (c) =>
+        answered(c, () => answer(c, spec_of(c.req.param("name")))),
+    );
+
+    app.put("/projects/:name/accounts/:account", (c) =>
+        answered(c, async () => {
+            const spec = spec_of(c.req.param("name"));
+            const name = c.req.param("account");
+            const values = parse_account_values(account_of(spec, name), await json_body(c));
+            if (typeof values === "string") {
+                throw new ProjectRefusal(values, 400);
+            }
+            write_account(deps.home, spec.name, name, values);
+            changed(spec, name, "entered");
+            return answer(c, spec);
+        }),
+    );
+
+    app.delete("/projects/:name/accounts/:account", (c) =>
+        answered(c, () => {
+            const spec = spec_of(c.req.param("name"));
+            const name = c.req.param("account");
+            account_of(spec, name);
+            delete_account(deps.home, spec.name, name);
+            changed(spec, name, "removed");
+            return answer(c, spec);
+        }),
+    );
 }
 
 /** The JSON body of an import call. A body past the bound is refused before it is parsed. */
@@ -1374,6 +1469,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ...(options.writer === undefined ? {} : { writer: options.writer }),
         notify,
         ...(options.land_poll_ms === undefined ? {} : { land_poll_ms: options.land_poll_ms }),
+        daemon_port: () => bound_port,
     };
 
     const pi = (): string => options.pi ?? resolve_pi_binary();
@@ -1686,6 +1782,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         site_key,
         user_home: options.user_home,
         probes: options.probes,
+        login_tokens: new LoginTokens(() => clock().getTime()),
+        login_proxy: options.login_proxy,
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             // Refold only notices transcripts that changed, so a limit saved after the

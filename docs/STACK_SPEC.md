@@ -187,6 +187,58 @@ The four steps, as commands. The app has the same steps as screens: `Export…` 
 
 [examples/sample-stack/spinner.yaml](../examples/sample-stack/spinner.yaml) has two `requires` lines to copy from.
 
+## Signing in to previews
+
+Every session has its own hostnames, so every session is a new origin with an empty cookie jar. A service can say how its login form is filled, and a person enters the account once per project on his machine. When a preview of that service opens, Spinner signs in first and then shows the page.
+
+```yaml
+accounts:
+  dev:
+    label: Your acme dev account          # one line, shown where he enters it
+    fields: [email, password]             # 1 to 6 names; a field named `password` is masked
+
+services:
+  web:
+    host: web
+    login:
+      account: dev                        # a key of accounts
+      page: /auth/signIn                  # a path on the service's host that shows the form
+      fill:                               # 1 to 6 entries: a CSS selector per field
+        - { field: email, into: 'input[type="email"]' }
+        - { field: password, into: 'input[type="password"]' }
+      submit: 'button.sign-in'            # a CSS selector; pressed after the fields are filled
+      left: /auth                         # optional; default: `page`
+```
+
+| Key | What it is |
+|---|---|
+| `accounts.<name>` | A `label` of one line (at most 120 characters) and `fields`, 1 to 6 names. At most 8 accounts. A name is lower-case letters, digits, `-` and `_`. |
+| `services.<name>.login.account` | A key of `accounts`. A service without a `host` cannot have a `login`. |
+| `login.page` | An absolute path on the service's host that shows the login form. |
+| `login.fill` | 1 to 6 entries `{field, into}`: a field of the account and the CSS selector of its input. A selector has at most 300 characters. |
+| `login.submit` | The CSS selector of the control that is pressed. |
+| `login.left` | A path prefix. The app is signed in when the page's path no longer starts with it. Default: `page`. |
+
+A file that names an unknown account, a field the account lacks, a `page` or `left` that is not an absolute path, or an empty selector does not load; the sentence names the key and the line. A file without these keys loads and renders as before. Export keeps them: they hold no secret.
+
+**What is stored where.** The spec holds the names. The values are entered under `Accounts` on the project's page and kept in `<home>/accounts/<project>.json` (directory mode 700, file mode 600), on this machine only. They are never in the project file, a session file, a log, an event or an export. `spinner project check` has one line per account a service uses, `account.<name>`.
+
+**How it runs.** For a service with a `login`, the session's proxy sends `/__spinner/` on the service's own hostname to the daemon. The preview opens `http://<host>/__spinner/login/<token>?next=<path>`. The daemon answers one small page of the app's own origin. The page loads `page` in a frame, waits until every `fill` selector and the `submit` selector match, pauses 400 ms, sets each field as a person's typing does (the native value setter, then `input` and `change` events, so React and other frameworks see it), presses `submit`, and goes to `next` when the frame's path has left `left`. An app that is signed in already leaves its login page by itself, and the page goes to `next` at once. After 20 seconds without that, the page goes to the app's own login page and the person signs in by hand. The token is random, good for one load within 60 seconds, and bound to the session and the service.
+
+**Which spec is read.** A session keeps a copy of the spec it was made with, and everything that says what its stack is (the services, their hosts and ports) comes from that copy: that cannot change under a running session. `accounts` and each `services.<name>.login` are the exception. They are read from the project's spec as it is now, each time they are needed: for the preview, for the sign-in address and for the page that fills the form. A sign-in rule changes how a page is filled, not what the stack is, so a `login` you add or a selector you fix reaches every session of the project at once, also one that has been up for weeks. The project is found by the session's project name, as the plugins find it. A session whose project is gone, or whose spec no longer loads, has no sign-in, and the preview says so in one sentence. A `login` of a service that the session's own stack does not have is ignored.
+
+**A stack that is already up.** `spinner up` writes the proxy route. A stack that was brought up before its project had a `login`, or by an older Spinner, has none. The first sign-in request writes it, with the same function `up` uses, into the directory the running proxy watches; a file that already holds the route is not touched. Nothing is started or restarted: the proxy takes a changed file by itself. The request then asks the proxy until the sign-in path answers as the daemon does, for at most 6 seconds, and only then answers the address. When no proxy runs, or the route does not answer in that time, the preview says to run `up` again.
+
+**Limits.**
+
+- A second factor, an expired password, a captcha or a login by single sign-on only is not automated. The person gets the app's own login page, and the preview says why.
+- An app whose login page refuses to be framed (`X-Frame-Options`, `frame-ancestors`) is not signed in; list the service under `proxy.strip_frame_headers`.
+- An app that keeps its login in a `SameSite=Lax` cookie needs `preview: top-level`. The desktop app's view and `Open it in a tab` sign it in. A frame of the browser UI cannot hold that cookie, so Spinner does not try there.
+- The password is in a file that only your user can read. A keychain is later work.
+- The proxy reaches the daemon at `host.docker.internal`, which Docker Desktop and OrbStack resolve on macOS. On Linux the proxy container needs a `host-gateway` entry for that name and the daemon must listen on the bridge address; neither is built, and Linux is not tested.
+
+[examples/sample-stack](../examples/sample-stack/spinner.yaml) has a `login`: its web page has a form at `/login` (any email; the password is `sample`). A session of the sample finds it with no setup.
+
 ## Commands this drives
 
 ```

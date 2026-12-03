@@ -9,6 +9,7 @@ export * from "./session.js";
 export * from "./setup.js";
 export * from "./stack-spec.js";
 export * from "./stack-share.js";
+export * from "./stack-login.js";
 export * from "./events.js";
 export * from "./api.js";
 export * from "./pipeline.js";

@@ -2,13 +2,13 @@
 // resolves a name or a path to a file here; the loaded spec has every path made absolute, so
 // a copy of it inside the session directory stays valid after the session moves.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LineCounter, isNode, parse, parseDocument, type Document } from "yaml";
-import { expand_repo_variables, share_problems } from "@spinner/protocol";
-import type { SpecPath, StackSpec } from "@spinner/protocol";
+import { expand_repo_variables, login_problems, share_problems } from "@spinner/protocol";
+import type { SpecPath, SpecProblem, StackSpec } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 
 export const SPEC_FILE = "spinner.yaml";
@@ -59,6 +59,63 @@ export function find_spec(project: string | undefined, home: SpinnerHome, cwd: s
     return found;
 }
 
+/** One spec file as it was read: the spec, or why it did not load. */
+export type SpecRead = { ok: true; spec: StackSpec } | { ok: false; error: string };
+
+/** Upper bound on the directories under `examples/` that are read for a project's name. */
+const EXAMPLES_MAX = 32;
+
+/**
+ * The spec under `examples/` whose `name` is `project`. An example's directory has its own
+ * name (`sample-stack` holds the project `sample`), so `find_spec` cannot find it by name.
+ */
+function example_spec_path(project: string): string | null {
+    const dir = join(spinner_checkout_root(), "examples");
+    let entries: string[];
+    try {
+        entries = readdirSync(dir).sort().slice(0, EXAMPLES_MAX);
+    } catch {
+        return null;
+    }
+    for (const entry of entries) {
+        const path = join(dir, entry, SPEC_FILE);
+        if (existsSync(path)) {
+            const read = read_spec_file(path);
+            if (read.ok && read.spec.name === project) {
+                return path;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * The file of the spec `project` names as it is now: what `find_spec` finds, else the
+ * example of that name, else null. This is the one way a session's project is resolved to
+ * its current spec: the plugins read a project's policy through it, and a preview's sign-in
+ * reads `accounts` and `login`.
+ */
+export function project_spec_path(
+    project: string | undefined,
+    home: SpinnerHome,
+    cwd: string,
+): string | null {
+    try {
+        return find_spec(project, home, cwd);
+    } catch {
+        return project === undefined ? null : example_spec_path(project);
+    }
+}
+
+/** One spec file, loaded and checked; a file that does not load is an answer, not a throw. */
+export function read_spec_file(path: string): SpecRead {
+    try {
+        return { ok: true, spec: load_spec(path).spec };
+    } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+}
+
 /**
  * Reads and checks a spec file. Repo paths and the seed dump become absolute, and
  * `${REPO_<KEY>}` becomes the repo's path, so nothing after the loader knows the variable.
@@ -93,8 +150,8 @@ export function load_spec(path: string): LoadedSpec {
 
 /**
  * Everything wrong with a spec text, one sentence each: the YAML errors, else the first
- * problem of the shape, else every problem of the sharing keys with its line. Empty for a
- * text that loads.
+ * problem of the shape, else every problem of the sharing keys and of the sign-in keys with
+ * its line. Empty for a text that loads.
  */
 export function spec_text_problems(text: string): string[] {
     const lines = new LineCounter();
@@ -110,7 +167,7 @@ export function spec_text_problems(text: string): string[] {
     if (shape !== null) {
         return [shape];
     }
-    return share_problems(parsed).map((problem) => {
+    return key_problems(parsed).map((problem) => {
         const line = line_of(document, lines, problem.path);
         return line === null ? problem.message : `line ${line}: ${problem.message}`;
     });
@@ -132,10 +189,15 @@ function line_of(document: Document, lines: LineCounter, path: SpecPath): number
  * relies on. The JSON schema in the protocol package is the full definition.
  */
 export function check_spec_shape(value: unknown): string | null {
-    return check_basic_shape(value) ?? share_problems(value)[0]?.message ?? null;
+    return check_basic_shape(value) ?? key_problems(value)[0]?.message ?? null;
 }
 
-/** The shape every spec has had; the sharing keys are checked by `share_problems`. */
+/** The problems of the sharing keys, then of `accounts` and each service's `login`. */
+function key_problems(value: unknown): SpecProblem[] {
+    return [...share_problems(value), ...login_problems(value)];
+}
+
+/** The shape every spec has had; the later keys are checked by `key_problems`. */
 function check_basic_shape(value: unknown): string | null {
     if (typeof value !== "object" || value === null) {
         return "not a YAML mapping";

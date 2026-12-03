@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**Signing in to previews**
+
+- A preview signs in by itself. A service's spec says how its login form is filled (`services.<name>.login`: the account, the login page, a CSS selector per field, the submit control), and `accounts.<name>` names an account and its fields. Enter the account once under `Accounts` on the project's page; every session's preview of that service then signs in first and shows the page after.
+- The values are kept in `<home>/accounts/<project>.json`, a file only your user can read. They are never in the project file, a session file, a log, an event or an export, and the daemon never sends one back to the app.
+- The previews pane has `Sign in again` in its bar for such a service, and one line when there is something to do: the account is not entered (a link to the project's page), or the app's login needs you (a second factor, a single sign-on, a wrong password). The app's own login page shows then.
+- `Open it in a tab` signs in too. A service marked `preview: top-level` is signed in there and in the desktop app's view.
+- `spinner project check` and `This machine` have one line per account a service uses. The import page lists the accounts a file will ask for.
+- The daemon has the routes: `GET`, `PUT` and `DELETE /projects/:name/accounts[/:account]`, `POST /sessions/:dir/services/:service/login`, and the sign-in page at `/__spinner/login/<token>` on the service's own host, the one path that passes the gate by a token.
+- A `login` is read from the project's file as it is now, so it reaches every session of the project, also one that was made before. A stack that is already up gets its sign-in route on the first sign-in, with no restart.
+- The sample stack has a login to try: its web page has `/login` (any email; the password is `sample`).
+
 **Shared projects**
 
 - A project can be sent as one file. `spinner project export <name>` writes the project's `spinner.yaml` with each repo's git URL, `${REPO_<KEY>}` and `$HOME` in place of this machine's paths, and the small files it names beside itself, and warns about every path it could not make portable. The file never holds a secret.

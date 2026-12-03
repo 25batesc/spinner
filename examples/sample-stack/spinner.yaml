@@ -37,6 +37,16 @@ services:
       PUBLIC_API_URL: http://api.${SESSION_ID}.localhost
     healthcheck: GET /
     depends_on: [api]
+    # How a preview of this service is signed in: Spinner opens `page`, fills the account's
+    # fields into the form and presses `submit`. The values are entered once on the
+    # project's page and stay on this machine.
+    login:
+      account: demo
+      page: /login
+      fill:
+        - { field: email, into: 'input[type="email"]' }
+        - { field: password, into: 'input[type="password"]' }
+      submit: 'button[type="submit"]'
 
   temporal:
     image: temporalio/temporal:1.6.1
@@ -56,6 +66,13 @@ database:
 proxy:
   http_port: 80
   strip_frame_headers: [temporal]
+
+# The accounts a service signs in with: a label and the field names. No value is in this
+# file; each person enters his own under Accounts on the project's page.
+accounts:
+  demo:
+    label: The sample's demo account (any email; the password is sample)
+    fields: [email, password]
 
 # What a machine needs for this stack that the keys above do not say. `spinner project
 # check sample` runs each `check` (exit 0: the machine has it) after its own lines.

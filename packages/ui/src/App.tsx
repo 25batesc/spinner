@@ -375,6 +375,7 @@ export function App() {
             onPreview={(preview) => {
                 shownPreview.current = preview;
             }}
+            logins={state.previewLogins}
         />
     );
     const prsHidden = view !== undefined && opensOnChanges(view) && !panelActive(dock.tree, "prs");

@@ -26,6 +26,11 @@ import {
     REFUSAL_ORIGINS_MAX,
     extra_origins,
     refusal_sentence,
+    LOGIN_REFUSED,
+    LOGIN_ROUTE_PROBE_PATH,
+    SPINNER_PATH_PREFIX,
+    gate_request,
+    login_step,
     site_read,
 } from "./gate.js";
 import { resolve_home, type SpinnerHome } from "./home.js";
@@ -167,7 +172,13 @@ describe("the API gate", { timeout: 60_000 }, () => {
                     { ...probe, path: allow_path(probe, dir) },
                     spec.headers(daemon.port),
                 );
-                expect(reply.status, `${probe.route} ${spec.name}`).not.toBe(403);
+                // A sign-in path passes by a live token alone: Spinner's own page has none.
+                const by_token = probe.path.startsWith(SPINNER_PATH_PREFIX);
+                if (by_token) {
+                    expect(reply.status, `${probe.route} ${spec.name}`).toBe(403);
+                } else {
+                    expect(reply.status, `${probe.route} ${spec.name}`).not.toBe(403);
+                }
             }
             const opaque = await call(daemon.port, probe, { origin: "null" });
             const exempt = site_read(probe.method, probe.path);
@@ -314,6 +325,7 @@ function fill(path: string, dir: string): string {
         .replaceAll(":name", "lead")
         .replaceAll(":id", "no-such-id")
         .replaceAll(":service", "web")
+        .replaceAll(":account", "dev")
         .replaceAll(":run", "r1")
         .replaceAll(":step", "0")
         .replaceAll(":group", "g1")
@@ -464,3 +476,59 @@ function gate_plugin(): DaemonPlugin {
     };
 }
 
+
+describe("the sign-in path of a preview", () => {
+    const token = "ab".repeat(32);
+    const from_app = {
+        method: "GET",
+        path: `/__spinner/login/${token}`,
+        origin: undefined,
+        host: "web.s017.localhost",
+        content_type: undefined,
+        port: 7777,
+    };
+
+    it("names the step by method and path alone", () => {
+        expect(login_step("GET", `/__spinner/login/${token}`)).toEqual({ step: "page", token });
+        expect(login_step("POST", `/__spinner/login/${token}/done`)).toEqual({
+            step: "report",
+            token,
+        });
+        expect(login_step("POST", `/__spinner/login/${token}`)).toBeNull();
+        expect(login_step("GET", `/__spinner/login/${token}/done`)).toBeNull();
+        expect(login_step("HEAD", `/__spinner/login/${token}`)).toBeNull();
+        expect(login_step("GET", `/__spinner/login/${token.slice(2)}`)).toBeNull();
+        expect(login_step("GET", `/__spinner/login/${token.toUpperCase()}`)).toBeNull();
+        expect(login_step("GET", `/x/__spinner/login/${token}`)).toBeNull();
+    });
+
+    it("passes a foreign Host only when the caller found the token live", () => {
+        expect(gate_request({ ...from_app, login_admitted: true })).toEqual({
+            ok: true,
+            origin: undefined,
+        });
+        const log_key = "sign-in address";
+        const refused = { ok: false, status: 403, error: LOGIN_REFUSED, log_key };
+        expect(gate_request(from_app)).toEqual(refused);
+        expect(gate_request({ ...from_app, login_admitted: false })).toEqual(refused);
+        // The daemon's own question to the proxy is refused the same and not logged.
+        expect(gate_request({ ...from_app, path: LOGIN_ROUTE_PROBE_PATH })).toEqual({
+            ...refused,
+            log_key: undefined,
+        });
+    });
+
+    it("answers nothing under the prefix without a live token, from the daemon's Host too", () => {
+        const paths = ["/__spinner", "/__spinner/", "/__spinner/health", "/__spinner/login/"];
+        for (const path of paths) {
+            const result = gate_request({ ...from_app, path, host: "127.0.0.1:7777" });
+            expect(result).toMatchObject({ ok: false, status: 403, error: LOGIN_REFUSED });
+        }
+    });
+
+    it("leaves every other path from a service's Host to the Host rule", () => {
+        const result = gate_request({ ...from_app, path: "/health", login_admitted: true });
+        expect(result).toMatchObject({ ok: false, status: 403 });
+        expect(result.ok === false && result.error).toContain("is not the daemon");
+    });
+});

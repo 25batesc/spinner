@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { resolve_home } from "../home.js";
-import { check_spec_shape, find_spec, load_spec } from "./spec.js";
+import { check_spec_shape, find_spec, load_spec, project_spec_path } from "./spec.js";
 
 const repo_root = resolve(import.meta.dirname, "..", "..", "..", "..");
 
@@ -38,6 +38,19 @@ describe("find_spec", () => {
         expect(spec.repos["app"]?.path).toBe(repo_root);
         const seed = join(repo_root, "examples", "sample-stack", "seed.sql");
         expect(spec.database?.seed?.dump).toBe(seed);
+    });
+});
+
+describe("project_spec_path", () => {
+    it("finds an example by its project name, and answers null for no project", () => {
+        const root = mkdtempSync(join(tmpdir(), "spinner-spec-"));
+        const home = resolve_home({ SPINNER_HOME: root });
+        // The example's directory is `sample-stack`; its spec's name is `sample`.
+        expect(() => find_spec("sample", home, root)).toThrow(/not found/);
+        expect(project_spec_path("sample", home, root))
+            .toBe(join(repo_root, "examples", "sample-stack", "spinner.yaml"));
+        expect(project_spec_path("nope", home, root)).toBeNull();
+        expect(project_spec_path(undefined, home, root)).toBeNull();
     });
 });
 

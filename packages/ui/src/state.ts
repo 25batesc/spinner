@@ -3,6 +3,7 @@
 // widths) live in components, not in this state, because the daemon never sends them.
 // A session changes only through `session.created` and `session.updated`, which carry the whole
 // `SessionView`; partial events such as `stack.state` do not edit it.
+import { preview_key } from "@spinner/protocol";
 import type {
     AgentTranscriptResponse,
     CostsEvent,
@@ -13,6 +14,7 @@ import type {
     SpinnerEvent,
 } from "@spinner/protocol";
 
+import type { PreviewLoginEnd } from "./preview-login.ts";
 import {
     applyLive,
     applyPage,
@@ -61,6 +63,8 @@ export interface UiState {
      * the view route once and then reads here, so an edit by an agent shows without a fetch.
      */
     missions: Record<string, MissionView>;
+    /** How the last sign-in of each preview ended, by preview key (`preview.login`). */
+    previewLogins: Record<string, PreviewLoginEnd>;
 }
 
 /** What the `costs` event carries for the Usage section's three figures. */
@@ -103,6 +107,7 @@ export const initialState: UiState = {
     settings: null,
     costs: null,
     missions: {},
+    previewLogins: {},
 };
 
 export function transcriptKey(dir: string, agent: string): string {
@@ -188,6 +193,13 @@ function applyEvent(state: UiState, event: SpinnerEvent): UiState {
                 return state;
             }
             return { ...state, missions: { ...state.missions, [event.session]: event.view } };
+        case "preview.login": {
+            const { result, reason, ts } = event;
+            const end: PreviewLoginEnd =
+                reason === undefined ? { result, ts } : { result, reason, ts };
+            const key = preview_key(event.session, event.service);
+            return { ...state, previewLogins: { ...state.previewLogins, [key]: end } };
+        }
         default:
             return state;
     }
