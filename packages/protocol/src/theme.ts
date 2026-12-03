@@ -65,10 +65,13 @@ export type TerminalPalette = Record<TerminalColorKey, string>;
 export const LAYER_COLOR_KEYS = [
     "bg_chrome",
     "bg_pane",
+    "bg_group",
     "bg_raised",
+    "bg_hover",
     "bg_well",
     "line",
     "line_soft",
+    "text_strong",
     "text_2",
     "text_3",
     "accent_fill",
@@ -155,21 +158,39 @@ function is_color(value: unknown): value is string {
     return typeof value === "string" && value.trim().length > 0;
 }
 
+/** How far under the pane the chrome and the well stand, as a WCAG contrast ratio. */
+const CHROME_STEP = 1.15;
+const WELL_STEP = 1.17;
+/** A sunk tone keeps this share of the pane, so a near-black theme's chrome is not black. */
+const SINK_FLOOR = 45;
+
 /**
  * Fills layer tokens a theme did not set. A set key is kept as written.
  *
- * Direct: `bg_pane` = `bg`, `bg_raised` = `surface`, `line` = `border`,
- * `text_2` = `muted`, `focus` = `accent`.
- * Dark (`bg` luma under 0.5, or a non-hex `bg`): `bg_chrome` mixes `bg` 86% toward
- * black, `bg_well` 70%, `line_soft` mixes `border` 55% into `bg`, `text_3` mixes
- * `muted` 65% into `bg`, `accent_fill` mixes `accent` 55% toward black,
- * `accent_select` mixes `accent` 22% into `bg`.
- * Light: `bg_chrome` 92% toward black, `bg_well` 84%, `line_soft` mixes `border`
- * 40% into `bg`, `text_3` mixes `muted` 72% into `bg`, `accent_fill` mixes `accent`
- * 82% toward black, `accent_select` mixes `accent` 14% into `bg`.
+ * The surfaces are a ladder with one rule for every scheme: a lighter surface is nearer.
+ * From the far end: `bg_well`, `bg_chrome`, `bg_pane`, `bg_group`, `bg_raised`.
+ * `bg` and `surface` are the file's two base tones, read by lightness: the darker is
+ * `bg_pane` and the lighter is `bg_raised`, so a light file whose `surface` is a grey
+ * under a white `bg` gets a grey pane and white raised things. `bg_chrome` is the pane
+ * darkened until it stands 1.15:1 under it, and `bg_well` 1.17:1; neither keeps less than
+ * 45% of the pane. `bg_group`, the fill of a group's container, is half way from the
+ * pane to raised. `bg_hover`, a hover over a raised or floating surface, mixes `text`
+ * 10% into raised, so it never sinks under its surface in a dark scheme.
+ *
+ * Direct: `line` = `border`, `text_2` = `muted`, `focus` = `accent`.
+ * Dark (`bg` luma under 0.5, or a non-hex `bg`): `line_soft` mixes `border` 55% into
+ * `bg`, `text_3` mixes `muted` 65% into `bg`, `accent_fill` mixes `accent` 55% toward
+ * black, `accent_select` mixes `accent` 22% into `bg`, `text_strong`, the tone of a
+ * title, mixes `text` 55% toward white.
+ * Light: `line_soft` mixes `border` 40% into `bg`, `text_3` mixes `muted` 72% into `bg`,
+ * `accent_fill` mixes `accent` 82% toward black, `accent_select` mixes `accent` 14% into
+ * `bg`, `text_strong` mixes `text` 55% toward black.
  * Either scheme: `info` mixes `accent` 40% into `ok`; `merged`, the tone of a merged
  * pull request, is the terminal block's `magenta`, the violet every theme file has.
  * State tints stay in CSS.
+ *
+ * Two hex colours mix to a hex colour. Any other colour mixes to a `color-mix()` the
+ * browser resolves, and a pane that is not hex sinks by a fixed share instead of a ratio.
  */
 export function derive_layers(palette: ThemePalette): ThemeLayers {
     const bg = palette.bg;
@@ -178,13 +199,19 @@ export function derive_layers(palette: ThemePalette): ThemeLayers {
         const given = palette[key];
         return given !== undefined && given.trim().length > 0 ? given : derived;
     };
+    const [lower, upper] = by_lightness(bg, palette.surface);
+    const bg_pane = pick("bg_pane", lower);
+    const bg_raised = pick("bg_raised", upper);
     return {
-        bg_chrome: pick("bg_chrome", mix(bg, dark ? 86 : 92, "black")),
-        bg_pane: pick("bg_pane", bg),
-        bg_raised: pick("bg_raised", palette.surface),
-        bg_well: pick("bg_well", mix(bg, dark ? 70 : 84, "black")),
+        bg_chrome: pick("bg_chrome", sink(bg_pane, CHROME_STEP, dark)),
+        bg_pane,
+        bg_group: pick("bg_group", mix(bg_pane, 50, bg_raised)),
+        bg_raised,
+        bg_hover: pick("bg_hover", mix(bg_raised, 90, palette.text)),
+        bg_well: pick("bg_well", sink(bg_pane, WELL_STEP, dark)),
         line: pick("line", palette.border),
         line_soft: pick("line_soft", mix(palette.border, dark ? 55 : 40, bg)),
+        text_strong: pick("text_strong", mix(palette.text, 55, dark ? "white" : "black")),
         text_2: pick("text_2", palette.muted),
         text_3: pick("text_3", mix(palette.muted, dark ? 65 : 72, bg)),
         accent_fill: pick("accent_fill", mix(palette.accent, dark ? 55 : 82, "black")),
@@ -195,27 +222,98 @@ export function derive_layers(palette: ThemePalette): ThemeLayers {
     };
 }
 
-function mix(color: string, percent: number, into: string): string {
-    return `color-mix(in srgb, ${color} ${percent}%, ${into})`;
-}
+type Channels = [number, number, number];
 
-/** Hex only. A named or mixed `bg` is treated as dark, the built-in default. */
-function is_dark_background(bg: string): boolean {
-    const hex = bg.trim();
-    const match = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(hex);
+/** `#rgb` or `#rrggbb`, and the two names the mixes use; null for any other colour. */
+function channels_of(color: string): Channels | null {
+    const text = color.trim();
+    if (text === "black") {
+        return [0, 0, 0];
+    }
+    if (text === "white") {
+        return [255, 255, 255];
+    }
+    const match = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(text);
     if (match === null) {
-        return true;
+        return null;
     }
     const digits = match[1] ?? "";
     const wide = digits.length === 3
         ? digits.split("").map((char) => char + char).join("")
         : digits;
-    const channels = [0, 2, 4].map((at) => parseInt(wide.slice(at, at + 2), 16) / 255);
-    const [red, green, blue] = channels;
-    const luma = 0.2126 * gamma_decoded(red ?? 0)
-        + 0.7152 * gamma_decoded(green ?? 0)
-        + 0.0722 * gamma_decoded(blue ?? 0);
-    return luma < 0.5;
+    const channel = (at: number): number => parseInt(wide.slice(at, at + 2), 16);
+    return [channel(0), channel(2), channel(4)];
+}
+
+function hex_of(channels: Channels): string {
+    return `#${channels.map((value) => Math.round(value).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** WCAG relative luminance of a hex colour; null for a colour only the browser resolves. */
+export function luminance_of(color: string): number | null {
+    const channels = channels_of(color);
+    return channels === null ? null : luminance(channels);
+}
+
+function luminance([red, green, blue]: Channels): number {
+    return 0.2126 * gamma_decoded(red / 255)
+        + 0.7152 * gamma_decoded(green / 255)
+        + 0.0722 * gamma_decoded(blue / 255);
+}
+
+/** `from` with `percent` of it kept and the rest taken from `to`, channel by channel. */
+function blend(from: Channels, percent: number, to: Channels): Channels {
+    const share = percent / 100;
+    const channel = (at: 0 | 1 | 2): number => from[at] * share + to[at] * (1 - share);
+    return [channel(0), channel(1), channel(2)];
+}
+
+function mix(color: string, percent: number, into: string): string {
+    const from = channels_of(color);
+    const to = channels_of(into);
+    if (from === null || to === null) {
+        return `color-mix(in srgb, ${color} ${percent}%, ${into})`;
+    }
+    return hex_of(blend(from, percent, to));
+}
+
+/** The two colours, darker first. A colour that is not hex leaves the pair as written. */
+function by_lightness(first: string, second: string): [string, string] {
+    const one = channels_of(first);
+    const two = channels_of(second);
+    if (one === null || two === null || luminance(one) <= luminance(two)) {
+        return [first, second];
+    }
+    return [second, first];
+}
+
+/**
+ * `color` darkened until it stands `ratio` under itself, keeping at least `SINK_FLOOR`
+ * percent of it. The search is over the share kept, which the ratio falls with.
+ */
+function sink(color: string, ratio: number, dark: boolean): string {
+    const from = channels_of(color);
+    if (from === null) {
+        return mix(color, dark ? 55 : 94, "black");
+    }
+    const target = (luminance(from) + 0.05) / ratio - 0.05;
+    let low = SINK_FLOOR;
+    let high = 100;
+    for (let round = 0; round < 16; round += 1) {
+        const middle = (low + high) / 2;
+        if (luminance(blend(from, middle, [0, 0, 0])) > target) {
+            high = middle;
+        } else {
+            low = middle;
+        }
+    }
+    return mix(color, low, "black");
+}
+
+/** Hex only. A named or mixed `bg` is treated as dark, the built-in default. */
+function is_dark_background(bg: string): boolean {
+    const channels = channels_of(bg);
+    return channels === null || luminance(channels) < 0.5;
 }
 
 function gamma_decoded(channel: number): number {

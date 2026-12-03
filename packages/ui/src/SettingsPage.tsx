@@ -112,7 +112,9 @@ export function SettingsPage(props: SettingsPageProps) {
                     <section className="set-section" aria-label="Usage and costs">
                         <h3 className="ui-label">Usage and costs</h3>
                         {props.settings !== null && (
-                            <SpendLimitRow settings={props.settings} save={save} />
+                            <div className="set-rows ui-group">
+                                <SpendLimitRow settings={props.settings} save={save} />
+                            </div>
                         )}
                         <UsageSection live={props.costs} />
                     </section>
@@ -165,44 +167,46 @@ function General({ settings, themes, save }: {
     return (
         <section className="set-section" aria-label="General">
             <h3 className="ui-label">General</h3>
-            <SettingRow title="Theme">
-                <span className="set-swatches">
-                    {names.map((name) => (
-                        <ThemeSwatch
-                            key={name}
-                            name={name}
-                            listed={listed}
-                            pressed={settings.theme === name}
-                            onPick={() => save(withTheme(settings, name))}
-                        />
-                    ))}
-                </span>
-            </SettingRow>
-            {themes !== null && themes.invalid.length > 0 && (
-                <ul aria-label="Invalid themes">
-                    {themes.invalid.map((entry) => (
-                        <li key={entry.name} className="muted">
-                            <s>{entry.name}</s>{" "}
-                            {entry.missing.length > 0
-                                ? `missing ${entry.missing.join(", ")}`
-                                : entry.reason}
-                        </li>
-                    ))}
-                </ul>
-            )}
-            <SettingRow title="GitHub" hint="What Spinner may do on GitHub">
-                <select
-                    aria-label="What Spinner may do on GitHub"
-                    value={settings.agents?.github ?? "guarded"}
-                    onChange={(event) => {
-                        const github = event.target.value === "full" ? "full" : "guarded";
-                        save(withGithub(settings, github));
-                    }}
-                >
-                    <option value="guarded">guarded (you push, comment and merge)</option>
-                    <option value="full">full (Spinner pushes, comments and merges)</option>
-                </select>
-            </SettingRow>
+            <div className="set-rows ui-group">
+                <SettingRow title="Theme">
+                    <span className="set-swatches">
+                        {names.map((name) => (
+                            <ThemeSwatch
+                                key={name}
+                                name={name}
+                                listed={listed}
+                                pressed={settings.theme === name}
+                                onPick={() => save(withTheme(settings, name))}
+                            />
+                        ))}
+                    </span>
+                </SettingRow>
+                {themes !== null && themes.invalid.length > 0 && (
+                    <ul aria-label="Invalid themes">
+                        {themes.invalid.map((entry) => (
+                            <li key={entry.name} className="muted">
+                                <s>{entry.name}</s>{" "}
+                                {entry.missing.length > 0
+                                    ? `missing ${entry.missing.join(", ")}`
+                                    : entry.reason}
+                            </li>
+                        ))}
+                    </ul>
+                )}
+                <SettingRow title="GitHub" hint="What Spinner may do on GitHub">
+                    <select
+                        aria-label="What Spinner may do on GitHub"
+                        value={settings.agents?.github ?? "guarded"}
+                        onChange={(event) => {
+                            const github = event.target.value === "full" ? "full" : "guarded";
+                            save(withGithub(settings, github));
+                        }}
+                    >
+                        <option value="guarded">guarded (you push, comment and merge)</option>
+                        <option value="full">full (Spinner pushes, comments and merges)</option>
+                    </select>
+                </SettingRow>
+            </div>
             <ThemeHint listed={listed} />
         </section>
     );
@@ -228,46 +232,48 @@ function NewSessions({ settings, save }: {
     return (
         <section className="set-section" aria-label="New sessions">
             <h3 className="ui-label">New sessions</h3>
-            <SettingRow title="Default project">
-                <select
-                    aria-label="Default project"
-                    value={settings.default_project ?? ""}
-                    onChange={(event) => save(withDefaultProject(settings, event.target.value))}
-                >
-                    <option value="">none</option>
-                    {projects.map((project) => (
-                        <option key={project.path} value={project.path}>{project.name}</option>
-                    ))}
-                </select>
-            </SettingRow>
-            <SettingRow title="Default model">
-                <ModelPicker
-                    look="field"
-                    value={settings.default_model ?? ""}
-                    label={settings.default_model ?? AS_PI_DECIDES}
-                    title="The model of a new session's agents"
-                    ariaLabel="Default model"
-                    none={AS_PI_DECIDES}
-                    onChange={(value) => save(withDefaultModel(settings, value))}
-                />
-            </SettingRow>
-            <SettingRow title="Default thinking level">
-                <select
-                    aria-label="Default thinking level"
-                    value={settings.default_thinking ?? ""}
-                    onChange={(event) => {
-                        const value = event.target.value;
-                        if (value === "" || is_thinking_level(value)) {
-                            save(withDefaultThinking(settings, value));
-                        }
-                    }}
-                >
-                    <option value="">{AS_PI_DECIDES}</option>
-                    {THINKING_LEVELS.map((level) => (
-                        <option key={level} value={level}>{level}</option>
-                    ))}
-                </select>
-            </SettingRow>
+            <div className="set-rows ui-group">
+                <SettingRow title="Default project">
+                    <select
+                        aria-label="Default project"
+                        value={settings.default_project ?? ""}
+                        onChange={(event) => save(withDefaultProject(settings, event.target.value))}
+                    >
+                        <option value="">none</option>
+                        {projects.map((project) => (
+                            <option key={project.path} value={project.path}>{project.name}</option>
+                        ))}
+                    </select>
+                </SettingRow>
+                <SettingRow title="Default model">
+                    <ModelPicker
+                        look="field"
+                        value={settings.default_model ?? ""}
+                        label={settings.default_model ?? AS_PI_DECIDES}
+                        title="The model of a new session's agents"
+                        ariaLabel="Default model"
+                        none={AS_PI_DECIDES}
+                        onChange={(value) => save(withDefaultModel(settings, value))}
+                    />
+                </SettingRow>
+                <SettingRow title="Default thinking level">
+                    <select
+                        aria-label="Default thinking level"
+                        value={settings.default_thinking ?? ""}
+                        onChange={(event) => {
+                            const value = event.target.value;
+                            if (value === "" || is_thinking_level(value)) {
+                                save(withDefaultThinking(settings, value));
+                            }
+                        }}
+                    >
+                        <option value="">{AS_PI_DECIDES}</option>
+                        {THINKING_LEVELS.map((level) => (
+                            <option key={level} value={level}>{level}</option>
+                        ))}
+                    </select>
+                </SettingRow>
+            </div>
             <p className="muted">
                 A new session that names its own project or model uses that instead.
                 The lead starts with these. Workers use the same defaults when they name none.
@@ -331,9 +337,13 @@ function Integrations({ settings, save }: {
         <section className="set-section" aria-label="Integrations">
             <h3 className="ui-label">Integrations</h3>
             {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
-            {rows.map((row) => (
-                <IntegrationRow key={row.id} row={row} settings={settings} save={save} />
-            ))}
+            {rows.length > 0 && (
+                <div className="set-rows ui-group">
+                    {rows.map((row) => (
+                        <IntegrationRow key={row.id} row={row} settings={settings} save={save} />
+                    ))}
+                </div>
+            )}
             <p className="muted set-more">
                 An integration is a plugin. docs/PLUGINS.md says how to add one.
             </p>

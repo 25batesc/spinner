@@ -40,7 +40,7 @@ function Section(props: { label: string; children: ReactNode }) {
     return (
         <>
             <p className="ui-label" id={id}>{props.label}</p>
-            <ul className="nt-list" aria-labelledby={id}>{props.children}</ul>
+            <ul className="nt-list ui-group" aria-labelledby={id}>{props.children}</ul>
         </>
     );
 }

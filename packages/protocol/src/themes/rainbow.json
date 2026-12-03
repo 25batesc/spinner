@@ -1,8 +1,8 @@
 {
-    "bg": "#12101c",
-    "surface": "#1c1830",
+    "bg": "#17142a",
+    "surface": "#262144",
     "border": "#3a2f5c",
-    "text": "#f4efff",
+    "text": "#ddd5f2",
     "muted": "#a79bcf",
     "accent": "#ff5bb0",
     "ok": "#4ade80",

@@ -11,9 +11,21 @@
 .dock-tabs { min-width: 0; }
 .dock-tabs .ui-tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .dock-tabs .pane-controls { margin-left: auto; align-self: center; }
-.dock-group .dock-tab[aria-selected="true"] {
-    color: var(--text); border-bottom-color: var(--line); font-weight: 600;
+/* The active tab is drawn as a tab: the pane's tone, a hairline at its top and sides and
+   no line under it, so it joins its pane. The row's own hairline is an inset shadow, which
+   the tab's fill covers. The other tabs are quiet names on the chrome; their padding makes
+   up for the border they do not have, so a name does not move when its tab comes forward.
+   The focused group's tab has the accent at its top, where its underline was. */
+.dock-group .dock-tab {
+    height: calc(100% - 6px); margin-top: 6px; border: 0;
+    padding: 1px calc(var(--space-3) + 1px) 0;
+    border-radius: var(--radius-control) var(--radius-control) 0 0;
 }
+.dock-group .dock-tab[aria-selected="true"] {
+    padding: 0 var(--space-3); border: 1px solid var(--line); border-bottom: 0;
+    background: var(--bg-pane); color: var(--text-strong); font-weight: 600;
+}
+.dock-group[data-focused] .dock-tab[aria-selected="true"] { border-top-color: var(--accent); }
 /* `Terminal 2 · web` stays on one line in a narrow group; the tab row scrolls instead. */
 .dock-tab { white-space: nowrap; }
 .dock-tab-close {
@@ -35,7 +47,6 @@
     color: var(--text-2);
 }
 .dock-empty p { margin: 0; }
-.dock-group[data-focused] .dock-tab[aria-selected="true"] { border-bottom-color: var(--accent); }
 .dock-body { flex: 1; min-height: 0; position: relative; }
 .dock-slot, .dock-host { height: 100%; min-height: 0; }
 .dock-host { display: flex; flex-direction: column; }
@@ -44,6 +55,10 @@
 /* A minimized group is its tabs alone: a tab row in a column, a strip of upright names in a
    row. A click on a name opens the group on that panel. */
 .dock-group[data-minimized] .dock-tab-close { display: none; }
+/* A minimized group has no pane for a tab to join: its active tab is a name too. */
+.dock-group[data-minimized] .dock-tab[aria-selected="true"] {
+    padding: 1px calc(var(--space-3) + 1px) 0; border: 0; background: none;
+}
 .dock-group[data-minimized="strip"] .dock-tabs {
     flex-direction: column; justify-content: flex-start; height: 100%;
     padding: var(--space-1) 0; box-shadow: none;
@@ -51,9 +66,10 @@
 .dock-group[data-minimized="strip"] .ui-tabs {
     flex: 0 1 auto; flex-direction: column; height: auto; overflow: hidden;
 }
-.dock-group[data-minimized="strip"] .dock-tab {
+.dock-group[data-minimized="strip"] .dock-tab,
+.dock-group[data-minimized="strip"] .dock-tab[aria-selected="true"] {
     writing-mode: vertical-rl; width: 100%; height: auto; justify-content: center;
-    padding: var(--space-2) 0; border-bottom: 0;
+    margin-top: 0; padding: var(--space-2) 0;
 }
 .dock-group[data-minimized="strip"] .pane-controls { order: -1; margin: 0; }
 .dock-divider[data-fixed] { cursor: default; }

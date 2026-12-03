@@ -124,7 +124,7 @@
 }
 .fb-head {
     position: sticky; top: 0; z-index: 1; height: 28px;
-    background: var(--bg-well); border-bottom: 1px solid var(--line-soft);
+    background: var(--bg-group); border-bottom: 1px solid var(--line-soft);
     font-size: var(--text-meta); color: var(--text-2);
 }
 .fb-head button {

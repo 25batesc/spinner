@@ -1,7 +1,7 @@
 /* The New tab's page: a search box and three lists in one column at the top of the pane.
-   A row is text on the pane; the row under the keyboard is raised with the accent edge,
-   as a selected row is elsewhere. A pull request's two lines are the session list's
-   (`.sl-pop-title`, `.sl-pop-facts`). No literal colours. */
+   A list is a group in a container (`ui-group`); the row under the keyboard is raised with
+   the accent edge, as a selected row is elsewhere. A pull request's two lines are the
+   session list's (`.sl-pop-title`, `.sl-pop-facts`). No literal colours. */
 
 .nt-page {
     display: flex; flex-direction: column; box-sizing: border-box; width: 100%;
@@ -10,13 +10,16 @@
 .nt-search { width: 100%; }
 /* One ring, as the box of a new session has: the accent border says the focus. */
 .nt-search:focus-visible { outline: none; }
-.nt-page .ui-label { margin: var(--space-4) 0 var(--space-1); padding: 0 var(--space-2); }
+.nt-page .ui-label { margin: var(--space-4) 0 var(--space-1); }
 .nt-list { margin: 0; padding: 0; list-style: none; }
 .nt-list > li { display: flex; align-items: center; min-width: 0; }
+.nt-list > li:has(.nt-out) > .nt-row {
+    border-top-right-radius: 0; border-bottom-right-radius: 0;
+}
 .nt-row, .nt-more {
     display: flex; align-items: center; gap: var(--space-2); flex: 1; min-width: 0;
-    min-height: 28px; box-sizing: border-box; padding: 0 var(--space-2); border: 0;
-    border-radius: var(--radius-control); background: none; color: var(--text);
+    min-height: 28px; box-sizing: border-box; padding: 0 var(--space-3); border: 0;
+    border-radius: inherit; background: none; color: var(--text);
     font: inherit; font-size: var(--text-dense); text-align: left; cursor: pointer;
 }
 .nt-row:hover, .nt-more:hover { background: var(--bg-raised); }
@@ -37,12 +40,12 @@
 .nt-more:hover, .nt-more:focus-visible { color: var(--text); }
 .nt-out {
     flex: none; display: inline-flex; align-items: center; justify-content: center;
-    width: 24px; height: 24px; margin-left: var(--space-1);
+    width: 24px; height: 24px; margin: 0 var(--space-1);
     border-radius: var(--radius-control); color: var(--text-3); text-decoration: none;
 }
 .nt-out:hover, .nt-out:focus-visible { background: var(--bg-raised); color: var(--text); }
 .nt-quiet {
-    margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-2);
+    margin: 0; padding: var(--space-1) var(--space-3); color: var(--text-2);
     font-size: var(--text-meta); line-height: 20px;
 }
 .nt-page > .nt-quiet { margin-top: var(--space-3); }

@@ -6,17 +6,73 @@ for state, selection, focus, links and the one primary button.
 
 ## Principles
 
-Content first. Depth comes from four neutral layers and a hairline, not from
-boxes, shadows or tints. One accent, rationed. Green, amber and red are a dot,
+Content first. The surfaces are flat: no gradient, no tint, and no shadow but
+under what floats (a menu, a popover, a dialog). Depth comes from tone and
+grouping: a ladder of neutral surfaces, a hairline, and one container around the
+rows that belong together. One accent, rationed. Green, amber and red are a dot,
 an icon or a few words. Radius 4 for controls and 6 for boxes. One of each
 component. Rows of 28 px, heads of 36 px, the status strip of 24 px.
 
+## The ladder of surfaces
+
+The operator, 2026-12-03, of another tool's window: "this ui has some nice depth
+to the layout, can we maybe steal some learnings and do a sample of how our ui
+would look with a little more depth?" Of the two samples: "variant A is the
+winner, lets go with that".
+
+There are five surfaces and one rule for every scheme, dark or light: **a
+lighter surface is nearer**. From the far end:
+
+| Token | What stands on it |
+| --- | --- |
+| `--bg-well` | What is sunk: a box he types in (an input, the chat box, the start box), code, a log, the terminal's screen, the commands of a project file. |
+| `--bg-chrome` | The window's frame: the title bar, the status strip, the tab rows, the sessions list. |
+| `--bg-pane` | A pane's body, where the content is read. |
+| `--bg-group` | The fill of a group's container, half way from the pane to raised. |
+| `--bg-raised` | What he can press or what lies over the rest: a button, a select, a card, his own message, a hovered or selected row, a menu, a dialog. |
+
+A well is darker than whatever holds it, and a raised thing is lighter. In a
+light scheme the pane is therefore a light grey and the raised layer is white;
+the pane is not the lightest surface in any scheme.
+
+`--bg-hover` is not a sixth surface. It is the state of a raised or floating
+surface under the pointer or the keys: a button, a row of a menu or of a
+popover. It moves raised one step toward the text, so in a dark scheme a hover
+is never darker than its surface. A row on the pane or in a container hovers to
+`--bg-raised`; a row of the sessions list, which stands on the chrome, hovers to
+`--bg-pane`. `--bg-well` is never a hover.
+
+**A group in a container** is `.ui-group`: one hairline box on `--bg-group`
+with the box radius, hairlines between its rows and no gap between them. It is
+for rows that belong together and for nothing else: the pull requests of a
+group with the group's head and its hold, a section's rows in Settings, the
+repos of the import page, the check list, a project's accounts, a section of
+the New tab. A table, the chat and a file's view have no container, and
+neither has a menu or a dialog, which is a surface already. A screen that reads
+as boxes everywhere is wrong.
+
+**The dock's active tab is drawn as a tab**: the pane's tone, a hairline at its
+top and sides and no line under it, so it joins its pane. The other tabs are
+names on the chrome. The focused group's active tab has the accent on its top
+edge; another group's has the hairline there.
+
+`derive_layers` in `packages/protocol/src/theme.ts` makes the ladder for every
+theme, and the built-ins use it as a custom file does. A theme file's `bg` and
+`surface` are its two base tones, read by lightness: the darker is the pane and
+the lighter is raised. The chrome is the pane darkened until it stands 1.15:1
+under it and the well 1.17:1, and neither keeps less than 45% of the pane, so a
+near-black theme's chrome is not black. In each built-in every step (well to
+pane, chrome to pane, pane to container, container to raised) is at least
+1.05:1, which the tests of `packages/protocol` hold. A file may set any of the
+tokens itself and that value is kept.
+
 ## Tokens
 
-`--bg-chrome` is the title bar, status strip and pane heads. `--bg-pane`
-is a pane body. `--bg-raised` is a control, card, menu or dialog. `--bg-well`
-is a sunken well. `--line` and `--line-soft` are the hairlines. `--text`,
-`--text-2` and `--text-3` are primary, secondary and hint. `--accent` is the
+The five surfaces and `--bg-hover` are above. `--line` and `--line-soft` are
+the hairlines. The text has four tones: `--text-strong` is a title (a heading,
+a session's name, a group's name, the active tab), `--text` the body,
+`--text-2` secondary and `--text-3` a hint; `--text-title` is a size, not a
+tone. `--accent` is the
 edge, focus and link. `--accent-fill` is the darker primary fill, white text
 on it (`--on-accent`). `--accent-select` is kept for themes; a selected row is
 raised with a 2 px accent edge, not a blue block. `--ok`, `--warn`, `--fail`
@@ -27,9 +83,11 @@ request, a state as the other four are; it has no tint.
 `light` and `dark` are A. `workbench` and `ink` are directions B and C, dark
 only, because a theme is a named palette and not a light/dark pair. `rainbow`
 still loads. A file with only the ten old keys still validates. `derive_layers`
-in `packages/protocol/src/theme.ts` fills the rest: pane, raised, line and
-secondary text copy the old keys; chrome, well, hint, accent fill and select
-are fixed `color-mix` rules, dark or light by the background luma. `info` mixes
+fills the rest: the surfaces as the ladder says; line and secondary text copy
+the old keys; the title tone mixes `text` 55% toward white in a dark scheme and
+toward black in a light one; hint, accent fill and select are fixed mixes, dark
+or light by the background luma. Two hex colours mix to a hex colour; any other
+colour mixes to a `color-mix()` the browser resolves. `info` mixes
 accent 40% into ok. `merged` is the theme's terminal `magenta`, a key every
 theme file has, so a file from before the token loads unchanged and gets its
 own violet; a file may set `merged` itself. The built-ins take the derived
@@ -40,26 +98,29 @@ The old names were aliases during the migration and are removed.
 `--ansi-0` through `--ansi-15` are the theme's terminal block in ANSI order
 (black, red, green, yellow, blue, magenta, cyan, white, then the bright eight).
 The terminal panel reads them at mount and again when the theme changes. Its
-background is `--bg-pane`, foreground and cursor `--text`, selection
-`--accent-select`. Black on a dark pane and white on a light pane are the
-usual ANSI exceptions; the other normal colours stay at least 3:1 on the pane.
+screen is a well: the background is `--bg-well`, foreground and cursor `--text`,
+selection `--accent-select`. Black on a dark well and white on a light one are
+the usual ANSI exceptions; the other normal colours stay at least 3:1 on the
+well.
 
 ## Components
 
 `packages/ui/src/ui.css`, imported once. `.ui-pane-head` (36 px, chrome,
-hairline). `.ui-tabs` / `.ui-tab` (2 px accent underline). A dock group uses that row on
-`--bg-chrome` with a hairline. The active tab of the focused group has the accent
-underline; the active tab of another group has a `--text` label and a `--line`
-underline. A tab shows a small `×` on hover and while it is active; middle-click and
+hairline). `.ui-tabs` / `.ui-tab` (2 px accent underline). A dock group's row is on
+`--bg-chrome` with a hairline, and its active tab is drawn as a tab ("The ladder of
+surfaces"). A tab shows a small `×` on hover and while it is active; middle-click and
 the tab menu's Close do the same. The session name in the title bar is a button with a
 chevron: the switcher ("The window"). Drop zones, while a tab is dragged, are translucent `--accent-select`
 overlays with a 1 px `--accent` outline: the centre and four edges of a group, and a
 thin band on each outer edge of the work area. `.ui-toolbar` (32 px).
 `.ui-row` (28 px; hover raised; selected is raised plus a 2 px accent edge).
-`.ui-card`. `.ui-btn`, `.ui-btn-primary`, `.ui-btn-danger` (red text),
+`.ui-group` (a group in a container). `.ui-card`. `.ui-btn`, `.ui-btn-primary`,
+`.ui-btn-danger` (red text),
 `.ui-btn-fill` (red fill, confirm only), `.ui-btn-icon`. `.ui-input`,
-`.ui-select`, `.ui-textarea`, `.ui-check`, `.ui-toggle`. `.ui-menu` and
-`.ui-menu-item`. `.ui-dialog`. `.ui-badge` and state classes (text and dot, not
+`.ui-select`, `.ui-textarea`, `.ui-check`, `.ui-toggle` (an input and a textarea are
+wells; a select is raised, as a button is). `.ui-menu` and `.ui-menu-item` (a hovered
+item is `--bg-hover`). `.ui-dialog`. A menu, a popover and a dialog have the one shadow.
+`.ui-badge` and state classes (text and dot, not
 a coloured fill). `.ui-dot` and state classes. `.ui-notice`. `.ui-empty`.
 `.ui-avatar` (square, radius 4; the lead uses the accent fill). `.ui-kbd`.
 `.ui-label`. Focus uses `--focus` and shows on keyboard focus only.
@@ -169,9 +230,9 @@ Down and Up walk every row from the search box, which is the top. Escape empties
 search. In an empty search it closes the tab and returns the focus to where it was. That
 is the `+` that opened it, or what held the focus when `⌘T` opened it. The row under the
 keyboard is raised with the 2 px accent edge. The keys are read on
-the page, so the chat box and a terminal keep theirs. Each section is a labelled list, and
-a row's name says what it is: `Open the Services panel`, `Pull request web#412: Refund
-button and form, open`, `File refund-notes.md in artifacts`.
+the page, so the chat box and a terminal keep theirs. Each section is a label over a group
+in a container, and a row's name says what it is: `Open the Services panel`, `Pull request
+web#412: Refund button and form, open`, `File refund-notes.md in artifacts`.
 
 `⌘T` opens the New tab from the keyboard, in a session. Asked on 2026-12-03 if the free
 key must open a new tab, the operator said "yes". It opens in the group that holds the
@@ -306,7 +367,8 @@ stored choice starts with the list pulled out, at the left edge.
   the window's only rail.
 
 **A row** is one session in two lines at one height, 44 px (`ROW_PX`). A row has no box:
-a hover band, and the row of the session that shows is raised. Every row says the same
+a hover band, and the row of the session that shows is raised. The list stands on the
+chrome, one step under the panes, so the hover band has the pane's tone. Every row says the same
 kinds of fact in the same places, so the eye reads down the list.
 
 - Line 1 is the title on one line, cut with an ellipsis; the full title is its tooltip. A
@@ -456,7 +518,8 @@ choice. Problems and failures have `role="alert"`.
 
 **The check list** is one component, on the import page and under `This machine` on a
 project's page. A summary comes first (`All 9 present.`, `3 of 9 are missing.`) with
-`Check again`. Then comes one row per line, in the daemon's order. A row has a mark, the
+`Check again`. Then comes one row per line, in the daemon's order, as a group in a
+container. A row has a mark, the
 name, the first line of the detail and the `help` sentence. A line with a fix has a button
 with the fix's own label. The mark is
 a quiet tick for a line that is present, a dot in the warn tone for a missing one, and a
@@ -496,10 +559,14 @@ A sign-in that worked says nothing. A service marked `preview: top-level` is not
 
 ## How to check a change
 
-Open `/#style`. No tab leads to it. It draws every component on each layer
-and the contrast of each text token on each layer. `packages/ui/src/colour-count.test.ts`
-fails when a css file's literal colours or off-token radii rise above
-`colour-allowlist.json`. Lower the allowlist when you remove one. Do not raise it.
+Open `/#style`. No tab leads to it. It draws every component on each layer, a group in a
+container on the pane, and the contrast of each text token on each layer.
+`packages/ui/src/colour-count.test.ts` fails when a css file's literal colours or off-token
+radii rise above `colour-allowlist.json`. A token's own value is not counted; a literal
+mixed into a token (`color-mix(in srgb, var(--bg-pane) 80%, black)`) is, because it makes a
+colour no token names: mix tokens with tokens. Lower the allowlist when you remove one. Do
+not raise it. `packages/ui/src/theme.test.ts` holds the two token blocks of `styles.css`
+equal to what `derive_layers` gives the built-in `dark` and `light`.
 
 ## Stage 2 (done 2026-11-30)
 

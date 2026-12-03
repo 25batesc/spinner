@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { contrastRatio } from "./contrast.ts";
-import { LAYER_TOKENS, STYLE_GUIDE_TOKENS } from "./style-guide.ts";
+import { LAYER_TOKENS, STYLE_GUIDE_TOKENS, TEXT_TOKENS } from "./style-guide.ts";
 
 export function StyleGuide() {
     const values = useTokenValues(STYLE_GUIDE_TOKENS);
@@ -11,6 +11,7 @@ export function StyleGuide() {
         <main className="sg">
             <h1>Style guide</h1>
             <TokenTable values={values} />
+            <GroupSample />
             {LAYER_TOKENS.map((layer) => (
                 <section key={layer} className="sg-layer" style={{ background: `var(--${layer})` }}>
                     <h2 className="ui-label">{layer}</h2>
@@ -27,7 +28,9 @@ function TokenTable({ values }: { values: Record<string, string> }) {
             <thead>
                 <tr>
                     <th>Token</th><th>Value</th>
-                    <th>On chrome</th><th>On pane</th><th>On raised</th><th>On well</th>
+                    {LAYER_TOKENS.map((layer) => (
+                        <th key={layer}>On {layer.replace("bg-", "")}</th>
+                    ))}
                 </tr>
             </thead>
             <tbody>
@@ -38,11 +41,11 @@ function TokenTable({ values }: { values: Record<string, string> }) {
                             --{token}
                         </td>
                         <td>{values[token] ?? ""}</td>
-                        {isTextToken(token)
+                        {TEXT_TOKENS.includes(token)
                             ? LAYER_TOKENS.map((layer) => (
                                 <td key={layer}>{ratio(values[token], values[layer])}</td>
                             ))
-                            : <td colSpan={4} />}
+                            : <td colSpan={LAYER_TOKENS.length} />}
                     </tr>
                 ))}
             </tbody>
@@ -60,8 +63,33 @@ function ratio(foreground: string | undefined, background: string | undefined): 
     return contrastRatio(foreground, background).toFixed(2);
 }
 
-function isTextToken(token: string): boolean {
-    return token === "text" || token === "text-2" || token === "text-3";
+/**
+ * A group in a container, on the pane where it stands in the app: the rows, one of them
+ * selected, and under it the one case of a single row.
+ */
+function GroupSample() {
+    return (
+        <section className="sg-layer" id="sg-group" style={{ background: "var(--bg-pane)" }}>
+            <h2 className="ui-label">A group in a container (ui-group)</h2>
+            <div className="sg-samples">
+                <ul className="ui-group" aria-label="A group of rows">
+                    <li className="ui-row">A row on the group's fill</li>
+                    <li className="ui-row" data-selected="">The selected row is raised</li>
+                    <li className="ui-row">
+                        A row with a control
+                        <button type="button" className="ui-btn">Action</button>
+                    </li>
+                    <li className="ui-row">
+                        A row with a well
+                        <input className="ui-input" aria-label="A well in a row" />
+                    </li>
+                </ul>
+                <ul className="ui-group" aria-label="A group of one">
+                    <li className="ui-row">A group of one row</li>
+                </ul>
+            </div>
+        </section>
+    );
 }
 
 function Samples() {

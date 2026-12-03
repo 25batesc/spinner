@@ -1,4 +1,8 @@
-import { BUILTIN_THEMES, derive_layers, type ThemeEntry } from "@spinner/protocol";
+import { readFileSync } from "node:fs";
+
+import {
+    BUILTIN_THEMES, LAYER_COLOR_KEYS, derive_layers, type ThemeEntry,
+} from "@spinner/protocol";
 import { describe, expect, it } from "vitest";
 
 import { contrastRatio } from "./contrast.ts";
@@ -37,11 +41,41 @@ describe("the theme helpers", () => {
         expect(layerVariable("bg_chrome")).toBe("--bg-chrome");
         expect(variables["--bg-pane"]).toBe("#0f1216");
         expect(variables["--text-2"]).toBe("#8b95a3");
-        expect(variables["--accent-fill"]).toContain("color-mix");
+        expect(variables["--bg-raised"]).toBe("#171b21");
+        expect(variables["--bg-group"]).toBe("#13171c");
+        expect(variables["--accent-fill"]).toBe("#3b568c");
         expect(variables["--bg"]).toBeUndefined();
         expect(variables["--link"]).toBeUndefined();
-        expect(paletteVariables(BUILTIN_THEMES.dark)["--bg-chrome"]).toBe("#181818");
+        expect(paletteVariables(BUILTIN_THEMES.dark)["--bg-chrome"]).toBe("#111111");
         expect(paletteVariables(BUILTIN_THEMES.dark)["--terminal-background"]).toBe("#141414");
+    });
+
+    it("sets every layer token for every built-in, so no scheme lacks one", () => {
+        for (const palette of Object.values(BUILTIN_THEMES)) {
+            const variables = paletteVariables(palette);
+            for (const key of LAYER_COLOR_KEYS) {
+                expect(variables[layerVariable(key)]).toMatch(/^#[0-9a-f]{6}$/);
+            }
+        }
+    });
+
+    it("holds the stylesheet's default blocks equal to the built-in dark and light", () => {
+        const css = readFileSync(new URL("./styles.css", import.meta.url), "utf8");
+        const light = css.indexOf("@media (prefers-color-scheme: light)");
+        const blocks = [
+            { block: css.slice(0, light), palette: BUILTIN_THEMES.dark },
+            { block: css.slice(light), palette: BUILTIN_THEMES.light },
+        ];
+        for (const { block, palette } of blocks) {
+            const variables = paletteVariables(palette);
+            // `--merged` is the terminal's magenta by reference in the sheet.
+            const names = ["--text", ...LAYER_COLOR_KEYS.map(layerVariable)]
+                .filter((name) => name !== "--merged");
+            for (const name of names) {
+                const written = new RegExp(`${name}: ([^;]+);`).exec(block)?.[1];
+                expect(`${name}: ${written}`).toBe(`${name}: ${variables[name]}`);
+            }
+        }
     });
 
     it("gives every built-in a merged tone that reads on the pane and on a raised row", () => {

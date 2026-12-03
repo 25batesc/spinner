@@ -105,12 +105,12 @@ describe("terminal panel rules", () => {
 
 const NORMAL = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"] as const;
 
-describe("ANSI contrast on the pane", () => {
+describe("ANSI contrast on the terminal's well", () => {
     it("keeps normal colours readable, except black on dark and white on light", () => {
         const lines: string[] = [];
         for (const name of Object.keys(BUILTIN_THEMES) as ThemeBuiltinName[]) {
             const palette = BUILTIN_THEMES[name];
-            const background = derive_layers(palette).bg_pane;
+            const background = derive_layers(palette).bg_well;
             const onWhite = contrastRatio("#ffffff", background);
             const onBlack = contrastRatio("#000000", background);
             const dark = onWhite > onBlack;

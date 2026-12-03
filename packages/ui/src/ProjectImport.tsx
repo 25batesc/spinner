@@ -448,19 +448,23 @@ function ReposStep({ chosen, onChoose, onReplace, onImport }: {
         <section className="ps-step" aria-labelledby="ps-d">
             <h3 id="ps-d" className="ui-label">Where the repos are</h3>
             {answer.repos.length === 0 && <p className="muted">This file has no repos.</p>}
-            {answer.repos.map((repo, index) => {
-                const choice = chosen.choices[repo.key];
-                return choice === undefined ? null : (
-                    <RepoRow
-                        key={repo.key}
-                        repo={repo}
-                        choice={choice}
-                        disabled={!open}
-                        first={index === 0}
-                        onChoose={(next) => onChoose(repo.key, next)}
-                    />
-                );
-            })}
+            {answer.repos.length > 0 && (
+                <div className="ps-repos ui-group">
+                    {answer.repos.map((repo, index) => {
+                        const choice = chosen.choices[repo.key];
+                        return choice === undefined ? null : (
+                            <RepoRow
+                                key={repo.key}
+                                repo={repo}
+                                choice={choice}
+                                disabled={!open}
+                                first={index === 0}
+                                onChoose={(next) => onChoose(repo.key, next)}
+                            />
+                        );
+                    })}
+                </div>
+            )}
             {answer.existing?.replaceable === true && (
                 <label className="ps-replace">
                     <input

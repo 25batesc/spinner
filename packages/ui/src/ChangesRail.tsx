@@ -3,7 +3,7 @@
 // opens the detail under the row. `merge`, `post` and `approve` act on that change, checked
 // out or not (`?change=<id>`); `create PR` and `test locally` on the current one. Finished
 // changes fold under a count.
-import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import type { ChangeView, SessionView } from "@spinner/protocol";
 
@@ -666,7 +666,7 @@ export function ChangesRail({
             )}
             {rows.open.length + rows.finished.length > 0 && <RefreshLine summary={summary} />}
             {groups.map((bucket) => (
-                <Fragment key={bucket.key}>
+                <div key={bucket.key} className="pr-group ui-group">
                     {headed && (
                         <GroupHead
                             dir={dir}
@@ -677,7 +677,7 @@ export function ChangesRail({
                         />
                     )}
                     {bucket.rows.map(openRowView)}
-                </Fragment>
+                </div>
             ))}
             {rows.finished.length > 0 && (
                 <button

@@ -1,10 +1,12 @@
 /* The sessions list (`SessionsPane.tsx`): a head, the row of a new session, then one flat
-   list with one row per session, all of one height (`ROW_PX`, set inline). No box around a row: a hover
-   band, and the row of the session that shows is raised with the 2 px accent edge. Colour
+   list with one row per session, all of one height (`ROW_PX`, set inline). The list stands
+   on the chrome, one step under the panes. No box around a row: a hover band in the pane's
+   tone, and the row of the session that shows is raised with the 2 px accent edge. Colour
    says state only: the warn line and dot of a session that needs him, the fail of a stack
    or a check, the dot of a stack that runs. Tokens and `ui-` classes. */
 .pane.sessions-pane {
     display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden;
+    background: var(--bg-chrome);
 }
 
 /* The head: the drawer's toggle, the search, the sort and filter, the drawer's menu. */
@@ -26,7 +28,7 @@
     font-weight: 600; text-align: left; cursor: pointer;
     box-shadow: inset 0 -1px 0 var(--line-soft);
 }
-.sl-new:hover { background: var(--bg-raised); }
+.sl-new:hover { background: var(--bg-pane); }
 .sl-new[aria-current] {
     background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
 }
@@ -47,7 +49,7 @@
     box-sizing: border-box; padding: 0 var(--space-3); border: 0; border-radius: 0;
     background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
 }
-.sl-item:hover > .sl-row, .sl-item:focus-within > .sl-row { background: var(--bg-raised); }
+.sl-item:hover > .sl-row, .sl-item:focus-within > .sl-row { background: var(--bg-pane); }
 .sl-row[data-selected] { background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent); }
 /* A session whose stack runs has a glowing green outline around its row (the operator,
    2026-12-03: "move the green dot to be a green glowing outline for sessions that the stack
@@ -75,6 +77,7 @@
 .sl-title {
     flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap; font-size: var(--text-dense); font-weight: 600; line-height: 18px;
+    color: var(--text-strong);
 }
 /* The working mark stands after the title, so every title starts at the same edge. */
 .sl-row .session-working { flex: none; margin-right: 0; }
@@ -128,7 +131,7 @@
     color: var(--text); text-decoration: none;
 }
 a.sl-pop-row { cursor: pointer; }
-a.sl-pop-row:hover, a.sl-pop-row:focus-visible { background: var(--bg-well); }
+a.sl-pop-row:hover, a.sl-pop-row:focus-visible { background: var(--bg-hover); }
 .sl-pop-title {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: var(--text-dense); line-height: 18px;
@@ -158,7 +161,7 @@ a.sl-pop-row:hover, a.sl-pop-row:focus-visible { background: var(--bg-well); }
     font: inherit; font-size: var(--text-meta); line-height: 26px; text-align: left;
 }
 button.sl-pop-more { cursor: pointer; }
-button.sl-pop-more:hover { background: var(--bg-well); color: var(--text); }
+button.sl-pop-more:hover { background: var(--bg-hover); color: var(--text); }
 .sl-facts [data-tone="fail"] { color: var(--fail); }
 .sl-facts [data-tone="warn"] { color: var(--warn); }
 

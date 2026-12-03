@@ -10,7 +10,7 @@
 .sc-search {
     flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: var(--space-1);
     height: 26px; padding: 0 var(--space-2); box-sizing: border-box; color: var(--text-3);
-    background: var(--bg-raised); border: 1px solid var(--line);
+    background: var(--bg-well); border: 1px solid var(--line);
     border-radius: var(--radius-control);
 }
 .sc-search:focus-within { border-color: var(--focus); }
@@ -30,7 +30,7 @@
 .sc-menu {
     position: fixed; z-index: 5; min-width: 140px;
 }
-.sc-menu button:hover { background: var(--bg-well); }
+.sc-menu button:hover { background: var(--bg-hover); }
 .sc-confirm {
     padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: var(--radius-box);
     background: var(--bg-raised); font-size: var(--text-dense);
@@ -74,7 +74,7 @@
 .sc-delete-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-dense); }
 .sc-dialog input {
     font: inherit; padding: 6px 8px; border: 1px solid var(--line-soft);
-    border-radius: var(--radius-control); background: var(--bg-raised); color: inherit;
+    border-radius: var(--radius-control); background: var(--bg-well); color: inherit;
 }
 
 .sc-start {

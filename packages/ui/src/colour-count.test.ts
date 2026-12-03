@@ -62,3 +62,24 @@ describe("literal colours and radii", () => {
         expect(over).toEqual([]);
     });
 });
+
+describe("colourCounts", () => {
+    it("does not count a token's own value, nor a mix of two tokens", () => {
+        const css = ":root { --line: #2f2f2f; --shadow: 0 8px 24px rgb(0 0 0 / 45%);\n"
+            + "--ok-tint: color-mix(in srgb, var(--terminal-red) 16%, var(--bg-pane)); }";
+        expect(colourCounts(css).colors).toBe(0);
+    });
+
+    it("counts each literal mixed into a custom property", () => {
+        const css = ":root { --sunk: color-mix(in srgb, var(--bg-pane) 80%, black);\n"
+            + "--lit: color-mix(in srgb, #ffffff 8%,\n    var(--bg-raised));\n"
+            + "--faint: color-mix(in srgb, rgb(0 0 0) 50%, transparent); }";
+        expect(colourCounts(css).colors).toBe(4);
+    });
+
+    it("counts a literal in a rule, and a named colour in a colour property", () => {
+        const css = ".a { color: #fff; border: 1px solid transparent; margin: 0; }";
+        expect(colourCounts(css).colors).toBe(2);
+    });
+});
+

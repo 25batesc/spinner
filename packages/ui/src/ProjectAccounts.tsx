@@ -32,7 +32,7 @@ export function ProjectAccounts({ name }: { name: string }) {
                 Mac in the Spinner home, under <code>accounts/{name}.json</code>, a file only
                 your user can read. They are never in the project file.
             </p>
-            <ul className="pa-list">
+            <ul className="pa-list ui-group">
                 {accounts.map((account) => (
                     <AccountRow
                         key={account.name}

@@ -23,7 +23,7 @@
     align-items: baseline; justify-content: space-between; gap: var(--space-3);
     padding-top: var(--space-1); padding-bottom: var(--space-1);
 }
-.pk-menu .ui-menu-item[data-marked] { background: var(--bg-well); }
+.pk-menu .ui-menu-item[data-marked] { background: var(--bg-hover); }
 .pk-row[aria-checked="true"] { box-shadow: inset 2px 0 0 var(--accent); }
 .pk-group { margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); }
 .pk-foot {

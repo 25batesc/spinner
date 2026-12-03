@@ -56,7 +56,7 @@
 }
 .pf-name {
     min-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: var(--text-body); font-weight: 600;
+    font-size: var(--text-body); font-weight: 600; color: var(--text-strong);
 }
 .pf-role, .pf-state { flex: none; font-size: var(--text-meta); color: var(--text-2); }
 .pf-state[data-state="working"] { color: var(--ok); }

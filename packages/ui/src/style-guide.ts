@@ -3,10 +3,13 @@
 export const STYLE_GUIDE_TOKENS = [
     "bg-chrome",
     "bg-pane",
+    "bg-group",
     "bg-raised",
+    "bg-hover",
     "bg-well",
     "line",
     "line-soft",
+    "text-strong",
     "text",
     "text-2",
     "text-3",
@@ -28,8 +31,14 @@ export const STYLE_GUIDE_TOKENS = [
 
 export type StyleGuideToken = (typeof STYLE_GUIDE_TOKENS)[number];
 
-export const TEXT_TOKENS = ["text", "text-2", "text-3"] as const;
-export const LAYER_TOKENS = ["bg-chrome", "bg-pane", "bg-raised", "bg-well"] as const;
+/** Title, body, secondary, hint. */
+export const TEXT_TOKENS: readonly StyleGuideToken[] = [
+    "text-strong", "text", "text-2", "text-3",
+];
+/** The surfaces text stands on. `bg-hover` is a state of raised, so it is not one. */
+export const LAYER_TOKENS = [
+    "bg-chrome", "bg-pane", "bg-group", "bg-raised", "bg-well",
+] as const;
 
 /** Names of the custom properties in the design-token block, before the terminal colours. */
 export function designTokenNames(css: string): string[] {

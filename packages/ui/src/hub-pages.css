@@ -35,6 +35,7 @@
 }
 .hub-card-name strong {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-title);
+    color: var(--text-strong);
 }
 .hub-letter { width: 28px; height: 28px; }
 .hub-chips { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -75,12 +76,15 @@
 .set-nav .ui-row { border-radius: 0; }
 .set-body { max-width: 720px; }
 .set-section h3 { margin: 0 0 var(--space-3); }
+/* A section's rows are one group in a container (`ui-group`), which draws the hairlines.
+   What stands between two rows (the list of theme files that did not load) is in it too. */
+.set-rows { margin: 0 0 var(--space-3); }
+.set-rows > ul { margin: 0; padding: var(--space-2) var(--space-4) var(--space-2) var(--space-5); }
 .set-row {
     display: grid; grid-template-columns: minmax(140px, 220px) minmax(0, 1fr);
-    gap: var(--space-3); align-items: center; padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--line-soft);
+    gap: var(--space-3); align-items: center; padding: var(--space-3) var(--space-4);
 }
-.set-row h4 { margin: 0; font-size: var(--text-body); font-weight: 600; color: var(--text); }
+.set-row h4 { margin: 0; font-size: var(--text-body); font-weight: 600; }
 .set-row p { margin: 2px 0 0; color: var(--text-3); }
 .set-row select, .set-row .ui-input { width: 100%; max-width: 360px; }
 .set-note { margin: 0 0 var(--space-2); min-height: 1.2em; font-size: var(--text-dense); }

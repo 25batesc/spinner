@@ -14,12 +14,16 @@ export interface ColourAllowlist {
     [file: string]: ColourCounts;
 }
 
-/** Custom-property definitions are the tokens themselves, so they are not leaks. */
+const DEFINITION = /--[a-z0-9-]+\s*:\s*[^;]+;/g;
+
+/**
+ * A custom-property definition is a token, so its own value is not a leak: `--line: #2f2f2f`.
+ * A definition that mixes a literal in is one: `color-mix(in srgb, var(--bg-pane) 80%,
+ * black)` makes a colour no token names, so each literal inside a `color-mix()` counts.
+ */
 export function colourCounts(css: string): ColourCounts {
-    const body = css.replace(/--[a-z0-9-]+\s*:\s*[^;]+;/g, "");
-    let colors = count(body, /#[0-9a-fA-F]{3,8}\b/g);
-    colors += count(body, /rgba?\(/g);
-    colors += count(body, /hsla?\(/g);
+    const body = css.replace(DEFINITION, "");
+    let colors = literalColours(body);
     for (const block of body.match(/\{[^{}]*\}/g) ?? []) {
         for (const part of block.split(";")) {
             if (isColourProperty(part)) {
@@ -27,7 +31,18 @@ export function colourCounts(css: string): ColourCounts {
             }
         }
     }
+    for (const definition of css.match(DEFINITION) ?? []) {
+        for (const mixed of definition.match(/color-mix\(.*/gs) ?? []) {
+            // A token's name may hold a colour's (`--terminal-red`); the reference is not one.
+            const literal = mixed.replace(/var\([^)]*\)/g, "");
+            colors += literalColours(literal) + namedIn(literal);
+        }
+    }
     return { colors, radii: radiiOutsideTokens(css) };
+}
+
+function literalColours(text: string): number {
+    return count(text, /#[0-9a-fA-F]{3,8}\b/g) + count(text, /rgba?\(/g) + count(text, /hsla?\(/g);
 }
 
 export function parseAllowlist(text: string): ColourAllowlist {

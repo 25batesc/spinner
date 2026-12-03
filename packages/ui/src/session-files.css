@@ -164,4 +164,4 @@
     text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis;
     white-space: nowrap;
 }
-.sf-outline-item:hover { background: var(--bg-well); color: var(--text); }
+.sf-outline-item:hover { background: var(--bg-hover); color: var(--text); }

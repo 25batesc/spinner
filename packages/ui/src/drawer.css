@@ -9,7 +9,6 @@
 }
 .window[data-drawer="left"] > .sessions-drawer { grid-column: 1; }
 .sessions-drawer[hidden] { display: none; }
-.sessions-drawer[data-open] { background: var(--bg-pane); }
 
 .drawer-divider { top: 0; bottom: 0; width: 6px; }
 /* The strip's hairline is not a control: a press on it belongs to the mark beneath. */
@@ -50,7 +49,7 @@
 .drawer-mark[data-state="needs"] { color: var(--warn); font-weight: 600; }
 .drawer-mark[data-state="working"] { color: var(--text); font-weight: 600; }
 .drawer-mark:hover, .drawer-mark:focus-visible {
-    background: var(--bg-raised); color: var(--text);
+    background: var(--bg-pane); color: var(--text);
 }
 .drawer-mark[aria-current] { box-shadow: inset 2px 0 0 var(--accent); }
 
@@ -63,6 +62,7 @@
    that shows takes the accent edge, as the row of the session that shows does. */
 .drawer-foot { flex: none; padding: var(--space-1) 0; box-shadow: inset 0 1px 0 var(--line); }
 .drawer-page { color: var(--text-2); font-size: var(--text-dense); }
+.drawer-foot .drawer-page:hover { background: var(--bg-pane); }
 .drawer-page .sl-count { margin-left: auto; }
 .drawer-page[aria-current] {
     color: var(--text); background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);

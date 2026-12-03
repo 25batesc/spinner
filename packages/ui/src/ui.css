@@ -1,7 +1,9 @@
 /* One of each component. Views use these classes; the old globals listed on the same
    rules share the declarations so an unconverted view does not keep a second look.
    Selected rows and cards are raised with a 2 px accent edge, not a blue block.
-   The primary fill is --accent-fill with white text. */
+   The primary fill is --accent-fill with white text. A hover on a raised or floating
+   surface (a button, a menu's row) is --bg-hover, one step over it; --bg-well is for what
+   is sunk: a box he types in, code, a log. The one shadow is under what floats. */
 
 :root { --shadow: 0 8px 24px rgb(0 0 0 / 45%); }
 @media (prefers-color-scheme: light) {
@@ -16,7 +18,7 @@
     background: var(--bg-chrome); box-shadow: inset 0 -1px 0 var(--line);
 }
 .ui-pane-title {
-    padding: 0 var(--space-2); font-weight: 600; min-width: 0;
+    padding: 0 var(--space-2); font-weight: 600; min-width: 0; color: var(--text-strong);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
@@ -58,6 +60,26 @@
 }
 .ui-card:hover { border-color: var(--text-3); }
 
+/* A group in a container: rows that belong together (the pull requests of a group, a
+   section's settings, a check list) share one hairline box on the group's fill, half a step
+   over the pane, so a hovered or selected row inside can still rise to raised. Hairlines
+   stand between the rows and nothing else does; a hairline is an inset shadow, so it adds
+   no height to a row and a row's own fill covers it. The group does not clip, because a
+   row may open a menu; the first and last rows take its corners instead. A menu or a
+   dialog is a surface already: no group goes inside one. */
+.ui-group {
+    display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0;
+    list-style: none; background: var(--bg-group); border: 1px solid var(--line);
+    border-radius: var(--radius-box);
+}
+.ui-group > * + * { box-shadow: inset 0 1px 0 var(--line-soft); }
+.ui-group > :first-child {
+    border-top-left-radius: inherit; border-top-right-radius: inherit;
+}
+.ui-group > :last-child {
+    border-bottom-left-radius: inherit; border-bottom-right-radius: inherit;
+}
+
 .ui-btn, :where(button:not([class])) {
     display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
     height: var(--control-row); box-sizing: border-box; padding: 0 var(--space-2);
@@ -66,7 +88,7 @@
     font-weight: 500; white-space: nowrap; cursor: pointer;
 }
 .ui-btn:hover:not(:disabled), :where(button:not([class])):hover:not(:disabled) {
-    background: var(--bg-well);
+    background: var(--bg-hover);
 }
 .ui-btn-primary, :where(button.primary) {
     background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600;
@@ -78,7 +100,7 @@
     background: var(--bg-raised); color: var(--fail); border-color: var(--line);
 }
 .ui-btn-danger:hover:not(:disabled), :where(button.danger):hover:not(:disabled) {
-    background: var(--bg-well); border-color: var(--line);
+    background: var(--bg-hover); border-color: var(--line);
 }
 .ui-btn-fill {
     background: var(--fail); border-color: transparent; color: var(--on-accent);
@@ -100,12 +122,14 @@
 }
 .icon-button:disabled:hover { background: var(--bg-raised); opacity: 1; }
 
+/* A box he types in is a well. A select opens a menu, so it is raised, as a button is. */
 .ui-input, .ui-select, .ui-textarea,
 :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
     box-sizing: border-box; min-height: var(--control-row); padding: 0 var(--space-2);
     border: 1px solid var(--line); border-radius: var(--radius-control);
-    background: var(--bg-raised); color: var(--text); font: inherit; font-size: var(--text-body);
+    background: var(--bg-well); color: var(--text); font: inherit; font-size: var(--text-body);
 }
+.ui-select, :where(select) { background: var(--bg-raised); }
 .ui-textarea, :where(textarea) {
     min-height: 64px; padding: var(--space-1) var(--space-2); resize: vertical; line-height: 1.4;
 }
@@ -141,7 +165,7 @@
     background: transparent; color: inherit; text-align: left; font: inherit;
     font-size: var(--text-dense); cursor: pointer;
 }
-.ui-menu-item:hover, .menu button:hover { background: var(--bg-well); }
+.ui-menu-item:hover, .menu button:hover { background: var(--bg-hover); }
 .menu button:disabled, .ui-menu-item:disabled { opacity: 0.4; cursor: default; }
 .menu button:disabled:hover, .ui-menu-item:disabled:hover { background: transparent; }
 .ui-dialog, .confirm {
@@ -248,7 +272,7 @@
     border-bottom: 1px solid var(--line-soft);
 }
 .ui-table th {
-    background: var(--bg-well); color: var(--text-2); font-size: var(--text-meta);
+    background: var(--bg-group); color: var(--text-2); font-size: var(--text-meta);
     font-weight: 600; white-space: nowrap; border-bottom-color: var(--line);
 }
 .ui-table tbody tr:hover td { background: var(--bg-raised); }

@@ -16,21 +16,20 @@
 .pr-refresh-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
 .pr-refresh button:disabled { color: var(--text-3); cursor: default; }
 
+/* A group of pull requests is one container (`ui-group`): its head, with the hold's reason,
+   then its rows. The list is a column that scrolls, and a column item may shrink under its
+   content; a group that shrank would lie over the next one. */
+.pr-group { flex-shrink: 0; }
 .pr-group-head {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
-    min-width: 0; min-height: 36px; margin-top: var(--space-2); padding: var(--space-1) 0;
-    box-shadow: inset 0 -1px 0 var(--line);
-    /* The list is a column that scrolls. A set min-height lets a column item shrink under
-       its content, and a head of several wrapped rows then lies over the first PR. */
-    flex-shrink: 0;
+    min-width: 0; min-height: 36px; padding: var(--space-1) var(--space-3);
 }
-.pr-group-head:first-of-type { margin-top: 0; }
 .pr-group-head button.pr-group-name, .pr-group-head button.pr-group-purpose {
     background: none; border: 0; padding: 0; font: inherit; cursor: pointer; height: auto;
 }
 .pr-group-name {
     flex: 0 1 auto; min-width: 0; text-align: left; overflow-wrap: anywhere;
-    font-size: var(--text-body); font-weight: 600; color: var(--text);
+    font-size: var(--text-body); font-weight: 600; color: var(--text-strong);
 }
 .pr-group-purpose {
     flex: 1 1 12ch; min-width: 6ch; text-align: left; color: var(--text-2);
@@ -41,17 +40,20 @@
 .pr-group-hold { flex: 1 1 10ch; min-width: 0; color: var(--text-2); }
 .pr-group-action { flex: none; }
 .pr-group-input {
-    font: inherit; color: var(--text); background: var(--bg-raised);
+    font: inherit; color: var(--text); background: var(--bg-well);
     border: 1px solid var(--accent);
     border-radius: var(--radius-control); padding: 0 var(--space-1); min-width: 0; height: 24px;
 }
 .pr-group-input.pr-group-purpose, .pr-group-input.pr-group-reason { flex: 1 1 8ch; }
 .pr-group-error { flex: none; }
 
-.pr-block { min-width: 0; box-shadow: inset 0 -1px 0 var(--line-soft); }
+/* A row's fill (a hover, the open row, its detail on the pane's tone) keeps inside the
+   group's corners. A finished row is outside a group and keeps its own hairline. */
+.pr-block { min-width: 0; overflow: hidden; }
+.pr-finished-block { box-shadow: inset 0 -1px 0 var(--line-soft); }
 .pr-item {
     display: flex; flex-direction: column; gap: 2px; min-width: 0; cursor: pointer;
-    padding: var(--space-2) var(--space-1) var(--space-2) var(--space-2);
+    padding: var(--space-2) var(--space-3);
 }
 .pr-item:hover { background: var(--bg-raised); }
 .pr-item[data-open="true"] {
@@ -97,8 +99,8 @@ a.pr-chip:hover { text-decoration: underline; }
 .pr-detail {
     min-width: 0; overflow-wrap: anywhere;
     display: flex; flex-direction: column; gap: var(--space-2);
-    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
-    background: var(--bg-pane);
+    padding: var(--space-2) var(--space-3);
+    background: var(--bg-pane); border-top: 1px solid var(--line-soft);
 }
 .pr-facts {
     display: flex; flex-wrap: wrap; gap: 2px var(--space-3); margin: 0;

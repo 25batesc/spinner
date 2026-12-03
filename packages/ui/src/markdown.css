@@ -19,7 +19,7 @@
     font-size: var(--text-title); padding-bottom: 0.3em; border-bottom: 1px solid var(--line-soft);
 }
 .md h3 { font-size: var(--text-body); }
-.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { color: var(--text); }
+.md h1, .md h2, .md h3, .md h4, .md h5, .md h6 { color: var(--text-strong); }
 .md h4, .md h5, .md h6 { font-size: var(--text-dense); }
 .md .header-anchor {
     position: absolute; left: -1.1em; padding-right: 0.3em; color: var(--text-2);
@@ -54,7 +54,7 @@
     font-size: var(--text-dense); line-height: 1.5; cursor: pointer;
 }
 .md a.file-card:hover, .md a.file-card:focus-visible {
-    background: var(--bg-well); text-decoration: none;
+    background: var(--bg-hover); text-decoration: none;
 }
 .file-card-icon {
     flex: none; width: 14px; height: 14px; fill: none; stroke: var(--text-2);

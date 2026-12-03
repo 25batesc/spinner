@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**A little more depth**
+
+- The surfaces are a ladder with one rule in every theme: a lighter surface is nearer. The sessions list, the title bar and the tab rows stand on the chrome, which is darker than it was; the panes keep their tone; buttons, menus and selected rows are a clearer step lighter. In the light theme the pane is a light grey and raised things are white.
+- A group is one container: the pull requests of a group with the group's head, a section's rows in Settings, the repos of the import page, the check list, a project's accounts, each section of the New tab. A row inside still rises under the pointer.
+- The dock's active tab is drawn as a tab that joins its pane. The focused group's tab has the accent on its top edge.
+- What you type into is a well, darker than what holds it: every input, the chat box and the start box (now one tone), and the terminal's screen, as code blocks already were.
+- A hover on a button or on a menu's row is lighter than its surface in a dark theme; it used to sink to the well's tone.
+- Titles have their own tone, one step over the body text, and the hint tone of the dark theme is a little lighter so it reads on the raised layer.
+- Menus, popovers and dialogs keep their shadow. Nothing else has one, and radii are unchanged.
+- Themes: every built-in gets the ladder by the same derivation a custom file gets. `ink` and `rainbow` moved up from near-black so the chrome has room under the pane. A custom theme file needs no change; it may set the new `bg_group`, `bg_hover` and `text_strong` itself. The light theme's terminal yellow is a little darker, to read on the well.
+
 **Signing in to previews**
 
 - A preview signs in by itself. A service's spec says how its login form is filled (`services.<name>.login`: the account, the login page, a CSS selector per field, the submit control), and `accounts.<name>` names an account and its fields. Enter the account once under `Accounts` on the project's page; every session's preview of that service then signs in first and shows the page after.

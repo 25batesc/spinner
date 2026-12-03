@@ -1,5 +1,6 @@
 /* The chat: prose on the pane, the operator's message as a raised box, work folded to one
-   line, and a composer whose edges match the column. Colour is a state mark, not a tint. */
+   line, and a composer whose edges match the column. The composer is a well, the tone of
+   the start box. Colour is a state mark, not a tint. */
 .agent-chat {
     flex: 1 1 0; min-height: 260px; display: flex; flex-direction: column; min-width: 0;
     --chat-width: 820px;
@@ -118,7 +119,7 @@
 .chat-box {
     display: flex; flex-direction: column; gap: var(--space-1);
     padding: var(--space-2) var(--space-3); border: 1px solid var(--line);
-    border-radius: var(--radius-box); background: var(--bg-raised);
+    border-radius: var(--radius-box); background: var(--bg-well);
 }
 .chat-box:focus-within { border-color: var(--accent); }
 .agent-chat[data-dropping="true"] .chat-box { border-color: var(--accent); border-style: dashed; }
@@ -131,7 +132,7 @@
 .chat-tools { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .chat-tools-gap { flex: 1 1 auto; }
 .chat-icon { flex: none; }
-.chat-icon[aria-pressed="true"] { background: var(--bg-well); color: var(--text); }
+.chat-icon[aria-pressed="true"] { background: var(--bg-raised); color: var(--text); }
 .chat-tools .chat-select {
     flex: 0 1 auto; min-width: 0; max-width: 170px; width: auto; height: 24px; min-height: 24px;
     border: 0; background: none; color: var(--text-2); font-size: var(--text-dense);
@@ -146,7 +147,7 @@
 
 .chat-slash { max-height: 280px; overflow-y: auto; }
 .chat-slash-item { gap: var(--space-3); }
-.chat-slash-item[data-picked="true"] { background: var(--bg-well); }
+.chat-slash-item[data-picked="true"] { background: var(--bg-hover); }
 .chat-slash-item code { flex: none; }
 .chat-slash-item .quiet {
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -177,9 +178,9 @@
     color: inherit; font: inherit;
     cursor: pointer;
 }
-.chat-gate-option:hover:not(:disabled) { background: var(--bg-well); }
+.chat-gate-option:hover:not(:disabled) { background: var(--bg-hover); }
 .chat-gate-option:disabled { opacity: 0.55; cursor: default; }
-.chat-gate-option[data-posting="true"] { background: var(--bg-well); }
+.chat-gate-option[data-posting="true"] { background: var(--bg-hover); }
 .chat-gate-number {
     flex: none; width: 24px; height: 24px; border-radius: var(--radius-control);
     background: var(--bg-well); color: var(--text-2); font-size: var(--text-dense);

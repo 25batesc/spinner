@@ -108,7 +108,10 @@ export function ProjectCheck({ name, path, jobs, auto, onAsk }: ProjectCheckProp
             </div>
             {read.error !== null && <p className="ps-fail" role="alert">{read.error}</p>}
             {lines !== null && (
-                <ul className="pc-list" aria-label={`What ${name} needs of this machine`}>
+                <ul
+                    className="pc-list ui-group"
+                    aria-label={`What ${name} needs of this machine`}
+                >
                     {lines.map((line) => (
                         <CheckRow
                             key={line.id}

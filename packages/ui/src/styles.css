@@ -1,17 +1,22 @@
 /* Design-language tokens, direction A (Editor). `theme: system` uses these, and A light
    under a light OS scheme. `theme.ts` sets the same variables for a chosen theme. A theme
    that only has the ten old keys still applies: the missing layers are derived there.
-   Tints are mixes, so a theme does not carry them. */
+   Tints are mixes, so a theme does not carry them. The surfaces are a ladder, and a lighter
+   one is nearer in either scheme: well, chrome, pane, group, raised. These values are what
+   `derive_layers` gives the built-in `dark` and `light`; `theme.test.ts` holds them equal. */
 :root {
-    --bg-chrome: #181818;
+    --bg-chrome: #111111;
     --bg-pane: #1f1f1f;
-    --bg-raised: #2a2a2a;
-    --bg-well: #141414;
-    --line: #2f2f2f;
-    --line-soft: #272727;
+    --bg-group: #272727;
+    --bg-raised: #2e2e2e;
+    --bg-hover: #3e3e3e;
+    --bg-well: #0e0e0e;
+    --line: #3a3a3a;
+    --line-soft: #303030;
+    --text-strong: #e3e3e3;
     --text: #cccccc;
     --text-2: #9d9d9d;
-    --text-3: #6e6e6e;
+    --text-3: #7a7a7a;
     --accent: #3794ff;
     --accent-fill: #0e639c;
     --on-accent: #ffffff;
@@ -64,14 +69,17 @@
 }
 @media (prefers-color-scheme: light) {
     :root {
-        --bg-chrome: #e8e8e8;
-        --bg-pane: #ffffff;
-        --bg-raised: #f3f3f3;
-        --bg-well: #dedede;
-        --line: #d4d4d4;
-        --line-soft: #ebebeb;
-        --text: #1f1f1f;
-        --text-2: #616161;
+        --bg-chrome: #e4e4e4;
+        --bg-pane: #f3f3f3;
+        --bg-group: #f9f9f9;
+        --bg-raised: #ffffff;
+        --bg-hover: #eaeaea;
+        --bg-well: #e2e2e2;
+        --line: #cfcfcf;
+        --line-soft: #e6e6e6;
+        --text-strong: #171717;
+        --text: #2a2a2a;
+        --text-2: #575757;
         --text-3: #6f6f6f;
         --accent: #0078d4;
         --accent-fill: #006cbd;
@@ -88,7 +96,7 @@
         --terminal-black: #1b1f24;
         --terminal-red: #c53030;
         --terminal-green: #1f8a4c;
-        --terminal-yellow: #b7791f;
+        --terminal-yellow: #aa711d;
         --terminal-blue: #2457d6;
         --terminal-magenta: #8b3fc9;
         --terminal-cyan: #0e7490;
@@ -104,7 +112,7 @@
         --ansi-0: #1b1f24;
         --ansi-1: #c53030;
         --ansi-2: #1f8a4c;
-        --ansi-3: #b7791f;
+        --ansi-3: #aa711d;
         --ansi-4: #2457d6;
         --ansi-5: #8b3fc9;
         --ansi-6: #0e7490;
@@ -149,6 +157,8 @@ html {
 /* Buttons, fields, the focus ring, tabs, badges and menus live in ui.css, including the
    old global selectors, so there is one look. */
 code, pre, kbd { font-family: var(--font-mono); }
+/* A heading is a title: one tone over the body. A section's label sets its own. */
+:where(h1, h2, h3, h4) { color: var(--text-strong); }
 /* Native controls follow the theme, not the OS: `theme.ts` sets `data-scheme` on the root. */
 :root[data-scheme="light"] { color-scheme: light; }
 :root[data-scheme="dark"] { color-scheme: dark; }
@@ -206,7 +216,7 @@ html, body, #root { height: 100%; margin: 0; }
 }
 .context-bar .context-title {
     font-size: var(--text-title); font-weight: 600; overflow: hidden; text-overflow: ellipsis;
-    min-width: 0; flex: 0 1 auto; margin-right: var(--space-1);
+    min-width: 0; flex: 0 1 auto; margin-right: var(--space-1); color: var(--text-strong);
 }
 button.context-title {
     border: 0; background: none; color: inherit; font: inherit; cursor: pointer;
@@ -230,7 +240,7 @@ button.context-title {
     display: block; min-height: 26px; padding: var(--space-1) var(--space-2);
     font-size: var(--text-dense);
 }
-.menu button.sw-row[data-marked] { background: var(--bg-well); }
+.menu button.sw-row[data-marked] { background: var(--bg-hover); }
 .menu button.sw-row[aria-checked="true"] { box-shadow: inset 2px 0 0 var(--accent); }
 .sw-title, .sw-now { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-now { color: var(--text-2); font-size: var(--text-meta); }
@@ -391,7 +401,7 @@ button.context-title {
     margin-left: 0; border: 0; border-radius: 3px; text-align: left; height: auto;
     padding: 4px 8px; background: transparent;
 }
-.toolbar-menu .menu .toolbar-group > button:hover:not(:disabled) { background: var(--bg-raised); }
+.toolbar-menu .menu .toolbar-group > button:hover:not(:disabled) { background: var(--bg-hover); }
 .toolbar-menu .menu .toolbar-group + .toolbar-group {
     margin-top: 2px; padding-top: 2px; border-top: 1px solid var(--line-soft);
 }
