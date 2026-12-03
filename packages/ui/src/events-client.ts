@@ -7,8 +7,8 @@ import {
     type HealthResponse,
     type Job,
     type JobResponse,
+    type ModelsRefreshResponse,
     type ModelsResponse,
-    type ModelView,
     type ProjectsResponse,
     type ProjectView,
     type SessionsResponse,
@@ -160,12 +160,21 @@ export async function postAction(path: string, body?: unknown): Promise<Job> {
     return ((await response.json()) as JobResponse).job;
 }
 
-export async function fetchModels(signal: AbortSignal): Promise<ModelView[]> {
-    const response = await fetch("/models", { signal });
+export async function fetchModels(): Promise<ModelsResponse> {
+    const response = await fetch("/models");
     if (!response.ok) {
         throw new Error(`GET /models failed with status ${response.status}`);
     }
-    return ((await response.json()) as ModelsResponse).models;
+    return (await response.json()) as ModelsResponse;
+}
+
+/** `POST /models/refresh`: pi refreshes its catalog and the daemon reads the list again. */
+export async function refreshModels(): Promise<ModelsRefreshResponse> {
+    const response = await fetch("/models/refresh", { method: "POST" });
+    if (!response.ok) {
+        throw new Error(`The model list did not refresh (status ${response.status}).`);
+    }
+    return (await response.json()) as ModelsRefreshResponse;
 }
 
 /** Agent routes answer at once; the effect arrives as `agent.*` events, not in this result. */

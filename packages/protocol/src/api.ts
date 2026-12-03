@@ -358,8 +358,17 @@ export const ROUTES = {
     "GET /themes": "ThemesResponse",
     /** Overwrite `agents/:name/BRIEF.md`. Body: AgentBriefRequest. Creates the directory. */
     "PUT /sessions/:dir/agents/:name/brief": "AgentBriefResponse",
-    /** The models pi can run, for the agent tab's model picker. */
+    /**
+     * The models pi can run, for the model picker, and when the list was read. A list older
+     * than six hours is answered at once and read again behind the answer.
+     */
     "GET /models": "ModelsResponse",
+    /**
+     * Has pi refresh its own catalog (`pi update --models`), reads the list again and
+     * answers it. `refreshed` is false with a `note` when pi could not; the list is then
+     * the one pi has. A call while one runs joins it. 503 only when there is no list at all.
+     */
+    "POST /models/refresh": "ModelsRefreshResponse",
     /** Running jobs plus the last finished ones, oldest first, for a page that loads mid-job. */
     "GET /jobs": "JobsResponse",
     /** One job by id. 404 when the daemon never ran it (jobs live in memory only). */
@@ -1634,12 +1643,23 @@ export interface WakeResponse {
 export interface ModelView {
     provider: string;
     id: string;
+    /** pi's display name, for example `Claude Fable 5.1`; absent when pi gives none. */
+    name?: string;
     contextWindow: number;
     reasoning: boolean;
 }
 
 export interface ModelsResponse {
     models: ModelView[];
+    /** ISO time of the list's last successful read; null before the first. */
+    read_at: string | null;
+}
+
+export interface ModelsRefreshResponse extends ModelsResponse {
+    /** True when pi refreshed its catalog and the list was read again. */
+    refreshed: boolean;
+    /** One sentence that says why pi's catalog was not refreshed. */
+    note?: string;
 }
 
 /**

@@ -25,6 +25,8 @@ import {
     type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
 import { entryPanel, newTabGroup, panelEntries, type NewTabEntry } from "./new-tab.ts";
+import { modelUses } from "./model-picker.ts";
+import { setModelUses } from "./model-store.ts";
 import { NewTab } from "./NewTab.tsx";
 import { drawerColumns, drawerShows, stripCount } from "./drawer.ts";
 import { SessionsDrawer, type DrawerPage } from "./SessionsDrawer.tsx";
@@ -106,6 +108,8 @@ export function App() {
         setArchiveError(null);
         toPage({ tab: "archive", dir });
     };
+    // The models the sessions' agents run, for `Recent` in every model picker.
+    useEffect(() => setModelUses(modelUses(sessions)), [sessions]);
     const dock = useDock();
     const drawer = useDrawer();
     // The drawer moving to the other edge shifts the dock without resizing it, which the

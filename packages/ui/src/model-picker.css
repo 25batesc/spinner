@@ -1,0 +1,34 @@
+/* The model picker (`ModelPicker.tsx`): the picker menu (`picker-menu.css`), wider, with a
+   row that is an id, a dim name and, at the right, the window and `reasoning` in columns. */
+.mp-place { display: flex; min-width: 0; }
+.mp-place[data-look="quiet"] { flex: 0 1 auto; }
+.mp-place[data-look="quiet"] .mp-button {
+    max-width: 170px; height: 24px; color: var(--text-2);
+}
+.mp-place[data-look="quiet"] .mp-button:hover:not(:disabled) { color: var(--text); }
+.mp-place[data-look="field"] { width: 100%; max-width: 360px; }
+.mp-place[data-look="field"] .mp { flex: 1; }
+.mp-place[data-look="field"] .mp-button {
+    flex: 1; justify-content: space-between; max-width: none; padding: 0 var(--space-2);
+    border: 1px solid var(--line); background: var(--bg-raised); font-size: var(--text-body);
+}
+.pk-menu.mp-menu { width: 360px; }
+.mp-row.ui-menu-item { white-space: nowrap; }
+.mp-what { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.mp-id { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mp-name {
+    flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+    color: var(--text-2); font-size: var(--text-meta);
+}
+.mp-new { flex: none; color: var(--ok); font-size: var(--text-meta); }
+.mp-facts {
+    flex: none; display: grid; grid-template-columns: 36px 56px; gap: var(--space-2);
+    color: var(--text-2); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
+    text-align: right;
+}
+.mp-reasoning { text-align: left; }
+.mp-status {
+    margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-2);
+    font-size: var(--text-meta);
+}
+.mp-status[data-tone="warn"] { color: var(--warn); }

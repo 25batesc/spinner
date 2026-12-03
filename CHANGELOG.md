@@ -58,6 +58,13 @@ The first public release. Spinner built itself with its own sessions from 2026-1
 The record is in [docs/history/](docs/history/README.md). Each choice is a dated line
 under *Decisions* in [docs/SESSION_PROTOCOL.md](docs/SESSION_PROTOCOL.md).
 
+**Models**
+
+- The model of an agent is chosen in a menu you can search, in place of a dropdown of 300 entries. It is in the chat box's footer, in the add-agent form and at `Default model` in Settings. Type parts of a name in any order: `gem neon` finds `google/gemini-4-neon`.
+- The menu shows the models you used last under `Recent`, then every model under its provider, and under its vendor inside `openrouter`. A row shows the context window and whether the model reasons. A `:batch` variant follows its base model.
+- `Refresh the model list`, at the foot of the menu, has pi fetch its newest catalog (`pi update --models`) and reads the list again. The foot says how many models there are, how old the list is and how many a refresh added; new models are marked `new`. When pi cannot refresh, the foot says why and the list stays.
+- The daemon no longer keeps its first model list until a restart. It reads a list older than six hours again, and `GET /models` says when the list was read (`read_at`). `POST /models/refresh` is the route behind the menu's action. A model also carries pi's display name.
+
 **Sessions and agents**
 
 - A session starts from one paste. Its lead agent takes the text, writes the goal and the plan, and adds other agents.

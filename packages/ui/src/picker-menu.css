@@ -1,0 +1,36 @@
+/* The picker menu (`PickerMenu.tsx`): a quiet button and the menu on it, shared by the
+   project picker and the model picker. The menu is the app's (`ui-menu`, `ui-menu-item`,
+   `sw-find`); these rules place it, mark the row the keys stand on and the chosen one, and
+   draw group labels and the foot. A picker's own stylesheet lays its rows out. */
+[data-picker] { position: relative; display: flex; min-width: 0; }
+.pk-button {
+    display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 240px;
+    height: var(--control-row); padding: 0 var(--space-1); border: 0;
+    border-radius: var(--radius-control); background: none; color: var(--text);
+    font: inherit; font-size: var(--text-dense); cursor: pointer;
+}
+.pk-button:hover:not(:disabled), .pk-button[aria-expanded="true"] { background: var(--bg-raised); }
+.pk-button:disabled { color: var(--text-3); cursor: default; }
+.pk-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-button .icon { flex: none; width: 12px; height: 12px; color: var(--text-2); }
+.pk-menu {
+    position: absolute; z-index: 30; left: 0; top: calc(100% + var(--space-1));
+    box-sizing: border-box; width: 320px; max-width: calc(100vw - 32px);
+}
+.pk-menu[data-side="above"] { top: auto; bottom: calc(100% + var(--space-1)); }
+.pk-rows { max-height: min(312px, 40vh); overflow: auto; overscroll-behavior: contain; }
+.pk-row.ui-menu-item {
+    align-items: baseline; justify-content: space-between; gap: var(--space-3);
+    padding-top: var(--space-1); padding-bottom: var(--space-1);
+}
+.pk-menu .ui-menu-item[data-marked] { background: var(--bg-well); }
+.pk-row[aria-checked="true"] { box-shadow: inset 2px 0 0 var(--accent); }
+.pk-group { margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); }
+.pk-foot {
+    margin-top: var(--space-1); padding-top: var(--space-1);
+    box-shadow: inset 0 1px 0 var(--line);
+}
+/* The search box is as wide as the rows' highlight, so its text stands over their names.
+   It shows its focus with the accent border alone, as the New tab's does. */
+.pk-menu .sw-find { padding: 0 0 var(--space-1); }
+.pk-menu .ui-input:focus-visible { outline: none; }

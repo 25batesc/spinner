@@ -149,7 +149,8 @@ WebSockets below.
 | `PUT /settings` | `Settings` | `SettingsResponse` | The whole document; 400 names the first problem. |
 | `GET /integrations` | | `IntegrationsResponse` | One row per plugin the daemon found. None without a plugin. |
 | `GET /themes` | | `ThemesResponse` | Built-ins and user palettes. |
-| `GET /models` | | `ModelsResponse` | The models pi can run. |
+| `GET /models` | | `ModelsResponse` | The models pi can run: `{ models, read_at }`. Each model has `provider`, `id`, `contextWindow`, `reasoning` and, when pi gives one, `name`. `read_at` is the time of the last read that succeeded. The daemon reads a list older than six hours again: it answers the old list at once and starts one read behind the answer. A read that fails keeps the list and its `read_at`; the daemon tries again after five minutes. 503 when there is no list yet and pi does not answer. |
+| `POST /models/refresh` | | `ModelsRefreshResponse` | Runs `pi update --models`, so pi fetches its newest catalog, then reads the list again and answers `{ models, read_at, refreshed, note? }`. pi gets 60 seconds. The route does not fail when pi fails, runs out of time or has no `--models` flag (the daemon looks in `pi update --help` first): it answers `refreshed: false`, one sentence in `note`, and the list pi has now. A call while a refresh runs joins that refresh. 503 only when there is no list at all. |
 | `GET /jobs` | | `JobsResponse` | Running jobs and the last finished ones. |
 | `GET /jobs/:id` | | `JobResponse` | 404 when the daemon never ran it. |
 | `POST /poll` | | `PollResponse` | Reads every session's pull requests from GitHub now; the poller does it every 60 s (`SPINNER_POLL_SECONDS`). Answers `{ ok, at }` when the round ended; a call during a round waits for that round. 503 without a poller. The PR view's `refresh` calls it. |

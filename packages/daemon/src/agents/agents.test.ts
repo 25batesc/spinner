@@ -160,12 +160,12 @@ describe("spawn_pi", () => {
         fail = false;
         expect(catalog.window_of("anthropic/claude-x")).toBeNull();
         expect(fetches).toBe(2);
-        expect(await catalog.list()).toHaveLength(2);
+        expect((await catalog.current()).models).toHaveLength(2);
         expect(loaded).toBe(1);
         expect(catalog.window_of("anthropic/claude-x")).toBe(200_000);
         expect(catalog.window_of("fake/none")).toBeNull();
         expect(catalog.window_of("openai/unknown")).toBeNull();
-        await catalog.list();
+        await catalog.current();
         expect(fetches).toBe(2);
     });
 
@@ -178,7 +178,7 @@ describe("spawn_pi", () => {
             { log: (line) => lines.push(line), now: () => 0 },
         );
         expect(catalog.window_of("anthropic/claude-x")).toBeNull();
-        await expect(catalog.list()).rejects.toThrow(/not on PATH/);
+        await expect(catalog.current()).rejects.toThrow(/not on PATH/);
         expect(lines).toEqual(["models: the list did not load (pi is not on PATH)"]);
         expect(catalog.window_of("anthropic/claude-x")).toBeNull();
     });

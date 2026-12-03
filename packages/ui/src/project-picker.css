@@ -1,35 +1,4 @@
-/* The project picker of the start box (`ProjectPicker.tsx`): a quiet button in the box's
-   footer row and the menu on it. The menu is the app's (`ui-menu`, `ui-menu-item`,
-   `sw-find`); these rules place it and lay a row out as a name and a dim fact. */
-.pp { position: relative; display: flex; min-width: 0; }
-.pp-button {
-    display: inline-flex; align-items: center; gap: 2px; min-width: 0; max-width: 240px;
-    height: var(--control-row); padding: 0 var(--space-1); border: 0;
-    border-radius: var(--radius-control); background: none; color: var(--text);
-    font: inherit; font-size: var(--text-dense); cursor: pointer;
-}
-.pp-button:hover, .pp-button[aria-expanded="true"] { background: var(--bg-raised); }
-.pp-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pp-button .icon { flex: none; width: 12px; height: 12px; color: var(--text-2); }
-.pp-menu {
-    position: absolute; z-index: 30; left: 0; top: calc(100% + var(--space-1));
-    box-sizing: border-box; width: 320px; max-width: calc(100vw - 32px);
-}
-.pp-menu[data-side="above"] { top: auto; bottom: calc(100% + var(--space-1)); }
-.pp-rows { max-height: min(312px, 40vh); overflow: auto; overscroll-behavior: contain; }
-.pp-row.ui-menu-item {
-    align-items: baseline; justify-content: space-between; gap: var(--space-3);
-    padding-top: var(--space-1); padding-bottom: var(--space-1);
-}
-.pp-menu .ui-menu-item[data-marked] { background: var(--bg-well); }
-.pp-row[aria-checked="true"] { box-shadow: inset 2px 0 0 var(--accent); }
+/* The project picker of the start box (`ProjectPicker.tsx`): the picker menu
+   (`picker-menu.css`) with a row that is a name and a dim fact. */
 .pp-name { min-width: 0; overflow-wrap: anywhere; }
 .pp-fact { flex: none; color: var(--text-2); font-size: var(--text-meta); }
-.pp-foot {
-    margin-top: var(--space-1); padding-top: var(--space-1);
-    box-shadow: inset 0 1px 0 var(--line);
-}
-/* The search box is as wide as the rows' highlight, so its text stands over their names.
-   It shows its focus with the accent border alone, as the New tab's does. */
-.pp-menu .sw-find { padding: 0 0 var(--space-1); }
-.pp-menu .ui-input:focus-visible { outline: none; }

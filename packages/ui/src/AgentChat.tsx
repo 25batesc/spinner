@@ -17,7 +17,6 @@ import {
 import {
     ASSISTANT_NAME,
     type AgentTranscriptResponse,
-    type ModelView,
     type ProjectView,
     type SessionView,
 } from "@spinner/protocol";
@@ -61,7 +60,8 @@ import {
 import { agentLabel } from "./agent-view.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
 import { Icon } from "./PaneHead.tsx";
-import { fetchModels, fetchProjects, fetchTranscript, postAgent } from "./events-client.ts";
+import { fetchProjects, fetchTranscript, postAgent } from "./events-client.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 import "./chat.css";
 import { renderChatMarkdown, SESSION_FILE_ATTR } from "./markdown.ts";
 import {
@@ -643,7 +643,6 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         }
     }, [held, sent, base]);
     const now = useClock(working);
-    const models = useLoaded("models", fetchModels).value ?? [];
     // The agent's skills and prompt templates, for the completion after `/`.
     const context = useLoaded(`${base}#${hosted ? "hosted" : "stopped"}`, (signal) =>
         fetchContext(base, signal),
@@ -888,7 +887,6 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         placeholder = `Send a message to wake ${who} up`;
     }
     const model = spec?.model ?? "";
-    const known = models.some((entry) => `${entry.provider}/${entry.id}` === model);
     const thinking = spec?.thinking ?? "";
     const stops = working && text.trim() === "" && attached.length === 0;
     return (
@@ -1030,20 +1028,16 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         </button>
                         <span className="chat-tools-gap" />
                         <>
-                            <select
-                                className="ui-select chat-select"
-                                title="The agent's model"
-                                aria-label="Model"
+                            <ModelPicker
+                                look="quiet"
                                 value={model}
+                                label={modelLabel(model)}
+                                title="The agent's model"
+                                ariaLabel="Model"
                                 disabled={!hosted}
-                                onChange={(event) => setControl("model", event.target.value)}
-                            >
-                                {!known && <option value={model}>{modelLabel(model)}</option>}
-                                {models.map((entry) => {
-                                    const id = `${entry.provider}/${entry.id}`;
-                                    return <option key={id} value={id}>{modelLabel(id)}</option>;
-                                })}
-                            </select>
+                                onChange={(value) => setControl("model", value)}
+                                onDone={() => input.current?.focus()}
+                            />
                             <select
                                 className="ui-select chat-select"
                                 title="How much the agent thinks before it answers"
@@ -1162,6 +1156,9 @@ function AttachProject({ dir, run }: { dir: string; run: RunAction }) {
     );
 }
 
+/** What the add-agent form's picker reads while no model is chosen. */
+const DEFAULT_MODEL = "default model";
+
 export interface AddAgentProps {
     view: SessionView;
     run: RunAction;
@@ -1180,18 +1177,11 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
     const dir = view.summary.dir;
     const repos = Object.keys(view.summary.session.repos);
     const [repo, setRepo] = useState("");
-    const [models, setModels] = useState<ModelView[]>([]);
     const [name, setName] = useState("");
     const [model, setModel] = useState("");
     const [brief, setBrief] = useState("");
     const [briefEdited, setBriefEdited] = useState(false);
     const [error, setError] = useState<string | null>(null);
-
-    useEffect(() => {
-        const abort = new AbortController();
-        fetchModels(abort.signal).then(setModels, () => undefined);
-        return () => abort.abort();
-    }, []);
 
     useEffect(() => {
         if (briefEdited) {
@@ -1235,25 +1225,18 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
                     />
                 </label>
                 <span className="field-row">
-                    <label className="field">
+                    <div className="field">
                         <span className="field-label ui-label">Model</span>
-                        <select
-                            className="ui-select"
+                        <ModelPicker
+                            look="field"
                             value={model}
-                            onChange={(e) => setModel(e.target.value)}
-                            aria-label="Model"
-                        >
-                            <option value="">default model</option>
-                            {models.map((m) => (
-                                <option
-                                    key={`${m.provider}/${m.id}`}
-                                    value={`${m.provider}/${m.id}`}
-                                >
-                                    {m.provider}/{m.id}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                            label={model === "" ? DEFAULT_MODEL : model}
+                            title="The new agent's model"
+                            ariaLabel="Model"
+                            none={DEFAULT_MODEL}
+                            onChange={setModel}
+                        />
+                    </div>
                     <label className="field">
                         <span className="field-label ui-label">Working directory</span>
                         <select

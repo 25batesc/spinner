@@ -48,6 +48,7 @@ import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import { previewPage } from "./preview-page.ts";
 import { LoginFixture } from "./login.ts";
+import { ModelsFixture } from "./models.ts";
 import { ShareFixture } from "./share.ts";
 import { loadFixturePlugins, type LoadedFixturePlugin } from "./plugins.ts";
 import {
@@ -178,6 +179,8 @@ class FixtureDaemon {
     share = new ShareFixture(this);
     /** A project's accounts and a preview's sign-in (`login.ts`). */
     login = new LoginFixture(this);
+    /** pi's model list and its refresh (`models.ts`). */
+    models = new ModelsFixture();
 
     /** True once after `POST /fixture/fail-next`; the job that asks is the one that fails. */
     takeFailure(): boolean {
@@ -637,15 +640,16 @@ class FixtureDaemon {
     }
 
     /**
-     * `POST /sessions/:dir/agents` and `.../agents/:name/{prompt,steer,abort,stop,compact}`.
-     * A compaction leaves pi's summary in the window, so the agent's figure drops to 6 %.
+     * `POST /sessions/:dir/agents` and
+     * `.../agents/:name/{prompt,steer,abort,stop,compact,model}`. A compaction leaves pi's
+     * summary in the window, so the agent's figure drops to 6 %. `model` sets the agent's.
      */
     async agentRoute(
         response: ServerResponse,
         path: string,
         body: Record<string, unknown>,
     ): Promise<boolean> {
-        const commands = "prompt|steer|abort|stop|compact";
+        const commands = "prompt|steer|abort|stop|compact|model";
         const route = new RegExp(`^/sessions/([^/]+)/agents(?:/([^/]+)/(${commands}))?$`);
         const match = route.exec(path);
         const current = this.sessions.get(match?.[1] ?? "");
@@ -709,6 +713,15 @@ class FixtureDaemon {
             sendJson(response, { ok: true });
         } else if (match[3] === "compact") {
             this.update(withContext(current, { [name]: COMPACTED_PCT }));
+            sendJson(response, { ok: true });
+        } else if (match[3] === "model") {
+            const base = current.summary.session;
+            const spec = base.agents[name];
+            const agents = spec === undefined ? base.agents : {
+                ...base.agents, [name]: { ...spec, model: String(body["model"]) },
+            };
+            const summary = { ...current.summary, session: { ...base, agents } };
+            this.update({ ...current, summary });
             sendJson(response, { ok: true });
         } else {
             if (match[3] === "abort") {
@@ -1085,11 +1098,9 @@ class FixtureDaemon {
             };
             sendJson(response, page);
         } else if (method === "GET" && path === "/models") {
-            const models = [
-                { provider: "anthropic", id: "claude-x", contextWindow: 2000, reasoning: true },
-                { provider: "openai", id: "gpt-y", contextWindow: 1000, reasoning: false },
-            ];
-            sendJson(response, { models });
+            sendJson(response, this.models.list());
+        } else if (method === "POST" && path === "/models/refresh") {
+            sendJson(response, this.models.refresh(this.takeFailure()));
         } else if (method === "GET" && path === "/jobs") {
             sendJson(response, { jobs: [...this.jobs.values()] });
         } else if (method === "GET" && jobId !== undefined && this.jobs.has(jobId)) {

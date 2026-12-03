@@ -7,7 +7,6 @@ import {
     is_thinking_level,
     type HealthResponse,
     type IntegrationView,
-    type ModelView,
     type ProjectView,
     type Settings,
     type ThemeEntry,
@@ -15,7 +14,8 @@ import {
 } from "@spinner/protocol";
 
 import { THINKING_LEVELS } from "./chat.ts";
-import { fetchModels, fetchProjects } from "./events-client.ts";
+import { fetchProjects } from "./events-client.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { pluginOwnBlock, uiPlugins, withPluginBlock, withPluginSwitch } from "./plugins.ts";
 import { fetchHealth, fetchIntegrations, useLoaded } from "./remote.ts";
 import { SettingRow } from "./SettingRow.tsx";
@@ -224,7 +224,6 @@ function NewSessions({ settings, save }: {
     settings: Settings;
     save: (next: Settings) => void;
 }) {
-    const models: ModelView[] = useLoaded("models", fetchModels).value ?? [];
     const projects: ProjectView[] = useLoaded("settings-projects", fetchProjects).value ?? [];
     return (
         <section className="set-section" aria-label="New sessions">
@@ -242,21 +241,15 @@ function NewSessions({ settings, save }: {
                 </select>
             </SettingRow>
             <SettingRow title="Default model">
-                <select
-                    aria-label="Default model"
+                <ModelPicker
+                    look="field"
                     value={settings.default_model ?? ""}
-                    onChange={(event) => save(withDefaultModel(settings, event.target.value))}
-                >
-                    <option value="">{AS_PI_DECIDES}</option>
-                    {models.map((model) => (
-                        <option
-                            key={`${model.provider}/${model.id}`}
-                            value={`${model.provider}/${model.id}`}
-                        >
-                            {model.provider}/{model.id}
-                        </option>
-                    ))}
-                </select>
+                    label={settings.default_model ?? AS_PI_DECIDES}
+                    title="The model of a new session's agents"
+                    ariaLabel="Default model"
+                    none={AS_PI_DECIDES}
+                    onChange={(value) => save(withDefaultModel(settings, value))}
+                />
             </SettingRow>
             <SettingRow title="Default thinking level">
                 <select

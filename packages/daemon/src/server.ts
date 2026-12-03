@@ -57,9 +57,9 @@ import type {
     JobAction,
     JobResponse,
     JobsResponse,
+    ModelsRefreshResponse,
     ModelsResponse,
     AgentActivity,
-    ModelView,
     NewSessionRequest,
     OkResponse,
     ProjectsResponse,
@@ -99,7 +99,7 @@ import { agent_history, agent_history_tail } from "./agents/history.js";
 import { TranscriptLog } from "./agents/transcript-log.js";
 import { AgentManager, FIRST_TURN } from "./agents/manager.js";
 import { mount_agent_routes } from "./agents/routes.js";
-import { ModelCatalog, fetch_models } from "./agents/models.js";
+import { ModelCatalog, fetch_models, update_pi_models } from "./agents/models.js";
 import { PiRefusal, resolve_pi_binary } from "./agents/pi-rpc.js";
 import { message_images, parse_upload, save_upload, UPLOAD_BODY_MAX } from "./agents/uploads.js";
 import { EventBus } from "./event-bus.js";
@@ -253,6 +253,8 @@ export interface DaemonOptions {
     spend_refresh_ms?: number;
     /** The pi executable; `SPINNER_PI` or `pi` on PATH when absent. Tests pass a fake. */
     pi?: string;
+    /** Kill bound for `pi update --models`. Tests shorten it. */
+    models_update_ms?: number;
     /** The Spinner pi extension entry; the checkout's `packages/pi-extension` when absent. */
     extension?: string | null;
     /** `provider/model` for an agent that names none; pi's own default when absent. */
@@ -350,7 +352,8 @@ export interface AppDeps {
     cost_rows?: () => CostRow[];
     /** Reread transcripts before an archive list, so a just-moved session still has a cost. */
     refold_costs?: () => void;
-    models: () => Promise<ModelView[]>;
+    /** `GET /models` and `POST /models/refresh`. */
+    models: Pick<ModelCatalog, "current" | "refresh">;
     bus: EventBus;
     /** ext: the mission writer and the deliverer; the agent routes mount when both are set. */
     writer?: MissionWriter;
@@ -1045,7 +1048,16 @@ export function create_app(deps: AppDeps): Hono {
 
     app.get("/models", async (c) => {
         try {
-            const body: ModelsResponse = { models: await deps.models() };
+            const body: ModelsResponse = await deps.models.current();
+            return c.json(body);
+        } catch (error) {
+            return c.json(error_body(describe_error(error)), 503);
+        }
+    });
+
+    app.post("/models/refresh", async (c) => {
+        try {
+            const body: ModelsRefreshResponse = await deps.models.refresh();
             return c.json(body);
         } catch (error) {
             return c.json(error_body(describe_error(error)), 503);
@@ -1520,6 +1532,8 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     // republishes so the chips show the figure without waiting for the next event.
     const catalog = new ModelCatalog(() => fetch_models(pi(), home.root), {
         log,
+        now: () => (options.now ?? (() => new Date()))().getTime(),
+        update: () => update_pi_models(pi(), home.root, options.models_update_ms),
         on_loaded: () => {
             for (const summary of list_sessions(home).sessions) {
                 publish_view(summary.dir);
@@ -1764,7 +1778,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         refold_costs: () => {
             costs?.ledger.refold();
         },
-        models: () => catalog.list(),
+        models: catalog,
         bus,
         writer,
         deliverer,

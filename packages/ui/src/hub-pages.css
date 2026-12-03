@@ -64,6 +64,9 @@
 }
 
 .set-page { display: grid; grid-template-columns: 200px minmax(0, 1fr); }
+/* The page is as tall as the window, so a menu on a row (the model picker's) has the room
+   under it and is not cut where the rows end. */
+.page > .set-page { min-height: 100%; }
 .set-nav {
     border-right: 1px solid var(--line); background: var(--bg-pane);
     padding: var(--space-3) 0; overflow: auto;

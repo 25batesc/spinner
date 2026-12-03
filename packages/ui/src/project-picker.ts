@@ -1,9 +1,11 @@
 // The start box's project picker as data: the menu's rows from the projects and their use,
-// the filter, the bound, the chosen row, the button's label and the side the menu opens on.
-// `ProjectPicker.tsx` draws the result.
+// the filter, the bound, the chosen row and the button's label. `ProjectPicker.tsx` draws
+// the result with the picker menu, whose data is `picker-menu.ts`.
 import type { ProjectView } from "@spinner/protocol";
 
 import type { ProjectUse } from "./projects-hub.ts";
+
+export { menuSide } from "./picker-menu.ts";
 
 export interface PickerRow {
     /** What the draft holds: the spec's path, or "" for no project. */
@@ -89,9 +91,4 @@ export function chosenIndex(rows: readonly PickerRow[], value: string): number {
  */
 export function pickerLabel(rows: readonly PickerRow[], value: string): string {
     return rows[chosenIndex(rows, value)]?.name ?? value.split("/").at(-2) ?? value;
-}
-
-/** Under the button when the menu fits there or the room above is no larger; else above. */
-export function menuSide(above: number, below: number, height: number): "above" | "below" {
-    return height > below && above > below ? "above" : "below";
 }

@@ -16,8 +16,11 @@
 // `compaction_end`, and a `prompt` in that time is refused as pi refuses it. It records its
 // argv in FAKE_PI_ARGS_FILE
 // when that is set, so a test can check the flags the daemon passed. Exits when stdin closes.
+// `update --help` and `update --models` stand in for pi's catalog refresh: FAKE_PI_CATALOG_FILE
+// names a JSON file (`Catalog` below) that says what `get_available_models` answers, what a
+// refresh makes it answer, and whether the refresh fails, hangs or is unknown to this pi.
 // Plain TypeScript that Node 24 runs directly, like the UI's fixture server.
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 
 interface Command {
     id?: string;
@@ -44,6 +47,60 @@ if (args_file !== undefined && args_file !== "") {
         args_file,
         JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: spinner_env }),
     );
+}
+
+interface CatalogModel {
+    provider: string;
+    id: string;
+    name?: string;
+    contextWindow: number;
+    reasoning: boolean;
+}
+
+interface Catalog {
+    /** What `get_available_models` answers; the two canned models when absent. */
+    models?: CatalogModel[];
+    /** What `models` becomes when `update --models` succeeds. */
+    next?: CatalogModel[];
+    /** `fail` exits 1, `hang` never exits, `unknown` is a pi whose help names no `--models`. */
+    update?: "fail" | "hang" | "unknown";
+}
+
+const CANNED_MODELS: CatalogModel[] = [
+    { provider: "anthropic", id: "claude-x", contextWindow: 2000, reasoning: true },
+    { provider: "openai", id: "gpt-y", contextWindow: 1000, reasoning: false },
+];
+const catalog_file = process.env["FAKE_PI_CATALOG_FILE"] ?? "";
+
+function read_catalog(): Catalog {
+    if (catalog_file === "" || !existsSync(catalog_file)) {
+        return {};
+    }
+    return JSON.parse(readFileSync(catalog_file, "utf8")) as Catalog;
+}
+
+/** `pi update …`: the help, or the catalog refresh as the catalog file says it ends. */
+function update(args: string[]): void {
+    const catalog = read_catalog();
+    if (args.includes("--help")) {
+        const models = "  --models  Refresh model catalogs only\n";
+        const known = catalog.update === "unknown" ? "" : models;
+        process.stdout.write(`Usage: pi update\n  --self  Update pi only\n${known}`);
+        process.exit(0);
+    }
+    if (catalog.update === "hang") {
+        setInterval(() => undefined, 60_000);
+        return;
+    }
+    if (catalog.update === "fail") {
+        process.stderr.write("Error: the catalog site did not answer\n");
+        process.exit(1);
+    }
+    if (catalog.next !== undefined) {
+        writeFileSync(catalog_file, JSON.stringify({ models: catalog.next }));
+    }
+    process.stdout.write("Model catalogs refreshed\n");
+    process.exit(0);
 }
 
 const out = (record: unknown): void => {
@@ -137,12 +194,7 @@ function handle(command: Command): void {
             });
             return;
         case "get_available_models":
-            respond(command, {
-                models: [
-                    { provider: "anthropic", id: "claude-x", contextWindow: 2000, reasoning: true },
-                    { provider: "openai", id: "gpt-y", contextWindow: 1000, reasoning: false },
-                ],
-            });
+            respond(command, { models: read_catalog().models ?? CANNED_MODELS });
             return;
         case "prompt":
             if (compacting) {
@@ -353,18 +405,26 @@ function finish(text: string): void {
     }
 }
 
-let buffer = "";
-process.stdin.setEncoding("utf8");
-process.stdin.on("data", (chunk: string) => {
-    buffer += chunk;
-    let newline = buffer.indexOf("\n");
-    while (newline !== -1) {
-        const line = buffer.slice(0, newline);
-        buffer = buffer.slice(newline + 1);
-        if (line.trim().length > 0) {
-            handle(JSON.parse(line) as Command);
+function serve(): void {
+    let buffer = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (chunk: string) => {
+        buffer += chunk;
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+            const line = buffer.slice(0, newline);
+            buffer = buffer.slice(newline + 1);
+            if (line.trim().length > 0) {
+                handle(JSON.parse(line) as Command);
+            }
+            newline = buffer.indexOf("\n");
         }
-        newline = buffer.indexOf("\n");
-    }
-});
-process.stdin.on("end", () => process.exit(0));
+    });
+    process.stdin.on("end", () => process.exit(0));
+}
+
+if (process.argv[2] === "update") {
+    update(process.argv.slice(3));
+} else {
+    serve();
+}

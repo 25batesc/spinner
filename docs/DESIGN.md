@@ -82,6 +82,50 @@ nothing; the strip's `×` ends a shell, after a confirm. A Terminal panel he loo
 that never had a shell in this window starts one by itself (`startsByItself`); a panel
 whose shells he ended, or whose shell exited, stays empty and offers `New terminal`.
 
+### The picker menu
+
+One pattern picks one thing out of a long list: a quiet button that reads the choice and a
+chevron, and on it a menu (`PickerMenu.tsx`, `picker-menu.css`). The menu has a search box
+on top, rows under optional group labels, and a foot under a hairline. It is the app's
+`ui-menu`. The row the keys stand on has the well background; the chosen row has the
+accent edge and is checked for a screen reader.
+
+Enter, Space or Down on the button opens the menu with the search focused. Up and Down
+walk every row and the foot's actions, Enter chooses, and Escape closes the menu and
+nothing else. The menu opens under the button, or above it when there is more room there.
+It stays inside the nearest box that clips it: it moves left, and narrows in a narrow
+group. A bound limits the rows it draws, and one line counts the rest.
+
+The pattern has two uses. The project picker of Home keeps its rows (a name and a dim
+fact) and its two actions. The model picker keeps its groups, its facts and its refresh.
+
+**The model picker** stands where a `<select>` of 300 models stood: in the chat box's
+footer, in the add-agent form and at `Default model` in Settings. The button reads what
+the select read. The menu is 360 px wide and its search box says `Find a model`.
+
+`Recent` is first: the model chosen now, then the models of the sessions spoken to last,
+five at most. Every model follows in groups, in pi's order: one group per provider, and
+one per vendor inside `openrouter` (`openrouter · google`). A `:batch` or other `:suffix`
+variant follows its base model. An alias (`~…`) comes after the plain ids of its group.
+
+A row reads the id without what its label says (`gemini-4-neon`). pi's display name
+follows in the dim tone when it adds something. At the right, dim and in two columns, are
+the context window (`1.0M`, `200k`) and `reasoning`. The tooltip is the full `provider/id`.
+
+The search splits the text at spaces, and every part must occur in `provider/id name`:
+`gem neon` finds `google/gemini-4-neon`. While it has text the groups stay as labels over
+their matches and `Recent` is not drawn. A miss is one line, and the mark moves to the
+foot's action.
+
+The foot says `298 models · read 3 h ago` and offers `Refresh the model list`. The action
+reads `Refreshing…` while it runs. Afterwards the line says the new count and `+4 new`,
+and the new rows carry `new` in the ok tone until the menu closes. When pi could not
+refresh, the line is the daemon's sentence in the warn tone, and the list stays.
+
+The menu draws 400 rows at most, so a catalog of 2000 models stays quick: one line says
+how many more match and to type. A current model that pi no longer lists stays on the
+button and is first under `Recent` with a dim `not in the list`.
+
 ### The New tab
 
 A group's `+` opens a tab named `New tab` in that group, in front, with its search box
@@ -187,8 +231,8 @@ message box put its context in the footer of the box. They do not lay a list of 
 out on the page.
 
 **The project picker** is a quiet button that reads the chosen project and a chevron, or
-`No project`. The button cuts a long name with an ellipsis. Its menu is the session
-switcher's pattern: a search box on top (`Find a project`), then the rows. `No project` is
+`No project`. The button cuts a long name with an ellipsis. Its menu is the picker menu
+(see *The picker menu*): a search box on top (`Find a project`), then the rows. `No project` is
 first, with what it is for: a script, a report, files. The projects follow, the one a
 session used last first, then by name, as on the Projects page.
 
