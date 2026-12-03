@@ -94,7 +94,6 @@ const FACT_GAP_PX = 8;
 const MARK_GAP_PX = 6;
 const GLYPH_PX = 14;
 const DIGIT_PX = 7;
-const DOT_PX = 8;
 /** A point or a comma of the cost is this much narrower than a digit. */
 const POINT_LESS_PX = 3.5;
 /** The state text keeps the room of about 14 letters. */
@@ -104,7 +103,6 @@ export const STATE_ROOM_PX = 14 * 5.5;
 export interface RowRoom {
     /** The width of the list, in pixels. */
     width: number;
-    stack: boolean;
     cost: string | null;
 }
 
@@ -130,11 +128,8 @@ function costPx(cost: string): number {
  * that is over, then the merged one. The open mark always stands.
  */
 export function fittedMarks(marks: readonly PrMark[], room: RowRoom): FittedMarks {
-    const others = [
-        room.stack ? DOT_PX : null,
-        room.cost === null ? null : costPx(room.cost),
-    ].filter((px) => px !== null);
-    const fixed = 2 * ROW_PAD_PX + others.reduce((sum, px) => sum + px + FACT_GAP_PX, 0);
+    const cost = room.cost === null ? 0 : costPx(room.cost) + FACT_GAP_PX;
+    const fixed = 2 * ROW_PAD_PX + cost;
     const shown = [...marks];
     const dropped: PrMark[] = [];
     for (const state of ["closed", "merged"] as const) {

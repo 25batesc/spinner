@@ -98,24 +98,24 @@ describe("the marks a list of a width draws", () => {
     const states = (marks: readonly PrMark[]) => marks.map((item) => item.state);
 
     it("are all three at the default width", () => {
-        const fit = fittedMarks(three, { width: 280, stack: true, cost: "$3.27" });
+        const fit = fittedMarks(three, { width: 280, cost: "$3.27" });
         expect(states(fit.shown)).toEqual(["open", "merged", "closed"]);
         expect(fit.dropped).toEqual([]);
         expect(droppedTip(fit.dropped)).toBe("");
     });
 
     it("lose the closed mark first at the minimum width, and the tooltip says so", () => {
-        const fit = fittedMarks(three, { width: 220, stack: true, cost: "$3.27" });
+        const fit = fittedMarks(three, { width: 220, cost: "$3.27" });
         expect(states(fit.shown)).toEqual(["open", "merged"]);
         expect(droppedTip(fit.dropped)).toBe("not drawn at this width: 4 closed");
     });
 
     it("lose the merged mark next, and never the last mark", () => {
-        const fit = fittedMarks(three, { width: 220, stack: true, cost: "$2,032.31" });
+        const fit = fittedMarks(three, { width: 220, cost: "$2,032.31" });
         expect(states(fit.shown)).toEqual(["open"]);
         expect(droppedTip(fit.dropped)).toBe("not drawn at this width: 10 merged · 4 closed");
         const alone = fittedMarks(
-            [mark("closed", 4)], { width: 120, stack: true, cost: "$2,032.31" },
+            [mark("closed", 4)], { width: 120, cost: "$2,032.31" },
         );
         expect(states(alone.shown)).toEqual(["closed"]);
     });
@@ -124,7 +124,7 @@ describe("the marks a list of a width draws", () => {
         expect(STATE_ROOM_PX).toBe(77);
         // Two marks, a dot and a short cost at 280 px: nothing gives way.
         const fit = fittedMarks([mark("open", 1), mark("merged", 2)], {
-            width: 280, stack: true, cost: "$12.40",
+            width: 280, cost: "$12.40",
         });
         expect(fit.dropped).toEqual([]);
     });

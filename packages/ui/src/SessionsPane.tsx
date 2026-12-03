@@ -147,7 +147,8 @@ function RowMenu(props: {
  * beside it, drawn on hover and on focus, and the right-click of the row. The pull-request
  * marks are buttons too, so they stand beside the row's button and over it: the row keeps
  * their room on line 2 with a copy that is not drawn, and the layer over the row draws the
- * marks and keeps the room of the stack and the cost the same way.
+ * marks and keeps the room of the cost the same way. A running stack is the line around
+ * the row (`data-stack`), not a mark on it.
  */
 function Row(props: {
     item: ListedSession;
@@ -164,16 +165,11 @@ function Row(props: {
     const { item } = props;
     const row = listRow(item, props.now, props.seen);
     const { shown, dropped } = fittedMarks(row.marks, {
-        width: props.width, stack: row.stack !== null, cost: row.cost,
+        width: props.width, cost: row.cost,
     });
     const factsTip = [row.factsTip, droppedTip(dropped)].filter((tip) => tip !== "").join("\n");
-    const rest = (
-        <>
-            {row.stack !== null && <span className={`dot dot-${row.stack}`} />}
-            {row.cost !== null && (
-                <span data-tone={row.costWarn ? "warn" : undefined}>{row.cost}</span>
-            )}
-        </>
+    const rest = row.cost !== null && (
+        <span data-tone={row.costWarn ? "warn" : undefined}>{row.cost}</span>
     );
     return (
         <li className="sl-item" data-dir={item.dir}>
@@ -182,6 +178,7 @@ function Row(props: {
                 className="sl-row"
                 style={{ height: ROW_PX }}
                 data-selected={props.selected ? "" : undefined}
+                data-stack={row.stack ?? undefined}
                 aria-current={props.selected ? "true" : undefined}
                 aria-label={row.label}
                 onClick={props.onOpen}

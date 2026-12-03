@@ -26,9 +26,18 @@ export interface RowCells {
 /** The lead-ins of a needs-you sentence. The group label says them already. */
 const NEEDS_PREFIXES = ["needs you: ", "waiting on you: "];
 
+/**
+ * An agent writes its needs-you line as markdown, and a row is plain text: the marks of
+ * bold and of code go, so a row does not start with `**`.
+ */
+function plainLine(text: string): string {
+    return text.replace(/\*\*|__|`/g, "");
+}
+
 function withoutPrefix(text: string): string {
-    const prefix = NEEDS_PREFIXES.find((entry) => text.startsWith(entry));
-    return prefix === undefined ? text : text.slice(prefix.length);
+    const plain = plainLine(text);
+    const prefix = NEEDS_PREFIXES.find((entry) => plain.startsWith(entry));
+    return prefix === undefined ? plain : plain.slice(prefix.length);
 }
 
 /**

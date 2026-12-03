@@ -55,6 +55,13 @@ describe("the cells of a row", () => {
         });
     });
 
+    it("drops the markdown marks of a needs-you line: a row is plain text", () => {
+        const needs = made("s1", { needs_human: "**Still waiting** for `web#90`, __you__" });
+        expect(rowCells(needs, NOW).now).toMatchObject({
+            text: "Still waiting for web#90, you", full: "Still waiting for web#90, you",
+        });
+    });
+
     it("gives the reason alone for a session that needs him: the group says the rest", () => {
         const needs = made("s1", { needs_human: "verify locally (web#90)" });
         expect(cardFace(needs, NOW).activity?.text).toBe("needs you: verify locally (web#90)");

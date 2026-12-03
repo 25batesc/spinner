@@ -49,6 +49,22 @@
 }
 .sl-item:hover > .sl-row, .sl-item:focus-within > .sl-row { background: var(--bg-raised); }
 .sl-row[data-selected] { background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent); }
+/* A session whose stack runs has a green line around its row, with a soft glow (the
+   operator, 2026-12-03: "move the green dot to be a green glowing outline for sessions that
+   the stack is up to make it more clear"). The one glow of the app: a running stack holds
+   memory and ports, so it may be seen from across the list. The line is one layer and the
+   glow a second, dimmer one, so the tone is the token's own and no colour is written here.
+   A stack that is still starting has the line in the warn tone and no glow. */
+.sl-row[data-stack] { position: relative; }
+.sl-row[data-stack]::before, .sl-row[data-stack]::after {
+    content: ""; position: absolute; inset: 2px var(--space-1); pointer-events: none;
+    border-radius: var(--radius-control);
+}
+.sl-row[data-stack]::after { border: 1px solid var(--ok); }
+.sl-row[data-stack="up"]::before {
+    box-shadow: 0 0 6px var(--ok), inset 0 0 10px var(--ok); opacity: 0.4;
+}
+.sl-row[data-stack="starting"]::after { border-color: var(--warn); }
 .sl-pending { cursor: default; }
 
 .sl-line { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0; }

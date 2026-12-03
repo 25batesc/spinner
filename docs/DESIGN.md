@@ -238,9 +238,13 @@ kinds of fact in the same places, so the eye reads down the list.
   warning about its agents, as a stall or a spend pause (warn); a failed stack (fail);
   what it does now; its age by the last work (dim). The tooltip has the full text, and
   under it each state that also holds and is not shown.
-- The right end of line 2 is fixed and never cut: the pull-request marks; the stack's dot
-  while it is up or starting; the cost, in the warn tone while the session is paused at
-  its limit.
+- The right end of line 2 is fixed and never cut: the pull-request marks, and the cost,
+  in the warn tone while the session is paused at its limit.
+- A session whose stack is up has a green line around its row with a soft glow inside it
+  (the operator, 2026-12-03: "move the green dot to be a green glowing outline for sessions
+  that the stack is up to make it more clear"). It is the one glow in the app: a running
+  stack holds memory and ports, so it must be seen from across the list. A stack that is
+  starting has the line in the warn tone and no glow.
 - A pull-request mark is a glyph and a count, one per state that has a pull request, in
   the order open, merged, closed. It counts pull requests, one per repo of a change; a
   draft is open. Each state has its own glyph, so the shape says the state; the colour
