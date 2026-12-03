@@ -20,6 +20,8 @@ change, and follows the feature's pull requests until they merge.
 - Terminal panels are shells in the session's worktrees. You open as many as you want.
 - You arrange a session's panels in a dock: split, stack, minimize, maximize. Four presets
   come with the app, and you save your own layouts.
+- The `+` of a group of panels opens a New tab. There you choose what it becomes: a
+  panel, one of the session's pull requests or one of its files. A search finds them.
 - The list of sessions is pinned at the window's left edge in every layout: a narrow strip
   that marks the sessions that need you or are working, and pulls out into the list.
 - A plugin adds an integration. One ships with the app, switched off: Linear tickets for a

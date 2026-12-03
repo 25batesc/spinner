@@ -118,12 +118,20 @@ a.sl-pop-row:hover, a.sl-pop-row:focus-visible { background: var(--bg-well); }
     color: var(--text-2); font-size: var(--text-meta); line-height: 16px;
 }
 .sl-pop-facts > span { flex: none; display: inline-flex; align-items: center; }
-.sl-pop-facts > span:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+/* The words at the end give way in a narrow box, each with an ellipsis: the author first,
+   then the checks. The glyph, the reference and the diff are never cut. */
+.sl-pop-facts > .sl-pop-cut {
+    display: block; flex: 0 1 auto; min-width: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap;
+}
+.sl-pop-facts > .sl-pop-cut:last-child { flex-shrink: 8; }
 .sl-pop-facts .icon { width: 12px; height: 12px; }
 .sl-pop-diff { gap: var(--space-1); }
-.sl-pop [data-tone="ok"] { color: var(--ok); }
-.sl-pop [data-tone="merged"] { color: var(--merged); }
-.sl-pop [data-tone="dim"] { color: var(--text-3); }
+.sl-pop-facts [data-tone="ok"] { color: var(--ok); }
+.sl-pop-facts [data-tone="merged"] { color: var(--merged); }
+.sl-pop-facts [data-tone="dim"] { color: var(--text-3); }
+.sl-pop-facts [data-tone="fail"] { color: var(--fail); }
+.sl-pop-facts [data-tone="warn"] { color: var(--warn); }
 .sl-pop-more {
     min-height: 26px; padding: 0 var(--space-2); border: 0;
     border-radius: var(--radius-control); background: none; color: var(--text-2);

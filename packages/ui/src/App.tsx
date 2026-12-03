@@ -7,7 +7,7 @@ import {
 } from "./remote.ts";
 
 import { ComposerPane } from "./Composer.tsx";
-import { terminal_slot_number, type PaneName } from "@spinner/protocol";
+import type { PaneName } from "@spinner/protocol";
 import { ContextBar, Icon } from "./PaneHead.tsx";
 import {
     popOutPane,
@@ -21,9 +21,11 @@ import { DockArea } from "./DockArea.tsx";
 import { DOCK_LAYOUT_EVENT } from "./dock-drag.ts";
 import { useDock } from "./useDock.ts";
 import {
-    allPanels, groupNode, groupOf, isOpen, panelLabel,
+    groupNode, groupOf, isOpen, NEW_TAB,
     type BasePanelId, type DockTree, type PanelId,
 } from "./dock.ts";
+import { entryPanel, panelEntries, type NewTabEntry } from "./new-tab.ts";
+import { NewTab } from "./NewTab.tsx";
 import { drawerColumns, drawerShows, stripCount } from "./drawer.ts";
 import { SessionsDrawer, type DrawerPage } from "./SessionsDrawer.tsx";
 import { useDrawer } from "./useDrawer.ts";
@@ -345,7 +347,7 @@ export function App() {
             <ServiceTable view={view} usage={state.usage} />
         </section>
     );
-    // The panels of a plugin that is switched off: the dock and each `+` leave them out.
+    // The panels of a plugin that is switched off: the dock and the New tab leave them out.
     const panelsHidden = panelsOff(state.settings);
     usePanelSwitch(dock, panelsHidden, state.settings !== null);
     const prsPane = (
@@ -486,6 +488,61 @@ export function App() {
                 )
                 : agentsPane;
     const terminalDock = useTerminalDock(selected, dock.tree, dock);
+    // A count that moves when a group's `+` opens the New tab, and the group of that `+`.
+    const [newTabAsk, setNewTabAsk] = useState(0);
+    const newTabFrom = useRef<string | null>(null);
+    const openNewTab = (groupId: string) => {
+        newTabFrom.current = groupId;
+        dock.newTab(groupId);
+        setNewTabAsk((old) => old + 1);
+    };
+    const closeNewTab = () => {
+        dock.close(NEW_TAB);
+        const from = newTabFrom.current;
+        queueMicrotask(() => {
+            const add = document.querySelector<HTMLElement>(
+                `[data-dock-group="${from}"] .dock-add`,
+            ) ?? document.querySelector<HTMLElement>(".dock-add");
+            add?.focus();
+        });
+    };
+    const chooseNewTab = (entry: NewTabEntry) => {
+        const panel = entryPanel(entry);
+        // A panel that is open in another group shows there, and that group is the one he
+        // is in now.
+        setFocusedGroup(groupOf(dock.tree, panel) ?? groupOf(dock.tree, NEW_TAB) ?? null);
+        dock.choose(panel);
+        queueMicrotask(() => {
+            document.querySelector<HTMLElement>(`[data-dock-tab="${panel}"]`)?.focus();
+        });
+        if (entry.kind === "panel") {
+            if (entry.fresh) {
+                terminalDock.start(panel);
+            }
+            return;
+        }
+        if (selected === undefined) {
+            return;
+        }
+        // The address names what he chose, and its deep link shows it. The ask beside it is
+        // for an address that already named it.
+        if (entry.kind === "pr") {
+            setPrFocus((old) => ({ change: entry.change, seq: (old?.seq ?? 0) + 1 }));
+            enter(selected, { kind: "pr", change: entry.change });
+        } else {
+            setFileAsk((old) => ({ path: entry.entry.path, seq: (old?.seq ?? 0) + 1 }));
+            enter(selected, { kind: "file", path: entry.entry.path });
+        }
+    };
+    const newTabPane = (
+        <NewTab
+            view={view}
+            panels={panelEntries(dock.tree, panelsHidden, terminalDock.addEntries)}
+            ask={newTabAsk}
+            onChoose={chooseNewTab}
+            onClose={closeNewTab}
+        />
+    );
     const panels: Record<BasePanelId, React.ReactNode> = {
         agents: agentsHost,
         library: libraryPane,
@@ -610,7 +667,7 @@ export function App() {
                                 layout={
                                     <LayoutButton
                                         settings={state.settings}
-                                        tree={dock.tree}
+                                        tree={dock.layout}
                                         minimized={dock.minimized}
                                         onApply={dock.apply}
                                         onReset={dock.reset}
@@ -636,23 +693,18 @@ export function App() {
                                 minimized={dock.minimized}
                                 covered={!inSession}
                                 onToggleMin={dock.toggleMin}
-                                addable={[
-                                    ...allPanels().filter((panel) => (
-                                        !isOpen(dock.tree, panel)
-                                        && !panelsHidden.includes(panel)
-                                        && terminal_slot_number(panel) === null
-                                    )).map((panel) => (
-                                        { panel, label: panelLabel(panel), fresh: false }
-                                    )),
-                                    ...terminalDock.addEntries,
-                                ]}
-                                onOpenIn={terminalDock.openIn}
+                                onNewTab={openNewTab}
                                 labels={terminalDock.labels}
                                 marks={prsHidden ? { prs: true } : undefined}
                                 notice={notice === undefined ? undefined : (
                                     <div className="dock-notice">{notice}</div>
                                 )}
-                                panels={{ ...pluginPanes, ...terminalDock.panels, ...panels }}
+                                panels={{
+                                    ...pluginPanes,
+                                    ...terminalDock.panels,
+                                    ...panels,
+                                    [NEW_TAB]: newTabPane,
+                                }}
                                 onActivate={dock.activate}
                                 onMove={dock.move}
                                 onResize={dock.resizeSplit}

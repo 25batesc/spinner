@@ -139,15 +139,15 @@ describe("terminal panels", () => {
         expect(terminalAddEntries(new Set(), tabs, {})).toEqual([
             { panel: "terminal", label: "Terminal · web · 1", fresh: false },
             { panel: "terminal-3", label: "Terminal 3 · web · 2, api · 1", fresh: false },
-            { panel: "terminal-2", label: "New terminal panel", fresh: true },
+            { panel: "terminal-2", label: "New terminal", fresh: true },
         ]);
         // Open panels are not offered; the new panel is the lowest unused one.
         expect(terminalAddEntries(new Set(["terminal", "terminal-3"]), tabs, {})).toEqual([
-            { panel: "terminal-2", label: "New terminal panel", fresh: true },
+            { panel: "terminal-2", label: "New terminal", fresh: true },
         ]);
         // With no terminal anywhere the new panel is the first one, `Terminal`.
         expect(terminalAddEntries(new Set(), [], {})).toEqual([
-            { panel: "terminal", label: "New terminal panel", fresh: true },
+            { panel: "terminal", label: "New terminal", fresh: true },
         ]);
         // At the bound nothing new is offered.
         const every = new Set(terminal_slots());

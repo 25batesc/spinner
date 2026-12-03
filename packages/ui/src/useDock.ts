@@ -3,13 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
     applyLayout,
+    choosePanel,
+    closeNewTab,
     closePanel,
     defaultState,
     groupNode,
     isOpen,
+    layoutTree,
     loadDock,
     movePanel,
-    openIn,
+    openNewTab,
     openPanel,
     resize,
     revealPanel,
@@ -18,6 +21,7 @@ import {
     settle,
     toggleMaximize,
     toggleMinimize,
+    NEW_TAB,
     type DockLayout,
     type DockTree,
     type MoveTarget,
@@ -35,6 +39,8 @@ export function storageOrUndefined(): Storage | undefined {
 
 export interface DockApi {
     tree: DockTree;
+    /** The tree without the New tab: what the Layout menu shows, compares and saves. */
+    layout: DockTree;
     maximized: string | null;
     activate(panel: PanelId): void;
     move(panel: PanelId, target: MoveTarget): string | undefined;
@@ -46,7 +52,10 @@ export interface DockApi {
     reset(): void;
     close(panel: PanelId): void;
     open(panel: PanelId): void;
-    openIn(panel: PanelId, groupId: string): void;
+    /** A group's `+`: the New tab opens there, or moves there. */
+    newTab(groupId: string): void;
+    /** What was chosen on the New tab takes its place, or shows where it already is. */
+    choose(panel: PanelId): void;
     show(panel: PanelId): void;
 }
 
@@ -114,6 +123,9 @@ export function useDock(): DockApi {
 
     const close = useCallback((panel: PanelId) => {
         put((current) => {
+            if (panel === NEW_TAB) {
+                return closeNewTab(current);
+            }
             const result = closePanel(current.tree, panel);
             if (result.lastPlace === null) {
                 return current;
@@ -138,11 +150,12 @@ export function useDock(): DockApi {
         });
     }, [keepMax]);
 
-    const openInGroup = useCallback((panel: PanelId, groupId: string) => {
-        put((current) => revealPanel({
-            ...current,
-            tree: openIn(current.tree, panel, groupId),
-        }, panel));
+    const newTab = useCallback((groupId: string) => {
+        put((current) => openNewTab(current, groupId));
+    }, [put]);
+
+    const choose = useCallback((panel: PanelId) => {
+        put((current) => choosePanel(current, panel));
     }, [put]);
 
     const show = useCallback((panel: PanelId) => {
@@ -156,6 +169,7 @@ export function useDock(): DockApi {
 
     return {
         tree: stored.tree,
+        layout: layoutTree(stored),
         maximized: stored.maximized,
         minimized: stored.minimized,
         toggleMin,
@@ -167,7 +181,8 @@ export function useDock(): DockApi {
         reset,
         close,
         open,
-        openIn: openInGroup,
+        newTab,
+        choose,
         show,
     };
 }

@@ -34,6 +34,8 @@ function markState(pr: ChangePr): MarkState {
 
 interface StampedPr {
     pr: ChangePr;
+    /** The id of its change: what the PRs panel's PR view is opened on. */
+    change: string;
     /** The change's title, for a pull request the daemon sent without one. */
     changeTitle: string;
     /** ISO 8601 of its last activity, else of the change's end or start. */
@@ -47,7 +49,7 @@ function prsOf(view: SessionView, state: MarkState): StampedPr[] {
         for (const pr of change.prs) {
             if (markState(pr) === state) {
                 const at = pr.last_activity ?? change.ended ?? change.started ?? "";
-                found.push({ pr, changeTitle: change.title, at });
+                found.push({ pr, change: change.id, changeTitle: change.title, at });
             }
         }
     }
@@ -216,6 +218,22 @@ export function markList(view: SessionView, state: MarkState): MarkList {
         rows: prs.slice(0, POPOVER_ROWS_MAX).map(popoverRow),
         more: Math.max(0, prs.length - POPOVER_ROWS_MAX),
     };
+}
+
+/** A pull request of a session as a row, with the change whose PR view shows it. */
+export interface SessionPr {
+    change: string;
+    row: PopoverRow;
+}
+
+/**
+ * Every pull request of a session, for the New tab: the open ones, then the merged, then
+ * the closed, the newest first in each.
+ */
+export function sessionPrs(view: SessionView): SessionPr[] {
+    return MARK_STATES.flatMap((state) => (
+        prsOf(view, state).map((stamped) => ({ change: stamped.change, row: popoverRow(stamped) }))
+    ));
 }
 
 interface Box {

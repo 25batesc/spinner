@@ -33,6 +33,20 @@ export function allPanels(): PanelId[] {
     return [...PANELS, ...pluginPanels().map((panel) => panel.id), ...MORE_TERMINALS];
 }
 
+/**
+ * The New tab (`new-tab.ts`): the tab a group's `+` opens, whose page chooses what the tab
+ * becomes. While it is open it is a panel of the dock (it drags, splits, minimizes and
+ * maximizes as the others) and there is one at most. It is not a place: it is not among
+ * `allPanels`, no preset names it, and the stored dock and a saved layout hold
+ * `layoutTree`, the tree without it; the reader drops it from a record that names it.
+ */
+export const NEW_TAB: PanelId = "new-tab";
+
+/** Every panel a tab of the dock can be: the places, and the New tab. */
+export function dockPanels(): PanelId[] {
+    return [...allPanels(), NEW_TAB];
+}
+
 /** The Terminal panels the tree shows, in slot order. */
 export function openTerminals(tree: DockTree): PanelId[] {
     return terminal_slots().filter((slot) => isOpen(tree, slot));
@@ -60,6 +74,9 @@ export function panelLabel(panel: PanelId): string {
     const terminal = terminal_slot_number(panel);
     if (terminal !== null) {
         return `${PANEL_LABELS.terminal} ${terminal}`;
+    }
+    if (panel === NEW_TAB) {
+        return "New tab";
     }
     return pluginPanels().find((entry) => entry.id === panel)?.label ?? panel;
 }
@@ -305,6 +322,11 @@ export const PRESETS: Record<PresetName, DockTree> = {
 };
 
 function isPanel(value: string): boolean {
+    return dockPanels().includes(value);
+}
+
+/** A panel a stored record may name: the New tab is not one. */
+function isPlace(value: string): boolean {
     return allPanels().includes(value);
 }
 
@@ -1023,6 +1045,81 @@ export function openIn(tree: DockTree, panel: PanelId, groupId: string): DockTre
     return normalize(insert(tree, panel, groupId, MAX_GROUPS + allPanels().length));
 }
 
+/**
+ * The layout: the tree without the New tab, which is what a stored record and a saved
+ * layout hold and what the Layout menu compares. The tab the New tab was opened over is
+ * in front of its group again, so opening and closing it changes nothing.
+ */
+export function layoutTree(stored: StoredDock): DockTree {
+    const id = groupOf(stored.tree, NEW_TAB);
+    if (id === undefined) {
+        return stored.tree;
+    }
+    const tree = normalize({ root: withoutPanel(stored.tree.root, NEW_TAB, 0) });
+    const over = stored.newTabOver;
+    return over !== undefined && groupOf(tree, over) === id ? setActive(tree, over) : tree;
+}
+
+/**
+ * Opens the New tab as the last tab of `groupId`, in front. There is one at most: an open
+ * one in another group closes first.
+ */
+export function openNewTab(stored: StoredDock, groupId: string): StoredDock {
+    if (groupOf(stored.tree, NEW_TAB) === groupId) {
+        return revealPanel({ ...stored, tree: setActive(stored.tree, NEW_TAB) }, NEW_TAB);
+    }
+    const closed = closeNewTab(stored);
+    return revealPanel({
+        ...closed,
+        tree: openIn(closed.tree, NEW_TAB, groupId),
+        newTabOver: groupNode(closed.tree, groupId)?.active,
+    }, NEW_TAB);
+}
+
+/** Closes the New tab and changes nothing else: the dock is the layout under it. */
+export function closeNewTab(stored: StoredDock): StoredDock {
+    return { ...stored, tree: layoutTree(stored), newTabOver: undefined };
+}
+
+/**
+ * Where a panel chosen on the New tab shows: `here` for a closed one, which takes the New
+ * tab's group and tab position; `front` for one open in the New tab's group; `elsewhere`
+ * for one open in another group, which is not moved.
+ */
+export type ChoicePlace = "here" | "front" | "elsewhere";
+
+export function choicePlace(tree: DockTree, panel: PanelId): ChoicePlace {
+    const group = groupOf(tree, panel);
+    if (group === undefined) {
+        return "here";
+    }
+    return group === groupOf(tree, NEW_TAB) ? "front" : "elsewhere";
+}
+
+/**
+ * The dock after `panel` was chosen on the New tab. The New tab is gone in every case and
+ * the panel is the front tab of its group; a group maximized over it gives way and a
+ * minimized one opens, so what was chosen is on screen.
+ */
+export function choosePanel(stored: StoredDock, panel: PanelId): StoredDock {
+    const id = groupOf(stored.tree, NEW_TAB);
+    const host = id === undefined ? undefined : groupNode(stored.tree, id);
+    if (host === undefined) {
+        return stored;
+    }
+    const tree = choicePlace(stored.tree, panel) === "here"
+        ? normalize({
+            root: mapGroup(stored.tree.root, host.id, {
+                ...host,
+                panels: host.panels.map((entry) => (entry === NEW_TAB ? panel : entry)),
+                active: panel,
+            }, 0),
+        })
+        : setActive(layoutTree(stored), panel);
+    const maximized = stored.maximized === groupOf(tree, panel) ? stored.maximized : null;
+    return revealPanel({ ...stored, tree, maximized, newTabOver: undefined }, panel);
+}
+
 function clampFractions(sizes: number[]): number[] {
     const count = sizes.length;
     if (count === 0) {
@@ -1082,8 +1179,8 @@ function isObject(value: unknown): value is JsonObject {
 
 /**
  * The panels of a stored group that this build has. A panel it does not have (a plugin
- * that is not in the build, a panel of a newer build) is dropped and the rest of the tree
- * is kept; `normalize` then removes a group left without a panel.
+ * that is not in the build, a panel of a newer build) and the New tab are dropped and the
+ * rest of the tree is kept; `normalize` then removes a group left without a panel.
  */
 function readPanels(value: unknown): PanelId[] | undefined {
     if (!Array.isArray(value)) {
@@ -1094,7 +1191,7 @@ function readPanels(value: unknown): PanelId[] | undefined {
         if (typeof entry !== "string") {
             return undefined;
         }
-        if (isPanel(entry)) {
+        if (isPlace(entry)) {
             panels.push(entry);
         }
     }
@@ -1114,7 +1211,7 @@ function readNode(value: unknown, depth: number): DockNode | undefined {
         if (panels === undefined) {
             return undefined;
         }
-        const active = typeof value["active"] === "string" && isPanel(value["active"])
+        const active = typeof value["active"] === "string" && isPlace(value["active"])
             ? value["active"]
             : panels[0] ?? "agents";
         return { kind: "group", id, panels, active };
@@ -1230,6 +1327,11 @@ export interface StoredDock {
     /** Group ids the operator minimized to their tabs. Flags beside the tree, as `maximized`. */
     minimized: string[];
     lastPlaces: Partial<Record<PanelId, LastPlace>>;
+    /**
+     * The tab that was in front of the group when the New tab opened there. For this page
+     * only: it is not written.
+     */
+    newTabOver?: PanelId | undefined;
 }
 
 /** What a preset or a saved layout sets. */
@@ -1362,7 +1464,7 @@ function placesJson(places: StoredDock["lastPlaces"]): JsonObject {
 export function serializeState(stored: StoredDock): JsonObject {
     return {
         version: DOCK_VERSION,
-        tree: serialize(stored.tree),
+        tree: serialize(layoutTree(stored)),
         maximized: stored.maximized,
         minimized: stored.minimized,
         lastPlaces: placesJson(stored.lastPlaces),

@@ -55,11 +55,11 @@ export interface SlotTab extends TerminalTab {
     slot: string;
 }
 
-/** What the `+` of a dock group offers for terminals. */
+/** What the New tab offers for terminals. */
 export interface TerminalAddEntry {
     panel: string;
     label: string;
-    /** True for `New terminal panel`: the panel opens and a shell starts in it. */
+    /** True for `New terminal`: the panel opens and a shell starts in it. */
     fresh: boolean;
 }
 
@@ -105,9 +105,9 @@ export function lowestUnusedSlot(
 
 /**
  * Each closed panel that holds terminals of this session, by what it holds, then
- * `New terminal panel`. A closed panel with nothing in it is not listed, the first one
- * included: `New terminal panel` takes the lowest unused number, so it is how `Terminal`
- * comes back, and the menu does not offer the same panel in two rows.
+ * `New terminal`. A closed panel with nothing in it is not listed, the first one
+ * included: `New terminal` takes the lowest unused number, so it is how `Terminal`
+ * comes back, and the New tab does not offer the same panel in two rows.
  */
 export function terminalAddEntries(
     open: ReadonlySet<string>,
@@ -122,7 +122,7 @@ export function terminalAddEntries(
     }
     const fresh = lowestUnusedSlot(open, tabs);
     if (fresh !== null) {
-        entries.push({ panel: fresh, label: "New terminal panel", fresh: true });
+        entries.push({ panel: fresh, label: "New terminal", fresh: true });
     }
     return entries;
 }

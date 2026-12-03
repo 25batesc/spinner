@@ -22,7 +22,7 @@
 .dock-tab:hover .dock-tab-close,
 .dock-tab[aria-selected="true"] .dock-tab-close { display: inline; }
 .dock-tab-close:hover { color: var(--text); }
-/* The way back for a closed panel, where the operator looks for it: at the end of the tabs. */
+/* The `+` of the New tab, the way back for a closed panel, at the end of the tabs. */
 .dock-add {
     flex: none; align-self: center; width: 22px; height: 22px; margin-left: var(--space-1);
     padding: 0; border: 0; border-radius: var(--radius-control); background: none;

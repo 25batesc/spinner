@@ -274,8 +274,8 @@ A session's work area is a dock tree (`packages/ui/src/dock.ts`): splits of rows
 columns, and tab groups. Six panels each exist at most once: `agents`, `library`,
 `services`, `prs`, `previews`, `terminal`; the further Terminal panels and the panels of
 the plugins join them. The tree holds the open ones only. A closed panel is opened from
-the Layout menu's Panels list or a group's `+`, in the group where it last was, or as a
-tab of the largest group. A move re-attaches the panel's host; the panel is not rendered
+the Layout menu's Panels list, in the group where it last was or as a tab of the largest
+group, or from the New tab that a group's `+` opens, in that group (`new-tab.ts`). A move re-attaches the panel's host; the panel is not rendered
 again, so a draft and a scroll position survive a move, a close, a layout change and a
 trip to Home or a page, which covers the dock and does not unmount it. The creating view
 of a new session replaces the agents panel's content; Home and an archived session's page

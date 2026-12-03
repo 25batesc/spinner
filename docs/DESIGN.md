@@ -76,11 +76,65 @@ can be up to 16 Terminal panels: `Terminal`, `Terminal 2`, and so on. A panel
 with one shell has no inner strip, and its dock tab names the place
 (`Terminal · web`). With two or more, the strip names each shell by place
 (`web · 1`, or `web · vim` when the shell sets a title). The pane has no second
-header. A group's `+` lists each closed Terminal panel that holds shells
-(`Terminal 2 · web · vim`) and `New terminal panel`. Closing a panel ends
+header. The New tab lists each closed Terminal panel that holds shells
+(`Terminal 2 · web · vim`) and `New terminal`. Closing a panel ends
 nothing; the strip's `×` ends a shell, after a confirm. A Terminal panel he looks at
 that never had a shell in this window starts one by itself (`startsByItself`); a panel
 whose shells he ended, or whose shell exited, stays empty and offers `New terminal`.
+
+### The New tab
+
+A group's `+` opens a tab named `New tab` in that group, in front, with its search box
+focused (the operator, 2026-12-03: "yeah lets do a multi-faceted tab where we can choose
+the content"; the day before, of another tool's side panel: "we might want to steal some
+of this design"). Its page is one column of at most 560 px at the top of the pane, and it
+chooses what the tab becomes. It replaced the menu of closed panels the `+` had. The rules
+are in `new-tab.ts`, the page is `NewTab.tsx`.
+
+The page lists, in this order, and draws no section that has no entry:
+
+- a search box, `Search panels, pull requests and files`;
+- `Panels`: every closed panel by its name, each closed Terminal panel that holds shells
+  by what it holds, and `New terminal`, which opens a Terminal panel and starts one shell;
+- `Pull requests`: the session's pull requests as the two-line rows of the sessions list's
+  marks (`PrLines`), the open ones first and the newest first, then merged, then closed;
+- `Files`: the files under `artifacts/` and the plans library, the last changed first,
+  each with the Library's file-type mark, its name and its folder dimmed.
+
+Pull requests and files show 5 rows and then `n more`, which shows the rest in place up
+to 100; past that one line counts what is not shown. The search is a substring in any
+case over a panel's name, a pull request's title and `repo#number`, and a file's path;
+while it has text every match shows. No match is one line, `Nothing matches "<text>"`. The
+file list is read once each time the tab opens, as the Library reads it; a listing that
+fails is one quiet line.
+
+A click or Enter on a row turns the New tab into that content, in its group and at its
+tab position:
+
+- a panel opens there;
+- a pull request shows in the PRs panel's PR view, and the address is
+  `#/s/<dir>/prs/<change>`;
+- a file shows in the Library's reader, and the address is `#/s/<dir>/file/<path>`.
+
+A PRs panel or a Library that is already open is not moved: the New tab closes and that
+panel comes to the front where it is, in the same group or in another. A maximize of
+another group ends then, and a minimized group opens, so what he chose is on screen. A
+pull request's row has a `↗` at its right that opens GitHub and does not choose the row.
+
+Down and Up walk every row from the search box, which is the top. Escape empties the
+search; in an empty search it closes the tab and returns the focus to the `+` that opened
+it. The row under the keyboard is raised with the 2 px accent edge. The keys are read on
+the page, so the chat box and a terminal keep theirs. Each section is a labelled list, and
+a row's name says what it is: `Open the Services panel`, `Pull request web#412: Refund
+button and form, open`, `File refund-notes.md in artifacts`.
+
+There is one New tab at most: a `+` in another group moves it there. It drags, splits,
+minimizes and maximizes as a panel. Its `×` closes it and changes nothing else: the tab it
+was opened over is in front again. It is not a place, so no layout keeps it. It is not in
+the Layout menu's panel list and no preset names it. The stored dock and a saved layout
+hold `layoutTree`, the tree without it, and the reader drops it from a record that names
+it, so a reload shows the dock as it was before the `+`. A tab that is a pull request or
+a file by itself does not exist: the panels stay singletons.
 
 ## The window
 

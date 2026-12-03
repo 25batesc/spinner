@@ -3,20 +3,27 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
     BUILD_TREE,
     DEFAULT_TREE,
+    NEW_TAB,
     PANELS,
     MORE_TERMINALS,
     PRESETS,
     REVIEW_TREE,
     WORKING_TREE,
     applyLayout,
+    choicePlace,
+    choosePanel,
+    closeNewTab,
     closePanel,
+    dockPanels,
     fromLegacy,
     groupOf,
     isOpen,
+    layoutTree,
     loadDock,
     movePanel,
     normalize,
     openIn,
+    openNewTab,
     openPanel,
     openTerminals,
     parse,
@@ -31,6 +38,7 @@ import {
     toggleMinimize,
     walk,
     revealPanel,
+    saveDock,
     settle,
     defaultState,
     withoutRetired,
@@ -725,6 +733,125 @@ describe("a closed panel comes back", () => {
         expect(walk(opened).groups.find((entry) => entry.id === "g-side")?.active)
             .toBe("library");
         expect(isOpen(openIn(closed, "library", "g-none"), "library")).toBe(true);
+    });
+});
+
+describe("the New tab", () => {
+    const names = (tree: DockTree) => walk(tree).groups.map((entry) => entry.panels.join("+"));
+    const active = (tree: DockTree, id: string) => (
+        walk(tree).groups.find((entry) => entry.id === id)?.active
+    );
+    const start: StoredDock = { ...defaultState(), tree: normalize(DEFAULT_TREE) };
+    const inSide = openNewTab(start, "g-side");
+
+    it("opens as the last tab of the group whose + was pressed, in front", () => {
+        expect(names(inSide.tree)).toEqual(["agents+library+services", "prs+previews+new-tab"]);
+        expect(active(inSide.tree, "g-side")).toBe(NEW_TAB);
+        expect(panelLabel(NEW_TAB)).toBe("New tab");
+        const strip = openNewTab({ ...start, minimized: ["g-side"] }, "g-side");
+        expect(strip.minimized).toEqual([]);
+    });
+
+    it("is one at most: the + of another group moves it there", () => {
+        const moved = openNewTab(inSide, "g-work");
+        expect(names(moved.tree)).toEqual(["agents+library+services+new-tab", "prs+previews"]);
+        expect(active(moved.tree, "g-work")).toBe(NEW_TAB);
+        expect(active(moved.tree, "g-side")).toBe("previews");
+        expect(openNewTab(moved, "g-work").tree).toEqual(moved.tree);
+        expect(closeNewTab(moved).tree).toEqual(start.tree);
+    });
+
+    it("is a panel of the dock for a move, and not a place", () => {
+        expect(dockPanels()).toContain(NEW_TAB);
+        expect(allPanels()).not.toContain(NEW_TAB);
+        for (const preset of Object.values(PRESETS)) {
+            expect(isOpen(preset, NEW_TAB)).toBe(false);
+        }
+        const split = movePanel(inSide.tree, NEW_TAB, { group: "g-work", edge: "down" });
+        expect(split.reason).toBeUndefined();
+        expect(names(split.tree)).toEqual(["agents+library+services", "new-tab", "prs+previews"]);
+        expect(sameLayout(layoutTree(inSide), DEFAULT_TREE)).toBe(true);
+    });
+
+    it("closes and changes nothing else: the tab it opened over is in front again", () => {
+        expect(closeNewTab(inSide)).toEqual(start);
+        expect(layoutTree(inSide)).toEqual(start.tree);
+        expect(layoutTree(start)).toBe(start.tree);
+    });
+
+    it("gives its group and tab position to a closed panel that is chosen", () => {
+        const closed = { ...start, tree: closePanel(start.tree, "services").tree };
+        const opened = openNewTab(closed, "g-side");
+        const middle = {
+            ...opened,
+            tree: movePanel(opened.tree, NEW_TAB, { group: "g-side", index: 1 }).tree,
+        };
+        expect(names(middle.tree)).toEqual(["agents+library", "prs+new-tab+previews"]);
+        expect(choicePlace(middle.tree, "services")).toBe("here");
+        const chosen = choosePanel(middle, "services").tree;
+        expect(names(chosen)).toEqual(["agents+library", "prs+services+previews"]);
+        expect(active(chosen, "g-side")).toBe("services");
+    });
+
+    it("brings a panel of its own group to the front", () => {
+        expect(choicePlace(inSide.tree, "prs")).toBe("front");
+        const chosen = choosePanel(inSide, "prs").tree;
+        expect(names(chosen)).toEqual(["agents+library+services", "prs+previews"]);
+        expect(active(chosen, "g-side")).toBe("prs");
+    });
+
+    it("shows a panel of another group where it is, and does not move it", () => {
+        expect(choicePlace(inSide.tree, "library")).toBe("elsewhere");
+        const chosen = choosePanel(inSide, "library").tree;
+        expect(names(chosen)).toEqual(["agents+library+services", "prs+previews"]);
+        expect(active(chosen, "g-work")).toBe("library");
+        expect(active(chosen, "g-side")).toBe("previews");
+    });
+
+    it("ends a maximize and a minimize that would hide what was chosen", () => {
+        const hidden: StoredDock = { ...inSide, maximized: "g-side", minimized: ["g-work"] };
+        const there = choosePanel(hidden, "library");
+        expect(there.maximized).toBeNull();
+        expect(there.minimized).toEqual([]);
+        expect(choosePanel(hidden, "prs").maximized).toBe("g-side");
+    });
+
+    it("leaves the dock alone when no New tab is open", () => {
+        expect(choosePanel(start, "library")).toBe(start);
+    });
+
+    it("is not kept in the stored dock: a reload shows the dock without it", () => {
+        const storage = memory();
+        saveDock(storage, inSide);
+        expect(JSON.stringify(storage.store)).not.toContain(NEW_TAB);
+        expect(JSON.stringify(storage.store)).not.toContain("newTabOver");
+        expect(shape(loadDock(storage).tree)).toEqual(shape(DEFAULT_TREE));
+        // Dragged into a group of its own and maximized: the group goes with it.
+        const alone = movePanel(inSide.tree, NEW_TAB, { edge: "right" }).tree;
+        saveDock(storage, { ...inSide, tree: alone, maximized: groupOf(alone, NEW_TAB) ?? "" });
+        const loaded = loadDock(storage);
+        expect(walk(loaded.tree).groups.map((entry) => entry.id)).toEqual(["g-work", "g-side"]);
+        expect(loaded.maximized).toBeNull();
+    });
+
+    it("is not kept in a saved layout, and is dropped from a record that names it", () => {
+        const json = serializeState(inSide);
+        expect(JSON.stringify(json)).not.toContain(NEW_TAB);
+        expect(parseState(json).tree).toEqual(start.tree);
+        const named = {
+            version: 4, maximized: null, minimized: [], lastPlaces: {},
+            tree: { root: {
+                kind: "group", id: "g1", panels: ["agents", NEW_TAB], active: NEW_TAB,
+            } },
+        };
+        expect(shape(parseState(named).tree)).toEqual([["g1", ["agents"], "agents"]]);
+    });
+
+    it("closes under a preset without leaving a last place", () => {
+        const applied = applyLayout(inSide, { tree: PRESETS.Review });
+        expect(isOpen(applied.tree, NEW_TAB)).toBe(false);
+        expect(applied.lastPlaces[NEW_TAB]).toBeUndefined();
+        expect(applied.newTabOver).toBeUndefined();
     });
 });
 

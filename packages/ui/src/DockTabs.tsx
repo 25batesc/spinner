@@ -25,8 +25,8 @@ export interface DockTabsProps {
     onMenu: (panel: PanelId, x: number, y: number) => void;
     onToggleMax: () => void;
     onToggleMin: () => void;
-    /** Set when a panel is closed: the bar's `+` lists the closed panels at this point. */
-    onAddMenu?: ((x: number, y: number) => void) | undefined;
+    /** The bar's `+`: opens the New tab in this group. */
+    onNewTab: () => void;
     onPopOut?: (() => void) | undefined;
 }
 
@@ -155,17 +155,13 @@ export function DockTabs(props: DockTabsProps) {
                         </button>
                     );
                 })}
-                {props.onAddMenu !== undefined && props.minimized === undefined && (
+                {props.minimized === undefined && (
                     <button
                         type="button"
                         className="dock-add"
-                        aria-label="Add a panel here"
-                        title="Add a panel here"
-                        aria-haspopup="menu"
-                        onClick={(event) => {
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            props.onAddMenu?.(rect.left, rect.bottom);
-                        }}
+                        aria-label="New tab"
+                        title="New tab"
+                        onClick={props.onNewTab}
                     >
                         +
                     </button>

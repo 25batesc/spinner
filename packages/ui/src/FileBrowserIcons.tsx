@@ -1,6 +1,8 @@
 // Icon tiles. A picture shows its thumbnail; everything else shows a glyph.
 import type { DragEvent, MouseEvent } from "react";
 
+import type { SessionFileEntry } from "@spinner/protocol";
+
 import type { BrowserRow } from "./file-browser.ts";
 import { FileRowActions } from "./FileBrowserToolbar.tsx";
 import { imageUrl } from "./file-viewers.ts";
@@ -22,10 +24,15 @@ const KIND_ICON: Record<FileKind, IconName> = {
 };
 
 export function iconFor(row: BrowserRow): IconName {
-    if (row.entry.kind === "dir") {
+    return entryIcon(row.entry);
+}
+
+/** The file-type mark of a file or a folder, wherever the Library or the New tab lists it. */
+export function entryIcon(entry: SessionFileEntry): IconName {
+    if (entry.kind === "dir") {
         return "folder";
     }
-    const viewer = viewerOf(row.entry.path);
+    const viewer = viewerOf(entry.path);
     if (viewer === "page") {
         return "page";
     }
@@ -38,7 +45,7 @@ export function iconFor(row: BrowserRow): IconName {
     if (viewer === "binary") {
         return "file";
     }
-    const kind = fileKind(row.entry.path);
+    const kind = fileKind(entry.path);
     if (kind === "data") {
         return "data";
     }

@@ -8,7 +8,8 @@ import type { SessionView } from "@spinner/protocol";
 
 import { Icon } from "./PaneHead.tsx";
 import {
-    MARK_ICON, markList, popoverPlace, type MarkList, type MarkState, type PrMark,
+    MARK_ICON, markList, popoverPlace,
+    type MarkList, type MarkState, type PopoverRow, type PrMark,
 } from "./pr-marks.ts";
 
 /** The pointer rests on a mark this long before its list shows. */
@@ -128,6 +129,37 @@ export function MarkFace({ mark }: { mark: PrMark }) {
     );
 }
 
+/**
+ * A pull request in two lines: its title; then the state glyph in its tone, `repo#number`,
+ * the size, the checks in words and the author. The popover's rows and the New tab's.
+ */
+export function PrLines({ row }: { row: PopoverRow }) {
+    return (
+        <>
+            <span className="sl-pop-title" title={row.title}>{row.title}</span>
+            <span className="sl-pop-facts">
+                <span data-tone={row.tone}>
+                    <Icon name={MARK_ICON[row.state]} />
+                </span>
+                <span>{row.ref}</span>
+                {row.draft && <span>draft</span>}
+                {row.diff !== null && (
+                    <span className="sl-pop-diff">
+                        <span data-tone="ok">{row.diff.additions}</span>
+                        <span data-tone="fail">{row.diff.deletions}</span>
+                    </span>
+                )}
+                {row.checks !== null && (
+                    <span className="sl-pop-cut" data-tone={row.checks.tone}>
+                        {row.checks.text}
+                    </span>
+                )}
+                {row.author !== null && <span className="sl-pop-cut">{row.author}</span>}
+            </span>
+        </>
+    );
+}
+
 function MarkPopover(props: {
     open: OpenMark;
     list: MarkList;
@@ -161,28 +193,7 @@ function MarkPopover(props: {
             style={place ?? { visibility: "hidden" }}
         >
             {list.rows.map((row) => {
-                const lines = (
-                    <>
-                        <span className="sl-pop-title" title={row.title}>{row.title}</span>
-                        <span className="sl-pop-facts">
-                            <span data-tone={row.tone}>
-                                <Icon name={MARK_ICON[row.state]} />
-                            </span>
-                            <span>{row.ref}</span>
-                            {row.draft && <span>draft</span>}
-                            {row.diff !== null && (
-                                <span className="sl-pop-diff">
-                                    <span data-tone="ok">{row.diff.additions}</span>
-                                    <span data-tone="fail">{row.diff.deletions}</span>
-                                </span>
-                            )}
-                            {row.checks !== null && (
-                                <span data-tone={row.checks.tone}>{row.checks.text}</span>
-                            )}
-                            {row.author !== null && <span>{row.author}</span>}
-                        </span>
-                    </>
-                );
+                const lines = <PrLines row={row} />;
                 return row.href === null ? (
                     <span key={row.ref} className="sl-pop-row">{lines}</span>
                 ) : (

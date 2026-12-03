@@ -100,7 +100,7 @@ While a plugin is off, the base calls none of its hooks and draws none of its sl
 
 - no poll work, no slice on a session or a project, and so no badge and no search word;
 - its routes answer 409 and `<Label> is off. Turn it on in Settings › Integrations.`;
-- its dock panel closes and leaves the `+` and the Layout menu, and its page leaves the
+- its dock panel closes and leaves the New tab and the Layout menu, and its page leaves the
   foot of the sessions list;
 - its row in Settings shows the label and the switch, and no status line.
 
@@ -204,7 +204,7 @@ A plugin exports one `UiPlugin`. It states the slots it fills. The base draws ea
 
 | Point | The base draws it | What it is for |
 |---|---|---|
-| `panels` | the dock of a session, the Layout menu, each group's `+` | dock panels: id, label, content |
+| `panels` | the dock of a session, the Layout menu, the New tab of each group's `+` | dock panels: id, label, content |
 | `mainTabs` | the foot of the sessions list, after Projects; the page in the work area | pages: id, label, an optional count, content |
 | `PrsSection` | the top of the PRs panel | a section about the open session |
 | `prChips(view, change, pr)` | a pull-request row | badges on the row |
