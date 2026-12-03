@@ -330,7 +330,5 @@ describe("GET /usage through the daemon", () => {
             await daemon.close();
             rmSync(root, { recursive: true, force: true });
         }
-    // The test starts a whole daemon. On a machine that runs other suites and browsers at
-    // once that took more than the default 5 seconds twice on 2026-12-03.
-    }, 20_000);
+    });
 });

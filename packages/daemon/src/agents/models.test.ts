@@ -17,7 +17,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const FAKE_PI = resolve(here, "..", "..", "test", "fixtures", "fake-pi.ts");
 const START_MS = Date.parse("2026-12-03T08:00:00.000Z");
 /** Upper bound on polls for a background read to land. */
-const POLLS_MAX = 100;
+const POLLS_MAX = 240;
 const POLL_MS = 50;
 
 const OPUS: ModelView = {
@@ -32,12 +32,16 @@ let catalog_file: string;
 let clock_ms: number;
 let daemon: Daemon | null;
 let base: string;
+/** The daemon's log lines of this test: a background read says there when it has ended. */
+let logged: string[];
 
 async function start(options: Partial<DaemonOptions> = {}): Promise<void> {
     const started = await start_daemon({
         home: resolve_home({ SPINNER_HOME: root }),
         port: 0,
-        log: () => undefined,
+        log: (line) => {
+            logged.push(line);
+        },
         poll_seconds: 0,
         gh: () => Promise.reject(new Error("no gh in tests")),
         notify: () => Promise.resolve(),
@@ -78,6 +82,7 @@ beforeEach(() => {
     process.env["FAKE_PI_CATALOG_FILE"] = catalog_file;
     clock_ms = START_MS;
     daemon = null;
+    logged = [];
 });
 
 afterEach(async () => {
@@ -122,7 +127,15 @@ describe("GET /models", () => {
         writeFileSync(catalog_file, "not json: this pi dies when it is asked");
         clock_ms = START_MS + MODELS_FRESH_MS;
         await get();
-        await new Promise((wake) => setTimeout(wake, 10 * POLL_MS));
+        // The reread runs behind the answer and takes a pi start. Its failure is logged: wait
+        // for that line, not for a fixed time, or a loaded machine fails the test.
+        for (let poll = 0; poll < POLLS_MAX; poll += 1) {
+            if (logged.some((line) => line.includes("the list did not load"))) {
+                break;
+            }
+            await new Promise((wake) => setTimeout(wake, POLL_MS));
+        }
+        expect(logged.some((line) => line.includes("the list did not load"))).toBe(true);
         pi_has({ models: [OPUS, NEON] });
         // Inside the retry delay the failed read is not repeated.
         const kept = await get();
