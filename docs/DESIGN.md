@@ -319,11 +319,12 @@ kinds of fact in the same places, so the eye reads down the list.
   under it each state that also holds and is not shown.
 - The right end of line 2 is fixed and never cut: the pull-request marks, and the cost,
   in the warn tone while the session is paused at its limit.
-- A session whose stack is up has a green line around its row with a soft glow inside it
-  (the operator, 2026-12-03: "move the green dot to be a green glowing outline for sessions
-  that the stack is up to make it more clear"). It is the one glow in the app: a running
-  stack holds memory and ports, so it must be seen from across the list. A stack that is
-  starting has the line in the warn tone and no glow.
+- A session whose stack is up has a glowing green outline around its row: a soft line
+  with a halo on both sides, and no fill (the operator, 2026-12-03: "a green glowing
+  outline for sessions that the stack is up"; then "more glowy and less highlighter
+  sharp", and "it shouldnt be the full session button"). It is the one glow in the app:
+  a running stack holds memory and ports, so it must be seen from across the list. A
+  stack that is starting glows in the warn tone.
 - A pull-request mark is a glyph and a count, one per state that has a pull request, in
   the order open, merged, closed. It counts pull requests, one per repo of a change; a
   draft is open. Each state has its own glyph, so the shape says the state; the colour
