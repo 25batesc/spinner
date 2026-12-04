@@ -62,6 +62,7 @@ import { formatRoute, HOME, shownPage } from "./route.ts";
 import { nextNeeding } from "./switching.ts";
 import { paneRouteOf, useAppState } from "./useAppState.ts";
 import { useWindowKeys } from "./useWindowKeys.ts";
+import { useZoomLine } from "./zoom.ts";
 import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import { revisionsOf } from "./state.ts";
@@ -631,6 +632,8 @@ export function App() {
         : route?.pane === "agents"
             ? agentsHost
             : sessionsPane;
+    // The desktop app zooms the page and says nothing; a browser has its own bubble.
+    const zoom = useZoomLine(route === undefined);
     const machine = state.usage?.machine;
     const hot = machine !== undefined && memoryPastWarn(
         machine.mem_total_bytes - machine.mem_free_bytes,
@@ -657,6 +660,9 @@ export function App() {
                 </button>
             )}
             <span>daemon: {state.connection}</span>
+            {zoom !== null && (
+                <span className="status-zoom" title="⌘0 goes back to 100 %">{zoom}</span>
+            )}
             {machine !== undefined && (
                 <span
                     className={hot ? "sc-machine sc-hot" : "muted sc-machine"}

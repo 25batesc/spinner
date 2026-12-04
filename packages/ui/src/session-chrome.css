@@ -48,6 +48,9 @@
 
 .status { justify-content: space-between; }
 .sc-machine { margin-left: auto; font-variant-numeric: tabular-nums; }
+/* The zoom stands left of the machine line at the strip's right end, while there is one. */
+.status-zoom { margin-left: auto; font-variant-numeric: tabular-nums; }
+.status-zoom + .sc-machine { margin-left: var(--space-3); }
 .sc-machine.sc-hot { color: var(--warn); }
 
 .sc-archive {

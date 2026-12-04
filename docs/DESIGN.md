@@ -626,6 +626,13 @@ as a little icon"). It is the first item of the status strip, so it shows on eve
 and no drawer state or layout removes it. It is as wide as the drawer's strip, so the
 strip's icons and the gear stand in one column while the drawer is at the left.
 
+**The zoom** is said at the right end of the status strip, left of the machine line, in
+the desktop app's main window: `zoom 120 %` while the zoom is not 100 %, and for two
+seconds after it changes, so going back to 100 % is confirmed too (the operator,
+2026-12-03: "a zoom level indicator so i know when i press shift + and zoom in or out").
+The page measures it as its outer width over its inner width (`zoom.ts`). A browser tab
+shows nothing: the browser has its own bubble, and a side panel would falsify the measure.
+
 **Keys.** `⌘N` shows Home with the start box focused. `⌘K` opens the switcher from
 anywhere in a session: a box that filters, the sessions in three groups by who has to act
 (Needs you, Working, Quiet) with their one line, Enter to switch, Escape to close. On Home and on a page `⌘K` goes to the
