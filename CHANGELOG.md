@@ -68,6 +68,7 @@
 - A session whose stack is up has a small green label `stack up` after its title in the list, in place of the small green dot. A needs-you line no longer shows the `**` of its markdown.
 - A page has a close control at the top right of its bar, and the settings gear pressed again closes Settings; both go where Escape goes.
 - In the desktop app the status strip says the zoom (`zoom 120 %`) while it is not 100 %, and for two seconds after it changes.
+- The start box has the model and the thinking level of the session about to start, beside Start. They are the defaults of Settings, shown and changed in the box.
 - A Terminal panel starts its first shell by itself when you look at it. It asks with `New terminal` only after you ended its shells or the shell exited.
 - Projects and the pages of plugins are rows at the foot of the list, and show beside it. With the list closed to its strip, one button at the strip's foot has them, and `+` shows Home.
 - The filter `Archived` of the list shows the archived sessions. A click on one opens its read-only page; `Restore` and `Delete` are on the row's menu (right-click, or `…` on hover) and on the page. Archiving the session you are in lands on Home.

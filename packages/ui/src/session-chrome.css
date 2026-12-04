@@ -101,6 +101,16 @@
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
     padding: 0 var(--space-2) var(--space-2);
 }
+/* The model and the thinking level stand at the right, before Start, as in the chat box:
+   the project keeps the left end. The select has the chat box's quiet look. */
+.sc-start-model {
+    display: flex; align-items: center; gap: var(--space-1); min-width: 0; margin-left: auto;
+}
+.sc-foot .sc-start-thinking {
+    flex: 0 1 auto; width: auto; height: 24px; min-height: 24px; max-width: 110px;
+    border: 0; background: none; color: var(--text-2); font-size: var(--text-dense);
+}
+.sc-foot .sc-start-thinking:hover { color: var(--text); }
 .sc-hint { margin: 0; font-size: var(--text-meta); }
 .sc-start-error { margin: 0; color: var(--fail); font-size: var(--text-dense); }
 

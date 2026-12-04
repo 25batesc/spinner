@@ -5,17 +5,22 @@
 // the session finishes and selects the session.
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
-import type { ProjectView, SessionView } from "@spinner/protocol";
+import {
+    is_thinking_level, THINKING_LEVELS, type ProjectView, type SessionView, type Settings,
+} from "@spinner/protocol";
 
 import {
     EXTRACT_PAUSE_MS, nextTicks, prKey, startBody, toggleTick, type ExtractedPr,
 } from "./compose.ts";
 import { cleanCommand } from "./command-text.ts";
+import { modelLabel } from "./chat.ts";
 import { fetchProjects } from "./events-client.ts";
+import { ModelPicker } from "./ModelPicker.tsx";
 import { pickerRows } from "./project-picker.ts";
 import { ProjectPicker } from "./ProjectPicker.tsx";
 import { usesOf } from "./projects-hub.ts";
 import { pendingTitle } from "./session-cards.ts";
+import { withDefaultModel, withDefaultThinking } from "./settings-page.ts";
 import { extractPrs } from "./remote.ts";
 import type { SidebarStorage } from "./sidebar.ts";
 
@@ -165,6 +170,13 @@ export interface ComposeFormProps {
     onImport: () => void;
     /** Asks Spinner to set up a project, as the Projects page does. */
     onAsk: () => void;
+    /**
+     * The model and the thinking level a new session's agents start with are the defaults of
+     * Settings: the box shows them and changes them there, so there is one place they live.
+     * Null until the settings have loaded: the two controls are not drawn then.
+     */
+    settings: Settings | null;
+    onSettings: (next: Settings) => void;
 }
 
 export interface ComposeDraft {
@@ -179,9 +191,58 @@ function grow(area: HTMLTextAreaElement): void {
     area.style.height = `${Math.min(area.scrollHeight, 280)}px`;
 }
 
+/**
+ * The model and the thinking level of the session about to start, in the box's footer as in
+ * the chat box's (the operator, 2026-12-04, at a box with the project alone: "i still need
+ * to be able to set my model settings for a new session"). They are Settings' defaults, shown
+ * and changed here: what he picks for this session is what the next one starts with too.
+ */
+function StartModel(props: {
+    settings: Settings;
+    onSettings: (next: Settings) => void;
+    onDone: () => void;
+}) {
+    const { settings, onSettings } = props;
+    const model = settings.default_model ?? "";
+    return (
+        <span className="sc-start-model">
+            <ModelPicker
+                look="quiet"
+                value={model}
+                label={model === "" ? "default model" : modelLabel(model)}
+                title="The model the new session's agents start with (the default in Settings)"
+                ariaLabel="Model of the new session"
+                none="default model"
+                onChange={(value) => onSettings(withDefaultModel(settings, value))}
+                onDone={props.onDone}
+            />
+            <select
+                className="ui-select sc-start-thinking"
+                title="How much the new session's agents think before they answer"
+                aria-label="Thinking level of the new session"
+                value={settings.default_thinking ?? ""}
+                onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "" || is_thinking_level(value)) {
+                        onSettings(withDefaultThinking(settings, value));
+                    }
+                }}
+            >
+                <option value="">thinking</option>
+                {THINKING_LEVELS.map((level) => (
+                    <option key={level} value={level}>{level}</option>
+                ))}
+            </select>
+        </span>
+    );
+}
+
 /** The new-session box: a heading, the paste, and a footer row with the project and Start. */
 export function ComposeForm(
-    { draft, onDraft, onStart, error, focusAsk, sessions, onImport, onAsk }: ComposeFormProps,
+    {
+        draft, onDraft, onStart, error, focusAsk, sessions, onImport, onAsk, settings,
+        onSettings,
+    }: ComposeFormProps,
 ) {
     const projects = useProjects();
     const { text, project } = draft;
@@ -239,6 +300,13 @@ export function ComposeForm(
                         onImport={onImport}
                         onAsk={onAsk}
                     />
+                    {settings !== null && (
+                        <StartModel
+                            settings={settings}
+                            onSettings={onSettings}
+                            onDone={() => area.current?.focus()}
+                        />
+                    )}
                     <button
                         type="submit"
                         className="ui-btn ui-btn-primary"

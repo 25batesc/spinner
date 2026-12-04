@@ -702,6 +702,10 @@ export function App() {
                     sessions={sessions}
                     onImport={toImport}
                     onAsk={askForProject}
+                    settings={state.settings}
+                    onSettings={(next) => {
+                        void putSettings(next);
+                    }}
                 />
             }
         />
