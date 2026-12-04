@@ -158,24 +158,32 @@ function is_color(value: unknown): value is string {
     return typeof value === "string" && value.trim().length > 0;
 }
 
-/** How far under the pane the chrome and the well stand, as a WCAG contrast ratio. */
-const CHROME_STEP = 1.15;
-const WELL_STEP = 1.17;
-/** A sunk tone keeps this share of the pane, so a near-black theme's chrome is not black. */
+/** How far under the fill code and logs stand, as a WCAG contrast ratio. */
+const WELL_STEP = 1.07;
+/** A sunk tone keeps this share of the fill, so a near-black theme's code is not black. */
 const SINK_FLOOR = 45;
+/** The share of the fill the band keeps; the rest of it is the text's colour. */
+const BAND_KEEP = 90;
 
 /**
  * Fills layer tokens a theme did not set. A set key is kept as written.
  *
- * The surfaces are a ladder with one rule for every scheme: a lighter surface is nearer.
- * From the far end: `bg_well`, `bg_chrome`, `bg_pane`, `bg_group`, `bg_raised`.
- * `bg` and `surface` are the file's two base tones, read by lightness: the darker is
- * `bg_pane` and the lighter is `bg_raised`, so a light file whose `surface` is a grey
- * under a white `bg` gets a grey pane and white raised things. `bg_chrome` is the pane
- * darkened until it stands 1.15:1 under it, and `bg_well` 1.17:1; neither keeps less than
- * 45% of the pane. `bg_group`, the fill of a group's container, is half way from the
- * pane to raised. `bg_hover`, a hover over a raised or floating surface, mixes `text`
- * 10% into raised, so it never sinks under its surface in a dark scheme.
+ * The window and its cards have one fill, and the edge of a card makes the structure
+ * (the operator, 2026-12-04, with a picture of another editor: "can we make our app depth
+ * and color look more like this - right now our colors feel unbalanced and the depth
+ * feels wrong"). Around the fill there is one step each way and one band:
+ *
+ * - `bg_pane` is the fill, and `bg_chrome`, the window itself, is the same colour.
+ * - `bg_raised` is the lighter step: a tab row, a button, a hovered row, what floats.
+ *   `bg_group` is the same colour; it is the name the tab rows and the heads use.
+ * - `bg_well` is the darker step, for code and logs only: the fill darkened until it
+ *   stands 1.07:1 under it, keeping at least 45% of it. Nothing is darker.
+ * - `bg_hover` is the band of a selected row and the hover of a button or a menu's row:
+ *   the fill with 10% of `text` mixed in, so it differs from both steps in either scheme.
+ *
+ * `bg` and `surface` are the file's two base tones, read by lightness: the darker is the
+ * fill and the lighter is the lighter step, so a light file whose `surface` is a grey
+ * under a white `bg` gets a grey fill and white raised things.
  *
  * Direct: `line` = `border`, `text_2` = `muted`, `focus` = `accent`.
  * Dark (`bg` luma under 0.5, or a non-hex `bg`): `line_soft` mixes `border` 55% into
@@ -190,7 +198,7 @@ const SINK_FLOOR = 45;
  * State tints stay in CSS.
  *
  * Two hex colours mix to a hex colour. Any other colour mixes to a `color-mix()` the
- * browser resolves, and a pane that is not hex sinks by a fixed share instead of a ratio.
+ * browser resolves, and a fill that is not hex sinks by a fixed share instead of a ratio.
  */
 export function derive_layers(palette: ThemePalette): ThemeLayers {
     const bg = palette.bg;
@@ -203,11 +211,11 @@ export function derive_layers(palette: ThemePalette): ThemeLayers {
     const bg_pane = pick("bg_pane", lower);
     const bg_raised = pick("bg_raised", upper);
     return {
-        bg_chrome: pick("bg_chrome", sink(bg_pane, CHROME_STEP, dark)),
+        bg_chrome: pick("bg_chrome", bg_pane),
         bg_pane,
-        bg_group: pick("bg_group", mix(bg_pane, 50, bg_raised)),
+        bg_group: pick("bg_group", bg_raised),
         bg_raised,
-        bg_hover: pick("bg_hover", mix(bg_raised, 90, palette.text)),
+        bg_hover: pick("bg_hover", mix(bg_pane, BAND_KEEP, palette.text)),
         bg_well: pick("bg_well", sink(bg_pane, WELL_STEP, dark)),
         line: pick("line", palette.border),
         line_soft: pick("line_soft", mix(palette.border, dark ? 55 : 40, bg)),
@@ -294,7 +302,7 @@ function by_lightness(first: string, second: string): [string, string] {
 function sink(color: string, ratio: number, dark: boolean): string {
     const from = channels_of(color);
     if (from === null) {
-        return mix(color, dark ? 55 : 94, "black");
+        return mix(color, dark ? 75 : 97, "black");
     }
     const target = (luminance(from) + 0.05) / ratio - 0.05;
     let low = SINK_FLOOR;

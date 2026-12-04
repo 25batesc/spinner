@@ -9,6 +9,7 @@ import { IconButton } from "./PaneHead.tsx";
 import { setSpendLimit } from "./remote.ts";
 import type { RunAction } from "./SessionForms.tsx";
 import { SpendChoices } from "./SpendPause.tsx";
+import { StateMark } from "./StateMark.tsx";
 import { useMenu } from "./useMenu.ts";
 
 export interface SessionToolbarProps {
@@ -103,7 +104,10 @@ function StackControl(props: {
     if (state === "failed") {
         return (
             <span className="toolbar-group">
-                <span className="sc-stack-mark" data-state="failed">stack failed</span>
+                <span className="sc-stack-mark" data-state="failed">
+                    <StateMark state="failed" />
+                    stack failed
+                </span>
                 <button type="button" disabled={off} onClick={onUp}>retry</button>
             </span>
         );

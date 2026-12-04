@@ -1,6 +1,6 @@
 {
     "bg": "#383838",
-    "surface": "#454545",
+    "surface": "#3f3f3f",
     "border": "#1c1c1c",
     "text": "#d6d6d6",
     "muted": "#a6a6a6",
@@ -10,7 +10,7 @@
     "fail": "#e5534b",
     "link": "#4c9be8",
     "line": "#1c1c1c",
-    "line_soft": "#303030",
+    "line_soft": "#2c2c2c",
     "text_2": "#a6a6a6",
     "text_3": "#868686",
     "accent_fill": "#2f6ea8",

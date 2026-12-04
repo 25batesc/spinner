@@ -259,7 +259,7 @@ function token(name: string): string {
 
 function themeFromTokens(): NonNullable<Terminal["options"]["theme"]> {
     const theme: NonNullable<Terminal["options"]["theme"]> = {
-        background: token("--bg-well"),
+        background: token("--bg-pane"),
         foreground: token("--text"),
         cursor: token("--text"),
         selectionBackground: token("--accent-select"),

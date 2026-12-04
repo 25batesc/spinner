@@ -73,8 +73,6 @@
     font-size: var(--text-body); font-weight: 600; color: var(--text-strong);
 }
 .pf-role, .pf-state { flex: none; font-size: var(--text-meta); color: var(--text-2); }
-.pf-state[data-state="working"] { color: var(--ok); }
-.pf-state[data-state="failed"] { color: var(--fail); }
 /* The head's second row: the tabs, and what the agent does at their right. */
 .pf-foot {
     flex: 1 1 100%; display: flex; align-items: center; gap: 0 var(--space-2); min-width: 0;

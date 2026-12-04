@@ -1,9 +1,10 @@
 /* One of each component. Views use these classes; the old globals listed on the same
    rules share the declarations so an unconverted view does not keep a second look.
-   Selected rows and cards are raised with a 2 px accent edge, not a blue block.
-   The primary fill is --accent-fill with white text. A hover on a raised or floating
-   surface (a button, a menu's row) is --bg-hover, one step over it; --bg-well is for what
-   is sunk: a box he types in, code, a log. The one shadow is under what floats. */
+   The window and its cards have one fill (--bg-pane). A hovered row, a button, a tab row
+   and what floats are the lighter step (--bg-raised, --bg-group); code and logs are the
+   darker step (--bg-well) and nothing else is. A selected row is the band (--bg-hover) with
+   a 2 px accent edge, and the band is also the hover of a button and of a menu's row. The
+   primary fill is --accent-fill with white text. The one shadow is under what floats. */
 
 :root { --shadow: 0 8px 24px rgb(0 0 0 / 45%); }
 @media (prefers-color-scheme: light) {
@@ -15,7 +16,7 @@
 .ui-pane-head {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
     height: 36px; flex: none; box-sizing: border-box; padding: 0 var(--space-1);
-    background: var(--bg-chrome); box-shadow: inset 0 -1px 0 var(--line);
+    box-shadow: inset 0 -1px 0 var(--line-soft);
 }
 .ui-pane-title {
     padding: 0 var(--space-2); font-weight: 600; min-width: 0; color: var(--text-strong);
@@ -34,7 +35,7 @@
 .ui-tab:hover, .tab:hover { color: var(--text); }
 .ui-tab[aria-selected="true"], .tab[aria-selected="true"], .tab.tab-selected,
 .tabs-sub .tab.tab-selected {
-    color: var(--text); border-bottom-color: var(--accent); font-weight: 600;
+    color: var(--text); border-bottom-color: var(--text-2); font-weight: 600;
 }
 
 .ui-toolbar {
@@ -50,7 +51,7 @@
 .ui-row:hover { background: var(--bg-raised); }
 .ui-row[aria-selected="true"], .ui-row[data-selected],
 .ui-card[aria-selected="true"], .ui-card[data-selected] {
-    background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
+    background: var(--bg-hover); box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .ui-card {
@@ -61,16 +62,15 @@
 .ui-card:hover { border-color: var(--text-3); }
 
 /* A group in a container: rows that belong together (the pull requests of a group, a
-   section's settings, a check list) share one hairline box on the group's fill, half a step
-   over the pane, so a hovered or selected row inside can still rise to raised. Hairlines
-   stand between the rows and nothing else does; a hairline is an inset shadow, so it adds
-   no height to a row and a row's own fill covers it. The group does not clip, because a
-   row may open a menu; the first and last rows take its corners instead. A menu or a
-   dialog is a surface already: no group goes inside one. */
+   section's settings, a check list) share one hairline box. It is an outline on its card's
+   fill and has no fill of its own, because the card is the object. Hairlines stand between
+   the rows and nothing else does; a hairline is an inset shadow, so it adds no height to a
+   row and a row's own fill covers it. The group does not clip, because a row may open a
+   menu; the first and last rows take its corners instead. A menu or a dialog is a surface
+   already: no group goes inside one. */
 .ui-group {
     display: flex; flex-direction: column; min-width: 0; margin: 0; padding: 0;
-    list-style: none; background: var(--bg-group); border: 1px solid var(--line);
-    border-radius: var(--radius-box);
+    list-style: none; border: 1px solid var(--line-soft); border-radius: var(--radius-box);
 }
 .ui-group > * + * { box-shadow: inset 0 1px 0 var(--line-soft); }
 .ui-group > :first-child {
@@ -122,12 +122,13 @@
 }
 .icon-button:disabled:hover { background: var(--bg-raised); opacity: 1; }
 
-/* A box he types in is a well. A select opens a menu, so it is raised, as a button is. */
+/* A box he types in has its card's fill and an edge: it is not a hole in the card. A select
+   opens a menu, so it is raised, as a button is. */
 .ui-input, .ui-select, .ui-textarea,
 :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
     box-sizing: border-box; min-height: var(--control-row); padding: 0 var(--space-2);
     border: 1px solid var(--line); border-radius: var(--radius-control);
-    background: var(--bg-well); color: var(--text); font: inherit; font-size: var(--text-body);
+    background: var(--bg-pane); color: var(--text); font: inherit; font-size: var(--text-body);
 }
 .ui-select, :where(select) { background: var(--bg-raised); }
 .ui-textarea, :where(textarea) {
@@ -143,7 +144,7 @@
 
 .ui-toggle {
     position: relative; width: 28px; height: 16px; flex: none; padding: 0;
-    border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--bg-well);
+    border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--bg-pane);
 }
 .ui-toggle::after {
     content: ""; position: absolute; top: 2px; left: 2px; width: 10px; height: 10px;
@@ -202,14 +203,33 @@
 .ui-dot-fail, .dot-failed { background: var(--fail); box-shadow: none; }
 .ui-dot-info, .dot-unknown { background: var(--info); box-shadow: none; }
 
+/* A notice's state is its 2 px edge; its fill is the lighter step, not a tint. */
 .ui-notice {
     display: flex; align-items: center; gap: var(--space-2); min-height: 28px;
-    padding: var(--space-1) var(--space-2); background: var(--info-tint);
+    padding: var(--space-1) var(--space-2); background: var(--bg-group);
     box-shadow: inset 2px 0 0 var(--info); color: var(--text);
 }
-.ui-notice-ok { background: var(--ok-tint); box-shadow: inset 2px 0 0 var(--ok); }
-.ui-notice-warn { background: var(--warn-tint); box-shadow: inset 2px 0 0 var(--warn); }
-.ui-notice-fail { background: var(--fail-tint); box-shadow: inset 2px 0 0 var(--fail); }
+.ui-notice-ok { box-shadow: inset 2px 0 0 var(--ok); }
+.ui-notice-warn { box-shadow: inset 2px 0 0 var(--warn); }
+.ui-notice-fail { box-shadow: inset 2px 0 0 var(--fail); }
+
+/* A state's mark (`StateMark.tsx`): the one small coloured thing beside plain words. A line
+   that needs him has it filled until he has seen the line and as a ring after; a failure's
+   is filled in the fail tone; work that runs is a quiet ring that breathes. */
+.ui-mark {
+    display: inline-block; flex: none; width: 6px; height: 6px; box-sizing: border-box;
+    border: 1.5px solid var(--warn); border-radius: var(--radius-control);
+}
+.ui-mark[data-state="needs"] { background: var(--warn); }
+.ui-mark[data-state="failed"] { border-color: var(--fail); background: var(--fail); }
+.ui-mark[data-state="working"] {
+    width: 8px; height: 8px; border-color: var(--text-3);
+    animation: ui-mark-breathe 1.6s ease-in-out infinite;
+}
+@keyframes ui-mark-breathe {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
 
 .ui-empty {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -221,9 +241,8 @@
     background: var(--bg-raised); color: var(--text);
     font-size: var(--text-dense); font-weight: 600;
 }
-.ui-avatar-lead {
-    background: var(--accent-fill); border-color: transparent; color: var(--on-accent);
-}
+/* The lead's face is a title's tone on the raised fill: the accent is for an action. */
+.ui-avatar-lead { color: var(--text-strong); }
 .ui-kbd {
     display: inline-flex; align-items: center; height: 16px; padding: 0 var(--space-1);
     border: 1px solid var(--line); border-radius: var(--radius-control);
@@ -243,7 +262,20 @@
     outline: 2px solid var(--focus); outline-offset: 1px;
 }
 
-.sg { min-height: 100%; padding: var(--space-4); background: var(--bg-pane); color: var(--text); }
+.sg { min-height: 100%; padding: var(--space-4); background: var(--bg-chrome); color: var(--text); }
+.sg-card {
+    margin: var(--space-3) 0; padding: var(--space-3); background: var(--bg-pane);
+    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
+}
+.sg-tones, .sg-marks {
+    display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-2) 0;
+    padding: 0; list-style: none; font-size: var(--text-dense);
+}
+.sg-tones li, .sg-marks li { display: flex; align-items: center; gap: var(--space-2); }
+.sg-tone {
+    width: 48px; height: 20px; border: 1px solid var(--line-soft);
+    border-radius: var(--radius-control);
+}
 .sg h1 { margin: 0 0 var(--space-4); font-size: var(--text-heading); }
 .sg-layer {
     margin: var(--space-3) 0; padding: var(--space-3); box-shadow: inset 0 0 0 1px var(--line);

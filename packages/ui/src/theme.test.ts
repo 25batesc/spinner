@@ -42,11 +42,12 @@ describe("the theme helpers", () => {
         expect(variables["--bg-pane"]).toBe("#0f1216");
         expect(variables["--text-2"]).toBe("#8b95a3");
         expect(variables["--bg-raised"]).toBe("#171b21");
-        expect(variables["--bg-group"]).toBe("#13171c");
+        expect(variables["--bg-group"]).toBe("#171b21");
+        expect(variables["--bg-chrome"]).toBe("#0f1216");
         expect(variables["--accent-fill"]).toBe("#3b568c");
         expect(variables["--bg"]).toBeUndefined();
         expect(variables["--link"]).toBeUndefined();
-        expect(paletteVariables(BUILTIN_THEMES.dark)["--bg-chrome"]).toBe("#111111");
+        expect(paletteVariables(BUILTIN_THEMES.dark)["--bg-chrome"]).toBe("#181818");
         expect(paletteVariables(BUILTIN_THEMES.dark)["--terminal-background"]).toBe("#141414");
     });
 

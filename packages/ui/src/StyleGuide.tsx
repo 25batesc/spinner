@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 
 import { contrastRatio } from "./contrast.ts";
-import { LAYER_TOKENS, STYLE_GUIDE_TOKENS, TEXT_TOKENS } from "./style-guide.ts";
+import { StateMark } from "./StateMark.tsx";
+import { LAYER_TOKENS, STYLE_GUIDE_TOKENS, TEXT_TOKENS, TONES } from "./style-guide.ts";
 
 export function StyleGuide() {
     const values = useTokenValues(STYLE_GUIDE_TOKENS);
@@ -11,6 +12,7 @@ export function StyleGuide() {
         <main className="sg">
             <h1>Style guide</h1>
             <TokenTable values={values} />
+            <CardSample values={values} />
             <GroupSample />
             {LAYER_TOKENS.map((layer) => (
                 <section key={layer} className="sg-layer" style={{ background: `var(--${layer})` }}>
@@ -64,6 +66,35 @@ function ratio(foreground: string | undefined, background: string | undefined): 
 }
 
 /**
+ * A card on the window: its edge and corner make the structure, and its fill is the
+ * window's. In it, the four tones with what each is for, and a state's mark in each of its
+ * states beside plain words.
+ */
+function CardSample({ values }: { values: Record<string, string> }) {
+    return (
+        <section className="sg-card" id="sg-card" aria-label="A card, the tones and the mark">
+            <h2 className="ui-label">A card: one fill, an edge, a corner</h2>
+            <ul className="sg-tones">
+                {TONES.map(({ token, use }) => (
+                    <li key={token}>
+                        <span className="sg-tone" style={{ background: `var(--${token})` }} />
+                        <code>--{token}</code>
+                        <span className="muted">{values[token] ?? ""} · {use}</span>
+                    </li>
+                ))}
+            </ul>
+            <h2 className="ui-label">A state's mark (ui-mark)</h2>
+            <ul className="sg-marks">
+                <li><StateMark state="needs" /> a line that needs him, not seen yet</li>
+                <li><StateMark state="seen" /> a line that waits on him, seen</li>
+                <li><StateMark state="failed" /> a failure</li>
+                <li><StateMark state="working" /> work that runs</li>
+            </ul>
+        </section>
+    );
+}
+
+/**
  * A group in a container, on the pane where it stands in the app: the rows, one of them
  * selected, and under it the one case of a single row.
  */
@@ -73,15 +104,15 @@ function GroupSample() {
             <h2 className="ui-label">A group in a container (ui-group)</h2>
             <div className="sg-samples">
                 <ul className="ui-group" aria-label="A group of rows">
-                    <li className="ui-row">A row on the group's fill</li>
-                    <li className="ui-row" data-selected="">The selected row is raised</li>
+                    <li className="ui-row">A row in the outline, on the card's fill</li>
+                    <li className="ui-row" data-selected="">The selected row is the band</li>
                     <li className="ui-row">
                         A row with a control
                         <button type="button" className="ui-btn">Action</button>
                     </li>
                     <li className="ui-row">
-                        A row with a well
-                        <input className="ui-input" aria-label="A well in a row" />
+                        A row with a box he types in
+                        <input className="ui-input" aria-label="A box in a row" />
                     </li>
                 </ul>
                 <ul className="ui-group" aria-label="A group of one">

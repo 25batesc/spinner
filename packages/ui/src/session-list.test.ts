@@ -174,6 +174,7 @@ describe("the state text of a row", () => {
         };
         const row = state(live("s1", failed));
         expect(row).toMatchObject({ text: "stack failed", tone: "fail" });
+        expect(listRow(live("s1", failed), NOW, {}).mark).toBe("failed");
         expect(row.tip.split("\n")).toHaveLength(2);
         const needs = made("s2", { needs_human: "look at it" });
         needs.stack = { ...needs.stack, state: "failed" };
@@ -205,7 +206,7 @@ describe("the state text of a row", () => {
     it("is the age for an archived session, whatever it did last", () => {
         const archived = { ...fixture("s17-refund-flow"), archived: true };
         expect(listRow(archived, NOW, {})).toMatchObject({
-            state: { tone: "dim" }, unseen: false, working: false, stack: null,
+            state: { tone: "dim" }, mark: null, working: false, stack: null,
         });
     });
 });
@@ -263,14 +264,14 @@ describe("the right end of a row", () => {
     });
 });
 
-describe("the dot of a needs-you line he has not seen", () => {
-    it("shows until he has seen that line, and again when the line changes", () => {
+describe("the mark before a row's state text", () => {
+    it("is filled until he has seen the line, a ring after, and filled for a new line", () => {
         const refund = fixture("s17-refund-flow");
         const line = needsHuman(refund.view) ?? "";
-        expect(listRow(refund, NOW, {}).unseen).toBe(true);
-        expect(listRow(refund, NOW, { [refund.dir]: line }).unseen).toBe(false);
-        expect(listRow(refund, NOW, { [refund.dir]: "an older line" }).unseen).toBe(true);
-        expect(listRow(live("s1", made("s1")), NOW, {}).unseen).toBe(false);
+        expect(listRow(refund, NOW, {}).mark).toBe("needs");
+        expect(listRow(refund, NOW, { [refund.dir]: line }).mark).toBe("seen");
+        expect(listRow(refund, NOW, { [refund.dir]: "an older line" }).mark).toBe("needs");
+        expect(listRow(live("s1", made("s1")), NOW, {}).mark).toBeNull();
     });
 });
 

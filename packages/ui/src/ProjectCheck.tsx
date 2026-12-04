@@ -18,6 +18,7 @@ import { ACCOUNTS_ID } from "./ProjectAccounts.tsx";
 import { fetchProjectCheck } from "./remote.ts";
 import { daemonSentence } from "./session-cards.ts";
 import "./project-share.css";
+import { StateMark } from "./StateMark.tsx";
 
 export interface ProjectCheckProps {
     name: string;
@@ -190,7 +191,7 @@ function CheckRow({ project, line, job, refused, onFix }: {
                 )}
                 {running && (
                     <p className="pc-progress" role="status">
-                        <span className="dot session-working" aria-hidden="true" />
+                        <StateMark state="working" />
                         {lastLogLine(job) === "" ? "Starting the fix…" : lastLogLine(job)}
                     </p>
                 )}

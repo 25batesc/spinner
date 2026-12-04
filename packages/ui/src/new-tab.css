@@ -24,7 +24,7 @@
 }
 .nt-row:hover, .nt-more:hover { background: var(--bg-raised); }
 .nt-row:focus-visible, .nt-more:focus-visible {
-    outline: none; background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
+    outline: none; background: var(--bg-hover); box-shadow: inset 2px 0 0 var(--accent);
 }
 .nt-row-pr {
     flex-direction: column; align-items: stretch; gap: 2px;

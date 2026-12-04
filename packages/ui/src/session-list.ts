@@ -10,6 +10,7 @@ import { cardFace, workedAt, type ListedSession } from "./session-cards.ts";
 import { rowCells } from "./session-rows.ts";
 import type { Seen } from "./sidebar.ts";
 import { agoText, needsHuman } from "./state.ts";
+import type { MarkState } from "./StateMark.tsx";
 
 /** The height of every row of the list, in pixels: two lines. */
 export const ROW_PX = 44;
@@ -28,9 +29,12 @@ export interface ListRow {
     title: string;
     /** An agent is in a turn: the ring before the title. */
     working: boolean;
-    /** The session has a needs-you line he has not seen: the dot after the title. */
-    unseen: boolean;
     state: RowState;
+    /**
+     * The mark before the state text: filled for a needs-you line he has not seen, a ring
+     * for a line that waits on him otherwise, the fail mark for a failed stack.
+     */
+    mark: MarkState | null;
     /** A mark per state that has a pull request: open, merged, closed. */
     marks: PrMark[];
     /** The label after the title. A stack that is down, failed or absent has none. */
@@ -82,6 +86,16 @@ export function unseenNeed(item: ListedSession, seen: Seen): boolean {
 }
 
 /** What one row of the list says, in its two lines, its tooltips and its spoken name. */
+function rowMark(tone: RowTone, unseen: boolean): MarkState | null {
+    if (tone === "fail") {
+        return "failed";
+    }
+    if (tone === "warn") {
+        return unseen ? "needs" : "seen";
+    }
+    return null;
+}
+
 export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     const { view } = item;
     const face = cardFace(view, now);
@@ -118,8 +132,8 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     return {
         title: face.title,
         working: face.working && !item.archived,
-        unseen,
         state,
+        mark: rowMark(state.tone, unseen),
         marks,
         stack,
         cost,

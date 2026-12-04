@@ -1,21 +1,36 @@
-/* The dock: groups placed from the tree, tab rows on chrome, dividers as hairlines.
-   Drop zones are the only colour a drag adds. No literal colours. */
+/* The dock is one card: every group is inside it, and where two groups meet there is a
+   hairline, which is also the divider he drags (the operator, 2026-12-04: "yeah i think we
+   can join them to one card and see how it looks"). Groups are placed from the tree with
+   the divider's 6 px between them (`HANDLE_PX`). Drop zones are the only colour a drag adds.
+   No literal colours. */
 
 .dock-area {
     position: relative; height: 100%; min-width: 0; min-height: 0; overflow: hidden;
 }
+/* A group does not clip: its tab row reaches half the divider's width past its box (below),
+   so two rows meet at the hairline. Its body clips instead. */
 .dock-group {
     position: absolute; display: flex; flex-direction: column; min-width: 0; min-height: 0;
-    overflow: hidden; background: var(--bg-pane); box-sizing: border-box;
+    background: var(--bg-pane); box-sizing: border-box;
 }
-.dock-tabs { min-width: 0; }
+/* The tab row is the lighter step. Its fill and the line under it are drawn by a layer that
+   is 3 px larger at the top and the sides, which is half of `HANDLE_PX`: the row of a group
+   then ends at the hairline between two groups and not 3 px short of it. The card clips
+   the layer at the dock's own edges. */
+.dock-tabs { position: relative; z-index: 0; min-width: 0; }
+.dock-group > .dock-tabs { box-shadow: none; }
+.dock-tabs::before {
+    content: ""; position: absolute; z-index: -1; inset: -3px -3px 0;
+    background: var(--bg-group); box-shadow: inset 0 -1px 0 var(--line-soft);
+}
 .dock-tabs .ui-tabs { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .dock-tabs .pane-controls { margin-left: auto; align-self: center; }
 /* The active tab is drawn as a tab: the pane's tone, a hairline at its top and sides and
    no line under it, so it joins its pane. The row's own hairline is an inset shadow, which
-   the tab's fill covers. The other tabs are quiet names on the chrome; their padding makes
+   the tab's fill covers. The other tabs are quiet names on the row; their padding makes
    up for the border they do not have, so a name does not move when its tab comes forward.
-   The focused group's tab has the accent at its top, where its underline was. */
+   The focused group's tab has a clearer top edge in a neutral tone: the accent is for an
+   action, and which group has the focus is not one. */
 .dock-group .dock-tab {
     height: calc(100% - 6px); margin-top: 6px; border: 0;
     padding: 1px calc(var(--space-3) + 1px) 0;
@@ -25,7 +40,7 @@
     padding: 0 var(--space-3); border: 1px solid var(--line); border-bottom: 0;
     background: var(--bg-pane); color: var(--text-strong); font-weight: 600;
 }
-.dock-group[data-focused] .dock-tab[aria-selected="true"] { border-top-color: var(--accent); }
+.dock-group[data-focused] .dock-tab[aria-selected="true"] { border-top-color: var(--text-2); }
 /* `Terminal 2 · web` stays on one line in a narrow group; the tab row scrolls instead. */
 .dock-tab { white-space: nowrap; }
 .dock-tab-close {
@@ -47,7 +62,7 @@
     color: var(--text-2);
 }
 .dock-empty p { margin: 0; }
-.dock-body { flex: 1; min-height: 0; position: relative; }
+.dock-body { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .dock-slot, .dock-host { height: 100%; min-height: 0; }
 .dock-host { display: flex; flex-direction: column; }
 .dock-host > .pane { flex: 1; min-height: 0; }
@@ -61,8 +76,9 @@
 }
 .dock-group[data-minimized="strip"] .dock-tabs {
     flex-direction: column; justify-content: flex-start; height: 100%;
-    padding: var(--space-1) 0; box-shadow: none;
+    padding: var(--space-1) 0;
 }
+.dock-group[data-minimized="strip"] .dock-tabs::before { box-shadow: none; }
 .dock-group[data-minimized="strip"] .ui-tabs {
     flex: 0 1 auto; flex-direction: column; height: auto; overflow: hidden;
 }
@@ -79,8 +95,10 @@
 }
 .dock-divider[data-direction="row"] { cursor: col-resize; }
 .dock-divider[data-direction="column"] { cursor: row-resize; }
+/* The hairline where two groups meet is quiet at rest. It marks itself under the pointer,
+   and with the accent while it has the keyboard focus or is dragged. */
 .dock-divider::after {
-    content: ""; position: absolute; background: var(--line);
+    content: ""; position: absolute; background: var(--line-soft);
 }
 .dock-divider[data-direction="row"]::after {
     top: 0; bottom: 0; left: 50%; width: 1px;
@@ -88,6 +106,7 @@
 .dock-divider[data-direction="column"]::after {
     left: 0; right: 0; top: 50%; height: 1px;
 }
+.dock-divider:not([data-fixed]):hover::after { background: var(--text-3); }
 .dock-divider:focus-visible::after, .dock-divider:active::after { background: var(--accent); }
 .dock-divider:focus-visible { outline: none; }
 
@@ -132,7 +151,11 @@
 .dock-menu { position: fixed; z-index: 30; }
 .dock-notice { flex: none; }
 .dock-mark { margin-left: 6px; }
-.dock-cell { position: relative; min-width: 0; min-height: 0; height: 100%; }
+/* The card of the dock: the edge and the corners of every group at once. */
+.dock-cell {
+    position: relative; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box;
+    overflow: hidden; border: 1px solid var(--line-soft); border-radius: var(--radius-box);
+}
 .dock-cover {
     position: absolute; inset: 0; z-index: 5; overflow: auto;
     background: var(--bg-pane); display: flex; flex-direction: column; min-height: 0;

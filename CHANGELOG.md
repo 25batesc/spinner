@@ -11,16 +11,18 @@
 - When the lead ended its turn with a question to you, the question is marked: one `Needs you` box at the end of the answer. It goes when you send a message.
 - A table in an answer has the look of the other tables. Headings, bold words and list numbers are a step brighter than the text.
 
-**A little more depth**
+**One fill and cards, and colour only as a small mark**
 
-- The surfaces are a ladder with one rule in every theme: a lighter surface is nearer. The sessions list, the title bar and the tab rows stand on the chrome, which is darker than it was; the panes keep their tone; buttons, menus and selected rows are a clearer step lighter. In the light theme the pane is a light grey and raised things are white.
-- A group is one container: the pull requests of a group with the group's head, a section's rows in Settings, the repos of the import page, the check list, a project's accounts, each section of the New tab. A row inside still rises under the pointer.
-- The dock's active tab is drawn as a tab that joins its pane. The focused group's tab has the accent on its top edge.
-- What you type into is a well, darker than what holds it: every input, the chat box and the start box (now one tone), and the terminal's screen, as code blocks already were.
-- A hover on a button or on a menu's row is lighter than its surface in a dark theme; it used to sink to the well's tone.
-- Titles have their own tone, one step over the body text, and the hint tone of the dark theme is a little lighter so it reads on the raised layer.
-- Menus, popovers and dialogs keep their shadow. Nothing else has one, and radii are unchanged.
-- Themes: every built-in gets the ladder by the same derivation a custom file gets. `ink` and `rainbow` moved up from near-black so the chrome has room under the pane. A custom theme file needs no change; it may set the new `bg_group`, `bg_hover` and `text_strong` itself. The light theme's terminal yellow is a little darker, to read on the well.
+- The window and its panels have one fill. The sessions list is a card and the whole dock is one card: a soft edge, a 6 px corner, and 6 px between the two and to the window's edges. A page (Projects, Settings, a plugin's page, the import) is one card beside the list, and Home lies on the window with the start box as its one object. The title bar and the status strip have no line.
+- Where two dock groups meet there is one quiet hairline, which is also what you drag. It marks itself under the pointer and has the accent while it has the keyboard focus or is dragged.
+- What you type into is no longer a dark hole: every input, the chat box, the start box and the terminal's screen have their card's fill and an edge. Only code and logs are one step darker.
+- A tab row, a button, a hovered row and what floats are one step lighter than the fill. The selected row is a band with the 2 px accent edge; a row of the sessions list is inset from the card's edges. Menus, popovers and dialogs keep the one shadow.
+- A state is one small mark and the words beside it are plain. A session's second line is no longer written in amber or red: a mark stands before it, filled while you have not seen the line and a ring after, and the unseen dot after the title is this mark now. In the PRs panel a badge keeps its dot and has plain words, and the summary, `CI green` and the `Needs you` sentences are plain. The same holds for the check list, the chat's notice lines, the title bar's stack state and the status strip's dot, which has no colour while the daemon is connected.
+- Three things keep their colour: the pull-request marks of a session (green, violet, red while a check fails), the selected row's accent edge, and the `stack up` and `stack starting` labels.
+- The Needs-you box of the chat keeps its dot and has a soft outline in place of the amber edge. A notice keeps its coloured edge and has no tint. The lead's avatar and the underline of the tabs inside a pane are neutral: the accent is for the one primary button, the focus, a link and a selection's edge.
+- A group in a container is an outline with no fill; in the PRs panel it is a hairline under the group, because the dock's card already frames it.
+- Titles have their own tone, one step over the body text.
+- Themes: every built-in gets these tones by the same derivation a custom file gets, and the five theme files changed (`dark` has the fill `#181818`). A custom theme file needs no change; one that set `bg_chrome`, `bg_group` or `bg_well` itself keeps those values. The ladder of surfaces of 2026-12-03 was never released and is withdrawn.
 
 **Signing in to previews**
 

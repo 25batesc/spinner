@@ -23,6 +23,7 @@ import { pendingTitle } from "./session-cards.ts";
 import { withDefaultModel, withDefaultThinking } from "./settings-page.ts";
 import { extractPrs } from "./remote.ts";
 import type { SidebarStorage } from "./sidebar.ts";
+import { StateMark } from "./StateMark.tsx";
 
 export type RunAction = (path: string, body?: unknown) => Promise<void>;
 
@@ -333,7 +334,7 @@ export function SessionStarting(props: { text: string; step: string | null }) {
     return (
         <section className="sc-pending" aria-label="Creating the session">
             <div className="sc-pending-agent">
-                <span className="dot session-working" title="Creating" />
+                <StateMark state="working" title="Creating" />
                 Creating the session…
             </div>
             {props.step !== null && <p className="muted">{props.step}</p>}

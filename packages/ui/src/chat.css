@@ -75,10 +75,12 @@
 /* The chat's text is one step over the body size, so a heading must not be under it. */
 .md.chat-answer :is(h1, h2) { font-size: var(--text-heading); }
 .md.chat-answer :is(h3, h4, h5, h6) { font-size: 1em; }
-/* The question that waits on the operator: a notice on the group surface with the warn
-   edge, at the end of the answer. Nothing else in the chat has this look. */
+/* The question that waits on the operator: a box on the lighter step with the warn dot, at
+   the end of the answer. The dot is its one mark, so it has an outline where another notice
+   has a coloured edge. Nothing else in the chat has this look. */
 .chat-assistant .chat-needs {
-    align-items: baseline; padding: var(--space-2) var(--space-3); background: var(--bg-group);
+    align-items: baseline; padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line-soft); border-radius: var(--radius-box); box-shadow: none;
 }
 .chat-answer + .chat-needs { margin-top: var(--space-2); }
 .chat-needs-text { min-width: 0; }
@@ -116,7 +118,6 @@
 .chat-tool-mark-ok { color: var(--ok); }
 .chat-tool-mark-fail { color: var(--fail); }
 .chat-tool[data-state="running"] .ui-dot { animation: rv-pulse 1.2s ease-in-out infinite; }
-.chat-tool[data-state="error"] .chat-tool-name { color: var(--fail); }
 .chat-tool-name { flex: none; font-weight: 600; }
 .chat-tool-summary {
     flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -137,7 +138,6 @@
     display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3);
     color: var(--text-2); font-size: var(--text-body);
 }
-.chat-status[data-quiet="true"] { color: var(--warn); }
 
 /* The dock's box is the column's: the same side padding as the list, and the room of the
    list's scrollbar when it takes any. */
@@ -152,7 +152,7 @@
 .chat-box {
     display: flex; flex-direction: column; gap: var(--space-1);
     padding: var(--space-2) var(--space-3); border: 1px solid var(--line);
-    border-radius: var(--radius-box); background: var(--bg-well);
+    border-radius: var(--radius-box); background: var(--bg-pane);
 }
 .chat-box:focus-within { border-color: var(--accent); }
 .agent-chat[data-dropping="true"] .chat-box { border-color: var(--accent); border-style: dashed; }
@@ -216,7 +216,7 @@
 .chat-gate-option[data-posting="true"] { background: var(--bg-hover); }
 .chat-gate-number {
     flex: none; width: 24px; height: 24px; border-radius: var(--radius-control);
-    background: var(--bg-well); color: var(--text-2); font-size: var(--text-dense);
+    background: var(--bg-pane); color: var(--text-2); font-size: var(--text-dense);
     font-variant-numeric: tabular-nums;
     display: inline-flex; align-items: center; justify-content: center; margin-top: 1px;
 }
@@ -230,4 +230,4 @@
     flex: 1 1 auto; min-width: 0; border: 0; background: none; color: var(--text); font: inherit;
     outline: none; box-shadow: none; padding: 0;
 }
-.chat-gate-label { color: var(--warn); }
+.chat-gate-label { color: var(--text-2); }

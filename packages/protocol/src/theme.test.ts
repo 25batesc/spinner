@@ -29,18 +29,29 @@ function ratio(one: string, two: string): number {
     return (Math.max(first, second) + 0.05) / (Math.min(first, second) + 0.05);
 }
 
-/** The ladder from the far end, as luminances. */
-function ladder(layers: ThemeLayers): number[] {
-    const rungs = [
-        layers.bg_well, layers.bg_chrome, layers.bg_pane, layers.bg_group, layers.bg_raised,
-    ];
-    return rungs.map((rung) => {
-        const value = luminance_of(rung);
-        if (value === null) {
-            throw new Error(`not hex: ${rung}`);
-        }
-        return value;
-    });
+/**
+ * The rules of the surfaces, as bounds on WCAG contrast against the fill. The steps are
+ * small on purpose: the edge of a card makes the structure, not a stair of tones.
+ */
+const LIFT = { min: 1.05, max: 1.15 };
+const CODE = { min: 1.05, max: 1.1 };
+const BAND = { min: 1.15, max: 1.3 };
+const CARD_EDGE = { min: 1.15, max: 1.3 };
+const CONTROL_EDGE = { min: 1.3, max: 1.5 };
+
+function expectWithin(value: number, bounds: { min: number; max: number }): void {
+    expect(value).toBeGreaterThanOrEqual(bounds.min);
+    expect(value).toBeLessThanOrEqual(bounds.max);
+}
+
+function expectOneFillAndItsSteps(layers: ThemeLayers): void {
+    const fill = luminance_of(layers.bg_pane) ?? 0;
+    expect(layers.bg_chrome).toBe(layers.bg_pane);
+    expect(layers.bg_group).toBe(layers.bg_raised);
+    expect(luminance_of(layers.bg_raised)).toBeGreaterThan(fill);
+    expect(luminance_of(layers.bg_well)).toBeLessThan(fill);
+    expectWithin(ratio(layers.bg_raised, layers.bg_pane), LIFT);
+    expectWithin(ratio(layers.bg_well, layers.bg_pane), CODE);
 }
 
 const BUILTINS: [string, ThemePalette][] = Object.entries(BUILTIN_THEMES);
@@ -90,8 +101,9 @@ describe("derive_layers", () => {
     it("mixes with `color-mix()` when a colour is not hex, and sinks by a fixed share", () => {
         const layers = derive_layers({ ...TEN_KEY, bg: "rebeccapurple", accent: "tomato" });
         expect(layers.bg_pane).toBe("rebeccapurple");
-        expect(layers.bg_chrome).toBe("color-mix(in srgb, rebeccapurple 55%, black)");
-        expect(layers.bg_group).toBe("color-mix(in srgb, rebeccapurple 50%, #171b21)");
+        expect(layers.bg_chrome).toBe("rebeccapurple");
+        expect(layers.bg_well).toBe("color-mix(in srgb, rebeccapurple 75%, black)");
+        expect(layers.bg_hover).toBe("color-mix(in srgb, rebeccapurple 90%, #e6e9ee)");
         expect(layers.accent_fill).toBe("color-mix(in srgb, tomato 55%, black)");
     });
 
@@ -116,18 +128,20 @@ describe("derive_layers", () => {
             return;
         }
         const layers = derive_layers(check.palette);
-        expect(ratio(layers.bg_chrome, "#f6f7f9")).toBeCloseTo(1.15, 1);
+        expect(luminance_of(layers.bg_well)).toBeLessThan(luminance_of("#f6f7f9") ?? 0);
+        expect(ratio(layers.bg_well, "#f6f7f9")).toBeCloseTo(1.07, 2);
         expect(layers.accent_fill).toBe("#5980d1");
         expect(layers.text_strong).toBe("#7f8083");
     });
 
-    it("gives direction A its own chrome, not a mix of the ten keys", () => {
-        expect(derive_layers(BUILTIN_THEMES.dark).bg_chrome).toBe("#111111");
-        expect(derive_layers(BUILTIN_THEMES.dark).accent_fill).toBe("#0e639c");
+    it("gives direction A the tones the operator chose, and keeps its accent fill", () => {
+        const dark = derive_layers(BUILTIN_THEMES.dark);
+        expect([dark.bg_pane, dark.bg_raised, dark.bg_well, dark.bg_hover])
+            .toEqual(["#181818", "#1f1f1f", "#101010", "#2a2a2a"]);
+        expect([dark.line_soft, dark.line]).toEqual(["#292929", "#303030"]);
+        expect(dark.accent_fill).toBe("#0e639c");
         expect(derive_layers(BUILTIN_THEMES.light).bg_pane).toBe("#f3f3f3");
         expect(derive_layers(BUILTIN_THEMES.light).accent_fill).toBe("#006cbd");
-        expect(derive_layers(BUILTIN_THEMES.workbench).bg_chrome).toBe("#2e2e2e");
-        expect(derive_layers(BUILTIN_THEMES.ink).bg_chrome).toBe("#0a0a0b");
         expect(BUILTIN_THEMES.dark.terminal.foreground).toBe("#cccccc");
         expect(BUILTIN_THEMES.dark.terminal.background).toBe("#141414");
         expect(BUILTIN_THEMES.light.terminal.background).toBe("#dedede");
@@ -135,31 +149,25 @@ describe("derive_layers", () => {
     });
 });
 
-describe("the ladder of surfaces", () => {
-    it.each(BUILTINS)("%s: well, chrome, pane, container, raised, each lighter", (_, palette) => {
-        const [well, chrome, pane, group, raised] = ladder(derive_layers(palette));
-        expect(well).toBeLessThanOrEqual(chrome ?? 0);
-        expect(chrome).toBeLessThan(pane ?? 0);
-        expect(pane).toBeLessThan(group ?? 0);
-        expect(group).toBeLessThan(raised ?? 0);
+describe("the surfaces", () => {
+    it.each(BUILTINS)("%s: one fill, one lighter step, and code one step darker", (_, palette) => {
+        expectOneFillAndItsSteps(derive_layers(palette));
     });
 
-    it.each(BUILTINS)("%s: each step is at least 1.05:1", (_, palette) => {
+    it.each(BUILTINS)("%s: the band differs from the fill and from both steps", (_, palette) => {
         const layers = derive_layers(palette);
-        expect(ratio(layers.bg_chrome, layers.bg_pane)).toBeGreaterThanOrEqual(1.05);
-        expect(ratio(layers.bg_well, layers.bg_pane)).toBeGreaterThanOrEqual(1.05);
-        expect(ratio(layers.bg_pane, layers.bg_group)).toBeGreaterThanOrEqual(1.05);
-        expect(ratio(layers.bg_group, layers.bg_raised)).toBeGreaterThanOrEqual(1.05);
+        expectWithin(ratio(layers.bg_hover, layers.bg_pane), BAND);
+        expect(ratio(layers.bg_hover, layers.bg_raised)).toBeGreaterThanOrEqual(1.1);
+        expect(ratio(layers.bg_hover, layers.bg_well)).toBeGreaterThanOrEqual(1.1);
     });
 
-    it.each(BUILTINS)("%s: a hover is not darker than raised in a dark scheme", (name, palette) => {
+    it.each(BUILTINS)("%s: a card's edge is quiet and a control's is clearer", (_, palette) => {
         const layers = derive_layers(palette);
-        const hover = luminance_of(layers.bg_hover) ?? 0;
-        const raised = luminance_of(layers.bg_raised) ?? 0;
-        expect(hover).not.toBe(raised);
-        if (name !== "light") {
-            expect(hover).toBeGreaterThan(raised);
-        }
+        const card = ratio(layers.line_soft, layers.bg_pane);
+        const control = ratio(layers.line, layers.bg_pane);
+        expectWithin(card, CARD_EDGE);
+        expectWithin(control, CONTROL_EDGE);
+        expect(control).toBeGreaterThan(card);
     });
 
     it.each(BUILTINS)("%s: title, body, secondary and hint are four tones", (_, palette) => {
@@ -172,30 +180,22 @@ describe("the ladder of surfaces", () => {
 
     it("holds for a file with only the required keys, with its two tones kept", () => {
         const layers = derive_layers(TEN_KEY);
-        const [well, chrome, pane, group, raised] = ladder(layers);
-        expect(well).toBeLessThanOrEqual(chrome ?? 0);
-        expect(chrome).toBeLessThan(pane ?? 0);
-        expect(pane).toBeLessThan(group ?? 0);
-        expect(group).toBeLessThan(raised ?? 0);
+        expectOneFillAndItsSteps(layers);
         expect(layers.bg_pane).toBe(TEN_KEY.bg);
         expect(layers.bg_raised).toBe(TEN_KEY.surface);
-        expect(layers.bg_group).toBe("#13171c");
-        expect(layers.bg_hover).toBe("#2c3035");
+        expect(layers.bg_hover).toBe("#25272c");
         expect(layers.text_strong).toBe("#f1f3f6");
+        expectWithin(ratio(layers.line_soft, layers.bg_pane), CARD_EDGE);
     });
 
     it("reads a light file's grey `surface` under a white `bg` as the pane", () => {
         const layers = derive_layers({ ...TEN_KEY, bg: "#ffffff", surface: "#f0f0f0" });
         expect(layers.bg_pane).toBe("#f0f0f0");
         expect(layers.bg_raised).toBe("#ffffff");
-        const [well, chrome, pane, group, raised] = ladder(layers);
-        expect(well).toBeLessThanOrEqual(chrome ?? 0);
-        expect(chrome).toBeLessThan(pane ?? 0);
-        expect(pane).toBeLessThan(group ?? 0);
-        expect(group).toBeLessThan(raised ?? 0);
+        expectOneFillAndItsSteps(layers);
     });
 
-    it("keeps a surface the file set, whatever the ladder would give", () => {
+    it("keeps a surface the file set, whatever the rules would give", () => {
         const layers = derive_layers({
             ...TEN_KEY, bg_chrome: "#000000", bg_group: "#111111", bg_hover: "#222222",
             text_strong: "#ffffff",

@@ -10,7 +10,7 @@
 .sc-search {
     flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: var(--space-1);
     height: 26px; padding: 0 var(--space-2); box-sizing: border-box; color: var(--text-3);
-    background: var(--bg-well); border: 1px solid var(--line);
+    background: var(--bg-pane); border: 1px solid var(--line);
     border-radius: var(--radius-control);
 }
 .sc-search:focus-within { border-color: var(--focus); }
@@ -25,7 +25,7 @@
 }
 .sc-sort-menu .ui-label { margin: var(--space-1) var(--space-2); }
 .sc-check { flex: none; width: 16px; margin-right: var(--space-1); display: inline-flex; }
-.sc-check .icon { width: 14px; height: 14px; color: var(--accent); }
+.sc-check .icon { width: 14px; height: 14px; color: var(--text); }
 
 .sc-menu {
     position: fixed; z-index: 5; min-width: 140px;
@@ -43,8 +43,6 @@
     display: inline-flex; align-items: center; gap: 6px; font-size: var(--text-dense);
     color: var(--text-2); white-space: nowrap; margin-right: var(--space-2);
 }
-.sc-stack-mark[data-state="up"] { color: var(--ok); }
-.sc-stack-mark[data-state="failed"] { color: var(--fail); }
 
 .status { justify-content: space-between; }
 .sc-machine { margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -77,7 +75,7 @@
 .sc-delete-label { display: flex; flex-direction: column; gap: 4px; font-size: var(--text-dense); }
 .sc-dialog input {
     font: inherit; padding: 6px 8px; border: 1px solid var(--line-soft);
-    border-radius: var(--radius-control); background: var(--bg-well); color: inherit;
+    border-radius: var(--radius-control); background: var(--bg-pane); color: inherit;
 }
 
 .sc-start {
@@ -87,7 +85,7 @@
 /* The start box: the text on top and one footer row inside the same border, as the chat
    box (`chat.css`). The row holds the project picker (`project-picker.css`) and `Start`. */
 .sc-box {
-    display: flex; flex-direction: column; background: var(--bg-well);
+    display: flex; flex-direction: column; background: var(--bg-pane);
     border: 1px solid var(--line); border-radius: var(--radius-box);
 }
 .sc-box:has(.sc-compose:focus) { border-color: var(--accent); }

@@ -1,5 +1,5 @@
 /* The PR view (`ChangesRail.tsx`). A row is a badge, a title, and a quiet second line.
-   The open row is raised with an accent edge. The repo is a link by its arrow, not by colour. */
+   The open row is the band with an accent edge. The repo is a link by its arrow, not by colour. */
 .changes-rail { container: pr-rail / inline-size; }
 .pr-refresh.ui-toolbar {
     height: auto; min-height: 32px; flex-wrap: wrap; align-items: center;
@@ -9,10 +9,8 @@
     margin: 0; margin-right: auto; display: flex; flex-wrap: wrap; font-weight: 600;
 }
 .pr-summary-sep { color: var(--text-3); font-weight: 400; white-space: pre; }
-.pr-summary [data-tone="ok"] { color: var(--ok); }
-.pr-summary [data-tone="warn"] { color: var(--warn); }
-.pr-summary [data-tone="fail"] { color: var(--fail); }
-.pr-summary [data-tone="plain"] { color: var(--text-2); }
+/* The summary counts the rows under it, and each of those has its badge: plain words. */
+.pr-summary [data-tone] { color: var(--text-2); }
 .pr-refresh-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
 .pr-refresh button:disabled { color: var(--text-3); cursor: default; }
 
@@ -20,6 +18,11 @@
    then its rows. The list is a column that scrolls, and a column item may shrink under its
    content; a group that shrank would lie over the next one. */
 .pr-group { flex-shrink: 0; }
+/* The panel is a pane of the dock's card and holds nothing but these groups, so a group's
+   outline would run beside the card's edge all the way round: a box in a box. Here a group
+   keeps the hairline under it and has no sides and no corners; the line over it is the
+   toolbar's, or the group's before it. */
+.pr-group.ui-group { border-width: 0 0 1px; border-radius: 0; }
 .pr-group-head {
     display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2);
     min-width: 0; min-height: 36px; padding: var(--space-1) var(--space-3);
@@ -40,7 +43,7 @@
 .pr-group-hold { flex: 1 1 10ch; min-width: 0; color: var(--text-2); }
 .pr-group-action { flex: none; }
 .pr-group-input {
-    font: inherit; color: var(--text); background: var(--bg-well);
+    font: inherit; color: var(--text); background: var(--bg-pane);
     border: 1px solid var(--accent);
     border-radius: var(--radius-control); padding: 0 var(--space-1); min-width: 0; height: 24px;
 }
@@ -57,8 +60,10 @@
 }
 .pr-item:hover { background: var(--bg-raised); }
 .pr-item[data-open="true"] {
-    background: var(--bg-raised); box-shadow: inset 2px 0 0 var(--accent);
+    background: var(--bg-hover); box-shadow: inset 2px 0 0 var(--accent);
 }
+/* A row's badge has a dot in its state's tone, so its words are plain. */
+.ui-badge.pr-status, .ui-badge.pr-group-status { color: var(--text-2); }
 .pr-line1 { display: flex; align-items: flex-start; gap: var(--space-2); min-width: 0; }
 .pr-status { flex: none; margin-top: 1px; }
 .pr-title { flex: 1 1 auto; min-width: 0; }
@@ -82,16 +87,13 @@ button.pr-chevron {
 }
 .pr-line2 a { color: inherit; text-decoration: none; }
 .pr-line2 a:hover { text-decoration: underline; }
-.pr-line2 [data-kind="ci"][data-tone="ok"] { color: var(--ok); }
-.pr-line2 [data-kind="ci"][data-tone="warn"] { color: var(--warn); }
-.pr-line2 [data-kind="ci"][data-tone="fail"] { color: var(--fail); }
 .pr-line2 [data-kind="size"] { font-variant-numeric: tabular-nums; white-space: nowrap; }
 a.pr-chip { color: var(--text-2); text-decoration: none; }
 a.pr-chip:hover { text-decoration: underline; }
 .pr-chip .icon { width: 11px; height: 11px; }
 .pr-needs {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-    gap: var(--space-1) var(--space-2); color: var(--warn);
+    gap: var(--space-1) var(--space-2); color: var(--text);
     font-size: var(--text-meta); line-height: 1.4;
 }
 .pr-needs .change-actions { display: inline-flex; }
@@ -111,8 +113,6 @@ a.pr-chip:hover { text-decoration: underline; }
 .pr-fact dd { display: inline; margin: 0; color: var(--text); font-variant-numeric: tabular-nums; }
 .pr-fact a { color: inherit; text-decoration: none; }
 .pr-fact a:hover { text-decoration: underline; }
-.pr-fact[data-tone="warn"] dd { color: var(--warn); }
-.pr-fact[data-tone="fail"] dd { color: var(--fail); }
 
 .changes-finished-toggle, .pr-show-all {
     align-self: flex-start; margin: var(--space-2) 0 var(--space-1);

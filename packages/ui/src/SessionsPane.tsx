@@ -37,6 +37,7 @@ import {
 import { listRow, ROW_PX } from "./session-list.ts";
 import { SessionTools } from "./SessionTools.tsx";
 import type { Seen } from "./sidebar.ts";
+import { StateMark } from "./StateMark.tsx";
 import { storageOrUndefined } from "./useDock.ts";
 
 import "./session-list.css";
@@ -214,10 +215,10 @@ function Row(props: {
                             {row.stack === "up" ? "stack up" : "stack starting"}
                         </span>
                     )}
-                    {row.working && <span className="dot session-working" title="Working" />}
-                    {row.unseen && <span className="dot sl-unseen" title="Not seen yet" />}
+                    {row.working && <StateMark state="working" />}
                 </span>
                 <span className="sl-line sl-second">
+                    {row.mark !== null && <StateMark state={row.mark} />}
                     <span
                         className="sl-state"
                         data-tone={row.state.tone}
@@ -307,8 +308,8 @@ function GroupHead(props: {
                 <span className="sl-group-name" title={group.name}>{group.name}</span>
                 <span className="sl-count">{group.rows.length}</span>
                 {!open && marks.needs > 0 && (
-                    <span
-                        className="dot sl-unseen"
+                    <StateMark
+                        state="needs"
                         title={marks.needs === 1
                             ? "1 session needs you"
                             : `${marks.needs} sessions need you`}
@@ -569,7 +570,7 @@ export function SessionsPane(props: SessionsPaneProps) {
                     >
                         <span className="sl-line">
                             <span className="sl-title">{props.pendingTitle}</span>
-                            <span className="dot session-working" />
+                            <StateMark state="working" />
                         </span>
                         <span className="sl-line sl-second">
                             <span className="sl-state" data-tone="plain">starting</span>

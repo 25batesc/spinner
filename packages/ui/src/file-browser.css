@@ -72,9 +72,9 @@
 .fb-tile:focus-within .fb-actions,
 .fb-tile[aria-selected="true"] .fb-actions { visibility: visible; }
 .fb-tile:hover { background: var(--bg-raised); }
-/* Selected tile: raised, a hairline, and the accent edge. The name stays plain. */
+/* Selected tile: the band, a hairline, and the accent edge. The name stays plain. */
 .fb-tile[aria-selected="true"] {
-    background: var(--bg-raised); border-color: var(--line);
+    background: var(--bg-hover); border-color: var(--line);
     box-shadow: inset 2px 0 0 var(--accent);
 }
 .fb-thumb, .fb-glyph {

@@ -69,7 +69,7 @@
    under it and is not cut where the rows end. */
 .page > .set-page { min-height: 100%; }
 .set-nav {
-    border-right: 1px solid var(--line); background: var(--bg-pane);
+    border-right: 1px solid var(--line-soft);
     padding: var(--space-3) 0; overflow: auto;
 }
 .set-nav h2 { margin: 0; padding: 0 var(--space-3) var(--space-2); font-size: var(--text-heading); }

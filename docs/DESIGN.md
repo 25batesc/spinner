@@ -7,64 +7,147 @@ for state, selection, focus, links and the one primary button.
 ## Principles
 
 Content first. The surfaces are flat: no gradient, no tint, and no shadow but
-under what floats (a menu, a popover, a dialog). Depth comes from tone and
-grouping: a ladder of neutral surfaces, a hairline, and one container around the
-rows that belong together. One accent, rationed. Green, amber and red are a dot,
-an icon or a few words. Radius 4 for controls and 6 for boxes. One of each
-component. Rows of 28 px, heads of 36 px, the status strip of 24 px.
+under what floats (a menu, a popover, a dialog). The window and its cards have
+one fill, and structure comes from a card's edge, its corner and the gap around
+it, not from steps of tone. One accent, rationed. A state is one small mark, and
+the words beside it are plain. Radius 4 for controls and 6 for boxes, and nothing
+is rounder. One of each component. Rows of 28 px, heads of 36 px, the status
+strip of 24 px.
 
-## The ladder of surfaces
+## The surfaces
 
-The operator, 2026-12-03, of another tool's window: "this ui has some nice depth
-to the layout, can we maybe steal some learnings and do a sample of how our ui
-would look with a little more depth?" Of the two samples: "variant A is the
-winner, lets go with that".
+The operator, 2026-12-04, with a picture of another editor's window: "can we
+make our app depth and color look more like this - right now our colors feel
+unbalanced and the depth feels wrong". Of the two samples: "lets do b it looks
+great".
 
-There are five surfaces and one rule for every scheme, dark or light: **a
-lighter surface is nearer**. From the far end:
+The ladder of 2026-12-03 is withdrawn. It had five surfaces, each lighter than
+the last (well, chrome, pane, container, raised), and a rule that a lighter
+surface is nearer. Measured, its darkest and lightest surfaces stood 1.42:1
+apart, and the box he types in was the darkest thing on the screen. The picture
+he sent keeps its whole window inside 1.15:1: the window and its panels have one
+fill, each panel is an outline with a corner and a gap, a tab row is one step
+lighter, and only the editor is one step darker. That is the rule now.
 
-| Token | What stands on it |
-| --- | --- |
-| `--bg-well` | What is sunk: a box he types in (an input, the chat box, the start box), code, a log, the terminal's screen, the commands of a project file. |
-| `--bg-chrome` | The window's frame: the title bar, the status strip, the tab rows, the sessions list. |
-| `--bg-pane` | A pane's body, where the content is read. |
-| `--bg-group` | The fill of a group's container, half way from the pane to raised. |
-| `--bg-raised` | What he can press or what lies over the rest: a button, a select, a card, his own message, a hovered or selected row, a menu, a dialog. |
+| Token | What it is | What has it |
+| --- | --- | --- |
+| `--bg-pane` | The fill. | The window, every card, a box he types in (an input, the chat box, the start box, a search field) and the terminal's screen. |
+| `--bg-chrome` | The window itself. The same colour as the fill. | The page behind the cards, the title bar, the status strip. |
+| `--bg-raised` | The lighter step. | A button, a select, his own message, a hovered row, a menu, a popover, a dialog. |
+| `--bg-group` | The lighter step, by the name the heads use. The same colour as `--bg-raised`. | A dock group's tab row, a table's head, a notice, the Needs-you box. |
+| `--bg-well` | The darker step. | Code and logs only: a code block, inline code, a tool's output, the commands of a project file. Nothing is darker. |
+| `--bg-hover` | The band: the fill with a tenth of the text's colour. | The selected row, and the hover of a button and of a menu's row. |
 
-A well is darker than whatever holds it, and a raised thing is lighter. In a
-light scheme the pane is therefore a light grey and the raised layer is white;
-the pane is not the lightest surface in any scheme.
+A light scheme reads the same way: its fill is a light grey, the lighter step
+is white and code is a grey one step under the fill. The band goes toward the
+text in either scheme, so in a light one it is darker than code; it is a state
+and not a surface.
 
-`--bg-hover` is not a sixth surface. It is the state of a raised or floating
-surface under the pointer or the keys: a button, a row of a menu or of a
-popover. It moves raised one step toward the text, so in a dark scheme a hover
-is never darker than its surface. A row on the pane or in a container hovers to
-`--bg-raised`; a row of the sessions list, which stands on the chrome, hovers to
-`--bg-pane`. `--bg-well` is never a hover.
+**A card** is the fill with a 1 px edge in `--line-soft`, the box radius
+(6 px) and a gap of 6 px (`--card-gap`) to the next card and to the window's
+edges. Asked how round, the operator said: "lets make them towards the sharper
+side". The sessions list is a card, also as the closed strip. A page (Projects,
+Settings, a plugin's page, the import page) is one card beside the list. The
+title bar and the status strip lie on the window with no line. Home lies on the
+window too: its start box is its one object.
 
-**A group in a container** is `.ui-group`: one hairline box on `--bg-group`
-with the box radius, hairlines between its rows and no gap between them. It is
-for rows that belong together and for nothing else: the pull requests of a
-group with the group's head and its hold, a section's rows in Settings, the
-repos of the import page, the check list, a project's accounts, a section of
-the New tab. A table, the chat and a file's view have no container, and
-neither has a menu or a dialog, which is a surface already. A screen that reads
-as boxes everywhere is wrong.
+**The dock is one card.** Every group is inside it, side by side or one above
+another, and where two groups meet there is a hairline, which is also the
+divider he drags (the operator: "yeah i think we can join them to one card and
+see how it looks"). The hairline is `--line-soft` at rest, the hint tone under
+the pointer, and the accent while it has the keyboard focus or is dragged; its
+handle is the 6 px the dock keeps between two groups. A maximized group fills
+the card, and a minimized group's strip is inside it.
+
+**A box he types in is not a hole.** It has its card's fill and a 1 px edge in
+`--line`, and the accent edge while it has the focus. The chat box and the
+start box have the box radius.
+
+**A row** hovers on the lighter step. The selected row is the band with a 2 px
+accent edge at its left (the operator, asked if the edge could go: "i like the
+blue side"). A row of the sessions list is inset 4 px from its card's edges and
+has the control radius.
+
+**A group in a container** is `.ui-group`: one hairline outline with the box
+radius, hairlines between its rows and no gap between them. It has no fill of
+its own, because its card is the object. It is for rows that belong together and
+for nothing else: a section's rows in Settings, the repos of the import page,
+the check list, a project's accounts, a section of the New tab. In the PRs
+panel a group fills its pane, so an outline would run beside the card's edge all
+the way round; there a group keeps the hairline under it and has no sides. A table, the chat and a file's view have no container, and neither has a
+menu or a dialog, which is a surface already.
+
+**What floats** (a menu, a popover, a dialog) is the lighter step with the
+clearer edge (`--line`), the box radius and the one shadow.
 
 **The dock's active tab is drawn as a tab**: the pane's tone, a hairline at its
 top and sides and no line under it, so it joins its pane. The other tabs are
-names on the chrome. The focused group's active tab has the accent on its top
-edge; another group's has the hairline there.
+names on the row. The focused group's active tab has a clearer top edge in the
+secondary text tone; which group has the focus is not an action, so it has no
+accent.
 
-`derive_layers` in `packages/protocol/src/theme.ts` makes the ladder for every
-theme, and the built-ins use it as a custom file does. A theme file's `bg` and
-`surface` are its two base tones, read by lightness: the darker is the pane and
-the lighter is raised. The chrome is the pane darkened until it stands 1.15:1
-under it and the well 1.17:1, and neither keeps less than 45% of the pane, so a
-near-black theme's chrome is not black. In each built-in every step (well to
-pane, chrome to pane, pane to container, container to raised) is at least
-1.05:1, which the tests of `packages/protocol` hold. A file may set any of the
-tokens itself and that value is kept.
+`derive_layers` in `packages/protocol/src/theme.ts` gives every theme these
+tones, and the built-ins use it as a custom file does. A theme file's `bg` and
+`surface` are its two base tones, read by lightness: the darker is the fill and
+the lighter is the lighter step. Code is the fill darkened until it stands
+1.07:1 under it, keeping at least 45% of it. The band mixes a tenth of `text`
+into the fill. A file may set any of the tokens itself and that value is kept,
+so a file from before this change loads unchanged. The tests of
+`packages/protocol` hold each built-in to these bounds, as WCAG contrast
+against the fill:
+
+| | Bound | dark | light | workbench | ink | rainbow |
+| --- | --- | --- | --- | --- | --- | --- |
+| The fill | | `#181818` | `#f3f3f3` | `#383838` | `#161618` | `#17142a` |
+| The lighter step | 1.05 to 1.15 | 1.08 | 1.11 | 1.11 | 1.10 | 1.12 |
+| Code | 1.05 to 1.10 | 1.07 | 1.07 | 1.08 | 1.07 | 1.07 |
+| The band | 1.15 to 1.30 | 1.24 | 1.20 | 1.28 | 1.25 | 1.25 |
+| A card's edge (`--line-soft`) | 1.15 to 1.30 | 1.22 | 1.19 | 1.19 | 1.20 | 1.22 |
+| A control's edge (`--line`) | 1.30 to 1.50 | 1.35 | 1.40 | 1.45 | 1.36 | 1.49 |
+| The hint text | 3 or more | 4.14 | 4.53 | 3.22 | 3.90 | 3.71 |
+
+## Colour
+
+A state is one small mark, and the words beside it are plain. Before
+2026-12-04 the session screen had 47 coloured elements, 28 of them coloured
+text: a line that needed him was written in amber and had an amber dot as well.
+Now it has 24, of which 6 are text, and Home went from 17 (11 text) to 13 (5).
+
+**The mark** is `.ui-mark` (`StateMark.tsx`), 6 px, in four states: a line that
+needs him and that he has not seen is filled in the warn tone; a line that waits
+on him otherwise is a ring in that tone; a failure is filled in the fail tone;
+work that runs is a quiet ring that breathes. The words beside a mark say the
+state, so a screen reader hears it once, from the words. A badge keeps its dot
+(`.ui-dot`), which is its mark, and its words are plain.
+
+Three things keep their colour, by the operator's word:
+
+- The pull-request marks of a session row: open in the ok tone (the fail tone
+  while a check fails), merged in the merged tone, closed dim ("keep green and
+  violet").
+- The selected row's 2 px accent edge ("i like the blue side").
+- The `stack up` label, green, and `stack starting`, warn (2026-12-03: "can we
+  add a small green banner on sessions with a stack up that say stack up").
+
+A normal state has no colour: the status strip's dot is the hint tone while the
+socket is open, warn while it connects and fail when it is closed; `CI green`
+is plain. A notice's state is its 2 px edge, and its fill is the lighter step.
+
+A sentence keeps a state's tone only where no mark stands beside it: an error a
+form or a job reports (`.needs-human`, `.ps-fail`, `.job-notice-error`,
+`.sc-start-error`), the warnings of an export, the model list's line when a
+refresh failed, the machine line of the status strip while memory is short, and
+the cost of a session paused at its limit. On the closed strip of the sessions
+list the two letters of a session are themselves the mark, so they keep the
+warn tone. The additions and deletions of a pull request keep green and red in
+the list of a mark, as numbers.
+
+**The accent** is the theme's, and every use goes through `--accent`,
+`--accent-fill`, `--accent-select` and `--focus`, so another accent is a change
+of tokens. It is the one primary button of a screen, the keyboard focus and a
+focused box's edge, a link, the selected row's edge, a control that is on, the
+divider while it is dragged, and where a dragged tab will land. The lead's
+avatar and the underline of the tabs inside a pane are neutral.
 
 ## Tokens
 
@@ -75,7 +158,7 @@ a session's name, a group's name, the active tab), `--text` the body,
 tone. `--accent` is the
 edge, focus and link. `--accent-fill` is the darker primary fill, white text
 on it (`--on-accent`). `--accent-select` is kept for themes; a selected row is
-raised with a 2 px accent edge, not a blue block. `--ok`, `--warn`, `--fail`
+the band with a 2 px accent edge, not a blue block. `--ok`, `--warn`, `--fail`
 and `--info` each have one `-tint`. `--merged` is the violet of a merged pull
 request, a state as the other four are; it has no tint.
 
@@ -83,7 +166,7 @@ request, a state as the other four are; it has no tint.
 `light` and `dark` are A. `workbench` and `ink` are directions B and C, dark
 only, because a theme is a named palette and not a light/dark pair. `rainbow`
 still loads. A file with only the ten old keys still validates. `derive_layers`
-fills the rest: the surfaces as the ladder says; line and secondary text copy
+fills the rest: the surfaces as "The surfaces" says; line and secondary text copy
 the old keys; the title tone mixes `text` 55% toward white in a dark scheme and
 toward black in a light one; hint, accent fill and select are fixed mixes, dark
 or light by the background luma. Two hex colours mix to a hex colour; any other
@@ -91,38 +174,40 @@ colour mixes to a `color-mix()` the browser resolves. `info` mixes
 accent 40% into ok. `merged` is the theme's terminal `magenta`, a key every
 theme file has, so a file from before the token loads unchanged and gets its
 own violet; a file may set `merged` itself. The built-ins take the derived
-value: it is at least 3:1 on the pane and on the raised layer in each.
+value: it is at least 3:1 on the fill and on the lighter step in each.
 
 The old names were aliases during the migration and are removed.
 
 `--ansi-0` through `--ansi-15` are the theme's terminal block in ANSI order
 (black, red, green, yellow, blue, magenta, cyan, white, then the bright eight).
 The terminal panel reads them at mount and again when the theme changes. Its
-screen is a well: the background is `--bg-well`, foreground and cursor `--text`,
-selection `--accent-select`. Black on a dark well and white on a light one are
-the usual ANSI exceptions; the other normal colours stay at least 3:1 on the
-well.
+screen has its card's fill: the background is `--bg-pane`, foreground and cursor
+`--text`, selection `--accent-select`. Black on a dark fill and white on a light
+one are the usual ANSI exceptions; the other normal colours stay at least 3:1 on
+the fill.
 
 ## Components
 
-`packages/ui/src/ui.css`, imported once. `.ui-pane-head` (36 px, chrome,
-hairline). `.ui-tabs` / `.ui-tab` (2 px accent underline). A dock group's row is on
-`--bg-chrome` with a hairline, and its active tab is drawn as a tab ("The ladder of
-surfaces"). A tab shows a small `×` on hover and while it is active; middle-click and
+`packages/ui/src/ui.css`, imported once. `.ui-pane-head` (36 px, its card's
+fill, a soft hairline). `.ui-tabs` / `.ui-tab` (2 px underline in the secondary text
+tone). A dock group's row is the lighter step with a soft hairline, and its active tab
+is drawn as a tab ("The surfaces"). A tab shows a small `×` on hover and while it is active; middle-click and
 the tab menu's Close do the same. The session name in the title bar is a button with a
 chevron: the switcher ("The window"). Drop zones, while a tab is dragged, are translucent `--accent-select`
 overlays with a 1 px `--accent` outline: the centre and four edges of a group, and a
 thin band on each outer edge of the work area. `.ui-toolbar` (32 px).
-`.ui-row` (28 px; hover raised; selected is raised plus a 2 px accent edge).
+`.ui-row` (28 px; hover is the lighter step; selected is the band plus a 2 px accent
+edge).
 `.ui-group` (a group in a container). `.ui-card`. `.ui-btn`, `.ui-btn-primary`,
 `.ui-btn-danger` (red text),
 `.ui-btn-fill` (red fill, confirm only), `.ui-btn-icon`. `.ui-input`,
-`.ui-select`, `.ui-textarea`, `.ui-check`, `.ui-toggle` (an input and a textarea are
-wells; a select is raised, as a button is). `.ui-menu` and `.ui-menu-item` (a hovered
+`.ui-select`, `.ui-textarea`, `.ui-check`, `.ui-toggle` (an input and a textarea
+have their card's fill; a select is raised, as a button is). `.ui-menu` and `.ui-menu-item` (a hovered
 item is `--bg-hover`). `.ui-dialog`. A menu, a popover and a dialog have the one shadow.
 `.ui-badge` and state classes (text and dot, not
-a coloured fill). `.ui-dot` and state classes. `.ui-notice`. `.ui-empty`.
-`.ui-avatar` (square, radius 4; the lead uses the accent fill). `.ui-kbd`.
+a coloured fill). `.ui-dot` and state classes. `.ui-mark` (a state's mark, "Colour").
+`.ui-notice` (a 2 px edge in its state's tone on the lighter step). `.ui-empty`.
+`.ui-avatar` (square, radius 4; the lead's letter has a title's tone). `.ui-kbd`.
 `.ui-label`. Focus uses `--focus` and shows on keyboard focus only.
 
 The old globals sit on the same rules: bare buttons, `.primary`, `.danger`,
@@ -148,7 +233,7 @@ whose shells he ended, or whose shell exited, stays empty and offers `New termin
 One pattern picks one thing out of a long list: a quiet button that reads the choice and a
 chevron, and on it a menu (`PickerMenu.tsx`, `picker-menu.css`). The menu has a search box
 on top, rows under optional group labels, and a foot under a hairline. It is the app's
-`ui-menu`. The row the keys stand on has the well background; the chosen row has the
+`ui-menu`. The row the keys stand on has the band; the chosen row has the
 accent edge and is checked for a screen reader.
 
 Enter, Space or Down on the button opens the menu with the search focused. Up and Down
@@ -229,7 +314,7 @@ pull request's row has a `↗` at its right that opens GitHub and does not choos
 Down and Up walk every row from the search box, which is the top. Escape empties the
 search. In an empty search it closes the tab and returns the focus to where it was. That
 is the `+` that opened it, or what held the focus when `⌘T` opened it. The row under the
-keyboard is raised with the 2 px accent edge. The keys are read on
+keyboard is the band with the 2 px accent edge. The keys are read on
 the page, so the chat box and a terminal keep theirs. Each section is a label over a group
 in a container, and a row's name says what it is: `Open the Services panel`, `Pull request
 web#412: Refund button and form, open`, `File refund-notes.md in artifacts`.
@@ -381,7 +466,7 @@ in a wrap that scrolls, and a code block scrolls inside itself; neither is wider
 the column.
 
 In a pane wider than the column, the column is centred with equal margins. In a narrower
-pane it fills the pane. His message is a raised box at the column's right edge, at most
+pane it fills the pane. His message is a box on the lighter step at the column's right edge, at most
 75% of the column. The chat box and the status row have the column's left and right
 edges. The message list keeps room for a scrollbar at both sides (`scrollbar-gutter:
 stable both-edges`), and `AgentChat` gives the chat box the same room (`--chat-gutter`),
@@ -406,8 +491,8 @@ answer that asks: the last paragraph or list that contains the wait's excerpt, o
 last one when the excerpt is found nowhere. That block is drawn in the box and not in
 the answer, so nothing is said twice. A code block or a table is never the question and
 stays in its place. The rules are `askingParts` and `operatorAsk` in `chat.ts`. The box
-is a `.ui-notice` on `--bg-group` with the 2 px warn edge, a warn dot and a bold `Needs
-you`. Nothing else in the chat has this look. A screen reader hears a region named
+is a box on `--bg-group` with a soft outline, a warn dot and a bold `Needs you`. The
+dot is its one mark, so it has no coloured edge. Nothing else in the chat has this look. A screen reader hears a region named
 `Needs you`, once.
 
 **A page** is Projects (and one project), the page of each plugin that is on (`Tickets`),
@@ -446,18 +531,22 @@ stored choice starts with the list pulled out, at the left edge.
   the window's only rail.
 
 **A row** is one session in two lines at one height, 44 px (`ROW_PX`). A row has no box:
-a hover band, and the row of the session that shows is raised. The list stands on the
-chrome, one step under the panes, so the hover band has the pane's tone. Every row says the same
-kinds of fact in the same places, so the eye reads down the list.
+it is inset 4 px from the card's edges, hovers on the lighter step, and the row of the
+session that shows is the band with the accent edge. Every row says the same kinds of
+fact in the same places, so the eye reads down the list.
 
 - Line 1 is the title on one line, cut with an ellipsis; the full title is its tooltip. A
-  ring before it marks a session that works. A warn dot after it marks a needs-you line he
-  has not seen (the `Seen` record); it clears when he enters the session.
-- Line 2, small, has one state text at the left, cut with an ellipsis. It is the first of
-  these that holds: why the session needs him (warn; a failed setup reads so too); a
-  warning about its agents, as a stall or a spend pause (warn); a failed stack (fail);
+  ring after it marks a session that works.
+- Line 2, small, has one state text at the left, cut with an ellipsis, in the secondary
+  tone. It is the first of these that holds: why the session needs him (a failed setup
+  reads so too); a warning about its agents, as a stall or a spend pause; a failed stack;
   what it does now; its age by the last work (dim). The tooltip has the full text, and
   under it each state that also holds and is not shown.
+- A mark stands before the state text when the line waits on him (see *Colour*). It is
+  filled for a needs-you line he has not seen (the `Seen` record) and becomes a ring
+  when he enters the session. A warning has the ring, and a failed stack the fail mark.
+  Until 2026-12-04 the line itself was amber or red and the unseen dot stood after the
+  title; the title's left edge and the row's height did not change.
 - The right end of line 2 is fixed and never cut: the pull-request marks, and the cost,
   in the warn tone while the session is paused at its limit.
 - A session whose stack is up has a small green label `stack up` after its title, and
@@ -510,7 +599,7 @@ its sessions. The rules are in `session-groups.ts`.
 
 A header is one line of 28 px, lower than a row, in the tone of a label. It has a small
 chevron, the project's name, the count of its sessions in the dim tone, and `+` at the
-right. It is not a card and has no box; a hairline stands between two groups. The `+`
+right. It is not a card and has no box, and no line stands between two groups. The `+`
 starts a session in that project (see *The project the box takes*). The group of a
 project that is gone has no `+`. A row does not repeat the project's name: the header
 says it once.
@@ -521,7 +610,7 @@ stands in that 12 px margin, and the header's name starts at the edge of the tit
 height and the tone of the header say that it is a header.
 
 A click on a header folds its group. A folded header also says what its rows would say.
-It has the warn dot when a session in it needs him with a line he has not seen. It has
+It has the filled mark when a session in it needs him with a line he has not seen. It has
 the accent edge when it hides the session he is in. A search shows every group open and
 does not change the fold. A group without a match is not drawn. The filter `Archived`
 is grouped the same way.
@@ -542,7 +631,7 @@ one flat "Recent" list [...] instead of three groups?", the operator said: "yes"
 three groups were by state: Needs you, Working and Quiet. They stay gone from the list;
 the switcher keeps them, and the strip's marks keep their order by state.
 
-A row says its state itself, in its second line and its dot. Without a stored choice the
+A row says its state itself, in its second line and its mark. Without a stored choice the
 rows of a group are in the order he last changed something in them, the most recent
 first, whatever their state. A session he never changed comes after the changed ones, by
 its last work. The row of the session he is in has the accent edge wherever it stands.

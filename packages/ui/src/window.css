@@ -7,10 +7,13 @@
 .window {
     position: relative; flex: 1; min-height: 0; display: grid;
     grid-template-rows: 36px minmax(0, 1fr);
+    /* The two cards, the list and the work area, keep one gap from each other and from the
+       window's edges. The title bar lies on the window and runs from edge to edge. */
+    padding: 0 var(--card-gap); column-gap: var(--card-gap);
 }
 .window-session, .window-pages { display: contents; }
 .window-pages[hidden] { display: none; }
-.context-bar { grid-row: 1; grid-column: 1 / -1; }
+.context-bar { grid-row: 1; grid-column: 1 / -1; margin: 0 calc(-1 * var(--card-gap)); }
 .window-session > .layout, .page-body { grid-row: 2; grid-column: 1; min-height: 0; }
 .window[data-drawer="left"] > .window-session > .layout,
 .window[data-drawer="left"] > .window-pages > .page-body { grid-column: 2; }
@@ -21,8 +24,16 @@
 .page-bar { position: relative; z-index: 5; }
 .page-bar .page-close { margin-left: auto; }
 
-/* One page at a time; each scrolls by itself, so a page keeps its place. */
-.page-body { position: relative; z-index: 5; background: var(--bg-pane); }
+/* One page at a time; each scrolls by itself, so a page keeps its place. A page is one card
+   beside the list. Home is not: it lies on the window, and its start box is its object, so
+   its edge has the window's colour and keeps the page where a card's edge would put it. */
+.page-body {
+    position: relative; z-index: 5; box-sizing: border-box; overflow: hidden;
+    background: var(--bg-pane); border: 1px solid var(--line-soft);
+    border-radius: var(--radius-box);
+}
+.page-body[data-home] { background: var(--bg-chrome); border-color: var(--bg-chrome); }
+.page-body[data-home] .pane { background: none; }
 .page { position: absolute; inset: 0; overflow: auto; }
 .page[hidden] { display: none; }
 .page > .pane { min-height: 100%; }

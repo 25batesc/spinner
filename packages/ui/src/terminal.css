@@ -86,7 +86,7 @@
 }
 
 .term-more:not(.term-more-strip) {
-    background: var(--bg-well);
+    background: var(--bg-pane);
 }
 
 .term-more-strip {
@@ -101,10 +101,10 @@
     right: var(--space-1);
 }
 
-/* The screen is a well: what a shell prints is sunk under the pane, as code is. xterm
-   takes the same tone from the terminal theme (`TerminalScreen.tsx`). */
+/* The screen has its card's fill, as a box he types in has: a shell is where he works, not
+   a log he reads. xterm takes the same tone from the terminal theme (`TerminalScreen.tsx`). */
 .term-screen {
-    background: var(--bg-well);
+    background: var(--bg-pane);
     position: relative;
     flex: 1;
     min-height: 0;
@@ -126,9 +126,9 @@
 }
 
 /* xterm's own sheet paints its scroll viewport black under the padding above; it takes
-   the well's tone, so the screen has no frame. */
+   the screen's tone, so the screen has no frame. */
 .term-host .xterm .xterm-viewport {
-    background-color: var(--bg-well);
+    background-color: var(--bg-pane);
 }
 
 .term-line {

@@ -1,18 +1,20 @@
 /* Design-language tokens, direction A (Editor). `theme: system` uses these, and A light
    under a light OS scheme. `theme.ts` sets the same variables for a chosen theme. A theme
    that only has the ten old keys still applies: the missing layers are derived there.
-   Tints are mixes, so a theme does not carry them. The surfaces are a ladder, and a lighter
-   one is nearer in either scheme: well, chrome, pane, group, raised. These values are what
-   `derive_layers` gives the built-in `dark` and `light`; `theme.test.ts` holds them equal. */
+   Tints are mixes, so a theme does not carry them. The window and its cards have one fill
+   (`--bg-pane`, and `--bg-chrome` is the same colour); `--bg-raised` and `--bg-group` are
+   the lighter step, `--bg-well` the darker step for code, `--bg-hover` the band. These values
+   are what `derive_layers` gives the built-in `dark` and `light`; `theme.test.ts` holds them
+   equal. */
 :root {
-    --bg-chrome: #111111;
-    --bg-pane: #1f1f1f;
-    --bg-group: #272727;
-    --bg-raised: #2e2e2e;
-    --bg-hover: #3e3e3e;
-    --bg-well: #0e0e0e;
-    --line: #3a3a3a;
-    --line-soft: #303030;
+    --bg-chrome: #181818;
+    --bg-pane: #181818;
+    --bg-group: #1f1f1f;
+    --bg-raised: #1f1f1f;
+    --bg-hover: #2a2a2a;
+    --bg-well: #101010;
+    --line: #303030;
+    --line-soft: #292929;
     --text-strong: #e3e3e3;
     --text: #cccccc;
     --text-2: #9d9d9d;
@@ -69,14 +71,14 @@
 }
 @media (prefers-color-scheme: light) {
     :root {
-        --bg-chrome: #e4e4e4;
+        --bg-chrome: #f3f3f3;
         --bg-pane: #f3f3f3;
-        --bg-group: #f9f9f9;
+        --bg-group: #ffffff;
         --bg-raised: #ffffff;
-        --bg-hover: #eaeaea;
-        --bg-well: #e2e2e2;
+        --bg-hover: #dfdfdf;
+        --bg-well: #ebebeb;
         --line: #cfcfcf;
-        --line-soft: #e6e6e6;
+        --line-soft: #e0e0e0;
         --text-strong: #171717;
         --text: #2a2a2a;
         --text-2: #575757;
@@ -142,6 +144,8 @@
     --text-heading: 16px;
     --radius-control: 4px;
     --radius-box: 6px;
+    /* Between two cards, and between a card and the window's edge. */
+    --card-gap: 6px;
     --control-row: 24px;
     --control-form: 28px;
     --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -211,7 +215,6 @@ html, body, #root { height: 100%; margin: 0; }
     display: flex; align-items: center; gap: var(--space-2); height: 36px; flex: none;
     padding: 0 var(--space-2) 0 var(--space-3); box-sizing: border-box;
     font-size: var(--text-dense); background: var(--bg-chrome);
-    box-shadow: inset 0 -1px 0 var(--line);
     white-space: nowrap; min-width: 0;
 }
 .context-bar .context-title {
@@ -244,7 +247,6 @@ button.context-title {
 .menu button.sw-row[aria-checked="true"] { box-shadow: inset 2px 0 0 var(--accent); }
 .sw-title, .sw-now { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-now { color: var(--text-2); font-size: var(--text-meta); }
-.sw-now[data-tone="warn"] { color: var(--warn); }
 .sw-none { margin: 0; padding: var(--space-2); color: var(--text-2); }
 .sw-foot {
     display: flex; align-items: center; justify-content: space-between; margin: var(--space-1) 0 0;
@@ -263,41 +265,34 @@ button.context-title {
 /* The `?pane=` route: one pane fills the window. */
 .layout-single { grid-template-columns: 1fr; }
 .drawer-row { grid-column: 1 / -1; padding: var(--space-2) var(--space-3); }
-/* The footer: one muted line with a dot for the events socket, green when it is open. */
+/* The footer: one muted line on the window, with no line over it, and a dot for the events
+   socket. An open socket is the normal state and has no colour; the dot is warn while it
+   connects and fail when it is closed. */
 .status {
     grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; height: 24px;
     padding: 0 var(--space-3); box-sizing: border-box; font-size: var(--text-meta);
-    color: var(--text-2); background: var(--bg-chrome); border-top: 1px solid var(--line);
+    color: var(--text-2); background: var(--bg-chrome);
 }
 .status::before {
     content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn);
 }
 /* Settings, in the window's bottom-left corner: the strip's first item, before the dot, at
-   its full height. It is as wide as the sessions drawer's strip, so with the drawer at the
-   left the two icons stand in one column. */
+   its full height. It is as wide as the sessions drawer's strip and starts where that card's
+   inside starts (the gap and the edge), so with the drawer at the left the two icons stand
+   in one column. */
 .status-settings {
     order: -1; flex: none; display: flex; align-items: center; justify-content: center;
-    width: 36px; height: 100%; margin: 0 0 0 calc(-1 * var(--space-3)); padding: 0;
+    width: 36px; height: 100%; padding: 0;
+    margin: 0 0 0 calc(var(--card-gap) + 1px - var(--space-3));
     border: 0; border-radius: 0; background: none; color: var(--text-2); cursor: pointer;
 }
 .status-settings:hover, .status-settings:focus-visible {
     background: var(--bg-raised); color: var(--text);
 }
 .status-settings[aria-current] { color: var(--text); }
-.status[data-connection="open"]::before { background: var(--ok); }
+.status[data-connection="open"]::before { background: var(--text-3); }
 .status[data-connection="closed"]::before { background: var(--fail); }
 .muted { color: var(--text-2); }
-
-/* An agent of the session runs a turn: a green dot before the title that breathes. */
-.session-working {
-    display: inline-block; vertical-align: middle; margin-right: 6px; width: 8px; height: 8px;
-    background: var(--ok); border-color: var(--ok);
-    animation: session-working-pulse 1.6s ease-in-out infinite;
-}
-@keyframes session-working-pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.35; }
-}
 
 /* The composer (s038): the middle pane holds one large box in its centre and nothing else, as
    in Devin. The box's footer row has the project at the left and the one primary button at

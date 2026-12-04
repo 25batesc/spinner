@@ -23,6 +23,7 @@ import { inspectProjectFile } from "./remote.ts";
 import { daemonSentence } from "./session-cards.ts";
 import "./hub-pages.css";
 import "./project-share.css";
+import { StateMark } from "./StateMark.tsx";
 
 export interface ProjectImportProps {
     jobs: Readonly<Record<string, Job>>;
@@ -597,7 +598,7 @@ function ImportLog({ lines, last }: {
                     >
                         <span className="ps-log-mark" aria-hidden="true">
                             {state === "done" && <Icon name="check" />}
-                            {state === "running" && <span className="dot session-working" />}
+                            {state === "running" && <StateMark state="working" />}
                             {state === "failed" && <span className="ui-dot ui-dot-fail" />}
                         </span>
                         <span>{line}</span>

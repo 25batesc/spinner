@@ -72,7 +72,7 @@ export function Pages(props: PagesProps) {
                     />
                 )}
             </header>
-            <main className="page-body">
+            <main className="page-body" data-home={tab === "home" ? "" : undefined}>
                 {tab === "home" && <div className="page">{props.home}</div>}
                 {tab === "archive" && <div className="page">{props.archive}</div>}
                 <div className="page" hidden={tab !== "projects"}>{props.projects}</div>
