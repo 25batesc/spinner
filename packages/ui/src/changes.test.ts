@@ -12,6 +12,7 @@ import {
     ciMark,
     diffText,
     finishedCut,
+    finishedLine,
     needsYouText,
     opensOnChanges,
     otherChangeNeeds,
@@ -367,5 +368,19 @@ describe("the Changes rail", () => {
         expect(cut.rest).toBe(2);
         expect(cut.all).toHaveLength(12);
         expect(cut.all[0]?.change.id).toBe("f0");
+    });
+
+    it("counts a pull request closed without a merge apart from the shipped ones", () => {
+        const ended = (id: string, state: "merged" | "closed") => change({
+            id, state, ended: "2026-09-20T12:00:00Z",
+            prs: [{ ...OPEN_PR, number: 100, state, last_activity: "2026-09-20T12:00:00Z" }],
+        });
+        const now = new Date("2026-11-12T10:00:00Z");
+        const rows = (changes: ReturnType<typeof ended>[]) =>
+            prTableRows(view_with(changes), now).finished;
+        expect(finishedLine(rows([ended("a", "merged"), ended("b", "merged")]))).toBe("2 shipped");
+        expect(finishedLine(rows([ended("a", "merged"), ended("b", "closed")])))
+            .toBe("1 shipped · 1 closed");
+        expect(finishedLine(rows([ended("a", "closed")]))).toBe("1 closed");
     });
 });

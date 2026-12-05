@@ -89,7 +89,7 @@ describe("stackRows", () => {
 });
 
 describe("sessionOffer", () => {
-    it("offers run local while the stack is not up, stop local while it is", () => {
+    it("offers spin up while the stack is not up, spin down while it is", () => {
         expect(sessionOffer("down")).toEqual({ run: true, stop: false });
         expect(sessionOffer("failed")).toEqual({ run: true, stop: false });
         expect(sessionOffer("up")).toEqual({ run: false, stop: true });

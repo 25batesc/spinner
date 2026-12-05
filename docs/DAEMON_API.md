@@ -1017,5 +1017,5 @@ The types are in `@spinner/protocol` (`packages/protocol/src/api.ts`); the bound
 
 The daemon's log has one line per export, import and fix, with the project's name, and never a command's output.
 
-A session holds its own copy of the spec, `<session>/stack/spinner.yaml`, written when the project is attached. A save does not change it. `POST /sessions/:dir/attach` with the same project writes the copy again; the project page calls this `update its copy`. The Stacks section of the view lists every live session with a project, newest first, with `run local` (`POST /sessions/:dir/up`) and `stop local` (`POST /sessions/:dir/down`).
+A session holds its own copy of the spec, `<session>/stack/spinner.yaml`, written when the project is attached. A save does not change it. `POST /sessions/:dir/attach` with the same project writes the copy again; the project page calls this `update its copy`. The Stacks section of the view lists every live session with a project, newest first, with `spin up` (`POST /sessions/:dir/up`) and `spin down` (`POST /sessions/:dir/down`).
 

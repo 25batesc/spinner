@@ -77,7 +77,7 @@ function Overview({ summary }: { summary: ProjectSummary }) {
             />
             <h4>Services</h4>
             {summary.services.length === 0 ? (
-                <p className="muted">None: `run local` has nothing to start.</p>
+                <p className="muted">None: `spin up` has nothing to start.</p>
             ) : (
                 <Table
                     head={["service", "runs", "repo", "command or image", "host", "health"]}
@@ -212,7 +212,7 @@ function Sessions(props: {
                                         disabled={busy}
                                         onClick={() => void run(`/sessions/${session.dir}/up`)}
                                     >
-                                        run local
+                                        spin up
                                     </button>
                                 )}
                                 {offer.stop && (
@@ -220,7 +220,7 @@ function Sessions(props: {
                                         disabled={busy}
                                         onClick={() => void run(`/sessions/${session.dir}/down`)}
                                     >
-                                        stop local
+                                        spin down
                                     </button>
                                 )}
                                 <button

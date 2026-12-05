@@ -12,6 +12,7 @@ import "./pr-table.css";
 import {
     answeringAction,
     finishedCut,
+    finishedLine,
     hasStack,
     isFinished,
     prActions,
@@ -719,7 +720,7 @@ export function ChangesRail({
                     aria-expanded={showFinished}
                     onClick={() => setShowFinished(!showFinished)}
                 >
-                    {showFinished ? "▾" : "▸"} {rows.finished.length} shipped
+                    {showFinished ? "▾" : "▸"} {finishedLine(rows.finished)}
                 </button>
             )}
             {showFinished && finishedRows.map((row) => (

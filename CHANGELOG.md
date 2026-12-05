@@ -41,7 +41,8 @@
 - A stack that is coming up says `spinning up` (was `stack starting`), and the button that stops a session's stack says `spin down` (was `stop`).
 - Home's button says `Run` (was `Start`); the key is still `⌘Enter`.
 - The chat's line while the agent rests says `Idle. Ready for work.` (was `Spinner is ready when you are`).
-- The PRs panel counts the ended pull requests as `shipped` (was `finished`).
+- The PRs panel counts the ended pull requests as `shipped` (was `finished`). A pull request closed without a merge is counted apart: `14 shipped · 2 closed`.
+- The button that starts a session's stack says `spin up` (was `run local`), and while the stack comes up it says `spinning up…` (was `starting…`). A project's page has `spin up` and `spin down` on each session (were `run local` and `stop local`).
 - A session without a stack says `Nothing spun up: this session has no stack.` in Services.
 
 **The steel cutter**

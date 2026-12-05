@@ -37,13 +37,15 @@ const ARCHIVE_TIP =
 function startingLabel(view: SessionView | undefined): string {
     const services = view?.stack.services ?? [];
     if (services.length === 0) {
-        return "starting…";
+        return "spinning up…";
     }
     const up = services.filter((service) => serviceUp(service)).length;
     const current = services.find((service) => service.status === "starting")
         ?? services.find((service) => !serviceUp(service));
     const count = `${up} of ${services.length}`;
-    return current === undefined ? `starting… (${count})` : `starting… ${current.name} (${count})`;
+    return current === undefined
+        ? `spinning up… (${count})`
+        : `spinning up… ${current.name} (${count})`;
 }
 
 function serviceUp(service: ServiceView): boolean {
@@ -52,7 +54,7 @@ function serviceUp(service: ServiceView): boolean {
 
 function runLocalTitle(view: SessionView | undefined, setupRunning: boolean): string {
     if (!setupRunning) {
-        return "Start this session's stack on this machine.";
+        return "Spin up this session's stack on this machine.";
     }
     const setup = view?.setup ?? view?.summary.session.setup;
     const step = setup?.steps.find((item) => item.state === "running")
@@ -129,7 +131,7 @@ function StackControl(props: {
                 title={runLocalTitle(view, setupRunning)}
                 onClick={onUp}
             >
-                run local
+                spin up
             </button>
         </span>
     );

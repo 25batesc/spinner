@@ -643,6 +643,24 @@ export function finishedCut(rows: readonly PrTableRow[]): {
     };
 }
 
+/**
+ * The fold line over the finished rows: `14 shipped`, and `· 2 closed` when a pull request
+ * ended without a merge. A closed pull request did not ship, so it is not counted as one
+ * (the operator, 2026-12-04, asked whether to say so: "sure").
+ */
+export function finishedLine(rows: readonly PrTableRow[]): string {
+    const closed = rows.filter((row) => row.ended === "closed").length;
+    const shipped = rows.length - closed;
+    const parts: string[] = [];
+    if (shipped > 0) {
+        parts.push(`${shipped} shipped`);
+    }
+    if (closed > 0) {
+        parts.push(`${closed} closed`);
+    }
+    return parts.join(" · ");
+}
+
 /** Counts of the open changes by status, in rank order, the zeroes left out. */
 export interface StatusCount {
     text: string;

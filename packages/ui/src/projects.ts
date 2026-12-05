@@ -48,7 +48,7 @@ export function projectRowMeta(row: ProjectRow): string {
     return parts.join(" · ");
 }
 
-/** What a session's row offers: `run local` while the stack is not up, else `stop local`. */
+/** What a session's row offers: `spin up` while the stack is not up, else `spin down`. */
 export interface SessionOffer {
     run: boolean;
     stop: boolean;
