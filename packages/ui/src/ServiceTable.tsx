@@ -45,7 +45,7 @@ export function ServiceTable({ view, usage }: {
 }) {
     const { services } = view.stack;
     if (services.length === 0) {
-        return <p className="ui-empty">No services: this session has no stack.</p>;
+        return <p className="ui-empty">Nothing spun up: this session has no stack.</p>;
     }
     const stack = stackUsageOf(view, usage);
     const starting = view.stack.state === "starting";

@@ -75,6 +75,7 @@ export const LAYER_COLOR_KEYS = [
     "text_2",
     "text_3",
     "accent_fill",
+    "on_accent",
     "accent_select",
     "focus",
     "info",
@@ -194,8 +195,15 @@ const BAND_KEEP = 90;
  * `accent_fill` mixes `accent` 82% toward black, `accent_select` mixes `accent` 14% into
  * `bg`, `text_strong` mixes `text` 55% toward black.
  * Either scheme: `info` mixes `accent` 40% into `ok`; `merged`, the tone of a merged
- * pull request, is the terminal block's `magenta`, the violet every theme file has.
+ * pull request, is the terminal block's `magenta`, the violet every theme file has;
+ * `on_accent`, the text on `accent_fill`, is white, as it was before a file could name it.
  * State tints stay in CSS.
+ *
+ * The built-in `dark`, `light`, `workbench` and `ink` set the accent's keys themselves: their
+ * accent has no hue (the operator, 2026-12-04: "i dont want the blue everywhere", and of the
+ * study's third treatment, "a light almost white grey steel color"). In a dark one the primary
+ * fill is the accent itself, with the fill's own tone as the text on it, so a file that copies
+ * one keeps that pair. A file that names a coloured accent gets the mixes above.
  *
  * Two hex colours mix to a hex colour. Any other colour mixes to a `color-mix()` the
  * browser resolves, and a fill that is not hex sinks by a fixed share instead of a ratio.
@@ -223,6 +231,7 @@ export function derive_layers(palette: ThemePalette): ThemeLayers {
         text_2: pick("text_2", palette.muted),
         text_3: pick("text_3", mix(palette.muted, dark ? 65 : 72, bg)),
         accent_fill: pick("accent_fill", mix(palette.accent, dark ? 55 : 82, "black")),
+        on_accent: pick("on_accent", "#ffffff"),
         accent_select: pick("accent_select", mix(palette.accent, dark ? 22 : 14, bg)),
         focus: pick("focus", palette.accent),
         info: pick("info", mix(palette.accent, 40, palette.ok)),

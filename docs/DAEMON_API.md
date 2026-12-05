@@ -592,8 +592,8 @@ are the JSON files under `packages/protocol/src/themes/`, exported as `BUILTIN_T
 and the desktop app share that one definition. The operator adds `~/.spinner/themes/<name>.json`;
 the name must match `[a-z0-9][a-z0-9_-]{0,63}`. A file may also set a design-language layer
 itself (`bg_chrome`, `bg_pane`, `bg_group`, `bg_raised`, `bg_hover`, `bg_well`, `line`,
-`line_soft`, `text_strong`, `text_2`, `text_3`, `accent_fill`, `accent_select`, `focus`, `info`,
-`merged`); `derive_layers` fills each one it leaves out
+`line_soft`, `text_strong`, `text_2`, `text_3`, `accent_fill`, `on_accent`, `accent_select`,
+`focus`, `info`, `merged`); `derive_layers` fills each one it leaves out
 ([DESIGN.md](DESIGN.md#the-ladder-of-surfaces)).
 
 `GET /themes` answers `ThemesResponse { themes, invalid }`. `themes` lists the built-ins first,

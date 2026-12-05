@@ -899,7 +899,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     const who = agentLabel(agent);
     let status = restingLine(who, spec?.ended);
     if (hosted) {
-        status = working ? `${who} is on it` : `${who} is ready when you are`;
+        status = working ? `${who} is on it` : "Idle. Ready for work.";
     }
     // pi waits on a prompt in its terminal (a damage-control confirm): the turn is not stuck,
     // it waits for the operator, and the card on the box answers it.

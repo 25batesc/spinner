@@ -77,6 +77,12 @@ describe("colourCounts", () => {
         expect(colourCounts(css).colors).toBe(4);
     });
 
+    it("does not count a token a rule names, whatever colour its name holds", () => {
+        const css = ".a { color: var(--terminal-blue); background: var(--bg-pane); }\n"
+            + ".b { border: 1px solid color-mix(in srgb, var(--terminal-red) 50%, blue); }";
+        expect(colourCounts(css).colors).toBe(1);
+    });
+
     it("counts a literal in a rule, and a named colour in a colour property", () => {
         const css = ".a { color: #fff; border: 1px solid transparent; margin: 0; }";
         expect(colourCounts(css).colors).toBe(2);

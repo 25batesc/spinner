@@ -16,6 +16,7 @@ export const STYLE_GUIDE_TOKENS = [
     "accent",
     "accent-fill",
     "on-accent",
+    "on-fail",
     "accent-select",
     "focus",
     "ok",

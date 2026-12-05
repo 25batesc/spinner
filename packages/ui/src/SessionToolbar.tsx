@@ -89,8 +89,13 @@ function StackControl(props: {
                     <MachineMark kind="stack-up" size={9} />
                     stack up
                 </span>
-                <button type="button" disabled={off} title="Stop the local stack." onClick={onDown}>
-                    stop
+                <button
+                    type="button"
+                    disabled={off}
+                    title="Spin down the local stack."
+                    onClick={onDown}
+                >
+                    spin down
                 </button>
             </span>
         );

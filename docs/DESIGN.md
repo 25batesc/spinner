@@ -65,7 +65,8 @@ start box have the box radius.
 
 **A row** hovers on the lighter step. The selected row is the band with a 2 px
 accent edge at its left (the operator, asked if the edge could go: "i like the
-blue side"). A row of the sessions list is inset 4 px from its card's edges and
+blue side"; the edge stays, and since the accent lost its hue it is steel). A row
+of the sessions list is inset 4 px from its card's edges and
 has the control radius.
 
 **A group in a container** is `.ui-group`: one hairline outline with the box
@@ -120,14 +121,16 @@ Work that runs is the blade ("The machines"). The words beside a mark say the
 state, so a screen reader hears it once, from the words. A badge keeps its dot
 (`.ui-dot`), which is its mark, and its words are plain.
 
-Three things keep their colour, by the operator's word:
+Two things keep their colour, by the operator's word:
 
 - The pull-request marks of a session row: open in the ok tone (the fail tone
   while a check fails), merged in the merged tone, closed dim ("keep green and
   violet").
-- The selected row's 2 px accent edge ("i like the blue side").
-- The `stack up` label, green, and `stack starting`, warn (2026-12-03: "can we
+- The `stack up` label, green, and `spinning up`, warn (2026-12-03: "can we
   add a small green banner on sessions with a stack up that say stack up").
+
+The selected row's 2 px edge stays too ("i like the blue side"), in the accent's
+steel.
 
 A normal state has no colour: the status strip's dot is the hint tone while the
 socket is open, warn while it connects and fail when it is closed; `CI green`
@@ -143,11 +146,67 @@ warn tone. The additions and deletions of a pull request keep green and red in
 the list of a mark, as numbers.
 
 **The accent** is the theme's, and every use goes through `--accent`,
-`--accent-fill`, `--accent-select` and `--focus`, so another accent is a change
-of tokens. It is the one primary button of a screen, the keyboard focus and a
-focused box's edge, a link, the selected row's edge, a control that is on, the
-divider while it is dragged, and where a dragged tab will land. The lead's
-avatar and the underline of the tabs inside a pane are neutral.
+`--accent-fill`, `--on-accent`, `--accent-select` and `--focus`, so another
+accent is a change of tokens. It is the one primary button of a screen, the
+keyboard focus and a focused box's edge, a link, the selected row's edge, a
+control that is on, the divider while it is dragged, and where a dragged tab
+will land. The lead's avatar and the underline of the tabs inside a pane are
+neutral.
+
+**The accent has no hue.** In `dark`, `light`, `workbench` and `ink` it is a
+steel: a light, almost white grey in a dark theme (`#e6e8ec` in `dark`) and a
+near black in `light` (`#1c1e21`). The operator, 2026-12-04, on a study of
+three colour treatments: "i like the window with no hue in it", and when that
+was read as the blue everywhere: "i dont want the blue everywhere", "i thought
+no hue meant this we would do this example where theres a light almost white
+grey steel color". So the states' colours are the only hues in the window:
+needs-you amber, failure red, ok green, merged violet, the pull-request marks
+and the `stack up` and `spinning up` labels. They did not move. Two more hues
+are not the window's own: `--info`, the teal edge of a plain notice and the dot
+of a service whose state is unknown, and the colours of code and of the
+terminal, which come from the theme's terminal block. `rainbow` keeps its
+colours, because colour is its point, and a custom theme file keeps the accent
+it names.
+
+A steel is nearly the text's own tone, so no job of the accent rests on its
+tone alone. Each has a second cue:
+
+| The accent's job | What tells it apart |
+| --- | --- |
+| The primary button | It is the one filled button: the steel fill with the fill's own dark tone as its text (`--on-accent`), and a step toward the card under the pointer and when pressed. Disabled, it is the lighter step with hint text, as every disabled button is. |
+| A link | Its underline, always; the line is 2 px under the pointer. A session file in the chat keeps its dotted line. |
+| The keyboard focus | A 2 px ring, 1 px off the thing. Round the primary button and a toggle that is on, which have the ring's own tone, it stands 2 px off, so the card shows between the two. A box he types in has the steel edge in place of its `--line` edge. |
+| The selected row | The band and the 2 px edge. |
+| The selected tab | A dock tab is drawn as a tab; a tab inside a pane has its 2 px line and a heavier name. |
+| Where a dragged tab or file will land | The translucent rectangle with its 1 px outline; the chat box's edge turns dashed for a dropped file. |
+| Selected text | `::selection` is the band `--accent-select` with the title's tone on it, in the chat, in a field and in code. |
+| A control that is on | A toggle's knob moves and its track fills; its word beside it says On or Off. A checked box has its tick. |
+| A mark on a preview's picture | The steel line with a line in `--on-accent` round it, so one of the two shows on any page. |
+
+Code never borrows the accent: a keyword of a code block has the terminal's
+blue (`--terminal-blue`), as its strings and numbers have the ok and warn
+tones.
+
+| | dark | light | workbench | ink |
+| --- | --- | --- | --- | --- |
+| The accent, the focus, the primary fill | `#e6e8ec` | `#1c1e21` | `#ebedf1` | `#ebedf3` |
+| on the fill | 14.47 | 15.06 | 10.00 | 15.44 |
+| on the lighter step | 13.44 | 16.71 | 8.98 | 14.03 |
+| on the band | 11.70 | 12.54 | 7.80 | 12.39 |
+| The text on the primary (`--on-accent`) | `#181818` | `#ffffff` | `#383838` | `#161618` |
+| on the primary fill | 14.47 | 16.71 | 10.00 | 15.44 |
+| The primary under the pointer | `#cdcfd3` | `#36383a` | `#d6d7db` | `#d1d3d9` |
+| its text on it | 11.38 | 11.77 | 8.15 | 12.07 |
+| Selected text's band (`--accent-select`) | `#454647` | `#bbbcbc` | `#5c5c5d` | `#454548` |
+| on the fill | 1.88 | 1.72 | 1.76 | 1.89 |
+
+The bounds are 4.5:1 for text and 3:1 for a mark, a focus ring and a control's
+edge against what it stands on; the tests of `packages/protocol` and
+`packages/ui` hold them. A steel in a dark theme is the theme's text lifted
+halfway to white with a slight cool tilt. The band of selected text is the
+derivation's mix in `dark` and `ink`. In `light` that mix is the terminal's own
+ground, so the band is a 30% mix; in `workbench` it is a 20% mix, so the text
+stays 4.5:1 on it.
 
 ## The machines
 
@@ -221,9 +280,11 @@ the hairlines. The text has four tones: `--text-strong` is a title (a heading,
 a session's name, a group's name, the active tab), `--text` the body,
 `--text-2` secondary and `--text-3` a hint; `--text-title` is a size, not a
 tone. `--accent` is the
-edge, focus and link. `--accent-fill` is the darker primary fill, white text
-on it (`--on-accent`). `--accent-select` is kept for themes; a selected row is
-the band with a 2 px accent edge, not a blue block. `--ok`, `--warn`, `--fail`
+edge, focus and link. `--accent-fill` is the primary fill and `--on-accent` the
+text on it; `--on-fail` is the text on a filled danger button. `--accent-select`
+is the band of selected text, in the page and in the terminal, and the body of a
+drop zone; a selected row is the band with a 2 px accent edge, not a filled
+block. `--ok`, `--warn`, `--fail`
 and `--info` each have one `-tint`. `--merged` is the violet of a merged pull
 request, a state as the other four are; it has no tint.
 
@@ -236,7 +297,9 @@ the old keys; the title tone mixes `text` 55% toward white in a dark scheme and
 toward black in a light one; hint, accent fill and select are fixed mixes, dark
 or light by the background luma. Two hex colours mix to a hex colour; any other
 colour mixes to a `color-mix()` the browser resolves. `info` mixes
-accent 40% into ok. `merged` is the theme's terminal `magenta`, a key every
+accent 40% into ok. `on_accent` is white unless the file names it, so a file
+with a coloured accent has white text on its primary button as before; the four
+steel built-ins name theirs. `merged` is the theme's terminal `magenta`, a key every
 theme file has, so a file from before the token loads unchanged and gets its
 own violet; a file may set `merged` itself. The built-ins take the derived
 value: it is at least 3:1 on the fill and on the lighter step in each.
@@ -615,7 +678,7 @@ fact in the same places, so the eye reads down the list.
 - The right end of line 2 is fixed and never cut: the pull-request marks, and the cost,
   in the warn tone while the session is paused at its limit.
 - A session whose stack is up has a small green label `stack up` after its title, and
-  one that is starting has `stack starting` in the warn tone (the operator, 2026-12-03,
+  one that is starting has `spinning up` in the warn tone (the operator, 2026-12-03,
   after a dot, a line and a glow were tried: "can we add a small green banner on sessions
   with a stack up that say stack up"). The app has no glow.
 - A pull-request mark is a glyph and a count, one per state that has a pull request, in

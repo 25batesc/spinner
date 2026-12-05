@@ -5,7 +5,8 @@
    (`--bg-pane`, and `--bg-chrome` is the same colour); `--bg-raised` and `--bg-group` are
    the lighter step, `--bg-well` the darker step for code, `--bg-hover` the band. These values
    are what `derive_layers` gives the built-in `dark` and `light`; `theme.test.ts` holds them
-   equal. */
+   equal. The accent has no hue: a link has its underline, a selected thing its 2 px edge, the
+   primary button its fill, and the states' colours are the only hues in the window. */
 :root {
     --bg-chrome: #181818;
     --bg-pane: #181818;
@@ -19,11 +20,12 @@
     --text: #cccccc;
     --text-2: #9d9d9d;
     --text-3: #7a7a7a;
-    --accent: #3794ff;
-    --accent-fill: #0e639c;
-    --on-accent: #ffffff;
-    --accent-select: #04395e;
-    --focus: #3794ff;
+    --accent: #e6e8ec;
+    --accent-fill: #e6e8ec;
+    --on-accent: #181818;
+    --on-fail: #ffffff;
+    --accent-select: #454647;
+    --focus: #e6e8ec;
     --ok: #3fb950;
     --warn: #cca700;
     --fail: #f14c4c;
@@ -83,11 +85,11 @@
         --text: #2a2a2a;
         --text-2: #575757;
         --text-3: #6f6f6f;
-        --accent: #0078d4;
-        --accent-fill: #006cbd;
+        --accent: #1c1e21;
+        --accent-fill: #1c1e21;
         --on-accent: #ffffff;
-        --accent-select: #e4f2fc;
-        --focus: #0078d4;
+        --accent-select: #bbbcbc;
+        --focus: #1c1e21;
         --ok: #1a7f37;
         --warn: #7a5b00;
         --fail: #d1242f;
@@ -599,6 +601,9 @@ button.context-title {
 .comment-canvas.picking { cursor: crosshair; }
 .comment-shot { display: block; width: 100%; height: auto; }
 .comment-hover, .comment-mark { position: absolute; pointer-events: none; box-sizing: border-box; }
+/* A mark over a picture of any page: the accent with the tone of the text on it round it, so
+   one of the two lines shows on a white page and on a black one. */
+.comment-hover, .comment-mark { outline: 1px solid var(--on-accent); }
 .comment-hover { border: 1px solid var(--accent); }
 .comment-mark { border: 1px solid var(--accent); box-shadow: inset 2px 0 0 var(--accent); }
 .comment-pin {

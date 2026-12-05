@@ -251,7 +251,11 @@ describe("the right end of a row", () => {
 
     it("shows the stack only while it is up or starting", () => {
         expect(listRow(live("s1", made("s1", {}, "up")), NOW, {}).stack).toBe("up");
-        expect(listRow(fixture("s253-stack-starting"), NOW, {}).stack).toBe("starting");
+        const starting = listRow(fixture("s253-stack-starting"), NOW, {});
+        expect(starting.stack).toBe("starting");
+        expect(starting.factsTip).toContain("spinning up");
+        expect(starting.label).toContain(". spinning up. ");
+        expect(`${starting.factsTip} ${starting.label}`).not.toContain("stack starting");
         expect(listRow(fixture("s229-dogfood"), NOW, {})).toMatchObject({ stack: null });
         expect(listRow(fixture("s229-dogfood"), NOW, {}).factsTip).toContain("stack down");
         expect(listRow(live("s2", made("s2")), NOW, {}).stack).toBeNull();

@@ -88,6 +88,64 @@ describe("the theme helpers", () => {
         }
     });
 
+    it("gives the steel built-ins an accent that does each of its jobs by tone", () => {
+        for (const name of ["dark", "light", "workbench", "ink"] as const) {
+            const variables = paletteVariables(BUILTIN_THEMES[name]);
+            const token = (key: string): string => variables[key] ?? "";
+            const grounds = [token("--bg-pane"), token("--bg-raised"), token("--bg-hover")];
+            for (const ground of grounds) {
+                // A link and the selected row's edge, the focus ring, the primary fill.
+                expect(contrastRatio(token("--accent"), ground)).toBeGreaterThanOrEqual(4.5);
+                expect(contrastRatio(token("--focus"), ground)).toBeGreaterThanOrEqual(3);
+                expect(contrastRatio(token("--accent-fill"), ground)).toBeGreaterThanOrEqual(3);
+            }
+            expect(contrastRatio(token("--on-accent"), token("--accent-fill")))
+                .toBeGreaterThanOrEqual(4.5);
+            expect(token("--focus")).toBe(token("--accent"));
+        }
+        expect(paletteVariables(BUILTIN_THEMES.dark)["--accent"]).toBe("#e6e8ec");
+        expect(paletteVariables(BUILTIN_THEMES.dark)["--on-accent"]).toBe("#181818");
+        expect(paletteVariables(BUILTIN_THEMES.light)["--accent"]).toBe("#1c1e21");
+        expect(paletteVariables(BUILTIN_THEMES.light)["--on-accent"]).toBe("#ffffff");
+    });
+
+    it("gives a custom theme with a blue accent its blue, with white text on its fill", () => {
+        const blue: ThemeEntry = {
+            name: "harbour",
+            source: "user",
+            palette: {
+                bg: "#181818", surface: "#1f1f1f", border: "#303030", text: "#cccccc",
+                muted: "#9d9d9d", accent: "#3794ff", ok: "#3fb950", warn: "#cca700",
+                fail: "#f14c4c", link: "#3794ff", terminal: BUILTIN_THEMES.dark.terminal,
+            },
+        };
+        const palette = paletteFor("harbour", [blue]);
+        expect(palette).not.toBeNull();
+        if (palette === null) {
+            return;
+        }
+        const variables = paletteVariables(palette);
+        expect(variables["--accent"]).toBe("#3794ff");
+        expect(variables["--focus"]).toBe("#3794ff");
+        expect(variables["--accent-fill"]).toBe("#1e518c");
+        expect(variables["--accent-select"]).toBe("#1f334b");
+        expect(variables["--on-accent"]).toBe("#ffffff");
+    });
+
+    it("leaves rainbow its accent and its link", () => {
+        expect(BUILTIN_THEMES.rainbow.accent).toBe("#ff5bb0");
+        expect(BUILTIN_THEMES.rainbow.link).toBe("#38bdf8");
+        expect(paletteVariables(BUILTIN_THEMES.rainbow)["--on-accent"]).toBe("#ffffff");
+    });
+
+    it("takes the colours of code from the terminal block, never from the accent", () => {
+        const css = readFileSync(new URL("./markdown.css", import.meta.url), "utf8");
+        const tokens = css.split("\n").filter((line) => line.includes(".hljs-"));
+        expect(tokens.length).toBeGreaterThan(5);
+        expect(tokens.filter((line) => line.includes("--accent"))).toEqual([]);
+        expect(tokens.filter((line) => line.includes("--terminal-blue")).length).toBe(2);
+    });
+
     it("resolves a theme name: system to null, built-ins, a listed custom, else null", () => {
         const custom: ThemeEntry = {
             name: "solar", source: "user", palette: { ...BUILTIN_THEMES.dark, accent: "#e0a63a" },

@@ -109,9 +109,10 @@
 /* The list takes the keyboard after every click on a row. A full accent box around the pane
    for that would shout; a hairline says where the arrow keys go. */
 /* The list takes the keyboard after every click on a row. A full accent box around the pane
-   for that would shout; a hairline says where the arrow keys go. */
+   for that would shout; a hairline says where the arrow keys go. Half of the focus tone is
+   the least that stands 3:1 off the card in a light scheme. */
 .fb-scroll:focus-visible {
-    outline: 1px solid color-mix(in srgb, var(--focus) 35%, var(--bg-pane)); outline-offset: -1px;
+    outline: 1px solid color-mix(in srgb, var(--focus) 50%, var(--bg-pane)); outline-offset: -1px;
 }
 .fb-table { min-width: 0; }
 .fb-head, .fb-row {

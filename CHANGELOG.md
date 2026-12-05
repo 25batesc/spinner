@@ -13,6 +13,21 @@
 - `setting up` in a session's row and in the Services panel has a gear before it, and Settings in the status strip is the same gear. `stack up` and `stack starting` have a small stack before their words; the words and colours are as they were.
 - Settings, General has a Motion switch. Off, every mark is there and still. The system's reduced motion does the same. The switch is `motion: false` in `settings.yaml`; a file without it is unchanged.
 
+**The window has no hue**
+
+- The accent is a steel: a light, almost white grey in the dark themes and a near black in `light`. The blue is gone from the primary button, the focus, links, the selected row's edge, the selected tab's line, a toggle that is on and the drop target of a dragged tab. The colours of state are now the only hues in the window: needs-you amber, failure red, ok green, merged violet, the pull-request marks and the stack's labels. None of them moved.
+- Each job of the accent has a second cue, because a steel is close to the text's own tone. A link is underlined always, and the line is heavier under the pointer. The primary button is the one filled button, with dark text on a light fill in a dark theme. The focus ring stands 2 px off the primary button, so it does not join it. Selected text has a grey band in the chat, in fields, in code and in the terminal.
+- Code no longer takes a colour from the accent: a keyword has the terminal's blue.
+- Themes: `dark`, `light`, `workbench` and `ink` have the steel accent. `rainbow` keeps its colours. A custom theme file keeps the accent it names and needs no change; a file may now set `on_accent`, the text on the primary button, and gets white without it.
+
+**The factory's words**
+
+- A stack that is coming up says `spinning up` (was `stack starting`), and the button that stops a session's stack says `spin down` (was `stop`).
+- Home's button says `Run` (was `Start`); the key is still `⌘Enter`.
+- The chat's line while the agent rests says `Idle. Ready for work.` (was `Spinner is ready when you are`).
+- The PRs panel counts the ended pull requests as `shipped` (was `finished`).
+- A session without a stack says `Nothing spun up: this session has no stack.` in Services.
+
 **A chat that is easier to follow**
 
 - The chat is a narrower column: 600 px with the text one step larger, about 85 letters to a line where it had about 125. It shows about a third less of a long answer on one screen; the shorter line was chosen because it is easier to follow.
@@ -29,7 +44,7 @@
 - What you type into is no longer a dark hole: every input, the chat box, the start box and the terminal's screen have their card's fill and an edge. Only code and logs are one step darker.
 - A tab row, a button, a hovered row and what floats are one step lighter than the fill. The selected row is a band with the 2 px accent edge; a row of the sessions list is inset from the card's edges. Menus, popovers and dialogs keep the one shadow.
 - A state is one small mark and the words beside it are plain. A session's second line is no longer written in amber or red: a mark stands before it, filled while you have not seen the line and a ring after, and the unseen dot after the title is this mark now. In the PRs panel a badge keeps its dot and has plain words, and the summary, `CI green` and the `Needs you` sentences are plain. The same holds for the check list, the chat's notice lines, the title bar's stack state and the status strip's dot, which has no colour while the daemon is connected.
-- Three things keep their colour: the pull-request marks of a session (green, violet, red while a check fails), the selected row's accent edge, and the `stack up` and `stack starting` labels.
+- Three things keep their colour: the pull-request marks of a session (green, violet, red while a check fails), the selected row's accent edge, and the `stack up` and `spinning up` labels.
 - The Needs-you box of the chat keeps its dot and has a soft outline in place of the amber edge. A notice keeps its coloured edge and has no tint. The lead's avatar and the underline of the tabs inside a pane are neutral: the accent is for the one primary button, the focus, a link and a selection's edge.
 - A group in a container is an outline with no fill; in the PRs panel it is a hairline under the group, because the dock's card already frames it.
 - Titles have their own tone, one step over the body text.

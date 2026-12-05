@@ -311,10 +311,10 @@ export function ComposeForm(
                     <button
                         type="submit"
                         className="ui-btn ui-btn-primary"
-                        title="Start (⌘Enter)"
+                        title="Run (⌘Enter)"
                         disabled={text.trim() === ""}
                     >
-                        Start
+                        Run
                     </button>
                 </div>
             </div>

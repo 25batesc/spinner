@@ -4,6 +4,8 @@
 // requests (`pr-marks.ts`), the stack and the cost; the rest of what is known is in its
 // tooltips. Which rows the list shows, in which order, is
 // `visibleSessions` (`session-cards.ts`). Pure, so `SessionsPane.tsx` only draws.
+import type { StackStateName } from "@spinner/protocol";
+
 import { formatUsd } from "./costs.ts";
 import { prMarks, type PrMark } from "./pr-marks.ts";
 import { cardFace, SETTING_UP, workedAt, type ListedSession } from "./session-cards.ts";
@@ -98,6 +100,11 @@ function rowMark(tone: RowTone, unseen: boolean): MarkState | null {
     return null;
 }
 
+/** A stack's state as the row's tooltip and spoken name say it, in the label's words. */
+function stackWords(state: StackStateName): string {
+    return state === "starting" ? "spinning up" : `stack ${state}`;
+}
+
 export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     const { view } = item;
     const face = cardFace(view, now);
@@ -117,7 +124,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
         cells.prs.length === 0
             ? null
             : `pull requests: ${cells.prs.map((bit) => `${bit.count} ${bit.text}`).join(" · ")}`,
-        stackState === "none" || item.archived ? null : `stack ${stackState}`,
+        stackState === "none" || item.archived ? null : stackWords(stackState),
         face.cost === null ? null : `cost ${face.cost}`,
         worked === null || state.tone === "dim" ? null : `last worked ${worked}`,
     ].filter((fact) => fact !== null).join("\n");
@@ -128,7 +135,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
             ? `needs you: ${state.text}${unseen ? ", not seen yet" : ""}`
             : state.tone === "dim" ? state.tip : state.text,
         ...marks.map((mark) => mark.label),
-        stack === null ? "" : `stack ${stack}`,
+        stack === null ? "" : stackWords(stack),
         cost === null ? "" : `cost ${cost}`,
     ].filter((part) => part !== "").join(". ");
     return {

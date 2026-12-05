@@ -27,18 +27,22 @@ export function colourCounts(css: string): ColourCounts {
     for (const block of body.match(/\{[^{}]*\}/g) ?? []) {
         for (const part of block.split(";")) {
             if (isColourProperty(part)) {
-                colors += namedIn(part);
+                colors += namedIn(withoutReferences(part));
             }
         }
     }
     for (const definition of css.match(DEFINITION) ?? []) {
         for (const mixed of definition.match(/color-mix\(.*/gs) ?? []) {
-            // A token's name may hold a colour's (`--terminal-red`); the reference is not one.
-            const literal = mixed.replace(/var\([^)]*\)/g, "");
+            const literal = withoutReferences(mixed);
             colors += literalColours(literal) + namedIn(literal);
         }
     }
     return { colors, radii: radiiOutsideTokens(css) };
+}
+
+/** A token's name may hold a colour's (`--terminal-blue`); the reference is not a literal. */
+function withoutReferences(text: string): string {
+    return text.replace(/var\([^)]*\)/g, "");
 }
 
 function literalColours(text: string): number {

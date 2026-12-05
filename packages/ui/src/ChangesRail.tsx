@@ -719,7 +719,7 @@ export function ChangesRail({
                     aria-expanded={showFinished}
                     onClick={() => setShowFinished(!showFinished)}
                 >
-                    {showFinished ? "▾" : "▸"} {rows.finished.length} finished
+                    {showFinished ? "▾" : "▸"} {rows.finished.length} shipped
                 </button>
             )}
             {showFinished && finishedRows.map((row) => (

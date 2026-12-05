@@ -4,7 +4,10 @@
    and what floats are the lighter step (--bg-raised, --bg-group); code and logs are the
    darker step (--bg-well) and nothing else is. A selected row is the band (--bg-hover) with
    a 2 px accent edge, and the band is also the hover of a button and of a menu's row. The
-   primary fill is --accent-fill with white text. The one shadow is under what floats. */
+   primary fill is --accent-fill with --on-accent text. The one shadow is under what floats.
+   The accent has no hue in the built-in themes, so each of its jobs has a second cue: a link
+   is underlined, the primary button is the one filled button, a control that is on moves its
+   knob, and the focus ring stands 2 px off a thing that has the ring's own tone. */
 
 :root { --shadow: 0 8px 24px rgb(0 0 0 / 45%); }
 @media (prefers-color-scheme: light) {
@@ -93,8 +96,12 @@
 .ui-btn-primary, :where(button.primary) {
     background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600;
 }
+/* The steps go toward the card, so a light fill darkens and a dark one lightens. */
 .ui-btn-primary:hover:not(:disabled), :where(button.primary):hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent-fill) 88%, black);
+    background: color-mix(in srgb, var(--accent-fill) 88%, var(--bg-pane));
+}
+.ui-btn-primary:active:not(:disabled), :where(button.primary):active:not(:disabled) {
+    background: color-mix(in srgb, var(--accent-fill) 76%, var(--bg-pane));
 }
 .ui-btn-danger, :where(button.danger) {
     background: var(--bg-raised); color: var(--fail); border-color: var(--line);
@@ -103,7 +110,7 @@
     background: var(--bg-hover); border-color: var(--line);
 }
 .ui-btn-fill {
-    background: var(--fail); border-color: transparent; color: var(--on-accent);
+    background: var(--fail); border-color: transparent; color: var(--on-fail);
 }
 .ui-btn-fill:hover:not(:disabled) {
     background: color-mix(in srgb, var(--fail) 88%, black);
@@ -141,6 +148,8 @@
 .ui-check, :where(input[type="checkbox"]) {
     accent-color: var(--accent); margin: 0; width: 16px; height: 16px;
 }
+/* A radio button, as a checked box: the browser's own blue is not the theme's. */
+:where(input[type="radio"]) { accent-color: var(--accent); }
 
 .ui-toggle {
     position: relative; width: 28px; height: 16px; flex: none; padding: 0;
@@ -246,14 +255,23 @@
     margin: 0; color: var(--text-2); font-size: var(--text-meta); font-weight: 600;
     letter-spacing: 0.04em; text-transform: uppercase;
 }
+/* A link is told by its line, not by a hue; under the pointer the line is heavier. */
+:where(a) { color: var(--accent); text-underline-offset: 2px; }
 .ui-link, .link {
-    color: var(--accent); background: transparent; text-decoration: none; cursor: pointer;
+    color: var(--accent); background: transparent; cursor: pointer;
+    text-decoration: underline; text-underline-offset: 2px;
 }
-.ui-link:hover, .link:hover { text-decoration: underline; background: transparent; }
+.ui-link:hover, .link:hover { text-decoration-thickness: 2px; background: transparent; }
 
 :where(button, a, input, select, textarea, [role="tab"], [tabindex]):focus-visible {
     outline: 2px solid var(--focus); outline-offset: 1px;
 }
+/* The ring has the tone of the primary fill and of a toggle that is on: 2 px of the card
+   stand between the two, so the ring does not join what it is round. */
+.ui-btn-primary:focus-visible, :where(button.primary):focus-visible,
+.ui-toggle[aria-pressed="true"]:focus-visible { outline-offset: 2px; }
+/* What he selected, in the chat, in a field and in code. */
+::selection { background: var(--accent-select); color: var(--text-strong); }
 
 .sg { min-height: 100%; padding: var(--space-4); background: var(--bg-chrome); color: var(--text); }
 .sg-card {

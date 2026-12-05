@@ -227,7 +227,7 @@ function Row(props: {
                                 size={9}
                                 motion={row.stack === "up" ? undefined : "run"}
                             />
-                            {row.stack === "up" ? "stack up" : "stack starting"}
+                            {row.stack === "up" ? "stack up" : "spinning up"}
                         </span>
                     )}
                     {row.working && <StateMark state="working" />}

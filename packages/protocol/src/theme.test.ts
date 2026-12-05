@@ -134,18 +134,129 @@ describe("derive_layers", () => {
         expect(layers.text_strong).toBe("#7f8083");
     });
 
-    it("gives direction A the tones the operator chose, and keeps its accent fill", () => {
+    it("gives direction A the tones the operator chose, and a primary fill with no hue", () => {
         const dark = derive_layers(BUILTIN_THEMES.dark);
         expect([dark.bg_pane, dark.bg_raised, dark.bg_well, dark.bg_hover])
             .toEqual(["#181818", "#1f1f1f", "#101010", "#2a2a2a"]);
         expect([dark.line_soft, dark.line]).toEqual(["#292929", "#303030"]);
-        expect(dark.accent_fill).toBe("#0e639c");
-        expect(derive_layers(BUILTIN_THEMES.light).bg_pane).toBe("#f3f3f3");
-        expect(derive_layers(BUILTIN_THEMES.light).accent_fill).toBe("#006cbd");
+        expect([dark.accent_fill, dark.on_accent]).toEqual(["#e6e8ec", "#181818"]);
+        const light = derive_layers(BUILTIN_THEMES.light);
+        expect(light.bg_pane).toBe("#f3f3f3");
+        expect([light.accent_fill, light.on_accent]).toEqual(["#1c1e21", "#ffffff"]);
         expect(BUILTIN_THEMES.dark.terminal.foreground).toBe("#cccccc");
         expect(BUILTIN_THEMES.dark.terminal.background).toBe("#141414");
         expect(BUILTIN_THEMES.light.terminal.background).toBe("#dedede");
         expect(BUILTIN_THEMES.rainbow.terminal.background).toBe("#12101c");
+    });
+});
+
+/** The built-ins whose accent is a steel; `rainbow` is the theme whose point is colour. */
+const STEEL: [string, ThemePalette][] = BUILTINS.filter(([name]) => name !== "rainbow");
+
+/** How far a steel may lean: its channels differ by at most this share of the range. */
+const STEEL_CHROMA_MAX = 0.05;
+
+/**
+ * Hue in degrees and chroma (the spread of the channels, 0 to 1) of a hex colour. Chroma
+ * and not HSL saturation: near white the saturation of a faint tilt is large.
+ */
+function hue_of(color: string): { hue: number; chroma: number } {
+    const channel = (at: number): number => parseInt(color.slice(at, at + 2), 16) / 255;
+    const [red, green, blue] = [channel(1), channel(3), channel(5)];
+    const high = Math.max(red, green, blue);
+    const chroma = high - Math.min(red, green, blue);
+    if (chroma === 0) {
+        return { hue: 0, chroma };
+    }
+    const sixth = high === red
+        ? ((green - blue) / chroma) % 6
+        : high === green ? (blue - red) / chroma + 2 : (red - green) / chroma + 4;
+    return { hue: (sixth * 60 + 360) % 360, chroma };
+}
+
+describe("the accent", () => {
+    it.each(STEEL)("%s: the accent, the link, the focus and the fill have no hue", (_, palette) => {
+        const layers = derive_layers(palette);
+        const tones = [
+            palette.accent, palette.link, layers.focus, layers.accent_fill, layers.accent_select,
+        ];
+        for (const tone of tones) {
+            expect(hue_of(tone).chroma).toBeLessThanOrEqual(STEEL_CHROMA_MAX);
+        }
+    });
+
+    it.each(STEEL)("%s: a link and the text on the primary button read as text", (_, palette) => {
+        const layers = derive_layers(palette);
+        for (const ground of [layers.bg_pane, layers.bg_raised, layers.bg_hover]) {
+            expect(ratio(palette.accent, ground)).toBeGreaterThanOrEqual(4.5);
+        }
+        expect(ratio(layers.on_accent, layers.accent_fill)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(STEEL)("%s: an edge, the ring and the fill stand 3:1 off the card", (_, palette) => {
+        const layers = derive_layers(palette);
+        for (const ground of [layers.bg_pane, layers.bg_raised, layers.bg_hover]) {
+            expect(ratio(layers.focus, ground)).toBeGreaterThanOrEqual(3);
+            expect(ratio(layers.accent_fill, ground)).toBeGreaterThanOrEqual(3);
+        }
+        // The ring round the primary button is the fill's own tone: the gap between them is
+        // the card, which must stand off both.
+        expect(ratio(layers.bg_pane, layers.accent_fill)).toBeGreaterThanOrEqual(3);
+    });
+
+    it.each(STEEL)("%s: a selection shows on the card, on code and in a terminal", (_, palette) => {
+        const layers = derive_layers(palette);
+        const grounds = [layers.bg_pane, layers.bg_well, palette.terminal.background];
+        for (const ground of grounds) {
+            expect(ratio(layers.accent_select, ground)).toBeGreaterThanOrEqual(1.4);
+        }
+        expect(ratio(palette.text, layers.accent_select)).toBeGreaterThanOrEqual(4.5);
+        expect(ratio(palette.terminal.foreground, layers.accent_select))
+            .toBeGreaterThanOrEqual(4.5);
+    });
+
+    it("holds the steel accents as a table", () => {
+        const table = STEEL.map(([name, palette]) => {
+            const layers = derive_layers(palette);
+            return [name, palette.accent, layers.on_accent, layers.accent_select];
+        });
+        expect(table).toEqual([
+            ["light", "#1c1e21", "#ffffff", "#bbbcbc"],
+            ["dark", "#e6e8ec", "#181818", "#454647"],
+            ["workbench", "#ebedf1", "#383838", "#5c5c5d"],
+            ["ink", "#ebedf3", "#161618", "#454548"],
+        ]);
+    });
+
+    it("leaves rainbow its colours", () => {
+        const layers = derive_layers(BUILTIN_THEMES.rainbow);
+        expect(BUILTIN_THEMES.rainbow.accent).toBe("#ff5bb0");
+        expect(hue_of(layers.accent_fill).chroma).toBeGreaterThan(0.3);
+        expect(layers.on_accent).toBe("#ffffff");
+    });
+
+    it("gives a custom file with a blue accent its blue, and white text on its fill", () => {
+        const check = validate_palette({ ...TEN_KEY, accent: "#3794ff", link: "#3794ff" });
+        expect(check.ok).toBe(true);
+        if (!check.ok) {
+            return;
+        }
+        const layers = derive_layers(check.palette);
+        expect(check.palette.accent).toBe("#3794ff");
+        expect(layers.focus).toBe("#3794ff");
+        expect(layers.accent_fill).toBe("#1e518c");
+        expect(layers.accent_select).toBe("#182f49");
+        expect(layers.on_accent).toBe("#ffffff");
+        expect(hue_of(layers.accent_fill).hue).toBeGreaterThan(200);
+        expect(hue_of(layers.accent_fill).hue).toBeLessThan(220);
+    });
+
+    it("keeps the fill and the text on it a file from before this change set", () => {
+        const layers = derive_layers({
+            ...TEN_KEY, accent: "#3794ff", accent_fill: "#0e639c", accent_select: "#04395e",
+        });
+        expect([layers.accent_fill, layers.accent_select, layers.on_accent])
+            .toEqual(["#0e639c", "#04395e", "#ffffff"]);
     });
 });
 
