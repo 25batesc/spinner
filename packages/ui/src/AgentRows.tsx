@@ -24,23 +24,15 @@ import { agentLabel } from "./agent-view.ts";
 import { formatUsd } from "./costs.ts";
 import { PressMark } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
-import { StateMark } from "./StateMark.tsx";
+import { StateMark, type MarkState } from "./StateMark.tsx";
 import { useMenu } from "./useMenu.ts";
 
 import "./agent-rows.css";
 
-function faceDot(state: AgentRow["state"]): string {
-    if (state === "working" || state === "done") {
-        return "ui-dot ui-dot-ok av-dot";
-    }
-    if (state === "queued") {
-        return "ui-dot ui-dot-warn av-dot";
-    }
-    if (state === "failed") {
-        return "ui-dot ui-dot-fail av-dot";
-    }
-    return "ui-dot av-dot";
-}
+/** An agent's state as its face's mark. One that compacts shows its press, not a turn. */
+const FACE_MARKS: Record<AgentRow["state"], MarkState> = {
+    working: "ok", done: "ok", failed: "failed", queued: "plain", idle: "plain", stopped: "plain",
+};
 
 function contextBadge(tone: string): string {
     if (tone === "warn") {
@@ -53,23 +45,32 @@ function contextBadge(tone: string): string {
 }
 
 /**
- * A square face: the initial, neutral unless this is the lead, and a state dot. While the
- * agent's turn runs the blade stands in the dot's place; while it compacts, the press beside
- * its context figure says so and the face keeps its dot.
+ * A square face: the initial, neutral unless this is the lead, and the state's mark over its
+ * corner. While the agent's turn runs the mark turns; while it compacts, the press beside its
+ * context figure says so and the mark is still.
  */
 export function Avatar(props: {
     row: AgentRow;
     size: "small" | "medium" | "large";
+    /** True where no word beside the face says the state: the mark then has it as its name. */
+    named?: boolean;
 }) {
     const { row, size } = props;
+    const named = props.named === true;
     const avatar = avatarOf(row.name, row.role);
     const lead = row.role === "lead" ? " ui-avatar-lead" : "";
     return (
         <span className={`ui-avatar av av-${size}${lead}`} data-state={row.state}>
             <span className="av-initials" aria-hidden="true">{avatar.initials}</span>
             {row.state === "working" && !row.compacting
-                ? <StateMark state="working" />
-                : <span className={faceDot(row.state)} title={stateWord(row.state)} />}
+                ? <StateMark state="working" label={named ? stateWord(row.state) : undefined} />
+                : (
+                    <StateMark
+                        state={FACE_MARKS[row.state]}
+                        label={named ? stateWord(row.state) : undefined}
+                        title={stateWord(row.state)}
+                    />
+                )}
         </span>
     );
 }
@@ -173,7 +174,7 @@ function SwitchLine(props: {
             onFocus={onFocus}
             onClick={() => onPick(item)}
         >
-            <Avatar row={row} size={row.role === "goldfish" ? "small" : "medium"} />
+            <Avatar row={row} size={row.role === "goldfish" ? "small" : "medium"} named />
             <span className="sw-text">
                 <span className="sw-name">
                     <span className="sw-who">{name}</span>

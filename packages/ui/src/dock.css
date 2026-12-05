@@ -43,17 +43,21 @@
 .dock-group[data-focused] .dock-tab[aria-selected="true"] { border-top-color: var(--text-2); }
 /* `Terminal 2 · web` stays on one line in a narrow group; the tab row scrolls instead. */
 .dock-tab { white-space: nowrap; }
+/* The close of a tab is 8 by 12 px to the pointer, as its `×` was; its glyph is 12 px. */
 .dock-tab-close {
-    display: none; margin-left: 4px; color: var(--text-2); font-size: 12px; line-height: 1;
+    display: none; flex: none; align-items: center; justify-content: center;
+    width: 8px; height: 12px; margin-left: 4px; color: var(--text-2);
 }
+.dock-tab-close > .icon { flex: none; width: 12px; height: 12px; pointer-events: none; }
 .dock-tab:hover .dock-tab-close,
-.dock-tab[aria-selected="true"] .dock-tab-close { display: inline; }
+.dock-tab[aria-selected="true"] .dock-tab-close { display: flex; }
 .dock-tab-close:hover { color: var(--text); }
 /* The `+` of the New tab, the way back for a closed panel, at the end of the tabs. */
 .dock-add {
+    display: inline-flex; align-items: center; justify-content: center;
     flex: none; align-self: center; width: 22px; height: 22px; margin-left: var(--space-1);
     padding: 0; border: 0; border-radius: var(--radius-control); background: none;
-    color: var(--text-3); font: inherit; font-size: 15px; line-height: 1; cursor: pointer;
+    color: var(--text-3); cursor: pointer;
 }
 .dock-add:hover, .dock-add:focus-visible { color: var(--text); background: var(--bg-raised); }
 .dock-empty {
@@ -150,7 +154,7 @@
 }
 .dock-menu { position: fixed; z-index: 30; }
 .dock-notice { flex: none; }
-.dock-mark { margin-left: 6px; }
+.dock-tab > .machine { margin-left: 6px; }
 /* The card of the dock: the edge and the corners of every group at once. */
 .dock-cell {
     position: relative; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box;

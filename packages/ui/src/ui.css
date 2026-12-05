@@ -170,7 +170,8 @@
 }
 .ui-menu, .menu { min-width: 200px; padding: var(--space-1); }
 .ui-menu-item, .menu button {
-    display: flex; align-items: center; width: 100%; min-height: 26px; box-sizing: border-box;
+    display: flex; align-items: center; justify-content: flex-start; width: 100%;
+    min-height: 26px; box-sizing: border-box;
     padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control);
     background: transparent; color: inherit; text-align: left; font: inherit;
     font-size: var(--text-dense); cursor: pointer;
@@ -202,16 +203,6 @@
 .ui-badge-info { color: var(--info); background: var(--bg-raised); }
 .pill-accent { color: var(--accent); background: var(--bg-raised); }
 
-.ui-dot, .dot {
-    display: inline-block; flex: none; width: 8px; height: 8px; box-sizing: border-box;
-    border: 0; border-radius: 4px; background: transparent;
-    box-shadow: inset 0 0 0 1.5px var(--text-3);
-}
-.ui-dot-ok, .dot-up, .dot-healthy, .dot-running { background: var(--ok); box-shadow: none; }
-.ui-dot-warn, .dot-starting, .dot-unhealthy { background: var(--warn); box-shadow: none; }
-.ui-dot-fail, .dot-failed { background: var(--fail); box-shadow: none; }
-.ui-dot-info, .dot-unknown { background: var(--info); box-shadow: none; }
-
 /* A notice's state is its 2 px edge; its fill is the lighter step, not a tint. */
 .ui-notice {
     display: flex; align-items: center; gap: var(--space-2); min-height: 28px;
@@ -221,17 +212,6 @@
 .ui-notice-ok { box-shadow: inset 2px 0 0 var(--ok); }
 .ui-notice-warn { box-shadow: inset 2px 0 0 var(--warn); }
 .ui-notice-fail { box-shadow: inset 2px 0 0 var(--fail); }
-
-/* A state's mark (`StateMark.tsx`): the one small coloured thing beside plain words. A line
-   that needs him has it filled until he has seen the line and as a ring after; a failure's
-   is filled in the fail tone. Work that runs is not drawn here: it is the blade
-   (`machines.css`). */
-.ui-mark {
-    display: inline-block; flex: none; width: 6px; height: 6px; box-sizing: border-box;
-    border: 1.5px solid var(--warn); border-radius: var(--radius-control);
-}
-.ui-mark[data-state="needs"] { background: var(--warn); }
-.ui-mark[data-state="failed"] { border-color: var(--fail); background: var(--fail); }
 
 .ui-empty {
     display: flex; flex-direction: column; align-items: center; justify-content: center;

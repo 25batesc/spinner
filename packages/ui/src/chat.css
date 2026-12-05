@@ -75,8 +75,8 @@
 /* The chat's text is one step over the body size, so a heading must not be under it. */
 .md.chat-answer :is(h1, h2) { font-size: var(--text-heading); }
 .md.chat-answer :is(h3, h4, h5, h6) { font-size: 1em; }
-/* The question that waits on the operator: a box on the lighter step with the warn dot, at
-   the end of the answer. The dot is its one mark, so it has an outline where another notice
+/* The question that waits on the operator: a box on the lighter step with the warn mark, at
+   the end of the answer. The mark is its one mark, so it has an outline where another notice
    has a coloured edge. Nothing else in the chat has this look. */
 .chat-assistant .chat-needs {
     align-items: baseline; padding: var(--space-2) var(--space-3);

@@ -6,6 +6,7 @@ import type { ServiceStatus, ServiceUsage, ServiceView, SessionView } from "@spi
 
 import { commandBrief } from "./command-text.ts";
 import { MachineMark } from "./MachineMark.tsx";
+import { StateMark, wordMark } from "./StateMark.tsx";
 
 import {
     formatPercent,
@@ -104,10 +105,9 @@ export function ServiceTable({ view, usage }: {
 
 function ServiceState({ service, starting }: { service: ServiceView; starting: boolean }) {
     const shown = shownStatus(service.status, starting);
-    const dot = shown === "waiting" ? "ui-dot" : `ui-dot dot-${shown}`;
     return (
         <>
-            <span className={dot} /> {shown}
+            <StateMark state={wordMark(shown)} title={shown} /> {shown}
         </>
     );
 }

@@ -80,6 +80,7 @@ export const LAYER_COLOR_KEYS = [
     "focus",
     "info",
     "merged",
+    "warn_dim",
 ] as const;
 
 export type LayerColorKey = (typeof LAYER_COLOR_KEYS)[number];
@@ -165,6 +166,12 @@ const WELL_STEP = 1.07;
 const SINK_FLOOR = 45;
 /** The share of the fill the band keeps; the rest of it is the text's colour. */
 const BAND_KEEP = 90;
+/**
+ * The share of `warn` the dimmed state mark keeps in a dark and in a light scheme; the rest
+ * is the fill. The mark then stands 3:1 or more on the fill and 1.6:1 or more from the full
+ * tone in every built-in. A light fill is nearer the warn tone, so it keeps more.
+ */
+const WARN_DIM_KEEP = { dark: 65, light: 72 };
 
 /**
  * Fills layer tokens a theme did not set. A set key is kept as written.
@@ -196,7 +203,9 @@ const BAND_KEEP = 90;
  * `bg`, `text_strong` mixes `text` 55% toward black.
  * Either scheme: `info` mixes `accent` 40% into `ok`; `merged`, the tone of a merged
  * pull request, is the terminal block's `magenta`, the violet every theme file has;
- * `on_accent`, the text on `accent_fill`, is white, as it was before a file could name it.
+ * `on_accent`, the text on `accent_fill`, is white, as it was before a file could name it;
+ * `warn_dim`, the tone of a state's mark he has seen and of a warning, mixes `warn` 65% (72%
+ * in a light scheme) into the fill.
  * State tints stay in CSS.
  *
  * The built-in `dark`, `light`, `workbench` and `ink` set the accent's keys themselves: their
@@ -236,6 +245,10 @@ export function derive_layers(palette: ThemePalette): ThemeLayers {
         focus: pick("focus", palette.accent),
         info: pick("info", mix(palette.accent, 40, palette.ok)),
         merged: pick("merged", palette.terminal.magenta),
+        warn_dim: pick(
+            "warn_dim",
+            mix(palette.warn, dark ? WARN_DIM_KEEP.dark : WARN_DIM_KEEP.light, bg_pane),
+        ),
     };
 }
 

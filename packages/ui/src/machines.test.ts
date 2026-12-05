@@ -1,7 +1,8 @@
 // Goal: the limits of the machines (docs/DESIGN.md, "The machines") hold in the style sheets.
 // A mark moves by `transform` and `opacity` only, every animation of a mark is declared where
 // motion is allowed, and no other style sheet moves a state's mark. The working mark is the
-// blade and its name is `Running`.
+// blade and its name is `Running`; a state's mark is the still blade in the state's tone. The
+// plain controls' glyphs are drawn in the same hand.
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -10,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { MachineMark } from "./MachineMark.tsx";
+import { Icon } from "./PaneHead.tsx";
 import { StateMark } from "./StateMark.tsx";
 
 const SRC = fileURLToPath(new URL(".", import.meta.url));
@@ -80,6 +82,20 @@ describe("the machines' motion", () => {
     });
 });
 
+describe("a plain control's glyph", () => {
+    it("has square caps and mitred joins, and a pull-request glyph keeps its round ends", () => {
+        const plain = renderToStaticMarkup(createElement(Icon, { name: "close" }));
+        expect(plain)
+            .toContain('stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter"');
+        for (const name of ["pull-request", "pr-merged", "pr-closed"] as const) {
+            const glyph = renderToStaticMarkup(createElement(Icon, { name }));
+            expect(glyph).toContain('stroke-linecap="round" stroke-linejoin="round"');
+        }
+        const plugin = renderToStaticMarkup(createElement(Icon, { name: { path: "M2 2h12" } }));
+        expect(plugin).toContain('stroke-linecap="square"');
+    });
+});
+
 describe("a machine mark", () => {
     it("is the blade for work that runs, with the tip Running, unheard without a label", () => {
         const html = renderToStaticMarkup(createElement(StateMark, { state: "working" }));
@@ -87,6 +103,37 @@ describe("a machine mark", () => {
         expect(html).toContain("<title>Running</title>");
         expect(html).toContain('aria-hidden="true"');
         expect(html).not.toContain("role=");
+    });
+
+    it("is the still blade with its state for every state but work that runs", () => {
+        for (const state of ["needs", "seen", "failed", "ok", "plain"] as const) {
+            const html = renderToStaticMarkup(createElement(StateMark, { state }));
+            expect(html).toContain(`class="machine" data-kind="blade" data-state="${state}"`);
+            expect(html).not.toContain("data-motion");
+            expect(html).toContain('width="12" height="12"');
+        }
+        expect(renderToStaticMarkup(createElement(StateMark, { state: "working" })))
+            .not.toContain("data-state");
+        expect(renderToStaticMarkup(createElement(StateMark, { state: "needs", size: 10 })))
+            .toContain('width="10" height="10"');
+    });
+
+    it("says seen and not seen in words, which differ by brightness alone", () => {
+        const tip = (state: "needs" | "seen" | "failed") =>
+            renderToStaticMarkup(createElement(StateMark, { state }));
+        expect(tip("needs")).toContain("<title>Needs you, not seen yet</title>");
+        expect(tip("seen")).toContain("<title>Waits on you</title>");
+        expect(tip("failed")).toContain("<title>Failed</title>");
+    });
+
+    it("gives each state its tone through a token, and the dimmed warn tone to seen", () => {
+        const tones = {
+            needs: "warn", seen: "warn-dim", failed: "fail", ok: "ok", plain: "text-3",
+        };
+        for (const [state, token] of Object.entries(tones)) {
+            expect(MACHINES)
+                .toContain(`.machine[data-state="${state}"] { color: var(--${token}); }`);
+        }
     });
 
     it("is an image with its name when a label is given", () => {

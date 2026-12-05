@@ -224,7 +224,7 @@ function Row(props: {
                         >
                             <MachineMark
                                 kind={row.stack === "up" ? "stack-up" : "stack-starting"}
-                                size={9}
+                                size={10}
                                 motion={row.stack === "up" ? undefined : "run"}
                             />
                             {row.stack === "up" ? "stack up" : "spinning up"}

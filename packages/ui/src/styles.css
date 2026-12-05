@@ -31,6 +31,7 @@
     --fail: #f14c4c;
     --info: #2a9d8f;
     --merged: var(--terminal-magenta);
+    --warn-dim: #8d7508;
     --ok-tint: color-mix(in srgb, var(--ok) 16%, var(--bg-pane));
     --warn-tint: color-mix(in srgb, var(--warn) 18%, var(--bg-pane));
     --fail-tint: color-mix(in srgb, var(--fail) 16%, var(--bg-pane));
@@ -94,6 +95,7 @@
         --warn: #7a5b00;
         --fail: #d1242f;
         --info: #0f766e;
+        --warn-dim: #9c8644;
         --terminal-foreground: #1f1f1f;
         --terminal-background: #dedede;
         --terminal-cursor: #1b1f24;
@@ -271,18 +273,15 @@ button.context-title {
 /* The `?pane=` route: one pane fills the window. */
 .layout-single { grid-template-columns: 1fr; }
 .drawer-row { grid-column: 1 / -1; padding: var(--space-2) var(--space-3); }
-/* The footer: one muted line on the window, with no line over it, and a dot for the events
-   socket. An open socket is the normal state and has no colour; the dot is warn while it
-   connects and fail when it is closed. */
+/* The footer: one muted line on the window, with no line over it, and a state's mark for
+   the events socket. An open socket is the normal state and has no colour; the mark is the
+   dimmed warn tone while it connects and fail when it is closed. */
 .status {
     grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; height: 24px;
     padding: 0 var(--space-3); box-sizing: border-box; font-size: var(--text-meta);
     color: var(--text-2); background: var(--bg-chrome);
 }
-.status::before {
-    content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn);
-}
-/* Settings, in the window's bottom-left corner: the strip's first item, before the dot, at
+/* Settings, in the window's bottom-left corner: the strip's first item, before the mark, at
    its full height. It is as wide as the sessions drawer's strip and starts where that card's
    inside starts (the gap and the edge), so with the drawer at the left the two icons stand
    in one column. */
@@ -296,18 +295,15 @@ button.context-title {
     background: var(--bg-raised); color: var(--text);
 }
 .status-settings[aria-current] { color: var(--text); }
-/* The daemon runs a new build and the page holds text he typed (`new-build.ts`): one steel
-   dot beside plain words, at the strip's full height, pressed to load the page again. */
+/* The daemon runs a new build and the page holds text he typed (`new-build.ts`): the plain
+   mark beside plain words, at the strip's full height, pressed to load the page again. */
 .status-build {
     display: inline-flex; align-items: center; gap: 6px; height: 24px;
     margin-left: var(--space-2); padding: 0 var(--space-2); border: 0;
     border-radius: var(--radius-control); background: none; color: var(--text);
     font: inherit; white-space: nowrap; cursor: pointer;
 }
-.status-build .ui-dot { background: var(--accent); box-shadow: none; }
 .status-build:hover, .status-build:focus-visible { background: var(--bg-raised); }
-.status[data-connection="open"]::before { background: var(--text-3); }
-.status[data-connection="closed"]::before { background: var(--fail); }
 .muted { color: var(--text-2); }
 
 /* The composer (s038): the middle pane holds one large box in its centre and nothing else, as
@@ -354,7 +350,7 @@ button.context-title {
 .compose-pr-branch { font-size: var(--text-meta); }
 .compose-pr-off label { color: var(--text-2); cursor: default; }
 .compose-pr-reason {
-    display: block; padding-left: 26px; font-size: var(--text-meta); color: var(--warn);
+    display: block; padding-left: 26px; font-size: var(--text-meta); color: var(--text-2);
 }
 .compose-extracting { margin: 0; font-size: var(--text-meta); }
 .compose-actions {
@@ -365,7 +361,6 @@ button.context-title {
 .compose-actions button { height: var(--control-form); padding: 0 14px; }
 .card-confirm-actions { display: flex; gap: var(--space-2); }
 .badges { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
-.badges .dot { flex: none; }
 .usage-line { font-size: 11px; }
 .machine-line { font-size: 11px; white-space: nowrap; }
 .usage-share { margin: 0; font-size: var(--text-meta); font-variant-numeric: tabular-nums; }
@@ -423,6 +418,7 @@ button.context-title {
     padding: var(--space-1) var(--space-2); font-size: var(--text-dense); white-space: normal;
 }
 .toolbar-menu .menu .menu-confirm button {
+    justify-content: center;
     height: var(--control-row); padding: 0 10px; border: 1px solid var(--line);
     border-radius: var(--radius-control); background: var(--bg-raised);
 }
@@ -463,9 +459,6 @@ button.context-title {
 }
 .chip .chip-name.tab-selected { font-weight: 600; }
 .chip-selected .chip-name { padding-right: 4px; }
-.chip-dot { width: 7px; height: 7px; }
-.chip-dot.dot-working { background: var(--ok); border-color: var(--ok); }
-.chip-dot.dot-off { border-style: dotted; opacity: 0.8; }
 .chip-stop {
     display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
     margin-right: 3px; padding: 0; border: 0; border-radius: 50%; background: transparent;
@@ -525,9 +518,8 @@ button.context-title {
 .preview-note.ui-notice {
     display: block; margin: 0; font-size: var(--text-dense); border-radius: 0;
 }
-/* A dot: filled green for up or working, amber for starting or unhealthy, red for failed, a
-   hollow ring for none or idle, a dashed ring for off. */
-.tab-dot { margin-right: 6px; vertical-align: 0; }
+/* A service's mark before its tab's name. */
+.tab > .machine { margin-right: 6px; }
 .pr-line { font-family: ui-monospace, monospace; font-size: 11px; opacity: 0.8; }
 .tab-grey { opacity: 0.4; }
 /* The tables (services, roster): muted small headers, hairlines between rows and no vertical
@@ -553,7 +545,7 @@ button.context-title {
 .services td:nth-child(5) {
     white-space: normal; min-width: 13em; font-size: var(--text-meta); text-align: left;
 }
-.services .ui-dot { margin-right: 4px; vertical-align: -0.5px; }
+.services td > .machine { margin-right: 4px; vertical-align: -2px; }
 .svc-empty, .svc-quiet { color: var(--text-2); }
 .service-url {
     font-size: var(--text-meta); display: block; font-weight: 400; font-family: var(--font-mono);

@@ -360,7 +360,7 @@ A plugin's UI follows [DESIGN.md](DESIGN.md), as the base's does.
   `colour-count.test.ts` reads a plugin's stylesheets and fails on one.
 - Draw controls with the `ui-` classes (`ui-btn`, `ui-input`, `ui-badge`, `ui-card`,
   `ui-empty`) and settings with `SettingRow`. A plugin's stylesheet holds layout only.
-- A badge icon is the `d` of one path on a 16-unit grid.
+- A badge icon is the `d` of one path on a 16-unit grid. The base strokes it 1.5 units with square caps and mitred joins, as it draws its own controls.
 - Keep it sharp, flat and dense. Say a thing once. A slot with nothing to say draws nothing.
 
 ## What a plugin must not do
@@ -442,7 +442,7 @@ plugin that is present, and on the example.
 |---|---|
 | `UiPlugin`, `UiPanel`, `UiPanelProps`, `UiMainTab`, `UiMainTabProps`, `UiChip`, `UiSettingsProps`, `UiProjectSectionProps` | the types of the UI seam |
 | `SettingRow` | one row of a Settings section: title, hint, control |
-| `StateMark` | the base's small mark for a state, beside plain words |
+| `StateMark` | the base's mark for a state, beside plain words: the cutter in the state's tone. `state` is `needs`, `seen`, `failed`, `ok`, `plain` or `working` (the one that turns); `size` is 12, or 10 inside a badge. There is no dot class: a plugin draws a state through this |
 | `changeStatus(change)` | the base's word and tone for where a change stands |
 | `pluginPost(id, dir, rest, body)`, `pluginDelete(id, dir, rest)` | a call to the plugin's own route, made as the base makes its own |
 | `pluginProjectGet(id, name, rest, signal?)`, `pluginProjectPost(id, name, rest, body)`, `pluginProjectDelete(id, name, rest)` | a call to the plugin's own project route; it answers the plugin's JSON or rejects with the daemon's sentence |

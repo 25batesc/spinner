@@ -44,6 +44,7 @@ import { useOpenChange } from "./ChangesRail.tsx";
 import { ProjectImport } from "./ProjectImport.tsx";
 import { ProjectsHub } from "./ProjectsHub.tsx";
 import { SkillsPage } from "./SkillsPage.tsx";
+import { StateMark, type MarkState } from "./StateMark.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
@@ -70,12 +71,17 @@ import { BUILD_CONTROL_HINT, BUILD_CONTROL_LABEL } from "./new-build.ts";
 import { useNewBuild } from "./useNewBuild.ts";
 import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
-import { revisionsOf } from "./state.ts";
+import { revisionsOf, type ConnectionStatus } from "./state.ts";
 import type { ArchiveEntry } from "@spinner/protocol";
 import type { ChatState } from "./transcript-sync.ts";
 import { useSpinner } from "./useSpinner.ts";
 
 /** The chats of one session, by agent name. */
+/** An open socket is the normal state and has no colour. */
+const CONNECTION_MARKS: Record<ConnectionStatus, MarkState> = {
+    open: "plain", connecting: "seen", closed: "failed",
+};
+
 function chatsFor(dir: string | undefined, all: Record<string, ChatState>) {
     const result: Record<string, ChatState> = {};
     if (dir === undefined) {
@@ -674,6 +680,7 @@ export function App() {
                     <MachineMark kind="gear" size={14} />
                 </button>
             )}
+            <StateMark state={CONNECTION_MARKS[state.connection]} />
             <span>daemon: {state.connection}</span>
             {/* The holder is always in the strip: a screen reader hears what comes into it. */}
             <span role="status">
@@ -684,7 +691,7 @@ export function App() {
                         title={BUILD_CONTROL_HINT}
                         onClick={newBuild.reload}
                     >
-                        <span className="ui-dot" aria-hidden="true" />
+                        <StateMark state="plain" />
                         {BUILD_CONTROL_LABEL}
                     </button>
                 )}

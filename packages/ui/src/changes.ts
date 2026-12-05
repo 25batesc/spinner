@@ -11,6 +11,7 @@ import type {
 } from "@spinner/protocol";
 
 import { agoText } from "./state.ts";
+import type { MarkState } from "./StateMark.tsx";
 
 /** A change whose work is over: every pull request merged or closed. */
 export function isFinished(change: ChangeView): boolean {
@@ -380,6 +381,23 @@ export interface ChangeStatus {
     rank: number;
 }
 
+/** The rank of `needs you`, the one status that is his to act on. */
+const HIS_RANK = 0;
+
+/**
+ * A status's mark: `needs you` has the full warn tone; a status that waits on a reviewer or
+ * on an agent's answer is a warning, in the dimmed one.
+ */
+export function statusMark(status: ChangeStatus): MarkState {
+    if (status.tone === "warn") {
+        return status.rank === HIS_RANK ? "needs" : "seen";
+    }
+    if (status.tone === "ok") {
+        return "ok";
+    }
+    return status.tone === "fail" ? "failed" : "plain";
+}
+
 /** The status of a group on hold: nobody works on it, whatever its pull requests say. */
 export function holdStatus(hold: ChangeHold): ChangeStatus {
     return { text: "on hold", tone: "plain", title: `${hold.reason} (${hold.by})`, rank: 9 };
@@ -391,7 +409,7 @@ export function changeStatus(change: ChangeView): ChangeStatus {
         return { text: change.state, tone: "done", rank: 10 };
     }
     if (change.needs_human !== null) {
-        return { text: "needs you", tone: "warn", title: change.needs_human, rank: 0 };
+        return { text: "needs you", tone: "warn", title: change.needs_human, rank: HIS_RANK };
     }
     if (open.some((pr) => pr.checks === "red")) {
         const failing = open.flatMap((pr) => pr.checks_failing ?? []).join(", ");

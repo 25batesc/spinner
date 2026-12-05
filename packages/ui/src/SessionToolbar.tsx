@@ -88,7 +88,7 @@ function StackControl(props: {
         return (
             <span className="toolbar-group">
                 <span className="sc-stack-mark" data-state="up" title="stack up">
-                    <MachineMark kind="stack-up" size={9} />
+                    <MachineMark kind="stack-up" size={10} />
                     stack up
                 </span>
                 <button
@@ -106,7 +106,7 @@ function StackControl(props: {
         return (
             <span className="toolbar-group">
                 <button type="button" disabled>
-                    <MachineMark kind="stack-starting" size={9} motion="run" />
+                    <MachineMark kind="stack-starting" size={10} motion="run" />
                     {startingLabel(view)}
                 </button>
             </span>

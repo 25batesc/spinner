@@ -49,10 +49,10 @@
     },
     "styles.css": {
         "colors": 21,
-        "radii": 8
+        "radii": 7
     },
     "ui.css": {
-        "colors": 12,
+        "colors": 11,
         "radii": 1
     }
 }

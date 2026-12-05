@@ -87,12 +87,18 @@ function CardSample({ values }: { values: Record<string, string> }) {
                     </li>
                 ))}
             </ul>
-            <h2 className="ui-label">A state's mark (ui-mark)</h2>
+            <h2 className="ui-label">A state's mark (StateMark): the cutter in the state's tone</h2>
             <ul className="sg-marks">
-                <li><StateMark state="needs" /> a line that needs him, not seen yet</li>
-                <li><StateMark state="seen" /> a line that waits on him, seen</li>
+                <li><StateMark state="needs" /> a line that needs him, not seen yet: warn</li>
+                <li><StateMark state="seen" /> seen, or a warning: the dimmed warn tone</li>
                 <li><StateMark state="failed" /> a failure</li>
-                <li><StateMark state="working" /> work that runs: the blade, named Running</li>
+                <li><StateMark state="ok" /> a healthy service, a state that passed</li>
+                <li><StateMark state="plain" /> a state with no colour: the hint tone</li>
+                <li><StateMark state="working" /> work that runs: the one that turns</li>
+                <li>
+                    <span className="ui-badge"><StateMark state="needs" size={10} />a badge</span>
+                    10 px inside a badge or a label
+                </li>
             </ul>
         </section>
     );
@@ -329,11 +335,11 @@ function FeedbackSamples() {
                 <span className="ui-badge ui-badge-info">Info</span>
             </p>
             <p>
-                <span className="ui-dot" title="idle" />{" "}
-                <span className="ui-dot ui-dot-ok" title="ok" />{" "}
-                <span className="ui-dot ui-dot-warn" title="warn" />{" "}
-                <span className="ui-dot ui-dot-fail" title="fail" />{" "}
-                <span className="ui-dot ui-dot-info" title="info" />
+                <StateMark state="plain" title="idle" />{" "}
+                <StateMark state="ok" title="ok" />{" "}
+                <StateMark state="seen" title="warn" />{" "}
+                <StateMark state="needs" />{" "}
+                <StateMark state="failed" />
             </p>
             <p className="ui-notice">Info notice</p>
             <p className="ui-notice ui-notice-ok">Ok notice</p>

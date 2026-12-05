@@ -159,7 +159,10 @@ describe("the state text of a row", () => {
 
     it("is a failed setup, a stalled agent and a spend pause as the card said them", () => {
         expect(state(fixture("s252-setup-failed")))
-            .toMatchObject({ text: "setup failed: web · npm install", tone: "warn" });
+            .toMatchObject({ text: "setup failed: web · npm install", tone: "fail" });
+        const failed = listRow(fixture("s252-setup-failed"), NOW, {});
+        expect(failed.mark).toBe("failed");
+        expect(failed.label).toContain("needs you: setup failed: web · npm install");
         expect(state(fixture("s234-stalled")).tone).toBe("warn");
         expect(state(fixture("s234-stalled")).text).toMatch(/^stalled/);
         expect(state(fixture("s215-paused-spend")))

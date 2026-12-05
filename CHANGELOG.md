@@ -29,6 +29,17 @@
 - An open window loads the page again by itself when the daemon comes back on a new build, at the same address. It waits while you are typing: with text in a chat box, the start box, a comment, a rename, a search field or a form, or with a dialog open, the status strip shows `New build · reload` instead. The page then reloads once your text is sent or cleared, or when you press the control.
 - After a daemon restart on a new build, the desktop app could show the page of the build before for about an hour, also after it was opened again. The daemon now tells a client to ask for the page on every load.
 
+**A state's mark is the cutter**
+
+- Every state's mark is the cutter, where a dot or a ring stood. A cutter that turns is work that runs. A cutter that stands still is a state, and its colour says which: amber for a line that needs you, a dimmed amber once you have seen it and for a warning, red for a failure, green for a healthy service or a state that passed, and grey for a state with no colour (idle, pending, draft, on hold, the daemon's connection).
+- It stands in the sessions list, the agents' faces and menu, the PRs panel's labels, the chat's `Needs you` box and its status line, Services, the preview tabs, a project's check, the import's steps and the status strip. It is 12 px beside a line and 10 px in a label. A session row is as tall as before and its title did not move.
+- A session whose setup failed has the red cutter before `setup failed`, where the warning's ring stood: a failed setup is a failure. A stalled agent and one that waits on the model keep the warning's mark.
+- Seen and not seen differ by brightness, so the tooltip says it in words: `Needs you, not seen yet` or `Waits on you`.
+- A theme has one more tone, `warn_dim`, the dimmed amber. A theme file from before gets it from its own `warn`; a file may set it.
+- The Layout menu's rows start at the left with a tick column, as the other menus do, and so do the sessions of a project's page. A pull request that cannot be taken over says why in grey, not amber, under Home's start box.
+- The icons of the controls are drawn in the machines' hand: square ends and hard corners where they were round. The chat box's `+`, microphone, send and stop, a dock tab's close and the `+` of a new tab are drawings of that one set now, where the font or a drawing of another weight stood. The pull-request glyphs keep their round ends.
+- For plugin authors: `StateMark` of the plugin kit has two more states, `ok` and `plain`, and a `size` of 10 for a label. The classes `ui-dot` and `ui-mark` are gone; draw a state through `StateMark`. A badge's icon path is stroked with square caps and mitred joins.
+
 **A project and its AWS profile**
 
 - A new plugin, AWS, ships switched off. Switched on in Settings › Integrations, a project's page has a section `AWS`: choose one of the AWS CLI profiles of this Mac, see which account and which identity it is, and confirm with a button that names the account. Spinner keeps the profile's name and the account id in its own home and stores no credential. Nothing in this step creates or changes a cloud resource.

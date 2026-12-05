@@ -8,7 +8,9 @@ import type { StackStateName } from "@spinner/protocol";
 
 import { formatUsd } from "./costs.ts";
 import { prMarks, type PrMark } from "./pr-marks.ts";
-import { cardFace, SETTING_UP, workedAt, type ListedSession } from "./session-cards.ts";
+import {
+    cardFace, SETTING_UP, SETUP_FAILED, workedAt, type ListedSession,
+} from "./session-cards.ts";
 import { rowCells } from "./session-rows.ts";
 import type { Seen } from "./sidebar.ts";
 import { agoText, needsHuman } from "./state.ts";
@@ -68,7 +70,9 @@ function rowState(item: ListedSession, now: Date): RowState {
     const failed = stackFailed ? "stack failed" : null;
     if (!item.archived && cells.now !== null && cells.state === "needs") {
         const working = doing !== null && !doing.needsYou ? doing.full : null;
-        return { text: cells.now.text, tone: "warn", tip: also(cells.now.full, working, failed) };
+        // A failed setup needs him as a question does, but it is a failure: its mark is red.
+        const tone = cells.now.text.startsWith(SETUP_FAILED) ? "fail" : "warn";
+        return { text: cells.now.text, tone, tip: also(cells.now.full, working, failed) };
     }
     if (!item.archived && cells.now !== null && cells.now.warn) {
         return { text: cells.now.text, tone: "warn", tip: also(cells.now.full, failed) };

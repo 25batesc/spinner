@@ -161,7 +161,14 @@ function CheckRow({ project, line, job, refused, onFix }: {
     return (
         <li className="pc-row" data-line={line.id} data-state={line.state}>
             <span className="pc-mark" role="img" aria-label={stateWord(line.state)}>
-                {line.state === "ok" ? <Icon name="check" /> : <span className="pc-dot" />}
+                {line.state === "ok"
+                    ? <Icon name="check" />
+                    : (
+                        <StateMark
+                            state={line.state === "missing" ? "seen" : "plain"}
+                            title={stateWord(line.state)}
+                        />
+                    )}
             </span>
             <div className="pc-main">
                 <p className="pc-line">

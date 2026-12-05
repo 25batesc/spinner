@@ -66,6 +66,7 @@ import { MachineMark, usePress } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { fetchProjects, fetchTranscript, postAgent } from "./events-client.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
+import { StateMark, type MarkState } from "./StateMark.tsx";
 import "./chat.css";
 import { renderChatMarkdown, SESSION_FILE_ATTR } from "./markdown.ts";
 import {
@@ -118,6 +119,17 @@ const Answer = memo(function Answer({ text }: { text: string }) {
 
 type ToolEntry = Extract<Entry, { kind: "tool" }>;
 
+/**
+ * The status line's mark. A turn that runs is work, so its cutter turns like the session
+ * row's; a turn that has been quiet for long is a warning; an agent at rest is plain.
+ */
+function statusMark(quiet: boolean, working: boolean): MarkState {
+    if (quiet) {
+        return "seen";
+    }
+    return working ? "working" : "plain";
+}
+
 function ToolMark({ state }: { state: ToolEntry["state"] }) {
     if (state === "ok") {
         return <span className="chat-tool-mark chat-tool-mark-ok" aria-label={state}>✓</span>;
@@ -126,7 +138,11 @@ function ToolMark({ state }: { state: ToolEntry["state"] }) {
         return <span className="chat-tool-mark chat-tool-mark-fail" aria-label={state}>×</span>;
     }
     if (state === "interrupted") {
-        return <span className="ui-dot chat-tool-mark" aria-label={state} />;
+        return (
+            <span className="chat-tool-mark">
+                <StateMark state="plain" label={state} title={state} />
+            </span>
+        );
     }
     return (
         <span className="chat-tool-mark">
@@ -222,7 +238,7 @@ function WorkGroup({ block }: { block: WorkBlock }) {
                 onClick={() => setOpen(!open)}
             >
                 <span className="chat-fold" data-open={open}>›</span>
-                {block.live && <span className="ui-dot ui-dot-ok" aria-hidden="true" />}
+                {block.live && <StateMark state="working" />}
                 <span className="chat-work-label">{workLabel(block)}</span>
             </button>
             {open && (
@@ -304,7 +320,7 @@ function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
                 title={`Not from you: ${who} handled it. Click for the whole turn.`}
             >
                 <span className="chat-fold" data-open={open}>›</span>
-                {block.live && <span className="ui-dot ui-dot-ok" aria-hidden="true" />}
+                {block.live && <StateMark state="working" />}
                 <NoticeMark from={block.from} />
                 <span className="chat-work-label">{block.line}</span>
                 {steps !== "" && <span className="chat-handled-steps">{steps}</span>}
@@ -337,7 +353,7 @@ function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
 function NeedsYou({ question }: { question: string }) {
     return (
         <section className="ui-notice ui-notice-warn chat-needs" aria-label="Needs you">
-            <span className="ui-dot ui-dot-warn" aria-hidden="true" />
+            <StateMark state="needs" title="Needs you" />
             <div className="chat-needs-text">
                 <div className="chat-needs-label" aria-hidden="true">Needs you</div>
                 <Answer text={question} />
@@ -963,13 +979,9 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         {press !== null ? (
                             <MachineMark kind="press" size={14} motion={press} />
                         ) : (
-                            <span
-                                className={quiet >= QUIET_HINT_MS
-                                    ? "ui-dot ui-dot-warn"
-                                    : working
-                                        ? "ui-dot ui-dot-ok"
-                                        : "ui-dot"}
-                                aria-hidden="true"
+                            <StateMark
+                                state={statusMark(quiet >= QUIET_HINT_MS, working)}
+                                title={status}
                             />
                         )}
                         <span>{status}</span>
@@ -1069,7 +1081,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                             aria-label="Attach files"
                             onClick={() => picker.current?.click()}
                         >
-                            +
+                            <Icon name="plus" />
                         </button>
                         <button
                             type="button"
@@ -1117,7 +1129,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                             aria-pressed={dictation.listening}
                             onClick={dictation.toggle}
                         >
-                            <MicGlyph />
+                            <Icon name="mic" />
                         </button>
                         {stops ? (
                             <button
@@ -1127,7 +1139,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                                 aria-label="Stop"
                                 onClick={() => void post("abort", {})}
                             >
-                                ■
+                                <Icon name="stop" />
                             </button>
                         ) : (
                             <button
@@ -1137,31 +1149,13 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                                 aria-label={working ? "Steer" : "Send"}
                                 disabled={uploading > 0 || spendPaused}
                             >
-                                ↑
+                                <Icon name="send" />
                             </button>
                         )}
                     </div>
                 </form>
             </div>
         </div>
-    );
-}
-
-/** A microphone, 14 px, in the text colour. */
-function MicGlyph() {
-    return (
-        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
-            <path
-                d={
-                    "M8 1.5a2 2 0 0 0-2 2v4a2 2 0 0 0 4 0v-4a2 2 0 0 0-2-2Z" +
-                    "M4 7.5a4 4 0 0 0 8 0M8 11.5v3M5.5 14.5h5"
-                }
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.3"
-                strokeLinecap="round"
-            />
-        </svg>
     );
 }
 

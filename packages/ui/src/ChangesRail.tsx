@@ -19,6 +19,8 @@ import {
     prSummary,
     prTableGroups,
     prTableRows,
+    statusMark,
+    type ChangeStatus,
     type PrAction,
     type PrActionName,
     type PrLineItem,
@@ -30,6 +32,7 @@ import { postAgent, sendJson } from "./events-client.ts";
 import { MachineMark } from "./MachineMark.tsx";
 import { mergedGroups, mergeSnapshot, type MergeSnapshot } from "./merge-moment.ts";
 import { agoText } from "./state.ts";
+import { StateMark } from "./StateMark.tsx";
 import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
 import { Chips, PrsSections, usePluginsOn } from "./PluginSlots.tsx";
 import type { UiChip, UiPlugin } from "./plugins.ts";
@@ -51,17 +54,9 @@ function statusBadge(tone: string): string {
     return "ui-badge";
 }
 
-function statusDot(tone: string): string {
-    if (tone === "ok") {
-        return "ui-dot ui-dot-ok";
-    }
-    if (tone === "warn") {
-        return "ui-dot ui-dot-warn";
-    }
-    if (tone === "fail") {
-        return "ui-dot ui-dot-fail";
-    }
-    return "ui-dot";
+/** A status label's mark. The label's words say the state; the tooltip is the label's. */
+function StatusMark({ status }: { status: ChangeStatus }) {
+    return <StateMark state={statusMark(status)} size={10} title={status.title ?? status.text} />;
 }
 
 export interface OpenChange {
@@ -320,7 +315,7 @@ function OpenRow({ row, chips, open, onToggle, ...actions }: RowProps) {
                         className={`${statusBadge(row.status.tone)} pr-status`}
                         title={row.status.title}
                     >
-                        <span className={statusDot(row.status.tone)} aria-hidden="true" />
+                        <StatusMark status={row.status} />
                         {row.status.text}
                     </span>
                     <span className="pr-title">
@@ -493,7 +488,7 @@ function GroupHead({ dir, bucket, chips, shipping }: {
                     className={`${statusBadge(status.tone)} pr-group-status`}
                     title={status.title}
                 >
-                    <span className={statusDot(status.tone)} aria-hidden="true" />
+                    <StatusMark status={status} />
                     {status.text}
                 </span>
             )}

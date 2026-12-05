@@ -20,7 +20,7 @@ import {
     type PresetName,
 } from "./dock.ts";
 import { putSettings } from "./events-client.ts";
-import { IconButton } from "./PaneHead.tsx";
+import { Icon, IconButton } from "./PaneHead.tsx";
 import { panelsOff, pluginPanels } from "./plugins.ts";
 import { useMenu } from "./useMenu.ts";
 
@@ -37,6 +37,11 @@ export interface LayoutButtonProps {
 
 /** The base's panels the menu always lists. Terminal panels are listed while open. */
 const BASE_PANELS: readonly PanelId[] = ["agents", "library", "services", "prs", "previews"];
+
+/** The tick's column, as the sessions' sort menu has it: every row's words share one edge. */
+function Tick({ on }: { on: boolean }) {
+    return <span className="sc-check">{on && <Icon name="check" />}</span>;
+}
 
 export function LayoutButton(props: LayoutButtonProps) {
     const menu = useMenu<HTMLSpanElement>();
@@ -71,7 +76,8 @@ export function LayoutButton(props: LayoutButtonProps) {
                             aria-checked={isOpen(props.tree, panel)}
                             onClick={() => props.onToggle(panel)}
                         >
-                            {isOpen(props.tree, panel) ? "✓ " : ""}{panelLabel(panel)}
+                            <Tick on={isOpen(props.tree, panel)} />
+                            {panelLabel(panel)}
                         </button>
                     ))}
                     <button
@@ -82,6 +88,7 @@ export function LayoutButton(props: LayoutButtonProps) {
                             props.onNewTerminal();
                         }}
                     >
+                        <Tick on={false} />
                         New terminal panel
                     </button>
                     {PRESET_NAMES.map((name: PresetName) => (
@@ -94,15 +101,15 @@ export function LayoutButton(props: LayoutButtonProps) {
                                 props.onApply({ tree: PRESETS[name] });
                             }}
                         >
-                            {sameLayout(props.tree, PRESETS[name]) ? "✓ " : ""}{name}
+                            <Tick on={sameLayout(props.tree, PRESETS[name])} />
+                            {name}
                         </button>
                     ))}
                     {saved.map((entry) => (
                         <span key={entry.name} className="ui-row">
                             <button type="button" onClick={() => applySaved(entry)}>
-                                {sameLayout(props.tree, parseState(entry.tree).tree)
-                                    ? "✓ "
-                                    : ""}{entry.name}
+                                <Tick on={sameLayout(props.tree, parseState(entry.tree).tree)} />
+                                {entry.name}
                             </button>
                             <button
                                 type="button"
@@ -114,9 +121,11 @@ export function LayoutButton(props: LayoutButtonProps) {
                         </span>
                     ))}
                     <button type="button" onClick={() => { menu.close(); setSaving(true); }}>
+                        <Tick on={false} />
                         Save layout as…
                     </button>
                     <button type="button" onClick={() => { menu.close(); props.onReset(); }}>
+                        <Tick on={false} />
                         Reset to default
                     </button>
                 </div>

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import type { SessionView } from "@spinner/protocol";
 
-import { fetchIntegration, pluginDelete, pluginPost } from "@spinner/ui/plugin-kit";
+import { StateMark, fetchIntegration, pluginDelete, pluginPost } from "@spinner/ui/plugin-kit";
 
 import { LINEAR_ID } from "../protocol/linear.ts";
 import "./session-tickets.css";
@@ -63,11 +63,10 @@ function useNoKey(): boolean {
 function StateBadge({ name, type }: { name: string; type: string }) {
     const tone = stateTone(type);
     const badge = tone === "ok" ? "ui-badge ui-badge-ok" : "ui-badge";
-    const dot = tone === "ok" ? "ui-dot ui-dot-ok" : "ui-dot";
     const mark = tone === "plain" ? undefined : tone;
     return (
         <span className={`${badge} session-ticket-state`} data-tone={mark}>
-            <span className={dot} aria-hidden="true" />
+            <StateMark state={tone === "ok" ? "ok" : "plain"} size={10} title={name} />
             {name}
         </span>
     );

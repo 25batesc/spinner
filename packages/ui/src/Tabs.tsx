@@ -1,4 +1,5 @@
 // A row of tab buttons. It holds no state: the parent owns the selected tab.
+import { StateMark, wordMark } from "./StateMark.tsx";
 
 export interface TabsProps {
     labels: string[];
@@ -6,7 +7,7 @@ export interface TabsProps {
     onSelect: (label: string) => void;
     /** Labels drawn grey, for example a preview whose service is not healthy yet. */
     grey?: string[];
-    /** A status dot before a label: the state word, which is the dot's colour and tooltip. */
+    /** A state's mark before a label: the state word, which is its tone, name and tooltip. */
     dots?: Partial<Record<string, string>>;
     /** `sub`: the small underlined tabs under the agent chips. Default: bordered buttons. */
     variant?: "sub";
@@ -28,8 +29,10 @@ export function Tabs({ labels, selected, onSelect, grey = [], dots = {}, variant
                     onClick={() => onSelect(label)}
                 >
                     {dots[label] !== undefined && (
-                        <span
-                            className={`ui-dot dot tab-dot dot-${dots[label]}`}
+                        <StateMark
+                            state={wordMark(dots[label])}
+                            size={10}
+                            label={dots[label]}
                             title={dots[label]}
                         />
                     )}

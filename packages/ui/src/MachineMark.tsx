@@ -1,10 +1,11 @@
 /**
  * The machines (docs/DESIGN.md, "The machines"): the small marks of the factory, each with one
- * job. A blade is work that runs, a gear is setting up, a stack is a session's stack, a press
+ * job. A blade that turns is work that runs, and a still blade in a state's tone is that
+ * state's mark (`StateMark.tsx`). A gear is setting up, a stack is a session's stack, a press
  * is an agent compacting its context, and a conveyor is a group of pull requests on its way
  * to the merge. This file is the one place that holds their paths. A mark is drawn in the
- * tone of the text it stands beside and is hidden from a screen reader unless `label` names
- * it: the words beside it say the state.
+ * tone of the text it stands beside, or in its state's, and is hidden from a screen reader
+ * unless `label` names it: the words beside it say the state.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -19,10 +20,14 @@ export type MachineKind = "blade" | "gear" | "stack-up" | "stack-starting" | "pr
 export type MachineMotion = "run" | "settle";
 
 /**
- * A mark's width and height: 9 px inside a label, 12 px beside a line, 14 px at most where a
- * mark can move. 18 px is the line of machines on Home's floor, which is still.
+ * A mark's width and height: 10 px inside a label or a badge, 12 px beside a line, 14 px
+ * at most where a mark can move. 18 px is the line of machines on Home's floor, which is
+ * still.
  */
-export type MachineSize = 9 | 12 | 14 | 18;
+export type MachineSize = 10 | 12 | 14 | 18;
+
+/** The state a still blade stands for; `machines.css` gives each its tone. */
+export type MachineState = "needs" | "seen" | "failed" | "ok" | "plain";
 
 interface MachinePart {
     d: string;
@@ -158,6 +163,7 @@ export function MachineMark(props: {
     kind: MachineKind;
     size?: MachineSize | undefined;
     motion?: MachineMotion | undefined;
+    state?: MachineState | undefined;
     label?: string | undefined;
     title?: string | undefined;
 }) {
@@ -178,6 +184,7 @@ export function MachineMark(props: {
             className="machine"
             data-kind={kind}
             data-motion={motion}
+            data-state={props.state}
             viewBox={`0 0 ${machine.grid} ${machine.grid}`}
             width={size}
             height={size}

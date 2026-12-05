@@ -24,6 +24,7 @@ export const STYLE_GUIDE_TOKENS = [
     "fail",
     "info",
     "merged",
+    "warn-dim",
     "ok-tint",
     "warn-tint",
     "fail-tint",

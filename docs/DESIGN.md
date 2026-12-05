@@ -114,12 +114,58 @@ A state is one small mark, and the words beside it are plain. Before
 text: a line that needed him was written in amber and had an amber dot as well.
 Now it has 24, of which 6 are text, and Home went from 17 (11 text) to 13 (5).
 
-**The mark** is `.ui-mark` (`StateMark.tsx`), 6 px, in three states: a line that
-needs him and that he has not seen is filled in the warn tone; a line that waits
-on him otherwise is a ring in that tone; a failure is filled in the fail tone.
-Work that runs is the blade ("The machines"). The words beside a mark say the
-state, so a screen reader hears it once, from the words. A badge keeps its dot
-(`.ui-dot`), which is its mark, and its words are plain.
+**The mark is the cutter** (`StateMark.tsx`), the blade of "The machines". The
+operator, 2026-12-04, with a clip of a row that still had the amber ring: "i
+thought these icons would be changed to the spinner ones?" Of three samples he
+chose the second: "ok lets do b. we should keep the iconography and theming
+consistent in the entire app". One component draws every state's mark in the
+app, and the dot and the ring are gone. Turning means work, still means a
+state, and the colour says which:
+
+| state | the cutter | where |
+| --- | --- | --- |
+| work that runs | turns, in the text's tone | a working session's row, an agent's face in its turn, a running tool line, a job's running step |
+| needs him, not seen yet | still, `--warn` | a session row's second line, a folded group's head, `needs you` in the PRs panel, the Needs-you box, a dock tab that waits |
+| seen, or a warning | still, `--warn-dim` | a row whose line he has seen; a service that starts or is unhealthy; a status that waits on someone else; a missing line of the check; a quiet agent's status line; the socket while it connects |
+| failed | still, `--fail` | a failed setup, stack, step or agent; `CI failing`; the closed socket |
+| ok | still, `--ok` | a healthy service, a stack that is up, an agent that is done, a status that is ready, a ticket that is done, a turn that runs in the chat's status line |
+| no colour | still, `--text-3` | idle, queued, stopped, pending, draft, on hold, building, an unknown service, the open socket |
+
+A failed setup is a failure and not a warning: red is the colour kept for
+failure, so the row that says `setup failed` has the red cutter, and its
+tooltip says `Failed` (the lead's choice, 2026-12-04, on the operator's "can
+you choose for the other questions"). A stalled agent and one that waits on the
+model stay a warning.
+
+It is 12 px beside a line and 10 px inside a badge or a tab's label. A session
+row stays 44 px and its title's edge does not move; the second line's words
+start 8 px further right than they did after the 6 px ring, at the edge the
+gear of a `setting up` line already had.
+
+**The dimmed warn tone** is `--warn-dim`: `warn` mixed 65% into the fill in a
+dark scheme and 72% in a light one (`derive_layers`; a file may set `warn_dim`
+itself). The bounds are 3:1 or more on the fill, 3:1 or more on the selected
+row's band, and 1.6:1 or more between the full and the dimmed mark. `light` and
+`workbench` cannot hold the last two together: their band stands 4.74:1 and
+4.03:1 from the full tone, so a tone 3:1 over the band is at most 1.58:1 and
+1.34:1 from the full one. There the mark keeps its distance from the full tone
+and its 3:1 on the fill, and is under 3:1 on the band. The tests of
+`packages/protocol` hold the table:
+
+| | Bound | dark | light | workbench | ink | rainbow |
+| --- | --- | --- | --- | --- | --- | --- |
+| `--warn` | | `#cca700` | `#7a5b00` | `#d9a400` | `#d9a53a` | `#ffb347` |
+| `--warn-dim` | | `#8d7508` | `#9c8644` | `#a17e14` | `#95732e` | `#ae7b3d` |
+| dimmed on the fill | 3 or more | 3.96 | 3.20 | 3.08 | 4.10 | 4.87 |
+| dimmed on the band | 3 or more | 3.20 | 2.67 | 2.40 | 3.29 | 3.90 |
+| full and dimmed apart | 1.6 or more | 1.94 | 1.78 | 1.68 | 1.97 | 2.07 |
+
+Seen and not seen differ by brightness alone, so the words carry the
+difference: the tooltip says `Needs you, not seen yet` or `Waits on you`, and a
+row's spoken name ends in `not seen yet`. The words beside a mark say the
+state, so a screen reader hears it once, from the words; a mark that stands
+without words (an agent's face in the menu, a service's mark in a preview tab,
+a dock tab that waits, an interrupted tool line) has the state as its name.
 
 Two things keep their colour, by the operator's word:
 
@@ -132,9 +178,9 @@ Two things keep their colour, by the operator's word:
 The selected row's 2 px edge stays too ("i like the blue side"), in the accent's
 steel.
 
-A normal state has no colour: the status strip's dot is the hint tone while the
-socket is open, warn while it connects and fail when it is closed; `CI green`
-is plain. A notice's state is its 2 px edge, and its fill is the lighter step.
+A normal state has no colour: the status strip's mark is the hint tone while the
+socket is open, the dimmed warn tone while it connects and fail when it is
+closed; `CI green` is plain. A notice's state is its 2 px edge, and its fill is the lighter step.
 
 A sentence keeps a state's tone only where no mark stands beside it: an error a
 form or a job reports (`.needs-human`, `.ps-fail`, `.job-notice-error`,
@@ -162,9 +208,8 @@ no hue meant this we would do this example where theres a light almost white
 grey steel color". So the states' colours are the only hues in the window:
 needs-you amber, failure red, ok green, merged violet, the pull-request marks
 and the `stack up` and `spinning up` labels. They did not move. Two more hues
-are not the window's own: `--info`, the teal edge of a plain notice and the dot
-of a service whose state is unknown, and the colours of code and of the
-terminal, which come from the theme's terminal block. `rainbow` keeps its
+are not the window's own: `--info`, the teal edge of a plain notice, and the
+colours of code and of the terminal, which come from the theme's terminal block. `rainbow` keeps its
 colours, because colour is its point, and a custom theme file keeps the accent
 it names.
 
@@ -219,8 +264,8 @@ the app - it will make it fun to use and more memorable."
 `MachineMark.tsx` holds every path and `machines.css` holds every motion. A mark
 is one outline, drawn through `currentColor` in the tone of the text beside it,
 so it follows the theme and the accent. It is 12 px beside a line, 14 px at
-most, and 9 px inside a label. A screen reader does not hear it: the words
-beside it say the state.
+most, and 10 px inside a label or a badge. A screen reader does not hear it: the words beside it say the
+state.
 
 | machine | its one job | where it stands | motion |
 | --- | --- | --- | --- |
@@ -228,14 +273,16 @@ beside it say the state.
 | press | an agent compacts its context | the chat's status line, before the words; the agent's row, before its context figure | the platen comes down 4 px on three lines and leaves one slab, 2.8 s a cycle |
 | conveyor | a group of pull requests on its way to the merge | the head of a group in the PRs panel | still; one pass of 1.2 s at a merge |
 | gear | setting up | Settings in the status strip; a row's `setting up` line; the Services panel's setup line | still |
-| stack | a session's stack | before `stack up` and `stack starting` in a row and the title bar; the Services panel's first line | `stack starting`: two plates land on the first, 2.4 s a cycle; `stack up`: still |
+| stack | a session's stack | before `stack up` and `spinning up` in a row and the title bar; the Services panel's first line | `stack starting`: two plates land on the first, 2.4 s a cycle; `stack up`: still |
 
 **The blade.** "all sessions that have an active agent doing work should turn."
 The blade is the cutter: five teeth on a hex bolt, in the true-circle drawing
 he accepted ("yes sure"). Every tooth's land lies on one circle and every
-gullet on one arc. It is on the
-screen only while work runs, so its presence is the sign and the motion repeats
-it. Its tooltip, and its name where it has one, is `Running`. Every blade turns
+gullet on one arc. It has two uses. Turning, in the text's tone, it is work
+that runs, and its tooltip, and its name where it has one, is `Running`. Still,
+in a state's tone, it is that state's mark ("Colour"): a row may then show two
+blades, the turning one after its title and the still one before its second
+line, which stand a line and the row's width apart. Every blade turns
 on one clock. An endless animation of a mark starts at the
 zero of the document's timeline, whenever the mark mounted (`inStep`). A row
 that scrolls in late is then at the same angle as the others.
@@ -256,7 +303,28 @@ switch to another session and a pull request first seen as merged play nothing.
 **The gear and the stack.** The gear is still: two gears that tick in the list
 beside the blades were more motion than the state is worth. The style guide
 shows it turning for comparison. The stack labels keep their words and their
-colours, and each service keeps its dot.
+colours, and each service has its state's mark.
+
+**The icons' hand.** The operator, 2026-12-04: "we should keep the iconography
+and theming consistent in the entire app". The family is drawn on a 16-unit
+grid with hard corners, square caps and mitred joins, nothing thinner than 1
+unit, and an even weight. The machines are filled polygons, and their paths
+live in `MachineMark.tsx` and nowhere else. The plain controls (search, filter,
+close, plus, the panel and layout controls, the preview bar, the file glyphs,
+the chat box's microphone, send and stop) are the 50 glyphs of `GLYPHS` in
+`PaneHead.tsx`, the one place for theirs: one path each, stroked 1.5 units in
+the text's tone, with square caps and mitred joins. A square cap reaches 0.75
+units past a line's end, so a line that meets a corner stops half a unit short
+of it (the arrows of expand, shrink and pop-out). A solid shape is strokes laid
+side by side: the microphone's body, the stop square. A control's glyph is
+16 px; it is 14 px on New session and 12 px in a row's pull-request marks and
+on a tab's close. The pull-request glyphs are their own drawings and keep their
+round ends, as a branch's nodes are round. A plugin's badge glyph is drawn in
+the same hand. What the font still draws is listed here so that it is not taken
+for a drawing: the fold marks `▸ ▾ ›`, `✓ × ✗ …` in a tool's line and a pull
+request's lines, the link arrow `↗`, the sort arrows `↑ ↓`, and `/` in the chat
+box, which is the character he types. The thinking level is the system's
+select, with its own arrow.
 
 **Destroying has no mark.** Stopping a stack, removing a session and the Trash
 stay words and the danger button's red.
@@ -338,7 +406,8 @@ is the band of selected text, in the page and in the terminal, and the body of a
 drop zone; a selected row is the band with a 2 px accent edge, not a filled
 block. `--ok`, `--warn`, `--fail`
 and `--info` each have one `-tint`. `--merged` is the violet of a merged pull
-request, a state as the other four are; it has no tint.
+request, a state as the other four are; it has no tint. `--warn-dim` is the
+warn tone of a state's mark he has seen and of a warning ("Colour").
 
 `theme: system` is A dark, or A light when the OS is light. Named themes:
 `light` and `dark` are A. `workbench` and `ink` are directions B and C, dark
@@ -353,7 +422,9 @@ accent 40% into ok. `on_accent` is white unless the file names it, so a file
 with a coloured accent has white text on its primary button as before; the four
 steel built-ins name theirs. `merged` is the theme's terminal `magenta`, a key every
 theme file has, so a file from before the token loads unchanged and gets its
-own violet; a file may set `merged` itself. The built-ins take the derived
+own violet; a file may set `merged` itself. `warn_dim` mixes `warn` into the
+fill, 65% of it in a dark scheme and 72% in a light one, so an old file gets
+its own dimmed tone too. The built-ins take the derived
 value: it is at least 3:1 on the fill and on the lighter step in each.
 
 The old names were aliases during the migration and are removed.
@@ -384,14 +455,14 @@ edge).
 `.ui-select`, `.ui-textarea`, `.ui-check`, `.ui-toggle` (an input and a textarea
 have their card's fill; a select is raised, as a button is). `.ui-menu` and `.ui-menu-item` (a hovered
 item is `--bg-hover`). `.ui-dialog`. A menu, a popover and a dialog have the one shadow.
-`.ui-badge` and state classes (text and dot, not
-a coloured fill). `.ui-dot` and state classes. `.ui-mark` (a state's mark, "Colour").
+`.ui-badge` and state classes (text and a 10 px mark, not
+a coloured fill). `StateMark` (a state's mark, "Colour"); there is no dot class.
 `.ui-notice` (a 2 px edge in its state's tone on the lighter step). `.ui-empty`.
 `.ui-avatar` (square, radius 4; the lead's letter has a title's tone). `.ui-kbd`.
 `.ui-label`. Focus uses `--focus` and shows on keyboard focus only.
 
 The old globals sit on the same rules: bare buttons, `.primary`, `.danger`,
-`.side-add`, `.icon-button`, fields, `.tabs`, `.badge`, `.pill`, `.dot`,
+`.side-add`, `.icon-button`, fields, `.tabs`, `.badge`, `.pill`,
 `.menu`, `.confirm`, `.link`, and `.needs-human` (warn text, not a chip).
 
 A zero count is not shown.

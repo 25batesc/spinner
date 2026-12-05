@@ -24,6 +24,7 @@ import {
 } from "./remote.ts";
 import type { RunAction } from "./SessionForms.tsx";
 import "./projects.css";
+import { StateMark, wordMark } from "./StateMark.tsx";
 
 export interface ProjectPageProps {
     /** The project's name, or `NEW_PROJECT`. */
@@ -203,7 +204,7 @@ function Sessions(props: {
                     const offer = sessionOffer(state);
                     return (
                         <li key={session.dir}>
-                            <span className={`dot dot-${state}`} aria-label={state} />
+                            <StateMark state={wordMark(state)} title={state} />
                             <strong>{session.title}</strong>
                             <span className="muted">{session.id} · {state}</span>
                             <span className="project-session-actions">

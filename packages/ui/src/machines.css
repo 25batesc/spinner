@@ -1,8 +1,8 @@
 /* The machines (`MachineMark.tsx`, docs/DESIGN.md "The machines"). A mark is one small still
-   drawing in the tone of the text beside it. It moves only while the state it stands for
-   holds, by `transform` and `opacity` alone, and never when the system asks for reduced
-   motion or Settings has Motion off (`data-motion="off"` on the root): every animation is
-   declared inside the one block at the end of this file. */
+   drawing in the tone of the text beside it, or in its state's tone. It moves only while the
+   state it stands for holds, by `transform` and `opacity` alone, and never when the system
+   asks for reduced motion or Settings has Motion off (`data-motion="off"` on the root): every
+   animation is declared inside the one block at the end of this file. */
 
 .machine { display: inline-block; flex: none; overflow: hidden; color: var(--text-2); }
 /* A label's or a button's own tone is the mark's: the stack's mark is the label's green. */
@@ -12,8 +12,15 @@
 :is(.usage-share, .toolbar-group > button) > .machine {
     margin-right: var(--space-1); vertical-align: -1px;
 }
-/* An agent's face while its turn runs: the blade over the face's corner, where its dot is. */
+/* An agent's state, over its face's corner: the blade turns while its turn runs. */
 .av > .machine { position: absolute; right: -5px; bottom: -5px; color: var(--text); }
+/* A state's mark (`StateMark.tsx`): the blade, still, in the state's tone. A line that needs
+   him has the warn tone until he has seen it and the dimmed one after, as a warning has. */
+.machine[data-state="needs"] { color: var(--warn); }
+.machine[data-state="seen"] { color: var(--warn-dim); }
+.machine[data-state="failed"] { color: var(--fail); }
+.machine[data-state="ok"] { color: var(--ok); }
+.machine[data-state="plain"] { color: var(--text-3); }
 
 /* Still, the press is closed on the one slab: that picture says "compacting" without
    moving. After a compaction it stands open over the slab (`settle`). */

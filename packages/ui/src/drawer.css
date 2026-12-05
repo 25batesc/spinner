@@ -82,5 +82,4 @@
 .drawer-pages { flex: none; justify-content: center; padding: var(--space-1) 0; }
 .sessions-drawer .drawer-pages .menu { top: auto; right: auto; bottom: 0; left: 100%; }
 .sessions-drawer[data-side="right"] .drawer-pages .menu { left: auto; right: 100%; }
-.sessions-drawer .drawer-pages .menu button { justify-content: flex-start; }
 .drawer-pages .menu .sl-count { margin-left: auto; padding-left: var(--space-3); }

@@ -51,16 +51,24 @@ export type IconName =
     | "chevron"
     | "search"
     | "filter"
-    | "terminal";
+    | "terminal"
+    | "mic"
+    | "send"
+    | "stop";
 
-/** 16 px glyphs on a 16-unit grid, stroked in `currentColor`. */
+/**
+ * 16 px glyphs on a 16-unit grid, stroked 1.5 units in `currentColor`. They are drawn in the
+ * hand of the machines (docs/DESIGN.md, "The machines"): hard corners, square caps and mitred
+ * joins. A square cap reaches 0.75 units past a line's end, so a line that meets a corner
+ * stops half a unit short of it. This is the one place that holds the plain controls' paths.
+ */
 const GLYPHS: Record<IconName, string> = {
     sessions: "M2 4h2M6 4h8M2 8h2M6 8h8M2 12h2M6 12h8",
     "panel-left": "M2.5 3.5h11v9h-11zM6 3.5v9",
     "panel-right": "M2.5 3.5h11v9h-11zM10 3.5v9",
-    expand: "M9.5 2.5h4v4M13.5 2.5L9 7M6.5 13.5h-4v-4M2.5 13.5L7 9",
-    shrink: "M13.5 6.5h-4v-4M9.5 6.5L14 2M2.5 9.5h4v4M6.5 9.5L2 14",
-    "pop-out": "M7 3H3v10h10V9M9.5 2.5h4v4M13.5 2.5L8 8",
+    expand: "M9.5 2.5h4v4M13 3L9 7M6.5 13.5h-4v-4M3 13L7 9",
+    shrink: "M13.5 6.5h-4v-4M10 6L14 2M2.5 9.5h4v4M6 10L2 14",
+    "pop-out": "M7 3H3v10h10V9M9.5 2.5h4v4M13 3L8 8",
     globe:
         "M8 2a6 6 0 1 0 0 12a6 6 0 1 0 0-12M2 8h12" +
         "M8 2c-2.5 2.5-2.5 9.5 0 12M8 2c2.5 2.5 2.5 9.5 0 12",
@@ -120,7 +128,17 @@ const GLYPHS: Record<IconName, string> = {
     clock: "M8 2.5a5.5 5.5 0 1 0 0 11a5.5 5.5 0 0 0 0-11M8 5v3.2l2 1.3",
     chevron: "M4 6l4 4 4-4",
     terminal: "M2.5 3.5h11v9h-11zM4.5 6.5l1.6 1.5-1.6 1.5M7.5 9.5h3",
+    // The chat box's footer: a microphone in its cradle (two strokes side by side make its
+    // solid body), an arrow up, and a solid square, which three strokes fill.
+    mic: "M7.25 2.5v5M8.75 2.5v5M4.5 7v3.25h7V7M8 10.25v3.25M5.5 13.5h5",
+    send: "M8 13V3.5M4 7.5l4-4 4 4",
+    stop: "M5.5 5.5h5v5h-5zM7 7h2v2H7zM8 8h.01",
 };
+
+/** The pull-request glyphs are their own drawings: round ends, as a branch's nodes are. */
+const ROUND: ReadonlySet<IconName> = new Set<IconName>([
+    "pull-request", "pr-merged", "pr-closed",
+]);
 
 /** A plugin's own glyph: the `d` of one path on the same 16-unit grid (`plugins.ts`). */
 export interface IconPath {
@@ -128,6 +146,7 @@ export interface IconPath {
 }
 
 export function Icon({ name }: { name: IconName | IconPath }) {
+    const round = typeof name === "string" && ROUND.has(name);
     return (
         <svg
             className="icon"
@@ -137,8 +156,8 @@ export function Icon({ name }: { name: IconName | IconPath }) {
             fill="none"
             stroke="currentColor"
             strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
+            strokeLinecap={round ? "round" : "square"}
+            strokeLinejoin={round ? "round" : "miter"}
             aria-hidden="true"
         >
             <path d={typeof name === "string" ? GLYPHS[name] : name.path} />

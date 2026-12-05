@@ -183,6 +183,8 @@ function setupSuffix(view: SessionView): string | null {
 
 /** How the line of a session whose setup runs begins; the row draws the gear before it. */
 export const SETTING_UP = "setting up: ";
+/** How the line of a session whose setup failed begins; the row's mark is then a failure's. */
+export const SETUP_FAILED = "setup failed";
 
 function setupLine(view: SessionView, now: Date): ActivityLine | null {
     const setup = setupOf(view);
@@ -195,7 +197,7 @@ function setupLine(view: SessionView, now: Date): ActivityLine | null {
     const parts = [repo, command].filter((part) => part !== undefined && part.length > 0);
     const what = parts.join(" · ");
     if (setup.state === "failed") {
-        const text = what.length === 0 ? "setup failed" : `setup failed: ${what}`;
+        const text = what.length === 0 ? SETUP_FAILED : `${SETUP_FAILED}: ${what}`;
         return lineOf(text, true, true);
     }
     const elapsed = elapsedAfterMinute(step?.started, now);

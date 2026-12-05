@@ -2,7 +2,7 @@
    list with one row per session, all of one height (`ROW_PX`, set inline). The list is a
    card (`drawer.css`) and has its fill. No box around a row: a row is inset from the card's
    edges, hovers on the lighter step, and the row of the session that shows is the band with
-   the 2 px accent edge. A state is one mark before the row's second line (`.ui-mark`) and
+   the 2 px accent edge. A state is one mark before the row's second line (`StateMark`) and
    the line itself is plain; the pull-request marks and the stack's label keep their tones.
    Tokens and `ui-` classes. */
 .pane.sessions-pane {
@@ -72,8 +72,7 @@
     color: var(--text-strong);
 }
 /* The working mark stands after the title, so every title starts at the same edge. The
-   mark of a line that waits on him stands before that line, nearer than the line's gap. */
-.sl-second > .ui-mark { margin-right: -2px; }
+   mark of a line that waits on him stands before that line, as the gear of a setup does. */
 .sl-second { font-size: var(--text-meta); line-height: 16px; color: var(--text-2); }
 .sl-state {
     flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

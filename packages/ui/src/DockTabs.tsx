@@ -4,7 +4,8 @@ import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
 import { startDrag, updateDrag, type DragSession } from "./dock-drag.ts";
 import { panelLabel, type DockGroup, type PanelId } from "./dock.ts";
-import { IconButton } from "./PaneHead.tsx";
+import { Icon, IconButton } from "./PaneHead.tsx";
+import { StateMark } from "./StateMark.tsx";
 
 export interface DockTabsProps {
     group: DockGroup;
@@ -135,10 +136,7 @@ export function DockTabs(props: DockTabsProps) {
                         >
                             {props.labels?.[panel] ?? panelLabel(panel)}
                             {props.marks?.[panel] === true && (
-                                <span
-                                    className="ui-dot ui-dot-warn dock-mark"
-                                    aria-label="Waiting"
-                                />
+                                <StateMark state="needs" size={10} label="Waiting" />
                             )}
                             <span
                                 className="dock-tab-close"
@@ -150,7 +148,7 @@ export function DockTabs(props: DockTabsProps) {
                                     onClose(panel);
                                 }}
                             >
-                                ×
+                                <Icon name="close" />
                             </span>
                         </button>
                     );
@@ -163,7 +161,7 @@ export function DockTabs(props: DockTabsProps) {
                         title="New tab (⌘T)"
                         onClick={props.onNewTab}
                     >
-                        +
+                        <Icon name="plus" />
                     </button>
                 )}
             </div>

@@ -121,6 +121,32 @@ describe("derive_layers", () => {
         }
     });
 
+    it("gives a file without `warn_dim` a mix of its warn tone, and keeps a set one", () => {
+        const old = validate_palette(JSON.parse(JSON.stringify(TEN_KEY)));
+        expect(old.ok).toBe(true);
+        if (!old.ok) {
+            return;
+        }
+        expect(derive_layers(old.palette).warn_dim).toBe("#97722d");
+        expect(derive_layers({ ...old.palette, warn_dim: "#806000" }).warn_dim).toBe("#806000");
+        expect(derive_layers({ ...old.palette, warn: "gold" }).warn_dim)
+            .toBe("color-mix(in srgb, gold 65%, #0f1216)");
+    });
+
+    it("holds the dimmed state mark to its bounds in every built-in", () => {
+        // The band of the selected row is nearer the warn tone than the fill is. In `light`
+        // and `workbench` no tone is both 3:1 on the band and 1.6:1 from the full tone, so
+        // there the mark keeps its distance from the full tone and stands 2.3:1 on the band.
+        const ON_BAND: Record<string, number> = { light: 2.3, workbench: 2.3 };
+        for (const [name, palette] of BUILTINS) {
+            const layers = derive_layers(palette);
+            expect(ratio(layers.warn_dim, layers.bg_pane), name).toBeGreaterThanOrEqual(3);
+            expect(ratio(layers.warn_dim, palette.warn), name).toBeGreaterThanOrEqual(1.6);
+            expect(ratio(layers.warn_dim, layers.bg_hover), name)
+                .toBeGreaterThanOrEqual(ON_BAND[name] ?? 3);
+        }
+    });
+
     it("steps a light background toward black instead of treating it as dark", () => {
         const check = validate_palette({ ...TEN_KEY, bg: "#f6f7f9", surface: "#ffffff" });
         expect(check.ok).toBe(true);
