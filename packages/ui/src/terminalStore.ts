@@ -10,6 +10,7 @@ import type {
     TerminalsResponse,
 } from "@spinner/protocol";
 
+import { untilAnswered } from "./session-writes.ts";
 import { HAD_KEYS_MAX, noteKey, shownFirst, type ScreenStatus } from "./terminal.ts";
 
 export type TermScreen = (props: {
@@ -176,11 +177,11 @@ export const terminals = {
         }
         noteKey(had, `${dir}/${slot}`, HAD_KEYS_MAX);
         const body = JSON.stringify(where === undefined ? { slot } : { slot, where });
-        const response = await change(() => fetch(sessionUrl(dir), {
+        const response = await change(() => untilAnswered(fetch(sessionUrl(dir), {
             method: "POST",
             headers: JSON_HEADERS,
             body,
-        }));
+        })));
         return response === null ? null : ((await response.json()) as TerminalResponse).terminal.id;
     },
     end(id: string): Promise<boolean> {
@@ -188,24 +189,26 @@ export const terminals = {
         if (dir === undefined) {
             return Promise.resolve(false);
         }
-        return done(() => fetch(`${sessionUrl(dir)}/${id}`, {
+        return done(() => untilAnswered(fetch(`${sessionUrl(dir)}/${id}`, {
             method: "DELETE",
             headers: JSON_HEADERS,
-        }));
+        })));
     },
     move(id: string, slot: string): Promise<boolean> {
         const dir = state.dir;
         if (dir === undefined) {
             return Promise.resolve(false);
         }
-        return done(() => fetch(`${sessionUrl(dir)}/${id}/slot`, {
+        return done(() => untilAnswered(fetch(`${sessionUrl(dir)}/${id}/slot`, {
             method: "POST",
             headers: JSON_HEADERS,
             body: JSON.stringify({ slot }),
-        }));
+        })));
     },
     endAll(): Promise<boolean> {
-        return done(() => fetch("/terminals", { method: "DELETE", headers: JSON_HEADERS }));
+        return done(() => untilAnswered(
+            fetch("/terminals", { method: "DELETE", headers: JSON_HEADERS }),
+        ));
     },
     title(id: string, title: string): void {
         if (state.titles[id] !== title) {

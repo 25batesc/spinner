@@ -63,7 +63,7 @@ import type {
 
 import { accountRoute, loginRoute } from "./preview-login.ts";
 import { postFailure } from "./events-client.ts";
-import { reportWrite } from "./session-writes.ts";
+import { reportWrite, untilAnswered } from "./session-writes.ts";
 
 async function failure(method: string, path: string, response: Response): Promise<Error> {
     return new Error(`${method} ${path} failed (${response.status}): ${await response.text()}`);
@@ -78,11 +78,11 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Promise<T> {
-    const response = await fetch(path, {
+    const response = await untilAnswered(fetch(path, {
         method,
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
-    });
+    }));
     if (!response.ok) {
         throw await failure(method, path, response);
     }
@@ -100,13 +100,14 @@ export async function pluginProjectCall(
     body?: PluginBlock,
     signal?: AbortSignal,
 ): Promise<PluginJson> {
-    const response = await fetch(path, {
+    const asked = fetch(path, {
         method,
         ...(body === undefined
             ? {}
             : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
         ...(signal === undefined ? {} : { signal }),
     });
+    const response = await (method === "GET" ? asked : untilAnswered(asked));
     if (!response.ok) {
         throw new Error(postFailure(path, response.status, await response.text()));
     }
@@ -128,12 +129,12 @@ export async function extractPrs(
     signal: AbortSignal,
 ): Promise<ExtractResponse> {
     const path = "/sessions/extract";
-    const response = await fetch(path, {
+    const response = await untilAnswered(fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
         signal,
-    });
+    }));
     if (!response.ok) {
         throw await failure("POST", path, response);
     }
@@ -244,7 +245,7 @@ export async function revealArchive(dir: string): Promise<void> {
 /** Deletes one archived session. The pull requests on GitHub stay. */
 export async function deleteArchive(dir: string): Promise<void> {
     const path = `/archive/${dir}`;
-    const response = await fetch(path, { method: "DELETE" });
+    const response = await untilAnswered(fetch(path, { method: "DELETE" }));
     if (!response.ok) {
         throw await failure("DELETE", path, response);
     }
@@ -280,11 +281,11 @@ async function fileError(method: string, path: string, response: Response): Prom
 
 async function postFile<T>(dir: string, route: string, body: unknown): Promise<T> {
     const path = `/sessions/${dir}/files/${route}`;
-    const response = await fetch(path, {
+    const response = await untilAnswered(fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
-    });
+    }));
     if (!response.ok) {
         throw await fileError("POST", path, response);
     }
@@ -521,7 +522,7 @@ export async function createProject(spec: string): Promise<ProjectCreateResponse
 /** `DELETE /projects/:name`: removes the project's directory or its link. */
 export async function deleteProject(name: string): Promise<void> {
     const path = `/projects/${encodeURIComponent(name)}`;
-    const response = await fetch(path, { method: "DELETE" });
+    const response = await untilAnswered(fetch(path, { method: "DELETE" }));
     if (!response.ok) {
         throw await failure("DELETE", path, response);
     }
@@ -542,12 +543,12 @@ export async function inspectProjectFile(
 ): Promise<ProjectInspectResponse> {
     const path = "/projects/import/inspect";
     const body: ProjectInspectRequest = { text };
-    const response = await fetch(path, {
+    const response = await untilAnswered(fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
         signal,
-    });
+    }));
     if (!response.ok) {
         throw await failure("POST", path, response);
     }
@@ -588,7 +589,7 @@ export async function deleteProjectAccount(
     account: string,
 ): Promise<ProjectAccountView[]> {
     const path = accountRoute(name, account);
-    const response = await fetch(path, { method: "DELETE" });
+    const response = await untilAnswered(fetch(path, { method: "DELETE" }));
     if (!response.ok) {
         throw await failure("DELETE", path, response);
     }

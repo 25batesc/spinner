@@ -320,10 +320,11 @@ function SpendLimitRow({ settings, save }: {
     save: (next: Settings) => void;
 }) {
     const saved = settings.sessions?.spend_limit_usd;
-    const [text, setText] = useState(saved === undefined ? "" : String(saved));
+    const savedText = saved === undefined ? "" : String(saved);
+    const [text, setText] = useState(savedText);
     useEffect(() => {
-        setText(saved === undefined ? "" : String(saved));
-    }, [saved]);
+        setText(savedText);
+    }, [savedText]);
     const commit = () => {
         const trimmed = text.trim();
         if (trimmed === "") {
@@ -345,6 +346,7 @@ function SpendLimitRow({ settings, save }: {
                 aria-label="Spending limit per session"
                 inputMode="decimal"
                 value={text}
+                data-as-saved={text === savedText ? "" : undefined}
                 onChange={(event) => setText(event.target.value)}
                 onBlur={commit}
                 onKeyDown={(event) => {

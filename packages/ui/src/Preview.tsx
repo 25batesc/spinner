@@ -412,6 +412,7 @@ export function BrowserBar(props: BrowserBarProps) {
                 <input
                     className="url-field ui-input"
                     value={draft}
+                    data-as-saved={draft === nav.url ? "" : undefined}
                     title={nav.title}
                     aria-label="Address"
                     spellCheck={false}

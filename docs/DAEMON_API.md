@@ -302,6 +302,19 @@ Several sockets may attach to one terminal: all receive output, any may type.
 `GET /events` upgrades to a WebSocket. Each message is one `SpinnerEvent` as JSON
 (`packages/protocol/src/events.ts`). The upgrade uses the same gate as the HTTP routes.
 
+**A new build reaches an open window through `/health`.** The page reads `build.commit`
+once when it loads. It reads it again each time its events socket opens after a close, and
+once a minute while the window shows. A commit that differs means the daemon runs a new
+build, and the page loads itself again with `location.reload()`, so the address stays. It
+waits while a field holds text he typed, a dialog is open, or a write is not answered; the
+status strip then shows `New build · reload`. The page reloads once the text is gone and
+no write has been out for 2 seconds, or when he presses the control. It reloads by itself
+at most once for a commit: `sessionStorage` keeps the commits it reloaded for, and a page
+that still sees another commit after its reload only shows the control. A page from the
+Vite dev server never reloads by itself. A daemon outside a git checkout names no commit,
+and the page then does nothing. The rule is `packages/ui/src/new-build.ts`; the write
+helpers report a write in flight through `session-writes.ts`.
+
 The desktop app's main process opens its socket as `GET /events?client=desktop`. The daemon
 counts the open sockets that carry this query; the UI's socket does not carry it. Every local
 notification is a `notify` event: `{ type: "notify", ts, session, title, message }`.

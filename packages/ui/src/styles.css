@@ -296,6 +296,16 @@ button.context-title {
     background: var(--bg-raised); color: var(--text);
 }
 .status-settings[aria-current] { color: var(--text); }
+/* The daemon runs a new build and the page holds text he typed (`new-build.ts`): one steel
+   dot beside plain words, at the strip's full height, pressed to load the page again. */
+.status-build {
+    display: inline-flex; align-items: center; gap: 6px; height: 24px;
+    margin-left: var(--space-2); padding: 0 var(--space-2); border: 0;
+    border-radius: var(--radius-control); background: none; color: var(--text);
+    font: inherit; white-space: nowrap; cursor: pointer;
+}
+.status-build .ui-dot { background: var(--accent); box-shadow: none; }
+.status-build:hover, .status-build:focus-visible { background: var(--bg-raised); }
 .status[data-connection="open"]::before { background: var(--text-3); }
 .status[data-connection="closed"]::before { background: var(--fail); }
 .muted { color: var(--text-2); }

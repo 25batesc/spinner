@@ -20,7 +20,7 @@ import {
     type UsageResponse,
 } from "@spinner/protocol";
 
-import { reportWrite } from "./session-writes.ts";
+import { reportWrite, untilAnswered } from "./session-writes.ts";
 
 export const RECONNECT_DELAY_MS_MIN = 500;
 export const RECONNECT_DELAY_MS_MAX = 8000;
@@ -89,6 +89,19 @@ export async function fetchForeignHome(signal: AbortSignal): Promise<string | nu
     return health.home_default === false ? health.home : null;
 }
 
+/**
+ * The commit of the build the daemon runs, for `useNewBuild.ts`. Null from a daemon outside
+ * a git checkout and from one that does not answer its health.
+ */
+export async function fetchBuildCommit(signal: AbortSignal): Promise<string | null> {
+    const response = await fetch("/health", { signal });
+    if (!response.ok) {
+        return null;
+    }
+    // SAFETY: the daemon's own route answers its protocol type.
+    return ((await response.json()) as HealthResponse).build.commit;
+}
+
 /** Where the settings file lives, for the hint in the settings view. */
 export async function fetchSettingsPath(signal: AbortSignal): Promise<string | null> {
     const response = await fetch("/settings", { signal });
@@ -100,11 +113,11 @@ export async function fetchSettingsPath(signal: AbortSignal): Promise<string | n
 
 /** Replaces the settings; the change comes back as a `settings` event to every window. */
 export async function putSettings(settings: Settings): Promise<SettingsResponse> {
-    const response = await fetch("/settings", {
+    const response = await untilAnswered(fetch("/settings", {
         method: "PUT",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(settings),
-    });
+    }));
     if (!response.ok) {
         throw new Error(`PUT /settings failed (${response.status}): ${await response.text()}`);
     }
@@ -152,11 +165,11 @@ export async function fetchProjects(signal: AbortSignal): Promise<ProjectView[]>
  * how the sessions list knows he changed something in a session.
  */
 export async function postAction(path: string, body?: unknown): Promise<Job> {
-    const response = await fetch(path, {
+    const response = await untilAnswered(fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body ?? {}),
-    });
+    }));
     if (response.status !== 202) {
         const text = await response.text();
         throw new Error(`POST ${path} failed (${response.status}): ${text}`);
@@ -175,7 +188,7 @@ export async function fetchModels(): Promise<ModelsResponse> {
 
 /** `POST /models/refresh`: pi refreshes its catalog and the daemon reads the list again. */
 export async function refreshModels(): Promise<ModelsRefreshResponse> {
-    const response = await fetch("/models/refresh", { method: "POST" });
+    const response = await untilAnswered(fetch("/models/refresh", { method: "POST" }));
     if (!response.ok) {
         throw new Error(`The model list did not refresh (status ${response.status}).`);
     }
@@ -184,11 +197,11 @@ export async function refreshModels(): Promise<ModelsRefreshResponse> {
 
 /** Agent routes answer at once; the effect arrives as `agent.*` events, not in this result. */
 export async function postAgent(path: string, body: unknown): Promise<void> {
-    const response = await fetch(path, {
+    const response = await untilAnswered(fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(body),
-    });
+    }));
     if (!response.ok) {
         throw new Error(postFailure(path, response.status, await response.text()));
     }
@@ -197,11 +210,11 @@ export async function postAgent(path: string, body: unknown): Promise<void> {
 
 /** A `PUT` or a `DELETE` whose answer the page does not need: the event stream brings it. */
 export async function sendJson(method: "PUT" | "DELETE", path: string, body?: unknown) {
-    const response = await fetch(path, {
+    const response = await untilAnswered(fetch(path, {
         method,
         headers: { "content-type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    }));
     if (!response.ok) {
         throw new Error(postFailure(path, response.status, await response.text()));
     }

@@ -1,15 +1,19 @@
 // Goal: a write the operator makes to a session is a change in it, whichever helper sends
 // it, and nothing else is: not a read, not a write outside one session, not a write a panel
 // sends by itself, and not a write the daemon refused. Method: the pure function on a
-// method and a path, then the helpers themselves on a stand-in for `fetch`.
+// method and a path, then the helpers themselves on a stand-in for `fetch`. And: a write is
+// in flight from the moment a helper sends it until the daemon answers or the request fails,
+// so the page is not loaded again under it (`new-build.ts`).
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { postAction, postAgent, sendJson } from "./events-client.ts";
+import { fetchSessions, postAction, postAgent, sendJson } from "./events-client.ts";
 import { pluginDelete, pluginPost } from "./plugin-kit.ts";
 import {
     downloadSessionFile, moveSessionFiles, postPreviewLogin, retrySetup, saveSessionFile,
 } from "./remote.ts";
-import { changedSession, onSessionChange, reportWrite } from "./session-writes.ts";
+import {
+    changedSession, onSessionChange, reportWrite, writeInFlight,
+} from "./session-writes.ts";
 
 describe("the session a request changed", () => {
     const at = "/sessions/s17-refund-flow";
@@ -169,6 +173,64 @@ describe("the write helpers", () => {
         }
         // `postAction` takes 202 only: another answer is not an accepted job.
         expect(await heardWith(200, () => postAction("/sessions/a/up"))).toEqual([]);
+    });
+
+    /** A request the test answers or fails when it chooses. */
+    function unanswered() {
+        let resolve: (response: Response) => void = () => undefined;
+        let reject: (failure: Error) => void = () => undefined;
+        const promise = new Promise<Response>((answer, fail) => {
+            resolve = answer;
+            reject = fail;
+        });
+        return { promise, resolve, reject };
+    }
+
+    it("hold their write in flight until the daemon answers, also a refusal", async () => {
+        for (const [name, , run] of writes) {
+            for (const status of [200, 202, 409]) {
+                const asked = unanswered();
+                vi.stubGlobal("fetch", () => asked.promise);
+                expect(writeInFlight(), name).toBe(false);
+                const done = run().catch(() => undefined);
+                expect(writeInFlight(), name).toBe(true);
+                asked.resolve(new Response("{\"job\":{},\"url\":\"\"}", { status }));
+                await done;
+                expect(writeInFlight(), name).toBe(false);
+            }
+        }
+    });
+
+    it("end their write when the request fails: the daemon went away under it", async () => {
+        const asked = unanswered();
+        vi.stubGlobal("fetch", () => asked.promise);
+        const done = postAgent("/sessions/a/agents/lead/prompt", { text: "go" });
+        expect(writeInFlight()).toBe(true);
+        asked.reject(new TypeError("Failed to fetch"));
+        await expect(done).rejects.toThrow("Failed to fetch");
+        expect(writeInFlight()).toBe(false);
+    });
+
+    it("count two writes until both are answered, and no read", async () => {
+        const first = unanswered();
+        const second = unanswered();
+        const answers = [first.promise, second.promise];
+        vi.stubGlobal("fetch", () => answers.shift());
+        const one = postAgent("/sessions/a/agents/lead/prompt", { text: "go" });
+        const two = sendJson("PUT", "/sessions/a/groups/g1", { title: "New" });
+        first.resolve(new Response("{}"));
+        await one;
+        expect(writeInFlight()).toBe(true);
+        second.resolve(new Response("{}"));
+        await two;
+        expect(writeInFlight()).toBe(false);
+
+        const read = unanswered();
+        vi.stubGlobal("fetch", () => read.promise);
+        const sessions = fetchSessions(new AbortController().signal);
+        expect(writeInFlight()).toBe(false);
+        read.resolve(new Response("{\"sessions\":[]}"));
+        await sessions;
     });
 
     it("report nothing for a quiet write or a write outside a session", async () => {

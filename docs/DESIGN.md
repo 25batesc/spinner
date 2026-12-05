@@ -902,6 +902,25 @@ seconds after it changes, so going back to 100 % is confirmed too (the operator,
 The page measures it as its outer width over its inner width (`zoom.ts`). A browser tab
 shows nothing: the browser has its own bubble, and a side panel would falsify the measure.
 
+**A new build** of the daemon loads the page again by itself, at the same address. After
+a restart the window had kept the page of the build before (the operator, 2026-12-04:
+"mine still looks like this", "my ui has the old look still"). His rule: "the page reloads
+by itself after a restart, unless a chat box or the start box holds text; then it shows a
+small 'New build, reload' control and waits." The control stands in the status strip beside
+`daemon:`: one steel dot and the words `New build · reload`, with no hue. Its tooltip says
+what it waits for: `A new build is running. The page loads again when your text is sent or
+cleared, or press here.` A screen reader hears it once, from a polite live region. It is
+no toast and no dialog, and it covers nothing.
+
+The page waits for text he typed: the start box, a chat box, a comment, a rename, a search
+field, a form in Settings or in a project's Accounts, an import that has its file, and any
+open dialog. A field that shows what is saved says so (`data-as-saved`) and does not
+count; a terminal does not count, since its shell outlives the page. A job, an agent's
+turn and a stack are the daemon's and hold nothing back. Once the text is sent or cleared
+and no write has been out for 2 seconds, the page reloads. Pressed, the control reloads
+at once. The page reloads by itself once for a build and never under Vite
+(`new-build.ts`).
+
 **Keys.** `⌘N` shows Home with the start box focused. `⌘K` opens the switcher from
 anywhere in a session: a box that filters, the sessions in three groups by who has to act
 (Needs you, Working, Quiet) with their one line, Enter to switch, Escape to close. On Home and on a page `⌘K` goes to the

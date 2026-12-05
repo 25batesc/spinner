@@ -4,6 +4,7 @@
 
 **Fixes**
 
+- An open window loads the page again by itself when the daemon comes back on a new build, at the same address. It waits while you are typing: with text in a chat box, the start box, a comment, a rename, a search field or a form, or with a dialog open, the status strip shows `New build · reload` instead. The page then reloads once your text is sent or cleared, or when you press the control.
 - After a daemon restart on a new build, the desktop app could show the page of the build before for about an hour, also after it was opened again. The daemon now tells a client to ask for the page on every load.
 
 **A project and its AWS profile**

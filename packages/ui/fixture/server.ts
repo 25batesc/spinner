@@ -48,6 +48,7 @@ import { costsReport } from "./costs.ts";
 import { FixtureTerminals } from "./terminals.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
+import { FIXTURE_UI_ENV, serveBuiltUi } from "./built-ui.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import { previewPage } from "./preview-page.ts";
@@ -66,6 +67,10 @@ import type { AgentTranscriptResponse } from "@spinner/protocol";
 export const COMPACTED_PCT = 6;
 
 export const STEP_DELAY_MS = 300;
+/** The build the fixture names until `POST /fixture/build` names another. */
+export const FIXTURE_COMMIT = "f36b7e8";
+/** The longest `POST /fixture/build` keeps the fixture away, and a prompt's answer held. */
+export const FIXTURE_WAIT_MS_MAX = 30_000;
 /** The fixture samples faster than the daemon (5 s), so a driver sees an update soon. */
 export const USAGE_TICK_MS = 2000;
 
@@ -188,6 +193,34 @@ class FixtureDaemon {
 
     /** The agents that compact now, as `<dir>/<agent>`, set by `POST /fixture/compacting`. */
     compacting = new Set<string>();
+
+    /** The built UI's directory, or null: the fixture then serves no page of the UI. */
+    uiDir: string | null = null;
+    /** The build `/health` names, and when the process that runs it started. */
+    commit = FIXTURE_COMMIT;
+    started = new Date().toISOString();
+    /** Until then no route answers and no socket opens: the daemon is between two runs. */
+    awayUntil = 0;
+    /** How long an agent's prompt waits for its answer, set by `POST /fixture/slow-prompt`. */
+    promptHoldMs = 0;
+
+    away(): boolean {
+        return Date.now() < this.awayUntil;
+    }
+
+    /**
+     * `POST /fixture/build` `{ commit?, away_ms? }`: a restart of the daemon as a window
+     * sees it. The event sockets drop, nothing answers for `away_ms`, and then `/health`
+     * names `commit`; without one it is the same build that came back.
+     */
+    restart(commit: string | undefined, awayMs: number): void {
+        this.commit = commit ?? this.commit;
+        this.started = new Date().toISOString();
+        this.awayUntil = Date.now() + awayMs;
+        for (const socket of this.sockets) {
+            socket.terminate();
+        }
+    }
 
     /**
      * `POST /fixture/compacting` `{ session, agent, on }`: pi's compaction of one agent, as
@@ -765,6 +798,7 @@ class FixtureDaemon {
             if (body["source"] === "operator" && (current.waiting_on_operator ?? null) !== null) {
                 this.update({ ...current, waiting_on_operator: null });
             }
+            await sleep(this.promptHoldMs);
             if (match[3] === "steer") {
                 sendJson(response, { ok: true });
                 return true;
@@ -1116,6 +1150,14 @@ class FixtureDaemon {
     async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
         const [path = "/", search = ""] = (request.url ?? "/").split("?");
         const method = request.method ?? "GET";
+        if (this.away() && !path.startsWith("/fixture/")) {
+            request.socket.destroy();
+            return;
+        }
+        if (method === "GET" && this.uiDir !== null
+            && serveBuiltUi(this.uiDir, request.headers.host, path, response)) {
+            return;
+        }
         if (path.includes("/terminals") && !path.endsWith("/socket")) {
             const body = method === "POST" ? await readBody(request) : {};
             if (fixtureTerminals.handle(method, path, this.sessions, response, body)) {
@@ -1178,6 +1220,23 @@ class FixtureDaemon {
                 done ? { ok: true } : { error: "the agent is already in that state" },
                 done ? 200 : 409,
             );
+        } else if (method === "POST" && path === "/fixture/build") {
+            const body = await readBody(request);
+            const awayMs = Number(body["away_ms"] ?? 0);
+            if (!(awayMs >= 0 && awayMs <= FIXTURE_WAIT_MS_MAX)) {
+                sendJson(response, { error: `away_ms is 0 to ${FIXTURE_WAIT_MS_MAX}` }, 400);
+            } else {
+                this.restart("commit" in body ? String(body["commit"]) : undefined, awayMs);
+                sendJson(response, { ok: true, commit: this.commit });
+            }
+        } else if (method === "POST" && path === "/fixture/slow-prompt") {
+            const ms = Number((await readBody(request))["ms"]);
+            if (!(ms >= 0 && ms <= FIXTURE_WAIT_MS_MAX)) {
+                sendJson(response, { error: `ms is 0 to ${FIXTURE_WAIT_MS_MAX}` }, 400);
+            } else {
+                this.promptHoldMs = ms;
+                sendJson(response, { ok: true });
+            }
         } else if (method === "POST" && path === "/fixture/merge-next") {
             const done = this.mergeNext(String((await readBody(request))["session"]));
             sendJson(
@@ -1261,9 +1320,9 @@ class FixtureDaemon {
                 ok: true,
                 home: "/home/fixture/.spinner",
                 home_default: true,
-                started: new Date().toISOString(),
-                build: { version: "0.35.0", commit: "f36b7e8", built: null },
-                ui_commit: "f36b7e8",
+                started: this.started,
+                build: { version: "0.35.0", commit: this.commit, built: null },
+                ui_commit: this.commit,
             });
         } else if (method === "POST" && path === "/poll") {
             sendJson(response, { ok: true, at: new Date().toISOString() });
@@ -1280,8 +1339,10 @@ class FixtureDaemon {
 export function startFixture(
     port: number = FIXTURE_PORT,
     plugins: readonly LoadedFixturePlugin[] = [],
+    uiDir: string | null = null,
 ) {
     const daemon = new FixtureDaemon();
+    daemon.uiDir = uiDir;
     daemon.seed(plugins);
     const sampler = setInterval(() => daemon.tick(), USAGE_TICK_MS);
     sampler.unref();
@@ -1303,7 +1364,7 @@ export function startFixture(
         if (terminal) {
             return;
         }
-        if (path !== EVENTS_PATH) {
+        if (path !== EVENTS_PATH || daemon.away()) {
             socket.destroy();
             return;
         }
@@ -1321,6 +1382,6 @@ export function startFixture(
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-    startFixture(FIXTURE_PORT, await loadFixturePlugins());
+    startFixture(FIXTURE_PORT, await loadFixturePlugins(), process.env[FIXTURE_UI_ENV] ?? null);
     console.log(`Fixture daemon on http://localhost:${FIXTURE_PORT} (events at ${EVENTS_PATH})`);
 }

@@ -150,6 +150,7 @@ function SpecEditor(props: {
             <textarea
                 className="project-spec"
                 value={draft}
+                data-as-saved={draft === props.text ? "" : undefined}
                 readOnly={!props.writable}
                 spellCheck={false}
                 aria-label="spinner.yaml"

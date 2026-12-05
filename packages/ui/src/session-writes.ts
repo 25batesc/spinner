@@ -1,7 +1,9 @@
 // Which request to the daemon is a change the operator made to a session, and the signal
 // that says so. The write helpers (`events-client.ts`, `remote.ts`) report every write the
 // daemon did not refuse; the app listens and moves the session up its list (`changed.ts`).
-// The rule is here once, so no caller of a helper says what its write means. No React.
+// The rule is here once, so no caller of a helper says what its write means. The helpers also
+// hold each write open here until the daemon answers it, so the page is not loaded again
+// under a request (`new-build.ts`). No React.
 
 /**
  * Writes under a session that are not a change he made: `QUIET_WRITES`. Each is matched
@@ -69,4 +71,24 @@ export function reportWrite(method: string, path: string): void {
     for (const listener of listeners) {
         listener(dir);
     }
+}
+
+let writesOpen = 0;
+
+/**
+ * A write helper passes its request through this: the write is in flight until the daemon
+ * answers it or the request fails.
+ */
+export async function untilAnswered(request: Promise<Response>): Promise<Response> {
+    writesOpen += 1;
+    try {
+        return await request;
+    } finally {
+        writesOpen -= 1;
+    }
+}
+
+/** True while a write waits for the daemon's answer. */
+export function writeInFlight(): boolean {
+    return writesOpen > 0;
 }

@@ -1,12 +1,17 @@
 // Starts the real fixture server on a free port and drives it with fetch and a real WebSocket,
 // so the test fails if the routes or the job events stop matching API v1 as the UI uses it.
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { get } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import {
     EVENTS_PATH,
     type AgentTranscriptResponse,
     type CommentsResponse,
     type CostsResponse,
+    type HealthResponse,
     type JobResponse,
     type MissionView,
     type SessionFileResponse,
@@ -22,7 +27,7 @@ import {
     chromeSessions, initialSessions, initialWorkSessions, setupDemoSessions,
 } from "./data.ts";
 import { FIXTURE_SITE_TOKEN } from "./files.ts";
-import { COMPACTED_PCT, startFixture } from "./server.ts";
+import { COMPACTED_PCT, FIXTURE_COMMIT, startFixture } from "./server.ts";
 
 const servers: ReturnType<typeof startFixture>[] = [];
 afterEach(() => {
@@ -32,8 +37,8 @@ afterEach(() => {
     }
 });
 
-function start() {
-    const server = startFixture(0);
+function start(uiDir: string | null = null) {
+    const server = startFixture(0, [], uiDir);
     servers.push(server);
     return new Promise<number>((resolve) => {
         server.on("listening", () => resolve((server.address() as AddressInfo).port));
@@ -372,4 +377,131 @@ it("empties the home for the first run: no session, no archive, until a restart"
     expect((await fetch(`${base}/fixture/empty`, { method: "POST" })).status).toBe(200);
     expect(await (await fetch(`${base}/sessions`)).json()).toEqual({ sessions: [] });
     expect(await (await fetch(`${base}/archive`)).json()).toEqual({ sessions: [] });
+});
+
+/** Resolves when the socket has closed. */
+function closed(socket: WebSocket): Promise<void> {
+    return new Promise((resolve) => socket.on("close", () => resolve()));
+}
+
+async function commitOf(base: string): Promise<string | null> {
+    const health: HealthResponse = await (await fetch(`${base}/health`)).json();
+    return health.build.commit;
+}
+
+it("plays a restart on a new build: the sockets drop and /health names the commit", async () => {
+    const port = await start();
+    const base = `http://127.0.0.1:${port}`;
+    expect(await commitOf(base)).toBe(FIXTURE_COMMIT);
+    const socket = new WebSocket(`ws://127.0.0.1:${port}${EVENTS_PATH}`);
+    await new Promise((resolve) => socket.on("open", resolve));
+    const dropped = closed(socket);
+
+    const answer = await fetch(`${base}/fixture/build`, {
+        method: "POST", body: JSON.stringify({ commit: "b7d9c20" }),
+    });
+    expect(await answer.json()).toEqual({ ok: true, commit: "b7d9c20" });
+    await dropped;
+    expect(await commitOf(base)).toBe("b7d9c20");
+
+    // The page's socket comes back at once: the daemon is up on the new build.
+    const again = new WebSocket(`ws://127.0.0.1:${port}${EVENTS_PATH}`);
+    await new Promise((resolve) => again.on("open", resolve));
+    again.close();
+});
+
+it("plays a restart on the same build, and is away for as long as it is told", async () => {
+    const port = await start();
+    const base = `http://127.0.0.1:${port}`;
+    const socket = new WebSocket(`ws://127.0.0.1:${port}${EVENTS_PATH}`);
+    await new Promise((resolve) => socket.on("open", resolve));
+    const dropped = closed(socket);
+    const before: HealthResponse = await (await fetch(`${base}/health`)).json();
+
+    const answer = await fetch(`${base}/fixture/build`, {
+        method: "POST", body: JSON.stringify({ away_ms: 400 }),
+    });
+    expect(answer.status).toBe(200);
+    await dropped;
+    await expect(fetch(`${base}/health`)).rejects.toThrow();
+    const refused = new WebSocket(`ws://127.0.0.1:${port}${EVENTS_PATH}`);
+    await new Promise((resolve) => refused.on("error", resolve));
+
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    const after: HealthResponse = await (await fetch(`${base}/health`)).json();
+    expect(after.build.commit).toBe(before.build.commit);
+    expect(after.started).not.toBe(before.started);
+});
+
+it("refuses a restart that would be away for longer than its bound", async () => {
+    const port = await start();
+    const answer = await fetch(`http://127.0.0.1:${port}/fixture/build`, {
+        method: "POST", body: JSON.stringify({ away_ms: 3_600_000 }),
+    });
+    expect(answer.status).toBe(400);
+});
+
+it("holds a prompt's answer for as long as it is told, then answers as before", async () => {
+    const port = await start();
+    const base = `http://127.0.0.1:${port}`;
+    const held = await fetch(`${base}/fixture/slow-prompt`, {
+        method: "POST", body: JSON.stringify({ ms: 300 }),
+    });
+    expect(held.status).toBe(200);
+    const asked = Date.now();
+    const answer = await fetch(`${base}/sessions/s17-refund-flow/agents/lead/prompt`, {
+        method: "POST", body: JSON.stringify({ text: "go", source: "operator" }),
+    });
+    expect(answer.status).toBe(200);
+    expect(Date.now() - asked).toBeGreaterThanOrEqual(290);
+    expect((await fetch(`${base}/fixture/slow-prompt`, {
+        method: "POST", body: JSON.stringify({ ms: -1 }),
+    })).status).toBe(400);
+});
+
+/** The body of `/` asked for under another host name: `fetch` does not send a `Host`. */
+function pageOn(port: number, host: string): Promise<string> {
+    return new Promise((resolve, reject) => {
+        get({ host: "127.0.0.1", port, path: "/", headers: { host } }, (response) => {
+            const chunks: Buffer[] = [];
+            response.on("data", (chunk: Buffer) => chunks.push(chunk));
+            response.on("end", () => resolve(Buffer.concat(chunks).toString()));
+        }).on("error", reject);
+    });
+}
+
+it("serves the built UI from a directory it is started with, only on its own host", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "spinner-fixture-ui-"));
+    try {
+        mkdirSync(join(dir, "assets"));
+        writeFileSync(join(dir, "index.html"), "<!doctype html><title>built</title>");
+        writeFileSync(join(dir, "assets", "index-abc.js"), "export {};");
+        const port = await start(dir);
+        const base = `http://127.0.0.1:${port}`;
+
+        const page = await fetch(`${base}/`);
+        expect(await page.text()).toContain("<title>built</title>");
+        expect(page.headers.get("content-type")).toContain("text/html");
+        expect(page.headers.get("cache-control")).toBe("no-cache");
+        const script = await fetch(`${base}/assets/index-abc.js`);
+        expect(script.headers.get("content-type")).toContain("text/javascript");
+        expect(script.headers.get("cache-control")).toContain("immutable");
+
+        // The API stays the fixture's, and so does a session's preview on its own host.
+        expect((await fetch(`${base}/health`)).headers.get("content-type"))
+            .toBe("application/json");
+        expect(await pageOn(port, "web.s17.localhost")).not.toContain("<title>built</title>");
+        // A path that leaves the directory is not a file of the UI.
+        const outside = await fetch(`${base}/..%2F..%2Fetc%2Fhosts`);
+        expect(outside.headers.get("cache-control")).toBeNull();
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+it("serves no page of the UI when it is started without a directory", async () => {
+    const port = await start();
+    const page = await fetch(`http://127.0.0.1:${port}/`);
+    expect(page.headers.get("cache-control")).toBeNull();
+    expect(await page.text()).toContain("127.0.0.1");
 });

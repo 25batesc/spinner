@@ -65,6 +65,8 @@ import { nextNeeding } from "./switching.ts";
 import { paneRouteOf, useAppState } from "./useAppState.ts";
 import { useWindowKeys } from "./useWindowKeys.ts";
 import { useZoomLine } from "./zoom.ts";
+import { BUILD_CONTROL_HINT, BUILD_CONTROL_LABEL } from "./new-build.ts";
+import { useNewBuild } from "./useNewBuild.ts";
 import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import { revisionsOf } from "./state.ts";
@@ -648,6 +650,7 @@ export function App() {
             : sessionsPane;
     // The desktop app zooms the page and says nothing; a browser has its own bubble.
     const zoom = useZoomLine(route === undefined);
+    const newBuild = useNewBuild(state.connection, app.draft.text.trim() !== "");
     const machine = state.usage?.machine;
     const hot = machine !== undefined && memoryPastWarn(
         machine.mem_total_bytes - machine.mem_free_bytes,
@@ -674,6 +677,20 @@ export function App() {
                 </button>
             )}
             <span>daemon: {state.connection}</span>
+            {/* The holder is always in the strip: a screen reader hears what comes into it. */}
+            <span role="status">
+                {newBuild.offered && (
+                    <button
+                        type="button"
+                        className="status-build"
+                        title={BUILD_CONTROL_HINT}
+                        onClick={newBuild.reload}
+                    >
+                        <span className="ui-dot" aria-hidden="true" />
+                        {BUILD_CONTROL_LABEL}
+                    </button>
+                )}
+            </span>
             {zoom !== null && (
                 <span className="status-zoom" title="⌘0 goes back to 100 %">{zoom}</span>
             )}
