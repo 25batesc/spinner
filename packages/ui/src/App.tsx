@@ -50,6 +50,7 @@ import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
 import { boxProject, type NewFrom } from "./session-groups.ts";
+import { hasPrsPanel } from "./session-panels.ts";
 import { SessionProject } from "./SessionProject.tsx";
 import {
     daemonSentence, memoryPastWarn, pendingTitle as titleOf, type ListedSession,
@@ -69,7 +70,7 @@ import { useWindowKeys } from "./useWindowKeys.ts";
 import { useZoomLine } from "./zoom.ts";
 import { BUILD_CONTROL_HINT, BUILD_CONTROL_LABEL } from "./new-build.ts";
 import { useNewBuild } from "./useNewBuild.ts";
-import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
+import { PluginSettings } from "./PluginSlots.tsx";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import { revisionsOf, runningPluginJob, type ConnectionStatus } from "./state.ts";
 import type { ArchiveEntry } from "@spinner/protocol";
@@ -124,7 +125,14 @@ export function App() {
     };
     // The models the sessions' agents run, for `Recent` in every model picker.
     useEffect(() => setModelUses(modelUses(sessions)), [sessions]);
-    const dock = useDock();
+    // The panels the open session does not have: those of a plugin that is switched off,
+    // and the PRs panel without a project. The dock, the Layout menu and the New tab leave
+    // them out; the stored layout keeps them.
+    const prsSections = pluginsOn(state.settings)
+        .filter((plugin) => plugin.PrsSection !== undefined).map((plugin) => plugin.id);
+    const hasPrs = view === undefined || hasPrsPanel(view, prsSections);
+    const panelsHidden = hasPrs ? panelsOff(state.settings) : [...panelsOff(state.settings), "prs"];
+    const dock = useDock(panelsHidden);
     const drawer = useDrawer();
     // The drawer moving to the other edge shifts the dock without resizing it, which the
     // dock's own announcement does not see: the native preview measures again.
@@ -307,7 +315,7 @@ export function App() {
         },
     });
     useOpenChange((detail) => {
-        if (detail.dir !== selected) {
+        if (detail.dir !== selected || !hasPrs) {
             return;
         }
         dock.activate("prs");
@@ -320,18 +328,34 @@ export function App() {
     };
     // A deep link into a session opens its panel once, when the address names it.
     const deepLink = app.route.show === "session" ? app.route.open : undefined;
+    const linkKey = formatRoute(app.route);
     useEffect(() => {
-        if (deepLink === undefined || inRoute) {
+        if (deepLink?.kind === "file" && !inRoute) {
+            openFile(deepLink.path);
+        }
+        // The address stands for `deepLink`, which is a new object at each move.
+    }, [linkKey]);
+    // A link to a change waits for the session's view: whether the session has the PRs
+    // panel is known from it. Without the panel the link is a link to the session, and the
+    // address is replaced, so Back does not return to it.
+    const prLinked = useRef<string | undefined>(undefined);
+    useEffect(() => {
+        if (deepLink?.kind !== "pr") {
+            prLinked.current = undefined;
             return;
         }
-        if (deepLink.kind === "file") {
-            openFile(deepLink.path);
+        const waits = inRoute || view === undefined || selected === undefined;
+        if (waits || prLinked.current === linkKey) {
+            return;
+        }
+        prLinked.current = linkKey;
+        if (!hasPrs) {
+            enter(selected, undefined, true);
             return;
         }
         dock.show("prs");
         setPrFocus((old) => ({ change: deepLink.change, seq: (old?.seq ?? 0) + 1 }));
-        // The address stands for `deepLink`, which is a new object at each move.
-    }, [formatRoute(app.route)]);
+    }, [linkKey, view === undefined]);
     const pendingTitle = app.pending !== null && (
         app.pending.dir === null || state.sessions[app.pending.dir] === undefined
     )
@@ -397,9 +421,6 @@ export function App() {
             <ServiceTable view={view} usage={state.usage} />
         </section>
     );
-    // The panels of a plugin that is switched off: the dock and the New tab leave them out.
-    const panelsHidden = panelsOff(state.settings);
-    usePanelSwitch(dock, panelsHidden, state.settings !== null);
     const prsPane = (
         <PluginSettings.Provider value={state.settings}>
             <PrsPanel
@@ -639,6 +660,7 @@ export function App() {
             view={view}
             panels={panelEntries(dock.tree, panelsHidden, terminalDock.addEntries)}
             ask={newTabAsk}
+            prs={hasPrs}
             onChoose={chooseNewTab}
             onClose={closeNewTab}
         />
@@ -810,6 +832,7 @@ export function App() {
                                         settings={state.settings}
                                         tree={dock.layout}
                                         minimized={dock.minimized}
+                                        off={panelsHidden}
                                         onApply={dock.apply}
                                         onReset={dock.reset}
                                         onToggle={(panel) => {

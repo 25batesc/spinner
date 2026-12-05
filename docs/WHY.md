@@ -44,7 +44,7 @@ Spinner removes these pains:
   several changes.
 - **Mission doc.** `MISSION.md` in the session directory: the goal, the plan and the log.
   The agents and you read the same file.
-- **Preview.** A running service of the session in a preview pane. You click through the
+- **Preview.** A running service of the session in the previews panel. You click through the
   feature beside the agent that built it.
 
 ## How Spinner differs

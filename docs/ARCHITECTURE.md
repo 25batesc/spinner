@@ -31,6 +31,41 @@ Spinner is a local daemon with three clients: a CLI, a web UI, and a desktop app
                                                                 └─ the operator's shells
 ```
 
+## Project, stack spec, stack, session
+
+Four nouns carry the domain, and each has one job ([WRITING.md](WRITING.md), "Glossary").
+
+| Noun | What it is | Lives |
+|---|---|---|
+| **project** | A codebase the operator comes back to. | Long. Export and import share it. |
+| **stack spec** | The text that says what must run: services, a database, addresses (`spinner.yaml`). | With its owner: a project, or one session. |
+| **stack** | The running instance of one stack spec for one session. | Only while its session lives. |
+| **session** | One unit of work: its agents, its files, its changes, and at most one stack. | Until it is archived. |
+
+```
+project  (0 or 1 per session)
+  owns: repos, the project's stack spec, accounts, requires, pipeline, the cloud binding
+  has many: sessions
+
+session
+  belongs to: 0 or 1 project
+  owns: agents, files (artifacts), changes, worktrees, and 0 or 1 stack
+
+stack
+  belongs to: exactly 1 session
+  runs from: a stack spec owned by a project or by one session
+  has: services (each can be shown as a preview), a database copy
+```
+
+The division of labour:
+
+- The project owns what outlives a session and what a coworker needs: the repos, the rules for pull requests and tickets, the accounts, `requires` and the cloud binding.
+- The stack spec owns only the description of what runs.
+- The stack owns the processes and their state. It never holds work.
+- The session owns the work and the lifetime of its stack.
+
+**The boundary.** A pull request needs a repo, and a repo belongs to a project. So a session with no project opens no pull request, and its dock has no PRs panel ([DESIGN.md](DESIGN.md), "The panels a session has"). Hosting, export and the accounts for sign-in stay with the project too.
+
 ## Components
 
 ### spinnerd (packages/daemon)
@@ -242,7 +277,7 @@ Nothing private can reach the public repo by accident:
 
 ### Stack runner (packages/daemon/src/stack)
 
-A project is one `spinner.yaml`, and it can travel: `projects-export.ts` writes a project as one file with git URLs and `${REPO_<KEY>}` in place of this machine's paths, `projects-import.ts` makes such a file an ordinary project under `<home>/projects/` (it reads the file and lists its commands first, then finds or clones the repos, and writes the file with this machine's paths), and `projects-check.ts` says what the machine lacks for a project and runs the fix of a line. The loader expands `${REPO_<KEY>}`, so the sessions and the runner see a spec like any other. See [Sharing a project](STACK_SPEC.md#sharing-a-project).
+A project's stack spec is one `spinner.yaml`, and the project can travel: `projects-export.ts` writes a project as one file with git URLs and `${REPO_<KEY>}` in place of this machine's paths, `projects-import.ts` makes such a file an ordinary project under `<home>/projects/` (it reads the file and lists its commands first, then finds or clones the repos, and writes the file with this machine's paths), and `projects-check.ts` says what the machine lacks for a project and runs the fix of a line. The loader expands `${REPO_<KEY>}`, so the sessions and the runner see a spec like any other. See [Sharing a project](STACK_SPEC.md#sharing-a-project).
 
 One `docker compose` project per session, generated from the project's `spinner.yaml` ([STACK_SPEC.md](STACK_SPEC.md)). Source code is bind-mounted from the session's worktrees so dev servers hot-reload; dependencies live in named volumes keyed by lockfile hash so sessions with the same lockfile share an install.
 
@@ -255,7 +290,7 @@ api.s17.localhost       → spinner-s17 / backend:3000
 temporal.s17.localhost  → spinner-s17 / temporal:8233
 ```
 
-This solves three things at once: port collisions vanish (only Traefik binds a host port); **cookies stop colliding** (browsers scope cookies by host, not port, so two branches on `localhost:3000` and `localhost:3001` share a cookie jar and log each other out; `admin.s17.localhost` and `admin.s18.localhost` do not; checked on 2026-10-27 with two sessions of a stack whose auth service is shared: each origin keeps its own token); and URLs become predictable enough to put in agent briefs and PR descriptions. Traefik middleware also strips `X-Frame-Options` / `frame-ancestors` from any service we want to embed, so third-party UIs like Temporal's work in a preview pane without changes.
+This solves three things at once: port collisions vanish (only Traefik binds a host port); **cookies stop colliding** (browsers scope cookies by host, not port, so two branches on `localhost:3000` and `localhost:3001` share a cookie jar and log each other out; `admin.s17.localhost` and `admin.s18.localhost` do not; checked on 2026-10-27 with two sessions of a stack whose auth service is shared: each origin keeps its own token); and URLs become predictable enough to put in agent briefs and PR descriptions. Traefik middleware also strips `X-Frame-Options` / `frame-ancestors` from any service we want to embed, so third-party UIs like Temporal's work in a preview without changes.
 
 `*.localhost` resolves to loopback without configuration in Chromium and Firefox. Safari and `curl` use the system resolver, which on macOS does not resolve subdomains of `localhost`; `spinner doctor` offers to add `/etc/hosts` entries per session (or a `dnsmasq` resolver) for those.
 
@@ -265,7 +300,7 @@ This solves three things at once: port collisions vanish (only Traefik binds a h
 
 **Temporal.** One dev server per session (`temporal server start-dev`) as a compose service, UI exposed at `temporal.<id>.localhost`. Not shared across sessions: workers from one branch must never pick up tasks queued by another.
 
-**Targets.** `spinner up` warm in under 15 s, `down` in under 5 s; `close` removes containers, volumes and the session DB. Compose healthchecks drive the UI: a preview pane stays grey until its service is healthy.
+**Targets.** `spinner up` warm in under 15 s, `down` in under 5 s; `close` removes containers, volumes and the session DB. Compose healthchecks drive the UI: a preview stays grey until its service is healthy.
 
 Where agent tools run: on the host, in the worktree, in v1. v2 adds an optional `workspace` service in the compose project (pi publishes a Dockerfile recipe) so an agent's shell runs inside the session's network with no host access, with provider keys injected per container or substituted by a proxy such as Docker Sandboxes.
 
@@ -306,10 +341,10 @@ toggles it. Its choice (open, width, side) is in `localStorage` (`spinner.drawer
 The dock area gets narrower when it opens and announces its new frames, so the desktop
 app's native preview follows; a move to the other edge is announced too.
 
-Three panes from the sketch:
+Three panels from the sketch:
 
 - **Sessions / board** (left): every session with its pipeline stage, its `needs_human` line, and badges (stack up/down, agents working/blocked, checks, open bot/human threads, queue position). Sorted so sessions waiting on you are on top. `new session`. The same data is `spinner board` in the terminal.
-- **Activity feed** (bottom of the middle pane): pipeline transitions and notifications across all sessions ("s17: review bot posted 4 comments", "s14: popped out of queue, rebasing", "s12: merged"), so you never have to visit a tab to learn something changed.
+- **Activity feed** (bottom of the middle panel): pipeline transitions and notifications across all sessions ("s17: review bot posted 4 comments", "s14: popped out of queue, rebasing", "s12: merged"), so you never have to visit a tab to learn something changed.
 - **Context tab** (per agent): the agent's context chain (user, session, repo, directory files), each editable, with git-tracked files marked; the loaded skills and commands with their paths.
 - **Agents** (middle): one tab per agent, chat transcript rendered from pi events (text, tool calls with collapsible output, cost), prompt box, `create PR / run local / stop local`, a mission panel showing `MISSION.md` with the Roster highlighted and the operator's sections editable in place.
 - **Previews** (right): tabs for admin / web / api / temporal, each an embedded view of that session's hostname, with open-in-new-window, reload and a "report to agent" button that drops the current URL and a screenshot into a message.
@@ -318,7 +353,7 @@ Everything in the UI is driven by daemon events; the UI holds no state the daemo
 
 ## Web app vs desktop app for the embedded previews
 
-Both shells give you the thing you asked for: sidebar, agent chat and running previews in one encapsulated window per workbench, with each session's stack reachable at its own hostnames. They differ in how the preview panes are embedded and what you can do with them.
+Both shells give you the thing you asked for: sidebar, agent chat and running previews in one encapsulated window per workbench, with each session's stack reachable at its own hostnames. They differ in how the previews are embedded and what you can do with them.
 
 **Web app (browser tab, or Chrome's "Install app" for a standalone window).** A preview is an `<iframe src="http://admin.s17.localhost">`. Nothing special is needed for your own apps; for anything that sends frame-blocking headers, Traefik strips them. Devtools work on iframes. The limits are browser policy: the Spinner page cannot read the iframe's console or network log (cross-origin), and the preview's login cookies are "third-party" from the Spinner page's point of view, so they work in Chrome with default settings, in Firefox (partitioned, but consistently), and not in Safari, which blocks them. Practical answer: use Chrome, which is where you already live.
 

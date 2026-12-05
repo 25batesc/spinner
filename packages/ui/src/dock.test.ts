@@ -21,6 +21,7 @@ import {
     layoutTree,
     loadDock,
     movePanel,
+    moveShown,
     normalize,
     openIn,
     openNewTab,
@@ -29,6 +30,7 @@ import {
     parse,
     parseState,
     resize,
+    resizeShown,
     sameLayout,
     serializeState,
     setActive,
@@ -40,6 +42,8 @@ import {
     revealPanel,
     saveDock,
     settle,
+    shownDock,
+    shownTree,
     defaultState,
     withoutRetired,
     type DockGroup,
@@ -1080,5 +1084,165 @@ describe("a tree stored while Sessions was a dock panel (version 3)", () => {
         expect(since["version"]).toBe(4);
         expect(since).not.toHaveProperty("sideHidden");
         expect(parseState(since).tree.root).toEqual({ kind: "empty" });
+    });
+});
+
+// Goal: a session that does not have a panel (the PRs panel without a project) draws the
+// layout without it, and the layout itself is not rewritten. Method: `shownDock` and the
+// two edits made on what it draws, on the presets and on stored records.
+describe("a session without the PRs panel", () => {
+    const NO_PRS = ["prs"];
+    const names = (tree: DockTree) => walk(tree).groups.map((entry) => entry.panels.join("+"));
+    const frame = (tree: DockTree, id: string) => (
+        fit(tree, 1300, 938).groups.find((entry) => entry.id === id)
+    );
+    const at = (name: keyof typeof PRESETS): StoredDock => (
+        applyLayout(defaultState(), { tree: PRESETS[name] })
+    );
+
+    it("draws the stored dock itself in a session that has the panel", () => {
+        for (const name of ["Default", "Working", "Build", "Review"] as const) {
+            const stored = at(name);
+            expect(shownDock(stored, [])).toBe(stored);
+        }
+        // A panel that is closed has nothing to leave out.
+        const closed = { ...at("Default"), tree: closePanel(DEFAULT_TREE, "prs").tree };
+        expect(shownDock(closed, NO_PRS)).toBe(closed);
+    });
+
+    it("draws no PRs tab in any preset, and no group whose only tab it was", () => {
+        expect(names(shownTree(DEFAULT_TREE, NO_PRS)))
+            .toEqual(["agents+library+services", "previews"]);
+        expect(names(shownTree(WORKING_TREE, NO_PRS)))
+            .toEqual(["library", "agents+services", "previews"]);
+        expect(names(shownTree(BUILD_TREE, NO_PRS)))
+            .toEqual(["previews", "agents", "library+services"]);
+        expect(names(shownTree(REVIEW_TREE, NO_PRS)))
+            .toEqual(["previews", "agents+library+services"]);
+    });
+
+    it("keeps every other group where it was when the PRs panel was one tab of a group", () => {
+        for (const tree of [DEFAULT_TREE, WORKING_TREE, BUILD_TREE]) {
+            const shown = shownTree(tree, NO_PRS);
+            expect(fit(shown, 1300, 938)).toEqual(fit(tree, 1300, 938));
+        }
+    });
+
+    it("gives the room of a group that is not drawn to its neighbour", () => {
+        const shown = shownTree(REVIEW_TREE, NO_PRS);
+        // The previews had the lower 32 % of the left column; they have the column now.
+        expect(frame(REVIEW_TREE, "g-review-prev")?.height).toBeLessThan(310);
+        expect(frame(shown, "g-review-prev")).toMatchObject({
+            x: 0, y: 0, height: 938, width: frame(REVIEW_TREE, "g-review-prs")?.width,
+        });
+        expect(frame(shown, "g-review-agents")).toEqual(frame(REVIEW_TREE, "g-review-agents"));
+    });
+
+    it("shows the next tab of a group whose front tab is not drawn", () => {
+        const stored = { ...at("Default"), tree: setActive(DEFAULT_TREE, "prs") };
+        const side = walk(shownDock(stored, NO_PRS).tree).groups[1];
+        expect(side).toMatchObject({ panels: ["previews"], active: "previews" });
+        expect(groupOf(stored.tree, "prs")).toBe("g-side");
+    });
+
+    it("leaves the stored layout as it is through a switch there and back", () => {
+        for (const name of ["Default", "Working", "Build", "Review"] as const) {
+            const stored = at(name);
+            const written = JSON.stringify(serializeState(stored));
+            shownDock(stored, NO_PRS);
+            expect(JSON.stringify(serializeState(stored))).toBe(written);
+            expect(shownDock(stored, [])).toBe(stored);
+            expect(sameLayout(stored.tree, PRESETS[name])).toBe(true);
+        }
+    });
+
+    it("keeps the panel of a preset applied without it for a session that has it", () => {
+        const stored = applyLayout(at("Default"), { tree: REVIEW_TREE });
+        expect(isOpen(shownDock(stored, NO_PRS).tree, "prs")).toBe(false);
+        expect(sameLayout(stored.tree, REVIEW_TREE)).toBe(true);
+        expect(frame(shownDock(stored, []).tree, "g-review-prs"))
+            .toEqual(frame(REVIEW_TREE, "g-review-prs"));
+    });
+
+    it("shows the other groups when the group maximized held the PRs panel alone", () => {
+        const stored = toggleMaximize(at("Review"), "g-review-prs");
+        const shown = shownDock(stored, NO_PRS);
+        expect(shown.maximized).toBeNull();
+        expect(names(shown.tree)).toEqual(["previews", "agents+library+services"]);
+        // The flag is his: it holds again in a session that has the panel.
+        expect(stored.maximized).toBe("g-review-prs");
+        expect(shownDock(stored, []).maximized).toBe("g-review-prs");
+    });
+
+    it("keeps a maximized group that has another tab, on that tab", () => {
+        const stored = toggleMaximize(
+            { ...at("Default"), tree: setActive(DEFAULT_TREE, "prs") }, "g-side",
+        );
+        const shown = shownDock(stored, NO_PRS);
+        expect(shown.maximized).toBe("g-side");
+        expect(walk(shown.tree).groups[1]?.active).toBe("previews");
+    });
+
+    it("draws no strip for a minimized group that held the PRs panel alone", () => {
+        const stored = toggleMinimize(at("Review"), "g-review-prs");
+        const shown = shownDock(stored, NO_PRS);
+        expect(shown.minimized).toEqual([]);
+        expect(fit(shown.tree, 1300, 938, new Set(shown.minimized)).groups).toHaveLength(2);
+        expect(stored.minimized).toEqual(["g-review-prs"]);
+        // The PRs group was the last open one: the strips of the others open here.
+        const strips = ["g-review-prev", "g-review-agents"].reduce(toggleMinimize, at("Review"));
+        const alone = shownDock(strips, NO_PRS);
+        const drawn = fit(alone.tree, 1300, 938, new Set(alone.minimized)).groups;
+        expect(drawn.every((entry) => entry.minimized === undefined)).toBe(true);
+    });
+
+    it("writes a divider dragged without the panel to the stored split", () => {
+        // Review: the row's two columns are drawn, and its split is the stored root.
+        const review = resizeShown(REVIEW_TREE, NO_PRS, [], [0.5, 0.5]);
+        expect(review.root).toMatchObject({ sizes: [0.5, 0.5] });
+        expect(isOpen(review, "prs")).toBe(true);
+        // A row whose middle column is the PRs group: the two drawn share what they had.
+        const row: DockTree = {
+            root: {
+                kind: "split", id: "s-row", direction: "row", sizes: [0.3, 0.3, 0.4],
+                children: [
+                    { kind: "group", id: "g-a", panels: ["agents"], active: "agents" },
+                    { kind: "group", id: "g-p", panels: ["prs"], active: "prs" },
+                    { kind: "group", id: "g-v", panels: ["previews"], active: "previews" },
+                ],
+            },
+        };
+        const dragged = resizeShown(row, NO_PRS, [], [0.5, 0.5]);
+        const sizes = dragged.root.kind === "split" ? dragged.root.sizes : [];
+        expect(sizes[0]).toBeCloseTo(0.35);
+        expect(sizes[1]).toBeCloseTo(0.3);
+        expect(sizes[2]).toBeCloseTo(0.35);
+        // With the panel it is the stored split's own resize.
+        expect(resizeShown(row, [], [], [0.2, 0.3, 0.5])).toEqual(resize(row, [], [0.2, 0.3, 0.5]));
+    });
+
+    it("drops a tab where it was dropped among the tabs that are drawn", () => {
+        // `g-side` holds prs, previews; one tab is drawn, and the drop is after it.
+        const after = moveShown(DEFAULT_TREE, NO_PRS, "library", { group: "g-side", index: 1 });
+        expect(walk(after.tree).groups[1]?.panels).toEqual(["prs", "previews", "library"]);
+        const before = moveShown(DEFAULT_TREE, NO_PRS, "library", { group: "g-side", index: 0 });
+        expect(walk(shownTree(before.tree, NO_PRS)).groups[1]?.panels)
+            .toEqual(["library", "previews"]);
+        expect(moveShown(DEFAULT_TREE, [], "library", { group: "g-side", index: 1 }))
+            .toEqual(movePanel(DEFAULT_TREE, "library", { group: "g-side", index: 1 }));
+    });
+
+    it("loads a stored layout unchanged, with the panel in it", () => {
+        const written = JSON.stringify(serializeState(at("Review")));
+        const memory = new Map<string, string>([["spinner.dock.v1", written]]);
+        const storage = {
+            getItem: (key: string) => memory.get(key) ?? null,
+            setItem: (key: string, value: string) => void memory.set(key, value),
+        };
+        const loaded = loadDock(storage);
+        expect(sameLayout(loaded.tree, REVIEW_TREE)).toBe(true);
+        shownDock(loaded, NO_PRS);
+        saveDock(storage, loaded);
+        expect(memory.get("spinner.dock.v1")).toBe(written);
     });
 });

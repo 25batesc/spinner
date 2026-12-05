@@ -1,5 +1,5 @@
 // The window's dock: the tree, the maximize flag, and the local-storage record.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
     applyLayout,
@@ -11,14 +11,15 @@ import {
     isOpen,
     layoutTree,
     loadDock,
-    movePanel,
+    moveShown,
     openNewTab,
     openPanel,
-    resize,
+    resizeShown,
     revealPanel,
     saveDock,
     setActive,
     settle,
+    shownDock,
     toggleMaximize,
     toggleMinimize,
     NEW_TAB,
@@ -38,8 +39,12 @@ export function storageOrUndefined(): Storage | undefined {
 }
 
 export interface DockApi {
+    /** The tree the session draws: the stored one without the panels it does not have. */
     tree: DockTree;
-    /** The tree without the New tab: what the Layout menu shows, compares and saves. */
+    /**
+     * The stored tree without the New tab: what the Layout menu shows, compares and saves.
+     * It keeps a panel the session does not have.
+     */
     layout: DockTree;
     maximized: string | null;
     activate(panel: PanelId): void;
@@ -59,10 +64,19 @@ export interface DockApi {
     show(panel: PanelId): void;
 }
 
-export function useDock(): DockApi {
+/**
+ * `hidden` is the panels the open session does not have. They stay in the stored record;
+ * the dock draws `shownDock`, and a move or a drag made on it is written to the record.
+ */
+export function useDock(hidden: readonly PanelId[]): DockApi {
     const [stored, setStored] = useState<StoredDock>(() => loadDock(storageOrUndefined()));
     const latest = useRef(stored);
     latest.current = stored;
+    const without = useRef(hidden);
+    without.current = hidden;
+    // `hiddenKey` stands for `hidden`, which is a new array at each render.
+    const hiddenKey = hidden.join(" ");
+    const shown = useMemo(() => shownDock(stored, hidden), [stored, hiddenKey]);
     useEffect(() => {
         saveDock(storageOrUndefined(), stored);
     }, [stored]);
@@ -86,7 +100,7 @@ export function useDock(): DockApi {
 
     const move = useCallback((panel: PanelId, target: MoveTarget) => {
         const current = latest.current;
-        const outcome = movePanel(current.tree, panel, target);
+        const outcome = moveShown(current.tree, without.current, panel, target);
         if (outcome.reason !== undefined || outcome.tree === current.tree) {
             return outcome.reason;
         }
@@ -101,7 +115,7 @@ export function useDock(): DockApi {
     const resizeSplit = useCallback((path: number[], sizes: number[]) => {
         put((current) => ({
             ...current,
-            tree: resize(current.tree, path, sizes),
+            tree: resizeShown(current.tree, without.current, path, sizes),
         }));
     }, []);
 
@@ -168,10 +182,10 @@ export function useDock(): DockApi {
     }, []);
 
     return {
-        tree: stored.tree,
+        tree: shown.tree,
         layout: layoutTree(stored),
-        maximized: stored.maximized,
-        minimized: stored.minimized,
+        maximized: shown.maximized,
+        minimized: shown.minimized,
         toggleMin,
         activate,
         move,

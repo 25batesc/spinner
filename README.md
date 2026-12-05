@@ -11,8 +11,9 @@ change, and follows the feature's pull requests until they merge.
   the running stack and the pull requests.
 - Several agents work on one session. A lead agent takes your request, adds other agents
   and tells them what to do. You talk to any of them in a chat.
-- Each session runs its own copy of the **stack**: Docker services and host services from
-  the project's `spinner.yaml`. A preview shows each service at its own hostname.
+- Each session runs its own **stack**: the Docker services and host services that the
+  project's stack spec (`spinner.yaml`) names. A preview shows each service at its own
+  hostname.
 - Spinner reads GitHub every minute for the session's pull requests: checks, reviews and
   review threads. The PRs panel and the list of sessions say what needs you, and the
   chat marks the question the lead asks you.
@@ -69,9 +70,9 @@ open http://localhost:7777     # the web UI
 ```
 
 In the UI, press **+ New session**, pick a project and say what you want. Spinner creates
-the session and starts its lead agent. A project is a `spinner.yaml` that names your repos
-and services: the Projects tab makes one, and [docs/STACK_SPEC.md](docs/STACK_SPEC.md)
-describes the file.
+the session and starts its lead agent. A project is a codebase you come back to: its
+repos, and its stack spec, the `spinner.yaml` that says what must run. The Projects page
+makes one, and [docs/STACK_SPEC.md](docs/STACK_SPEC.md) describes the file.
 
 `pnpm spinner daemon status|stop|restart|logs` manage the daemon. `daemon install` starts
 it at login on macOS. The daemon finds `pi` on `PATH`; set `SPINNER_PI` when it is

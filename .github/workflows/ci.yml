@@ -20,6 +20,8 @@ jobs:
       - run: pnpm lint
       - run: pnpm -r test
       - run: python3 tools/doc-metrics.py --fail
+      - run: python3 tools/check-glossary.test.py
+      - run: python3 tools/check-glossary.py README.md docs/*.md
 
   # The newcomer path on Linux with the real Docker: the sample stack through the CLI
   # (new, seed, up, close), the cleanup proof, and the daemon's stack and pipeline suites

@@ -1587,3 +1587,109 @@ export function applyLayout(current: StoredDock, next: DockLayout): StoredDock {
         lastPlaces,
     });
 }
+
+function withoutHidden(
+    node: DockNode, hidden: readonly PanelId[], depth: number,
+): DockNode | undefined {
+    if (depth > WALK_LIMIT || node.kind === "empty") {
+        return node;
+    }
+    if (node.kind === "group") {
+        const panels = node.panels.filter((panel) => !hidden.includes(panel));
+        if (panels.length === 0) {
+            return undefined;
+        }
+        const active = panels.includes(node.active) ? node.active : panels[0] ?? "agents";
+        return { ...node, panels, active };
+    }
+    const children: DockNode[] = [];
+    const sizes: number[] = [];
+    node.children.forEach((child, index) => {
+        const next = withoutHidden(child, hidden, depth + 1);
+        if (next !== undefined) {
+            children.push(next);
+            sizes.push(node.sizes[index] ?? 0);
+        }
+    });
+    if (children.length <= 1) {
+        return children[0];
+    }
+    return { ...node, children, sizes: fixSizes(sizes, children.length) };
+}
+
+/**
+ * The tree a session draws when it does not have the panels in `hidden` (a plugin that is
+ * switched off, the PRs panel without a project: `session-panels.ts`). The stored tree is
+ * not edited, so the panel is where he put it in a session that has it. Its tab is not
+ * drawn, a group whose only tab it was is not drawn, and that group's room goes to its
+ * neighbours in their proportions, as a closed panel's does. A split left with one child is
+ * that child. Splits are not merged: each split drawn is a split of the stored tree, by its
+ * id, which is how `resizeShown` writes a drag back. The same tree when none is open.
+ */
+export function shownTree(tree: DockTree, hidden: readonly PanelId[]): DockTree {
+    if (!hidden.some((panel) => isOpen(tree, panel))) {
+        return tree;
+    }
+    return { root: withoutHidden(tree.root, hidden, 0) ?? EMPTY_NODE };
+}
+
+/**
+ * The dock a session draws without the panels in `hidden`: `shownTree`, and the flags of
+ * the groups it draws. A maximize of a group that is not drawn does not hold here, so the
+ * dock shows its other groups; the stored flag stays for a session that has the panel.
+ */
+export function shownDock(stored: StoredDock, hidden: readonly PanelId[]): StoredDock {
+    const tree = shownTree(stored.tree, hidden);
+    return tree === stored.tree ? stored : settle({ ...stored, tree });
+}
+
+/**
+ * A move made on the shown tree, in the stored one. Only a place in a tab row differs:
+ * `index` counts the tabs that are drawn.
+ */
+export function moveShown(
+    tree: DockTree, hidden: readonly PanelId[], panel: PanelId, target: MoveTarget,
+): MoveOutcome {
+    const host = isJoin(target) ? groupNode(tree, target.group) : undefined;
+    if (!isJoin(target) || host === undefined) {
+        return movePanel(tree, panel, target);
+    }
+    const before = host.panels.filter((entry) => !hidden.includes(entry))[target.index];
+    const index = before === undefined ? host.panels.length : host.panels.indexOf(before);
+    return movePanel(tree, panel, { group: target.group, index });
+}
+
+/**
+ * A divider dragged on the shown tree, in the stored one. `path` and `sizes` are the shown
+ * split's. Its children that are drawn share the room they had together in the new
+ * proportions; a child that is not drawn keeps its fraction.
+ */
+export function resizeShown(
+    tree: DockTree, hidden: readonly PanelId[], path: readonly number[], sizes: number[],
+): DockTree {
+    const shown = shownTree(tree, hidden);
+    if (shown === tree) {
+        return resize(tree, path, sizes);
+    }
+    const drawn = nodeAt(shown.root, [...path], 0);
+    const storedPath = drawn?.kind === "split" ? pathOf(tree, drawn.id) : undefined;
+    const split = storedPath === undefined ? undefined : nodeAt(tree.root, storedPath, 0);
+    if (storedPath === undefined || split?.kind !== "split") {
+        return tree;
+    }
+    const kept = split.children.map((child) => withoutHidden(child, hidden, 0) !== undefined);
+    const next = clampFractions([...sizes]);
+    if (next.length !== kept.filter((entry) => entry).length) {
+        return tree;
+    }
+    const room = split.sizes.reduce((sum, size, index) => sum + (kept[index] ? size : 0), 0);
+    let at = 0;
+    const merged = split.sizes.map((size, index) => {
+        if (!kept[index]) {
+            return size;
+        }
+        at += 1;
+        return (next[at - 1] ?? 0) * room;
+    });
+    return { root: replaceAt(tree.root, storedPath, { ...split, sizes: merged }, 0) };
+}

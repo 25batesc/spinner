@@ -31,7 +31,7 @@ Callers, and how each passes:
 - The built UI is served by the daemon on its own port. `fetch` uses relative URLs. The events socket is `ws://${location.host}/events`. The terminal socket uses that host too. The browser sends the daemon's origin, or no `Origin` on some GETs, and `Sec-Fetch-Site` `same-origin` or `none`. The gate accepts it.
 - The Vite dev server (`packages/ui/vite.config.ts`, port 5173) is what the browser talks to. Vite proxies REST and both WebSockets to the daemon. `changeOrigin` sets `Host` to `127.0.0.1:<daemon port>`. When the incoming `Origin` is `http://localhost:5173` or `http://127.0.0.1:5173`, the proxy rewrites `Origin` to the daemon's own page. A foreign `Origin` is forwarded unchanged and refused. `Sec-Fetch-Site` is forwarded, so a cross-site or same-site request that reached Vite is still refused. `pnpm --filter @spinner/ui dev` needs no `SPINNER_UI_ORIGINS`. Set `SPINNER_PORT` to the real daemon; unset, Vite talks to the UI fixture, which is a separate fake server and is not this gate. The rewrite is safe because the proxy is a local process the developer started, and it does not launder a page it did not serve.
 - A page that calls the daemon directly, not through that proxy, is named in `SPINNER_UI_ORIGINS`. The daemon echoes that origin. It does not echo `*`.
-- The desktop app's main process calls `GET /health` and `GET /sessions` with Node `fetch`, and opens `/events?client=desktop` with Node's `WebSocket`. Neither sends `Origin`. The windows load `http://127.0.0.1:<port>`, including pop-out panes. Preview views load the preview host, not the daemon. Devtools is Electron, not an API call.
+- The desktop app's main process calls `GET /health` and `GET /sessions` with Node `fetch`, and opens `/events?client=desktop` with Node's `WebSocket`. Neither sends `Origin`. The windows load `http://127.0.0.1:<port>`, including pop-out windows. Preview views load the preview host, not the daemon. Devtools is Electron, not an API call.
 - The CLI (`spinner daemon`, `spinner doctor`) calls `GET /health` from Node, with no `Origin` and no extra headers.
 - The pi extension calls the daemon from Node with `content-type: application/json` and no `Origin`.
 - The sign-in page of a preview is served on a service's own host and passes by its token alone; see [Signing in to a session's previews](#signing-in-to-a-sessions-previews).
@@ -872,14 +872,14 @@ The GitHub poll reads the open pull requests of every change. It derives each ch
 
 The lead's `change` tool has `list`, `start` and `switch`. The extension guard refuses `git checkout -b`, `git switch` and `git branch <name>` for a session's agents and names the tool. A command with `git -C <dir>` is allowed, for a scratch repository.
 
-In the UI, the right pane has a `PRs` tab (its id is still `changes`): a table with one line per pull request, described under "The PR view and the Agents view". The pane opens on it while the stack is down and a pull request exists. The sidebar has a `Pull requests` view: every pull request of every session, open ones first.
+In the UI, the right group has a `PRs` tab (its id is still `changes`): a table with one line per pull request, described under "The PR view and the Agents view". The group opens on it while the stack is down and a pull request exists. The sidebar has a `Pull requests` view: every pull request of every session, open ones first.
 
 `UpRequest.change` is `test locally` on a change (step 3). For the current change, `up` runs as before. For another change the job does these steps:
 
 1. It refuses while an agent of the session is in a turn.
 2. It switches the worktrees to the change, with the refusal on uncommitted work.
 3. It stops a stack that was up, so every service starts on the change's code.
-4. It starts the stack.
+4. It spins up the stack.
 
 The database is kept across a switch. With more than one change, the lead's prompt section lists the open changes and marks the one that is checked out.
 
@@ -981,7 +981,7 @@ An image pasted or dropped on the message box is saved with `POST /sessions/:dir
 
 `ChangeView` carries what the session's PR view shows. A `ChangePr` has, besides the fields of the Changes section, `author`, `approvals` (`required`, `peer`, `owner`), `approval_check`, `bot_reviewed_head`, `queue_reason` and `last_activity`. A `ChangeView` has `posted` (the Slack permalink of the change's post, or null). `post` and `land` take `?change=<id>`.
 
-The PR view is a table. Each pull request is one line at every width of the pane. The columns are `PR` (a link to GitHub), `Title`, `State`, `CI` (a link to the checks), `Review`, `Threads` (a link to the files), `Size` and `Updated`. As the pane narrows the columns drop from the right; `PR` and `Title` stay. A click on a line opens its detail: what the change needs, the facts of the dropped columns, the branch, the head, the author, the approval, and the actions. One detail is open at a time. A change without a pull request is one line with `no PR`.
+The PR view is a table. Each pull request is one line at every width of the panel. The columns are `PR` (a link to GitHub), `Title`, `State`, `CI` (a link to the checks), `Review`, `Threads` (a link to the files), `Size` and `Updated`. As the panel narrows the columns drop from the right; `PR` and `Title` stay. A click on a line opens its detail: what the change needs, the facts of the dropped columns, the branch, the head, the author, the approval, and the actions. One detail is open at a time. A change without a pull request is one line with `no PR`.
 
 ## What is running, notes, and `wake`
 

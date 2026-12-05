@@ -28,6 +28,8 @@ export interface NewTabProps {
     panels: readonly PanelEntry[];
     /** Moves each time a `+` opens the tab: the page starts over with the search focused. */
     ask: number;
+    /** The session has the PRs panel: the search names pull requests. */
+    prs: boolean;
     onChoose: (entry: NewTabEntry) => void;
     /** Escape in an empty search. */
     onClose: () => void;
@@ -99,6 +101,9 @@ export function NewTab(props: NewTabProps) {
         return <section className="pane" aria-label="New tab" />;
     }
 
+    const searchWords = props.prs
+        ? "Search panels, pull requests and files"
+        : "Search panels and files";
     const all = searching(query);
     const panels = searchEntries(props.panels, query);
     const prs = sectionRows(
@@ -156,8 +161,8 @@ export function NewTab(props: NewTabProps) {
                     className="ui-input nt-search"
                     type="text"
                     value={query}
-                    placeholder="Search panels, pull requests and files"
-                    aria-label="Search panels, pull requests and files"
+                    placeholder={searchWords}
+                    aria-label={searchWords}
                     spellCheck={false}
                     onChange={(event) => setQuery(event.target.value)}
                 />

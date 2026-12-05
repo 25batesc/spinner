@@ -136,10 +136,11 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
         ? wanted
         : undefined;
     const view = selected === undefined ? undefined : state.sessions[selected];
-    const enter = (dir: string, open?: SessionOpen) => {
+    // `replace` is for an address that named something the session does not have.
+    const enter = (dir: string, open?: SessionOpen, replace = false) => {
         setFocus({ session: dir });
         if (!inRoute) {
-            go({ show: "session", dir, open });
+            go({ show: "session", dir, open }, replace);
         }
     };
     const routeKey = formatRoute(route);

@@ -20,6 +20,17 @@
 - A service that needs a sign-in is shown signed out for now. Pictures in a pull request are not part of this step.
 - A record of pi that is larger than 16 MiB is skipped with a line in the log. Before, it ended the daemon; a run with many pictures makes such a record.
 
+**Sessions without a project**
+
+- A session with no project has no PRs panel. A pull request needs a repo, and a repo belongs to a project, so the panel had nothing to show there. Its tab is gone from the dock, the Layout menu and the New tab do not list it, and a link to a change opens the session. Where the panel had a group of its own, as in the `Review` layout, the other groups take its room.
+- Your layout is not changed. A session with a project shows the PRs panel where you put it, and a switch between the two kinds of session moves nothing else.
+- The panel stays for a session with no project that already holds a pull request, a change that is not empty, a group of changes or a linked Linear ticket.
+- The panel of a plugin that is switched off is hidden the same way. It shows again where it was when the plugin is switched on, also after a reload.
+
+**Docs**
+
+- The glossary in `docs/WRITING.md` gives each word one meaning: project, stack spec, stack and session, and the words that had two meanings. `python3 tools/check-glossary.py README.md docs/*.md` fails a doc that uses a banned phrase, and CI runs it.
+
 **Home**
 
 - A new session starts with `No project`. `+ New session`, `Cmd+N`, the strip's `+`, a launch and the box after a start no longer take the project of the session on screen or the project started last. The `+` of a project's header still chooses that project, and a default project set in Settings still applies.

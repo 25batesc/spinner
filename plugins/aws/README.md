@@ -369,10 +369,10 @@ The record says `applying` before the call. The job follows the cloud stack with
 
 - each resource of the plan that completes is one step, `step 2 of 5: Db CREATE_COMPLETE`;
 - the other events are lines of the job's log, and the last 30 are kept for the page;
-- the stack has settled when its own event says so.
+- the cloud stack has settled when its own event says so.
 
 **Bounds.** The job follows the cloud stack for at most 90 minutes. Past that the job
-ends, and AWS goes on. `Refresh` on the page then reads where the stack stands.
+ends, and AWS goes on. `Refresh` on the page then reads where the cloud stack stands.
 
 **A failure.** A create or an update that fails rolls back in AWS. The record gets the
 failing resources' reasons from the events, at most 10. A resource that was only
@@ -417,7 +417,7 @@ shell's `aws`: `describe-stacks`, `describe-stack-events` and the like pass the 
 Under the binding, `Environments` lists each environment of the block:
 
 - its name, `protected` when it is, and the cloud stack's name;
-- the stack's state in plain words: `none yet`, `in progress`, `ok` or `failed`, with
+- the cloud stack's state in plain words: `none yet`, `in progress`, `ok` or `failed`, with
   CloudFormation's own status and the time it was read;
 - a plan that waits, with `Review`, which brings you to the approval on the same page;
 - an apply that runs, with the cloud stack's last events;
@@ -515,14 +515,14 @@ From memory, and not checked against a real `aws`:
 - The CLI's message when both files are empty.
 - That `configure export-credentials` prints credentials, and which `get-*` operations
   answer a secret. The list is a pattern on the name.
-- The CLI's words for a stack or a change set that does not exist (`does not exist`,
+- The CLI's words for a cloud stack or a change set that does not exist (`does not exist`,
   `ChangeSetNotFound`). A message the plugin does not know reads as a failure.
 - The status reason of a change set without changes (`didn't contain changes`). One the
   plugin does not know reads as a refusal by AWS, with AWS's sentence.
 - That a `file://` value of `--template-body` is read from the file by the CLI.
-- That a stack in `ROLLBACK_COMPLETE` takes no update, and that the stack's own events
-  carry the stack's name as the logical id.
-- That an executed change set starts with the stack's own `…_IN_PROGRESS` event.
+- That a cloud stack in `ROLLBACK_COMPLETE` takes no update, and that the cloud stack's
+  own events carry its name as the logical id.
+- That an executed change set starts with the cloud stack's own `…_IN_PROGRESS` event.
 - In the example: the instance class `db.t4g.micro`, that RDS needs subnets in two
   Availability Zones, and that the example creates a working database at all.
 

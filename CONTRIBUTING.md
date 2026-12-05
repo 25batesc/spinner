@@ -13,6 +13,7 @@ pnpm -r typecheck
 pnpm lint
 pnpm --filter @spinner/daemon test     # one package at a time
 python3 tools/doc-metrics.py --fail    # the docs
+python3 tools/check-glossary.py README.md docs/*.md   # the glossary's banned phrases
 ```
 
 Node 24 and pnpm 10. Run the packages' tests one after the other. `pnpm -r test` runs them
@@ -33,6 +34,8 @@ pnpm -r build
 pnpm lint
 pnpm -r test                           # or each package in turn, as above
 python3 tools/doc-metrics.py --fail
+python3 tools/check-glossary.test.py
+python3 tools/check-glossary.py README.md docs/*.md
 ```
 
 The second job, `stack`, needs Docker. It runs the sample stack through the CLI (`new`,

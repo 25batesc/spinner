@@ -105,12 +105,13 @@ While a plugin is off, the base calls none of its hooks and draws none of its sl
 - its session routes answer 409 and `<Label> is off. Turn it on in Settings › Integrations.`,
   and its project routes answer 404;
 - its section leaves each project's page;
-- its dock panel closes and leaves the New tab and the Layout menu, and its page leaves the
-  foot of the sessions list;
+- its dock panel is not drawn and leaves the New tab and the Layout menu, and its page
+  leaves the foot of the sessions list;
 - its row in Settings shows the label and the switch, and no status line.
 
 Nothing else says that the plugin is off. Its data stays in the files. Switched on again,
-it continues from them, and a panel the switch closed opens in its place.
+it continues from them, and its panel shows again where it was: the stored layout keeps
+it while the plugin is off.
 
 A plugin that failed to load has its row with the failure sentence and no switch.
 

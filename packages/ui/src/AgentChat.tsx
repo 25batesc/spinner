@@ -1167,10 +1167,11 @@ function hasWorktree(view: SessionView): boolean {
 }
 
 /**
- * `attach project` for a session adopted without a project: the daemon checks the PR
- * branches out as worktrees, and the add-agent form's repo select fills in.
+ * `attach project` for a session without a worktree. For one adopted without a project
+ * (`prs`) the daemon checks the PR branches out as worktrees, and the add-agent form's
+ * repo select fills in; a session that tracks no pull request is not told of any.
  */
-function AttachProject({ dir, run }: { dir: string; run: RunAction }) {
+function AttachProject({ dir, run, prs }: { dir: string; run: RunAction; prs: boolean }) {
     const [projects, setProjects] = useState<ProjectView[]>([]);
     const [project, setProject] = useState("");
 
@@ -1185,7 +1186,11 @@ function AttachProject({ dir, run }: { dir: string; run: RunAction }) {
             className="add-agent attach-banner ui-notice ui-notice-warn"
             aria-label="Attach project"
         >
-            <span className="muted">No worktree yet: attach the project the PRs belong to.</span>
+            <span className="muted">
+                {prs
+                    ? "No worktree yet: attach the project the PRs belong to."
+                    : "No worktree yet: attach a project."}
+            </span>
             <select
                 value={project}
                 onChange={(e) => setProject(e.target.value)}
@@ -1264,7 +1269,13 @@ export function AddAgent({ view, run, onDone, onCancel }: AddAgentProps) {
 
     return (
         <>
-            {!hasWorktree(view) && <AttachProject dir={dir} run={run} />}
+            {!hasWorktree(view) && (
+                <AttachProject
+                    dir={dir}
+                    run={run}
+                    prs={(view.changes ?? []).some((change) => change.prs.length > 0)}
+                />
+            )}
             <form className="add-agent compose-form" onSubmit={submit} aria-label="Add agent">
                 <h3>New agent</h3>
                 <label className="field">

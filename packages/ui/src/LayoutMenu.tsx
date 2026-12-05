@@ -21,13 +21,15 @@ import {
 } from "./dock.ts";
 import { putSettings } from "./events-client.ts";
 import { Icon, IconButton } from "./PaneHead.tsx";
-import { panelsOff, pluginPanels } from "./plugins.ts";
+import { pluginPanels } from "./plugins.ts";
 import { useMenu } from "./useMenu.ts";
 
 export interface LayoutButtonProps {
     settings: Settings | null;
     tree: DockTree;
     minimized: readonly string[];
+    /** The panels the open session does not have: the menu does not list them. */
+    off: readonly PanelId[];
     onApply: (next: DockLayout) => void;
     onReset: () => void;
     onToggle: (panel: PanelId) => void;
@@ -35,7 +37,7 @@ export interface LayoutButtonProps {
     onNewTerminal: () => void;
 }
 
-/** The base's panels the menu always lists. Terminal panels are listed while open. */
+/** The base's panels the menu lists. Terminal panels are listed while open. */
 const BASE_PANELS: readonly PanelId[] = ["agents", "library", "services", "prs", "previews"];
 
 /** The tick's column, as the sessions' sort menu has it: every row's words share one edge. */
@@ -48,10 +50,11 @@ export function LayoutButton(props: LayoutButtonProps) {
     const [saving, setSaving] = useState(false);
     const [deleting, setDeleting] = useState<string | null>(null);
     const saved = props.settings?.layouts ?? [];
-    // Every panel is a panel of the session. A plugin that is switched off has none to open.
-    const off = panelsOff(props.settings);
-    const added = pluginPanels().map((panel) => panel.id).filter((id) => !off.includes(id));
-    const panels = [...BASE_PANELS, ...added, ...openTerminals(props.tree)];
+    // Every panel is a panel of the session. A plugin that is switched off has none to
+    // open, and a session without a project has no PRs panel.
+    const added = pluginPanels().map((panel) => panel.id);
+    const panels = [...BASE_PANELS, ...added, ...openTerminals(props.tree)]
+        .filter((panel) => !props.off.includes(panel));
     const applySaved = (entry: LayoutSetting) => {
         menu.close();
         const stored = parseState(entry.tree);

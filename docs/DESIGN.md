@@ -22,7 +22,7 @@ unbalanced and the depth feels wrong". Of the two samples: "lets do b it looks
 great".
 
 The ladder of 2026-12-03 is withdrawn. It had five surfaces, each lighter than
-the last (well, chrome, pane, container, raised), and a rule that a lighter
+the last (`well`, `chrome`, `pane`, `container`, `raised`), and a rule that a lighter
 surface is nearer. Measured, its darkest and lightest surfaces stood 1.42:1
 apart, and the box he types in was the darkest thing on the screen. The picture
 he sent keeps its whole window inside 1.15:1: the window and its panels have one
@@ -74,15 +74,15 @@ radius, hairlines between its rows and no gap between them. It has no fill of
 its own, because its card is the object. It is for rows that belong together and
 for nothing else: a section's rows in Settings, the repos of the import page,
 the check list, a project's accounts, a section of the New tab. In the PRs
-panel a group fills its pane, so an outline would run beside the card's edge all
+panel a group fills its panel, so an outline would run beside the card's edge all
 the way round; there a group keeps the hairline under it and has no sides. A table, the chat and a file's view have no container, and neither has a
 menu or a dialog, which is a surface already.
 
 **What floats** (a menu, a popover, a dialog) is the lighter step with the
 clearer edge (`--line`), the box radius and the one shadow.
 
-**The dock's active tab is drawn as a tab**: the pane's tone, a hairline at its
-top and sides and no line under it, so it joins its pane. The other tabs are
+**The dock's active tab is drawn as a tab**: the panel's tone, a hairline at its
+top and sides and no line under it, so it joins its panel. The other tabs are
 names on the row. The focused group's active tab has a clearer top edge in the
 secondary text tone; which group has the focus is not an action, so it has no
 accent.
@@ -196,7 +196,7 @@ the list of a mark, as numbers.
 accent is a change of tokens. It is the one primary button of a screen, the
 keyboard focus and a focused box's edge, a link, the selected row's edge, a
 control that is on, the divider while it is dragged, and where a dragged tab
-will land. The lead's avatar and the underline of the tabs inside a pane are
+will land. The lead's avatar and the underline of the tabs inside a panel are
 neutral.
 
 **The accent has no hue.** In `dark`, `light`, `workbench` and `ink` it is a
@@ -222,7 +222,7 @@ tone alone. Each has a second cue:
 | A link | Its underline, always; the line is 2 px under the pointer. A session file in the chat keeps its dotted line. |
 | The keyboard focus | A 2 px ring, 1 px off the thing. Round the primary button and a toggle that is on, which have the ring's own tone, it stands 2 px off, so the card shows between the two. A box he types in has the steel edge in place of its `--line` edge. |
 | The selected row | The band and the 2 px edge. |
-| The selected tab | A dock tab is drawn as a tab; a tab inside a pane has its 2 px line and a heavier name. |
+| The selected tab | A dock tab is drawn as a tab; a tab inside a panel has its 2 px line and a heavier name. |
 | Where a dragged tab or file will land | The translucent rectangle with its 1 px outline; the chat box's edge turns dashed for a dropped file. |
 | Selected text | `::selection` is the band `--accent-select` with the title's tone on it, in the chat, in a field and in code. |
 | A control that is on | A toggle's knob moves and its track fills; its word beside it says On or Off. A checked box has its tick. |
@@ -472,7 +472,7 @@ the panels of the plugins. Terminal is closed in every preset. There
 can be up to 16 Terminal panels: `Terminal`, `Terminal 2`, and so on. A panel
 with one shell has no inner strip, and its dock tab names the place
 (`Terminal · web`). With two or more, the strip names each shell by place
-(`web · 1`, or `web · vim` when the shell sets a title). The pane has no second
+(`web · 1`, or `web · vim` when the shell sets a title). The panel has no second
 header. The New tab lists each closed Terminal panel that holds shells
 (`Terminal 2 · web · vim`) and `New terminal`. Closing a panel ends
 nothing; the strip's `×` ends a shell, after a confirm. A Terminal panel he looks at
@@ -528,7 +528,7 @@ button and is first under `Recent` with a dim `not in the list`.
 A group's `+` opens a tab named `New tab` in that group, in front, with its search box
 focused (the operator, 2026-12-03: "yeah lets do a multi-faceted tab where we can choose
 the content"; the day before, of another tool's side panel: "we might want to steal some
-of this design"). Its page is one column of at most 560 px at the top of the pane, and it
+of this design"). Its page is one column of at most 560 px at the top of the panel, and it
 chooses what the tab becomes. It replaced the menu of closed panels the `+` had. The rules
 are in `new-tab.ts`, the page is `NewTab.tsx`.
 
@@ -640,7 +640,7 @@ screen reader. At the foot, under a hairline, are the two ways to a project that
 there yet: `Import a project file…` and `Ask Spinner to set up a project`.
 
 Typing filters by name. A miss is one line. The menu draws 200 rows at most and counts the
-rest. It opens under the button, or above it when the pane has no room below. Tab from the
+rest. It opens under the button, or above it when the panel has no room below. Tab from the
 text reaches the picker, and Enter, Space or Down opens the menu with the search focused.
 Up and Down move through the rows and the two actions of the foot, and Enter chooses.
 
@@ -686,6 +686,39 @@ and `…`. `Working` puts the Library in the dock's leftmost column, beside the 
 dock stays mounted under Home and under a page, so the way back finds the chat as he left
 it.
 
+**The panels a session has.** The dock is one layout for every session, and a session
+draws it without the panels it does not have. A pull request needs a repo, and a repo
+belongs to a project. So a session with no project has no PRs panel (the operator,
+2026-12-04: "a session with no project wont need pull requests is my assumption. that
+means we also dont need the pr view in sessions with no project. this should free up ui
+space in some cases"). The tab is not drawn. The Layout menu and the New tab do not list
+the panel, and the New tab's search names panels and files only. A link to a change
+(`#/s/<dir>/prs/<change>`) opens the session, and the address becomes the session's. A
+group whose only tab it was is not drawn, and its room goes to its neighbours, as the room
+of a closed panel does: in `Review` the previews take the whole left column. In `Default`,
+`Working` and `Build` the panel is one tab of a group, so no group changes its size there,
+and the room that is free is the tab's place in its row.
+
+The layout itself is not rewritten (`shownDock` in `dock.ts`). The stored record, the
+presets and a saved layout keep the panel. So a session with a project shows it where he
+put it, and a switch between the two kinds of session moves nothing. A maximize of a group
+that held the PRs panel alone does not hold in a session without it: the dock shows its
+other groups, and the flag holds again in a session that has the panel. A group with
+another tab stays maximized on that tab. A minimized group that held the panel alone has
+no strip. A move or a divider drag made without the panel is written to the stored layout
+(`moveShown`, `resizeShown`), and the panel keeps its place and its share.
+
+The panel stays for a session with no project that already holds what the panel shows, so
+nothing he has is hidden (`hasPrsPanel` in `session-panels.ts`):
+
+- a group of changes;
+- a change that is not empty or has a pull request (a session adopted without a project
+  tracks its pull requests);
+- a slice of a plugin that is on and draws at the top of the panel, such as a linked
+  ticket. The base reads nothing of the slice, only that the session has one.
+
+The panels of a plugin that is switched off are left out the same way.
+
 The title bar says the project before the session (the operator, 2026-12-03: "it will say
 at the top what project and session we are in"): `webshop › Refund flow`. The project's
 name is dim and is a link to the project's page; the separator is quiet. A long project
@@ -718,8 +751,8 @@ heading of an answer is not smaller than the text: `h1` and `h2` are `--text-hea
 in a wrap that scrolls, and a code block scrolls inside itself; neither is wider than
 the column.
 
-In a pane wider than the column, the column is centred with equal margins. In a narrower
-pane it fills the pane. His message is a box on the lighter step at the column's right edge, at most
+In a panel wider than the column, the column is centred with equal margins. In a narrower
+panel it fills the panel. His message is a box on the lighter step at the column's right edge, at most
 75% of the column. The chat box and the status row have the column's left and right
 edges. The message list keeps room for a scrollbar at both sides (`scrollbar-gutter:
 stable both-edges`), and `AgentChat` gives the chat box the same room (`--chat-gutter`),
@@ -730,7 +763,7 @@ tab. It has two rows: the agent's name, role and state with the model, the conte
 figure and the cost; then the tabs, with what the agent does at their right. Under
 400 px the first row wraps as it did, and the line of what the agent does takes its own
 row over the tabs. The Context tab's list is the column too. A file with a table that
-needs more room widens the list, up to the pane's width; prose does not. A subagent's
+needs more room widens the list, up to the panel's width; prose does not. A subagent's
 transcript stands in the same column.
 
 **The Needs-you box** marks the question that waits on him (the operator, 2026-12-03:
@@ -914,7 +947,7 @@ These are not changes:
 - selecting, scrolling, opening a panel, switching the agent, changing the layout;
 - typing in a terminal, and starting, moving or ending a shell: the Terminal panel starts
   its first shell by itself when it shows;
-- a preview's request for a sign-in address, which the pane also sends by itself;
+- a preview's request for a sign-in address, which the panel also sends by itself;
 - a refresh that reads GitHub again: the PRs panel's, and the review threads';
 - showing a file in the file manager, and copying it to Downloads;
 - a write the daemon refused.
@@ -1079,7 +1112,7 @@ clipboard.
 
 **Accounts.** A project's page has `Accounts` above `This machine`, when its spec names an account. One row per account: the label, which services sign in with it, then one input per field and `Save`. A field named `password` is masked. Nothing is ever filled in from the daemon: it does not send a value back. An entered account shows `Entered.` with `Change` and `Remove`; `Change` shows empty inputs. One sentence above the rows says where the values are kept and that only this user can read the file. The check list's `account.<name>` line is a link to the section.
 
-**The preview.** For a service with a `login` whose account is entered, the previews pane asks the daemon for a sign-in address the first time that preview is shown in the window, shows `Signing in to <service>…` while it asks, and loads the address once. The bar's address stays the app's own, so a reload never loads a used address. `Sign in again` in the bar asks for a new one. `Open it in a tab` and the globe open a tab that signs in first. The pane says one quiet line above the page, and only when there is something to do:
+**The preview.** For a service with a `login` whose account is entered, the previews panel asks the daemon for a sign-in address the first time that preview is shown in the window, shows `Signing in to <service>…` while it asks, and loads the address once. The bar's address stays the app's own, so a reload never loads a used address. `Sign in again` in the bar asks for a new one. `Open it in a tab` and the globe open a tab that signs in first. The panel says one quiet line above the page, and only when there is something to do:
 
 - The account is not entered: `Enter <label> on the project's page to be signed in here.` The line is a link.
 - The daemon refused: `Spinner did not sign in to <service>.` and the daemon's sentence.
@@ -1092,7 +1125,7 @@ A sign-in that worked says nothing. A service marked `preview: top-level` is not
 ## How to check a change
 
 Open `/#style`. No tab leads to it. It draws every component on each layer, a group in a
-container on the pane, and the contrast of each text token on each layer.
+`container` on `pane`, and the contrast of each text token on each layer.
 `packages/ui/src/colour-count.test.ts` fails when a css file's literal colours or off-token
 radii rise above `colour-allowlist.json`. A token's own value is not counted; a literal
 mixed into a token (`color-mix(in srgb, var(--bg-pane) 80%, black)`) is, because it makes a
