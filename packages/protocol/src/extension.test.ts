@@ -100,6 +100,7 @@ describe("extension manifest", () => {
             "comment_reply",
             "comment_suggest_resolve",
             "wake",
+            "screenshot",
         ]);
         // `session` is optional for the two shared tools: the lead acts on its own session.
         for (const name of ["agent_add", "agent_steer"]) {
@@ -110,5 +111,17 @@ describe("extension manifest", () => {
         // An agent that an old session named `fixer` is a worker now.
         expect(role_of_agent("fixer")).toBe("worker");
         expect(role_of_agent("backend")).toBe("worker");
+    });
+
+    it("gives every role `screenshot`, in a description of at most 200 characters", () => {
+        const tool = EXTENSION_MANIFEST.tools.find((entry) => entry.name === "screenshot");
+        expect(tool?.roles).toEqual(["worker", "lead"]);
+        expect(tool?.required).toEqual([]);
+        expect(tool?.description.length).toBeLessThanOrEqual(200);
+        for (const word of ["service", "HTML file", "URL", "`selector`", "artifacts/shots/"]) {
+            expect(tool?.description).toContain(word);
+        }
+        const args: ExtensionToolArgs["screenshot"] = { file: "artifacts/page.html", scale: 2 };
+        expect(args.scale).toBe(2);
     });
 });

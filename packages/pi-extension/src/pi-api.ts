@@ -6,18 +6,26 @@
 // that satisfies these types.
 import type { TSchema } from "typebox";
 
-export interface ToolTextContent {
-    type: "text";
-    text: string;
-}
+/** One part of a tool result, as pi records it: text, or an image the model sees. */
+export type ToolResultContent =
+    | { type: "text"; text: string }
+    | { type: "image"; data: string; mimeType: string };
 
+/**
+ * pi's `AgentToolResult`: what a tool hands back to the model. An image part reaches the
+ * model as an image; pi shrinks an oversized one as it enters the history
+ * (`normalizeToolResultImages`, read in pi 1.5.2; pi's changelog has image results of
+ * extension tools since 0.84.0).
+ */
 export interface ToolResult {
-    content: ToolTextContent[];
+    content: ToolResultContent[];
     details: unknown;
 }
 
 export interface ToolExecuteContext {
     cwd: string;
+    /** pi's current model; `input` names what it takes (`text`, `image`). */
+    model?: { input: readonly string[] } | undefined;
 }
 
 export interface ToolDefinition<TParams = Record<string, unknown>> {
@@ -55,11 +63,6 @@ export interface ToolCallResult {
     block: true;
     reason: string;
 }
-
-/** One part of a tool result, as pi records it: text, or an image the model sees. */
-export type ToolResultContent =
-    | { type: "text"; text: string }
-    | { type: "image"; data: string; mimeType: string };
 
 /** pi's `tool_result` event: the result of one tool call, before pi records it. */
 export interface ToolResultEvent {

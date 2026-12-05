@@ -46,7 +46,7 @@ describe("spinner doctor", () => {
         expect(code).toBe(1);
         expect(err).toEqual([]);
         const lines = out.slice(0, -1);
-        expect(lines).toHaveLength(11);
+        expect(lines).toHaveLength(12);
         for (const line of lines) {
             expect(line).toMatch(/^(ok {2}|FAIL) {2}\S+\s+\S/);
         }
@@ -65,7 +65,7 @@ describe("spinner doctor", () => {
         });
         await run_cli(["doctor"], io);
         const lines = out.filter((line) => /^(ok {2}|FAIL) {2}/.test(line));
-        expect(lines).toHaveLength(11);
+        expect(lines).toHaveLength(12);
         const created = "(not created yet; the daemon creates it)";
         expect(lines[0]).toBe(`ok    home          ${home} ${created}`);
         expect(lines[1]).toMatch(/^ok {4}node {10}v\d+/);
@@ -85,6 +85,21 @@ describe("spinner doctor", () => {
         await run_cli(["doctor"], io_for(home));
         const lines = out.filter((line) => /^(ok {2}|FAIL) {2}/.test(line));
         expect(lines[10]).toBe("ok    pi-subagents  installed");
+    });
+
+    it("names the browser that takes the agents' pictures, or how to name one", async () => {
+        const home = join(root, "home");
+        await run_cli(["doctor"], io_for(home, { SPINNER_BROWSER: process.execPath }));
+        expect(out.find((line) => line.includes(" browser "))).toBe(
+            `ok    browser       ${process.execPath} (from SPINNER_BROWSER); it takes the ` +
+                "agents' pictures",
+        );
+        out = [];
+        await run_cli(["doctor"], io_for(home, { SPINNER_BROWSER: "/nonexistent/chrome" }));
+        expect(out.find((line) => line.includes(" browser "))).toBe(
+            "ok    browser       SPINNER_BROWSER names /nonexistent/chrome, which is not a " +
+                "program; agents then take no pictures",
+        );
     });
 
     it("rejects arguments", async () => {

@@ -3,6 +3,7 @@
 // `SPINNER_AGENT`, `SPINNER_DAEMON_URL`, `SPINNER_ROLE` in the environment. It adds the
 // `spinner_session` prompt section on every run, registers the manifest's tools (the
 // `thread_*` ones for the lead), guards `edit`/`write` outside the brief's owned globs,
+// puts the picture of `screenshot` inside that tool's answer as an image part,
 // and registers `/spinner-reload`, which the daemon sends after a context edit. The daemon
 // talks to pi over its rpc mode, not through this extension.
 // Outside a Spinner session (no `SPINNER_SESSION_DIR`) it registers nothing.
@@ -35,6 +36,7 @@ import type {
 } from "./pi-api.js";
 import { load_session_files, render_prompt_section } from "./prompt.js";
 import { daemon_client, run_tool, schema_of, type DaemonClient, type Fetch } from "./tools.js";
+import { run_shot_tool } from "./tools-shots.js";
 
 export interface SpinnerExtensionOptions {
     env?: NodeJS.ProcessEnv;
@@ -100,7 +102,15 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
             description: spec.description,
             promptSnippet: spec.description,
             parameters: schema_of(spec),
-            async execute(_id, params) {
+            async execute(_id, params, _signal, _on_update, ctx) {
+                if (spec.name === "screenshot") {
+                    const session = `/sessions/${encodeURIComponent(env.dir)}`;
+                    // Only a model that is known to take no images gets the text alone.
+                    const images = ctx.model === undefined || ctx.model.input.includes("image");
+                    const content =
+                        await run_shot_tool(params, client_of(), session, env.agent, images);
+                    return { content, details: undefined };
+                }
                 const text = await run_tool(
                     spec,
                     params,

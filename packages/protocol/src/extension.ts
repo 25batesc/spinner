@@ -7,6 +7,7 @@
 // assert that the two agree.
 
 import type { MissionSection } from "./events.js";
+import { SHOT_PAIRS, SHOT_THEMES, type ShotRequest } from "./shots.js";
 
 /** The manifest version the extension expects. It refuses a daemon that reports a newer one. */
 export const EXTENSION_VERSION = 1 as const;
@@ -72,6 +73,7 @@ export const EXTENSION_TOOLS = [
     "comment_reply",
     "comment_suggest_resolve",
     "wake",
+    "screenshot",
 ] as const;
 
 /** What `mission_plan` does; `mission_done_when` takes the first four. */
@@ -211,6 +213,8 @@ export interface ExtensionToolArgs {
         timeout_minutes?: number;
         id?: string;
     };
+    /** Take a picture of a service's page, an HTML file or a URL; the answer holds it. */
+    screenshot: ShotRequest;
 }
 
 /** A tool's JSON-schema parameters, in the subset pi's `Type.Object` can express. */
@@ -646,6 +650,29 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
             required: ["command"],
             roles: SESSION_ROLES,
             route: "POST /sessions/:dir/agents/:name/wake",
+        },
+        {
+            name: "screenshot",
+            description:
+                "Take a picture and see it: a service and a path, an HTML file, or a URL, " +
+                "at a size and a theme. One element by `selector` at 2x shows detail. Saved " +
+                "under artifacts/shots/.",
+            parameters: {
+                service: { type: "string", description: "A stack service that has a host" },
+                path: { type: "string", description: "With `service`: the path; default /" },
+                file: { type: "string", description: "An HTML file of the session or a worktree" },
+                url: { type: "string", description: "An http(s) URL, such as a dev server" },
+                size: { type: "string", description: "CSS px; default 1440x900, max 2560x1600" },
+                theme: { type: "string", description: "Default dark", enum: SHOT_THEMES },
+                scale: { type: "number", description: "1 or 2; default 2" },
+                selector: { type: "string", description: "Clip to this element" },
+                wait: { type: "string", description: "A selector that must exist first" },
+                pair: { type: "string", description: "One of a pair", enum: SHOT_PAIRS },
+                label: { type: "string", description: "For the file name: a-z 0-9 -" },
+            },
+            required: [],
+            roles: SESSION_ROLES,
+            route: "POST /sessions/:dir/shots",
         },
     ],
 };

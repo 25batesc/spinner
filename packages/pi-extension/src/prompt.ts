@@ -164,6 +164,7 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         "Write to MISSION.md through the tools `mission_roster`, `mission_log` and",
         "`mission_contract`; send a message with `message`.",
         "The daemon stamps the time and your name. Do not edit MISSION.md with `edit`.",
+        ...LOOK_LINES,
     );
     if (env.role === "lead") {
         lines.push(
@@ -183,6 +184,7 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         );
         lines.push(...github_lines(env.github));
         lines.push(...work_lines());
+        lines.push(...LEAD_LOOK_LINES);
     }
     if (env.role === "lead") {
         lines.push(...change_lines(files.changes));
@@ -200,6 +202,23 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
     lines.push("", ...MISSION_LINES);
     return lines.join("\n");
 }
+
+/**
+ * Looking at UI work, for every agent of every session (the operator's word of 2026-12-04:
+ * "since AI agents cannot see what they create, taking screenshots and reviewing them is
+ * vitally important"). He pays for every character on every agent: at most 270.
+ */
+export const LOOK_LINES = [
+    "UI work: before you say done, call `screenshot` on each view you changed, after your",
+    "last edit. Report per picture one thing you saw in it and what you fixed. For a change",
+    "to something that exists, take `before` first. A picture you did not take does not count.",
+];
+
+/** The lead looks again itself, and passes a reference picture on. At most 180 characters. */
+export const LEAD_LOOK_LINES = [
+    "Before you accept a worker's UI work, take its views again yourself and compare them",
+    "with its report. Hand a reference image on as its path; the reader opens it with `read`.",
+];
 
 /** How the agent keeps up with MISSION.md without re-reading it every turn. */
 const MISSION_LINES = [

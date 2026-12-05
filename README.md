@@ -18,6 +18,9 @@ change, and follows the feature's pull requests until they merge.
   chat marks the question the lead asks you.
 - The **Library** shows the session's files. An agent leaves documents and HTML pages
   there; you read them, edit them and comment on a passage.
+- An agent looks at the UI it builds. Its `screenshot` tool takes a picture of a service's
+  page, an HTML file or a URL, at a size and a theme, and the agent sees the picture in
+  the tool's answer. The pictures are kept in the session, under `artifacts/shots/`.
 - Terminal panels are shells in the session's worktrees. You open as many as you want.
 - You arrange a session's panels in a dock: split, stack, minimize, maximize. Four presets
   come with the app, and you save your own layouts.
@@ -48,6 +51,8 @@ Spinner needs:
 - Node 24 and pnpm 10.
 - Docker Desktop or OrbStack, for stacks.
 - `git`, and `gh` logged in, for pull requests.
+- Optional: Chrome, Chromium, Edge or Brave, for the agents' screenshots. Spinner bundles
+  no browser; `SPINNER_BROWSER` names another one, and `spinner doctor` says which is found.
 
 ## Install and first run
 

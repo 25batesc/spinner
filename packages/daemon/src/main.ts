@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // Binary entry point: `spinnerd`. Reads `<home>/config.yaml` once (`config.ts`), then the
 // environment on top: SPINNER_HOME, SPINNER_PI, SPINNER_PORT, SPINNER_DEFAULT_MODEL,
-// SPINNER_SLACK_CHANNEL, SPINNER_UI_DIR, SPINNER_POLL_SECONDS, SPINNER_NOTIFY and
-// SPINNER_GITHUB_FIXTURE. Writes `<home>/daemon.pid` once it listens, so `spinner daemon
+// SPINNER_SLACK_CHANNEL, SPINNER_UI_DIR, SPINNER_POLL_SECONDS, SPINNER_NOTIFY,
+// SPINNER_GITHUB_FIXTURE, SPINNER_BROWSER (the browser that takes the agents' pictures,
+// read when the first one is taken) and SPINNER_BROWSER_IDLE_SECONDS (how long that browser
+// stays without a picture; 60). Writes `<home>/daemon.pid` once it listens, so `spinner daemon
 // status|stop` find it, and refuses to start while another daemon holds that file. Stops on
 // SIGINT or SIGTERM.
 import { AssertionError } from "node:assert";
@@ -26,6 +28,7 @@ import { github_fixture } from "./pipeline/github-fixture.js";
 import { silent_notifier } from "./pipeline/notify.js";
 import { default_plugins_dir, discover_plugins } from "./plugins/discover.js";
 import { start_daemon, type DaemonOptions } from "./server.js";
+import { BROWSER_IDLE_ENV } from "./shots/browser.js";
 
 const home = resolve_home(process.env);
 mkdirSync(home.root, { recursive: true });
@@ -86,6 +89,10 @@ if (poll_seconds !== undefined) {
 const ui_dir = process.env["SPINNER_UI_DIR"];
 if (ui_dir !== undefined && ui_dir !== "") {
     options.ui_dir = resolve(ui_dir);
+}
+const browser_idle_seconds = integer_env(BROWSER_IDLE_ENV);
+if (browser_idle_seconds !== undefined && browser_idle_seconds > 0) {
+    options.browser_idle_ms = browser_idle_seconds * 1000;
 }
 if (process.env["SPINNER_NOTIFY"] === "off") {
     options.notify = silent_notifier;

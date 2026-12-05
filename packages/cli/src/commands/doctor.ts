@@ -1,13 +1,16 @@
 // `spinner doctor`: one line per check, `ok` or `FAIL`, each with what was found and what to do.
 // The checks are the things the README's newcomer path trips over: the home inside a git repo,
 // Docker down, `gh` logged out, no `pi`, an old Node, a stopped proxy or Postgres, a `config.yaml`
-// that does not parse, pi-subagents in the pi settings or not. Exit 1 when any check fails. The
+// that does not parse, pi-subagents in the pi settings or not, and which browser takes the
+// agents' pictures. Exit 1 when any check fails. The
 // Slack token is reported as present or absent only; both are fine, its value is never printed.
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import {
     daemon_pid_file,
     describe_build,
+    find_browser,
     pi_settings_path,
     subagents_installed,
     is_inside_git_repo,
@@ -24,7 +27,7 @@ import { describe_error, type CliIo, type Command } from "./command.js";
 export const doctor_command: Command = {
     name: "doctor",
     usage: "",
-    summary: "check the machine: home, Node, Docker, gh, pi, proxy, Postgres, token, config",
+    summary: "check the machine: home, Node, Docker, gh, pi, proxy, Postgres, token, browser",
     run: run_doctor,
 };
 
@@ -59,8 +62,9 @@ async function run_doctor(args: string[], home: SpinnerHome, io: CliIo): Promise
         check_token(io.env),
         await check_daemon(home, io.env),
         check_subagents(io.env),
+        check_browser(io.env),
     ];
-    assert.ok(checks.length === 11, "every check reports exactly one line");
+    assert.ok(checks.length === 12, "every check reports exactly one line");
     const width = Math.max(...checks.map((check) => check.name.length));
     for (const check of checks) {
         const mark = check.ok ? "ok  " : "FAIL";
@@ -195,6 +199,16 @@ function check_subagents(env: NodeJS.ProcessEnv): Check {
         return pass(name, "installed");
     }
     return pass(name, `not in ${pi_settings_path(env)}; a lead then has no subagents`);
+}
+
+/** The browser the daemon takes the agents' pictures with; without one they take none. */
+function check_browser(env: NodeJS.ProcessEnv): Check {
+    const name = "browser";
+    const found = find_browser({ env, platform: process.platform, user_home: homedir() });
+    if (found.ok) {
+        return pass(name, `${found.path} (from ${found.from}); it takes the agents' pictures`);
+    }
+    return pass(name, `${found.why}; agents then take no pictures`);
 }
 
 function check_token(env: NodeJS.ProcessEnv): Check {

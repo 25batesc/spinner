@@ -163,6 +163,9 @@ import {
     write_account,
 } from "./accounts.js";
 import { mount_preview_login_routes } from "./preview-login/routes.js";
+import { BROWSER_IDLE_MS_DEFAULT, BrowserShots } from "./shots/browser.js";
+import type { ShotEngine } from "./shots/engine.js";
+import { mount_shot_routes } from "./shots/routes.js";
 import { machine_login_proxy, type LoginProxy } from "./preview-login/route.js";
 import { LoginTokens } from "./preview-login/tokens.js";
 import { load_spec } from "./stack/spec.js";
@@ -306,6 +309,10 @@ export interface DaemonOptions {
     probes?: MachineProbes;
     /** The proxy as a preview's sign-in sees it; Docker and the proxy's port when absent. */
     login_proxy?: LoginProxy;
+    /** What takes an agent's pictures; the daemon's own headless browser when absent. */
+    shots?: ShotEngine;
+    /** How long that browser stays without a picture. `BROWSER_IDLE_MS_DEFAULT` when absent. */
+    browser_idle_ms?: number;
 }
 
 export interface Daemon {
@@ -390,6 +397,8 @@ export interface AppDeps {
     login_tokens?: LoginTokens;
     /** The proxy as a preview's sign-in sees it; Docker and the proxy's port when absent. */
     login_proxy?: LoginProxy | undefined;
+    /** What takes an agent's pictures, and the clock of their names. No route when absent. */
+    shots?: { engine: ShotEngine; now: () => Date };
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -540,6 +549,16 @@ export function create_app(deps: AppDeps): Hono {
         daemon_port: () => deps.listen_port?.() ?? 0,
         proxy: deps.login_proxy ?? machine_login_proxy(deps.home),
     });
+    if (deps.shots !== undefined) {
+        mount_shot_routes(app, {
+            home: deps.home,
+            cwd: deps.ctx.cwd,
+            log: deps.log,
+            engine: deps.shots.engine,
+            git: deps.ctx.writer?.git ?? git_runner,
+            now: deps.shots.now,
+        });
+    }
 
     app.get("/sessions", (c) => {
         const result = list_sessions(deps.home);
@@ -1523,6 +1542,18 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         ...(options.default_model === undefined ? {} : { default_model: options.default_model }),
     };
     const clock = options.now ?? (() => new Date());
+    // The daemon's own browser takes the pictures unless a test passes an engine. It starts
+    // at the first picture, so a daemon that takes none starts no browser.
+    let browser: BrowserShots | null = null;
+    let shot_engine = options.shots;
+    if (shot_engine === undefined) {
+        browser = new BrowserShots({
+            home,
+            log,
+            idle_ms: options.browser_idle_ms ?? BROWSER_IDLE_MS_DEFAULT,
+        });
+        shot_engine = browser;
+    }
     const agents = new AgentManager(
         home,
         new PiRpcHarness(harness_options),
@@ -1827,6 +1858,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         probes: options.probes,
         login_tokens: new LoginTokens(() => clock().getTime()),
         login_proxy: options.login_proxy,
+        shots: { engine: shot_engine, now: clock },
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             // Refold only notices transcripts that changed, so a limit saved after the
@@ -1916,6 +1948,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             }
             sockets.close();
             sockets.terminal_sockets.close();
+            await browser?.close();
             await new Promise<void>((resolve, reject) => {
                 server.close((error) => (error ? reject(error) : resolve()));
                 // Keep-alive connections from fetch would hold `close` for their idle timeout.

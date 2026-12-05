@@ -164,7 +164,8 @@ async function run(pi: FakePi, name: string, args: Record<string, unknown>): Pro
     const tool = pi.tools.get(name);
     expect(tool, name).toBeDefined();
     const result = await tool!.execute("id", args, undefined, undefined, { cwd: session_dir });
-    return result.content[0]?.text ?? "";
+    const first = result.content[0];
+    return first?.type === "text" ? first.text : "";
 }
 
 describe("the lead role", () => {

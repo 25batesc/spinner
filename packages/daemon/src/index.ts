@@ -45,3 +45,9 @@ export { build_session_view, build_stack, service_url } from "./views/session-vi
 export { PiRpcHarness, type AgentHandle, type AgentHarness } from "./agents/harness.js";
 export { AgentManager } from "./agents/manager.js";
 export { resolve_pi_binary, spawn_pi } from "./agents/pi-rpc.js";
+export {
+    BROWSER_ENV,
+    find_browser,
+    type BrowserSearch,
+    type FoundBrowser,
+} from "./shots/find-browser.js";

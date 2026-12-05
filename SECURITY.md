@@ -46,6 +46,12 @@ A report about one of these is a security report:
   host, is a bug ([docs/DAEMON_API.md](docs/DAEMON_API.md), "Signing in to a session's
   previews").
 
+## Pictures an agent takes
+
+A picture that an agent takes with `screenshot` can show personal data of a signed-in dev
+app. Spinner keeps it in the session directory on your machine and uploads it nowhere; the
+agent's model provider receives it, as it receives everything an agent reads.
+
 ## Not a boundary
 
 Spinner does not protect against these, and a report about one is not a vulnerability:

@@ -217,6 +217,15 @@ export const ROUTES = {
      * `UPLOAD_BYTES_MAX`.
      */
     "POST /sessions/:dir/uploads": "UploadResponse",
+    /**
+     * Body: ShotRequest; `?author=<agent>` says who asks. The daemon opens the target in
+     * its headless browser, saves the picture as `artifacts/shots/<day>/<name>.png`, appends
+     * a line to `artifacts/shots/index.jsonl` and answers the file and the PNG. 201. 400 for
+     * a bad body, 409 for a target that cannot be shown (the sentence says what to do), 413
+     * past `SHOT_BYTES_MAX`, 429 past `SHOT_WAITING_MAX`, 503 without a browser, 504 for a
+     * page that did not load in `SHOT_PAGE_MS`.
+     */
+    "POST /sessions/:dir/shots": "ShotResponse",
     /** Every preview comment of the session, newest first (s054). */
     "GET /sessions/:dir/comments": "CommentsResponse",
     /**

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Agents look at what they build**
+
+- Every agent has a new tool, `screenshot`. It takes a picture of a page of the session's stack, of an HTML file of the session or of a worktree, or of an `http` or `https` URL such as a dev server. The agent sees the picture in the tool's answer, with the page's title, its address and its console errors.
+- A call chooses a window size (default 1440x900), a theme (dark or light), a scale (2 by default), and one element by `selector` for detail. `pair` marks a picture as `before` or `after`.
+- The daemon takes the pictures with a headless Chrome, Chromium, Edge or Brave that is already on the machine. It uses a profile of its own under the Spinner home, so your own browser is not touched. The browser starts at the first picture and closes after a minute without one. `SPINNER_BROWSER` names another browser, and `spinner doctor` says which one is found.
+- The pictures are kept in the session under `artifacts/shots/`, one folder per day, with one line per picture in `artifacts/shots/index.jsonl`. The Library shows them, and a path in a chat message is a file card. Spinner does not limit or delete them: the folder is yours to clean.
+- The agents are told to take a picture of each view they changed before they say done, and the lead takes a worker's views again itself.
+- A service that needs a sign-in is shown signed out for now. Pictures in a pull request are not part of this step.
+- A record of pi that is larger than 16 MiB is skipped with a line in the log. Before, it ended the daemon; a run with many pictures makes such a record.
+
 **Fixes**
 
 - An open window loads the page again by itself when the daemon comes back on a new build, at the same address. It waits while you are typing: with text in a chat box, the start box, a comment, a rename, a search field or a form, or with a dialog open, the status strip shows `New build · reload` instead. The page then reloads once your text is sent or cleared, or when you press the control.

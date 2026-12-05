@@ -15,7 +15,8 @@ import type { AgentPrompt, PiEvent, PiNotifyLevel } from "@spinner/protocol";
 const PENDING_MAX = 100;
 
 /** Upper bound on one JSONL record. A `message_end` with a long tool result stays well below. */
-const LINE_BYTES_MAX = 16 * 1024 * 1024;
+/** The most characters of one record. A longer one is skipped (`read_lines`). */
+export const LINE_BYTES_MAX = 16 * 1024 * 1024;
 
 /** Time the child gets after SIGTERM before SIGKILL. */
 const STOP_GRACE_MS = 2_000;
@@ -226,11 +227,17 @@ class PiChild implements PiProcess {
         child.stdin.on("error", ignore_closed);
         child.stdout.on("error", ignore_closed);
         child.stderr.on("error", ignore_closed);
-        read_lines(child.stdout, (line) => this.handle_line(line));
+        const skipped = (characters: number): void => {
+            on_stderr(
+                `spinner: skipped a record of pi of ${characters} characters ` +
+                    `(the bound is ${LINE_BYTES_MAX})`,
+            );
+        };
+        read_lines(child.stdout, (line) => this.handle_line(line), skipped);
         read_lines(child.stderr, (line) => {
             this.stderr_tail = [...this.stderr_tail.slice(-19), line];
             on_stderr(line);
-        });
+        }, skipped);
         this.exited = new Promise((resolve) => {
             child.once("exit", (code) => {
                 this.exit_code = code;
@@ -411,25 +418,57 @@ export function parse_ui_request(record: unknown): PiUiRequest | null {
 /**
  * Splits a byte stream on LF only. `readline` would also split on U+2028 and U+2029, which
  * are legal inside JSON strings (pi's `docs/rpc.md`, "Framing").
+ *
+ * A record longer than `LINE_BYTES_MAX` is skipped whole, and `on_skipped` is told its
+ * length once. The length of a record is the run's and not a programmer's error: pi's
+ * `agent_end` holds every message of its run, with each picture a tool answered, so some
+ * eighty screenshots in one run pass the bound. The daemon reads nothing from that record
+ * (a run's end is `agent_settled`), and none of the commands it sends has an answer that
+ * grows with the run. An assert here ended the daemon and with it every session's agents.
  */
-function read_lines(stream: NodeJS.ReadableStream, on_line: (line: string) => void): void {
+export function read_lines(
+    stream: NodeJS.ReadableStream,
+    on_line: (line: string) => void,
+    on_skipped: (characters: number) => void,
+): void {
     let buffer = "";
+    // The characters dropped so far of a record that passed the bound, or null.
+    let dropped: number | null = null;
     stream.setEncoding("utf8");
     stream.on("data", (chunk: string) => {
-        buffer += chunk;
-        assert.ok(buffer.length <= LINE_BYTES_MAX, "pi wrote a record over the size bound");
+        let rest = chunk;
+        if (dropped !== null) {
+            const end = rest.indexOf("\n");
+            if (end === -1) {
+                dropped += rest.length;
+                return;
+            }
+            on_skipped(dropped + end);
+            dropped = null;
+            rest = rest.slice(end + 1);
+        }
+        buffer += rest;
         let newline = buffer.indexOf("\n");
         while (newline !== -1) {
             const line = buffer.slice(0, newline).replace(/\r$/, "");
             buffer = buffer.slice(newline + 1);
-            if (line.length > 0) {
+            if (line.length > LINE_BYTES_MAX) {
+                on_skipped(line.length);
+            } else if (line.length > 0) {
                 on_line(line);
             }
             newline = buffer.indexOf("\n");
         }
+        if (buffer.length > LINE_BYTES_MAX) {
+            dropped = buffer.length;
+            buffer = "";
+        }
     });
     stream.on("end", () => {
-        if (buffer.length > 0) {
+        if (dropped !== null) {
+            on_skipped(dropped);
+            dropped = null;
+        } else if (buffer.length > 0) {
             on_line(buffer);
             buffer = "";
         }
