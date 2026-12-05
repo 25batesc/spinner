@@ -4,6 +4,7 @@
 
 **The machines**
 
+- The value of a variable named `*_SECRET_ACCESS_KEY` (the AWS secret key) is redacted in tool results and job logs.
 - A session whose agent works shows a small cutter blade after its title, and the blade turns: one tooth, then a rest, once a second. All working sessions turn together. It replaces the ring that breathed, also on an agent's face, on a running tool call in the chat, on a new session while it starts, and in the check and the import of a project.
 - While an agent compacts its context, a small press works before the chat's status line and beside the agent's context figure. When the compaction ends it stands open for a moment and leaves.
 - A group of pull requests has a small conveyor at its head in the PRs panel. It plays once when a pull request of the group is merged while you look at the panel.

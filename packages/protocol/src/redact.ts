@@ -9,8 +9,13 @@
 /** Variables redacted by name, whatever their suffix. */
 export const SECRET_NAMES: readonly string[] = ["SLACK_USER_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"];
 
-/** A variable whose name ends with one of these is a secret too. */
-export const SECRET_SUFFIXES: readonly string[] = ["_TOKEN", "_SECRET", "_API_KEY"];
+/**
+ * A variable whose name ends with one of these is a secret too. `_SECRET_ACCESS_KEY` is the
+ * name AWS and the S3-compatible stores give a secret key: it ends in none of the others.
+ */
+export const SECRET_SUFFIXES: readonly string[] = [
+    "_TOKEN", "_SECRET", "_API_KEY", "_SECRET_ACCESS_KEY",
+];
 
 /** A shorter value is not redacted: it would match ordinary text (`true`, `1`, a path). */
 export const SECRET_VALUE_MIN = 8;
