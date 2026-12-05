@@ -172,7 +172,7 @@ function JobSteps({ title, job }: { title: string; job: Job | undefined }) {
                             <span className="ps-log-mark" aria-hidden="true">
                                 {state === "done" && <Icon name="check" />}
                                 {state === "running" && <StateMark state="working" />}
-                                {state === "failed" && <span className="ui-dot ui-dot-fail" />}
+                                {state === "failed" && <StateMark state="failed" />}
                             </span>
                             <span>{line}</span>
                         </li>
@@ -324,7 +324,7 @@ function SourceSkills(props: {
                                             />
                                         )}
                                         {skill.status === "installed" && (
-                                            <span className="ui-dot ui-dot-ok" aria-hidden="true" />
+                                            <StateMark state="ok" />
                                         )}
                                         {statusWords(skill.status)}
                                     </span>

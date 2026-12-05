@@ -43,7 +43,7 @@ export function SkillStateMark({ state }: { state: SkillState }) {
     if (state === "not_loaded") {
         return <StateMark state="failed" title="pi does not load it" />;
     }
-    return <span className={state === "on" ? "ui-dot ui-dot-ok" : "ui-dot"} aria-hidden="true" />;
+    return <StateMark state={state === "on" ? "ok" : "plain"} />;
 }
 
 export function SkillsPage({ shown, jobs }: SkillsPageProps) {
