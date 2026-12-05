@@ -61,6 +61,14 @@ function goal_lines(input: MissionTemplateInput, adopted: string[]): string[] {
     ];
 }
 
+/** A context file above a repo of the session (`agents/inherited-context.ts`). */
+export interface InheritedContext {
+    /** Absolute path of the file. */
+    path: string;
+    /** The file's text, or null when the file is over the bound and was not copied. */
+    text: string | null;
+}
+
 export interface AgentsFileInput {
     id: string;
     dir: string;
@@ -68,6 +76,8 @@ export interface AgentsFileInput {
     hosts?: Record<string, string>;
     /** Absolute path of the session directory, so an agent in a worktree can find the mission. */
     path?: string;
+    /** The context files that pi loads for a repo of the session but not for its worktree. */
+    inherited?: readonly InheritedContext[];
 }
 
 /**
@@ -75,7 +85,8 @@ export interface AgentsFileInput {
  * the hostnames, and where the mission and the brief are. Harnesses that read context files
  * from parent directories pick it up from any worktree under the session, which is how the
  * mission reaches an agent without a plugin. The daemon rewrites it when an agent starts, so
- * the hostnames are current.
+ * the hostnames are current. The same rewrite copies the context files above the session's
+ * repos, which a worktree under the session directory is no longer below.
  */
 export function render_agents_file(input: AgentsFileInput): string {
     const mission = input.path === undefined ? "MISSION.md" : `${input.path}/MISSION.md`;
@@ -99,5 +110,27 @@ export function render_agents_file(input: AgentsFileInput): string {
         "",
         ...stack,
         "",
+        ...(input.inherited ?? []).flatMap(inherited_lines),
     ].join("\n");
+}
+
+/** One section of the session file for one context file above a repo of the session. */
+function inherited_lines(file: InheritedContext): string[] {
+    const heading = [`## Instructions from \`${file.path}\``, ""];
+    if (file.text === null) {
+        return [
+            ...heading,
+            "This file applies to a repo of this session. It is too large for Spinner to copy.",
+            "Read it before you change that repo.",
+            "",
+        ];
+    }
+    return [
+        ...heading,
+        "This file applies to a repo of this session. pi does not load it for a worktree, so",
+        "Spinner copies it here each time an agent starts. Follow it as you follow this file.",
+        "",
+        file.text.trimEnd(),
+        "",
+    ];
 }

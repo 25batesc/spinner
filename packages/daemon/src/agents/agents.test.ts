@@ -323,6 +323,30 @@ describe("AgentManager with PiRpcHarness", () => {
         delete process.env["FAKE_PI_ARGS_FILE"];
     });
 
+    // A worktree is under the session directory, so pi does not read the files above the
+    // repo. The start of an agent copies them into the session file.
+    it("copies the context file above a session's repo into the session file", async () => {
+        const summary = create_session(home, { title: "Inherited" });
+        mkdirSync(join(summary.path, "agents", "lead"), { recursive: true });
+        writeFileSync(join(summary.path, "agents", "lead", "BRIEF.md"), "# lead\n");
+        const acme = join(realpathSync(home.root), "acme");
+        mkdirSync(join(acme, "backend"), { recursive: true });
+        writeFileSync(join(acme, "AGENTS.md"), "Do not write to the production database.\n");
+        summary.session.repos["backend"] = { path: join(acme, "backend"), changed: false };
+        const manager = new AgentManager(
+            home,
+            new PiRpcHarness({ pi: () => FAKE_PI }),
+            new EventBus(),
+        );
+
+        await manager.add(summary, { name: "lead" });
+        const agents_file = readFileSync(join(summary.path, "AGENTS.md"), "utf8");
+        expect(agents_file).toContain(`## Instructions from \`${join(acme, "AGENTS.md")}\``);
+        expect(agents_file).toContain("Do not write to the production database.");
+        expect(agents_file).toContain(`${summary.path}/MISSION.md`);
+        await manager.stop_all();
+    });
+
     // R9: the Agents view tells done from failed from stopped by `ended`; a resume clears it.
     it("records how a process ended, and clears it on resume", async () => {
         const summary = create_session(home, { title: "Ended" });

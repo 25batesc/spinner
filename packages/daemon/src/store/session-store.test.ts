@@ -221,6 +221,28 @@ describe("render_agents_file", () => {
             "The mission is `MISSION.md`.",
         );
     });
+
+    it("adds one section for each context file above a repo, after the stack", () => {
+        const text = render_agents_file({
+            id: "s040",
+            dir: "s040-flag",
+            hosts: { web: "web.s040.localhost" },
+            inherited: [
+                { path: "/Users/op/acme/AGENTS.md", text: "# acme\n\nUse the dev database.\n\n" },
+                { path: "/Users/op/acme/payments/AGENTS.md", text: null },
+            ],
+        });
+        const copied = text.indexOf("## Instructions from `/Users/op/acme/AGENTS.md`");
+        const named = text.indexOf("## Instructions from `/Users/op/acme/payments/AGENTS.md`");
+        expect(text.indexOf("## Stack")).toBeGreaterThan(0);
+        expect(copied).toBeGreaterThan(text.indexOf("## Stack"));
+        expect(named).toBeGreaterThan(copied);
+        expect(text).toContain("# acme\n\nUse the dev database.\n\n## Instructions from");
+        expect(text.slice(named)).toContain("It is too large for Spinner to copy.");
+        expect(render_agents_file({ id: "s040", dir: "s040-flag" })).not.toContain(
+            "Instructions from",
+        );
+    });
 });
 
 describe("slugify", () => {

@@ -43,6 +43,7 @@ import { render_agents_file } from "../store/mission-template.js";
 import { read_settings } from "../settings.js";
 import { list_sessions, read_session, write_session } from "../store/session-store.js";
 import { agent_brief_path, type AgentHandle, type AgentHarness } from "./harness.js";
+import { inherited_context } from "./inherited-context.js";
 import { read_pending, write_pending } from "./pending-disk.js";
 import {
     activity_of,
@@ -876,6 +877,8 @@ export class AgentManager {
 
     private write_agents_file(summary: SessionSummary): void {
         const hosts = summary.session.stack?.hosts;
+        const repo_paths = Object.values(summary.session.repos).map((repo) => repo.path);
+        const inherited = inherited_context(summary.path, repo_paths);
         writeFileSync(
             join(summary.path, "AGENTS.md"),
             render_agents_file({
@@ -883,6 +886,7 @@ export class AgentManager {
                 dir: summary.dir,
                 path: summary.path,
                 ...(hosts === undefined ? {} : { hosts }),
+                ...(inherited.length === 0 ? {} : { inherited }),
             }),
         );
     }
