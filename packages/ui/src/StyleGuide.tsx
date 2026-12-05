@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { contrastRatio } from "./contrast.ts";
+import { MakersPlate, Wordmark } from "./HomeFactory.tsx";
 import { MachineMark, type MachineKind, type MachineMotion } from "./MachineMark.tsx";
 import { StateMark } from "./StateMark.tsx";
 import { LAYER_TOKENS, STYLE_GUIDE_TOKENS, TEXT_TOKENS, TONES } from "./style-guide.ts";
@@ -15,6 +16,7 @@ export function StyleGuide() {
             <TokenTable values={values} />
             <CardSample values={values} />
             <MachinesSample />
+            <LoudSample />
             <GroupSample />
             {LAYER_TOKENS.map((layer) => (
                 <section key={layer} className="sg-layer" style={{ background: `var(--${layer})` }}>
@@ -160,6 +162,47 @@ function MachinesSample() {
             <p className="muted">
                 Still under the system's reduced motion and with Settings, Motion off. Nothing
                 larger than 14 px moves; transform and opacity only.
+            </p>
+        </section>
+    );
+}
+
+/**
+ * Loud and quiet (docs/DESIGN.md): the rule, the plate face, the maker's plate and the
+ * wordmark. The big blade and the line of machines are Home's and are shown there.
+ */
+function LoudSample() {
+    return (
+        <section className="sg-card" id="sg-loud" aria-label="Loud and quiet">
+            <h2 className="ui-label">Loud and quiet</h2>
+            <p>
+                The factory shows where he arrives and nothing is yet happening. Where he reads
+                and decides it is the tool. A loud thing is one per screen, made of scale,
+                darkness and repetition and never of an effect, and it moves only to mark an
+                arrival.
+            </p>
+            <p className="muted">
+                It may stand on Home. A session, Projects, Settings and every panel are quiet.
+            </p>
+            <ul className="sg-marks">
+                <li>
+                    <span className="sg-plate">What should Spinner build?</span>
+                    <span className="muted">
+                        the plate face (--font-plate), 30 px, capitals by the style sheet
+                    </span>
+                </li>
+                <li>
+                    <MakersPlate />
+                    <span className="muted">the maker's plate: flat, a hairline box</span>
+                </li>
+                <li>
+                    <Wordmark />
+                    <span className="muted">the wordmark, in Home's title bar only</span>
+                </li>
+            </ul>
+            <p className="muted">
+                Home's big blade is the lighter step (--bg-raised) on the fill, 1.05 to 1.15
+                against it. It turns one tooth when Home appears and rests.
             </p>
         </section>
     );

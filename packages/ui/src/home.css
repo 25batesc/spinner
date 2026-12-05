@@ -1,0 +1,75 @@
+/* The loud Home (`HomeFactory.tsx`, docs/DESIGN.md "Loud and quiet"). One loud thing, made
+   of scale, darkness and repetition and of no effect: a cutter larger than the window, one
+   step off the window's fill, and a line of small machines on the floor. Home lies on the
+   window, so none of this has a card or a line. Tokens only. */
+
+/* The layer of the big blade: the whole work area, under the page, which scrolls over it.
+   It is a size container so the blade follows the work area, not the window. */
+.home-factory {
+    position: absolute; inset: 0; overflow: hidden; pointer-events: none;
+    container-type: size;
+}
+/* The blade is as high as the work area and 35 % of it lies beyond the right edge, so the
+   bolt hole stands right of the start box. A narrow work area holds it to 73 % of its width:
+   the blade stays a shape beside the box and never the box's whole ground. */
+.home-blade {
+    position: absolute; top: 50%; right: 0; width: min(100cqh, 73cqw); aspect-ratio: 1;
+    transform: translate(35.1%, -50%); color: var(--bg-raised);
+}
+.home-blade > svg { display: block; width: 100%; height: 100%; }
+/* Under 480 px of work area the box is the whole width: a blade behind it would be two
+   slivers over and under the box. */
+@container (max-width: 479px) {
+    .home-blade { display: none; }
+}
+
+/* The page of Home stands over the blade's layer. The floor's line lies at the foot of the
+   pane, and the box keeps clear of its band above and, for the centre, below. */
+.composer-pane:has(> .home-floor) { position: relative; }
+.composer-pane:has(> .home-floor) > .composer { padding-block: 64px; }
+.home-floor {
+    position: absolute; left: 0; right: 0; bottom: 34px; height: 18px; overflow: hidden;
+    display: flex; gap: 18px; padding-left: 7px; pointer-events: none;
+}
+.home-floor-group { flex: none; display: flex; gap: 11px; }
+.home-floor .machine { color: var(--line); }
+/* A short window has no room for the line: the box and what stands under it take it. */
+@media (max-height: 699px) {
+    .home-floor { display: none; }
+    .composer-pane:has(> .home-floor) > .composer { padding-block: var(--space-5); }
+}
+
+/* The maker's plate over the question (`session-chrome.css` has the question's own rule):
+   flat, a hairline box. */
+.makers-plate {
+    align-self: flex-start; padding: 2px 6px; border: 1px solid var(--line);
+    border-radius: var(--radius-control); color: var(--text-3); font-family: var(--font-mono);
+    font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
+}
+
+/* The plate face on the style guide's page, as Home's question has it. */
+.sg-plate {
+    font-family: var(--font-plate); font-size: 30px; line-height: 1; font-weight: 700;
+    letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-strong);
+}
+
+/* The wordmark in Home's title bar. The mark has the title's tone, also in a theme that
+   paints the title's letters. */
+.wordmark {
+    display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-plate);
+    font-size: 17px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.wordmark > .machine { color: var(--text-strong); }
+
+/* The arrival: when Home appears the blade turns one tooth, as the working blade does, and
+   rests. Once, and only when motion is allowed and the settings say it is on: the root has
+   `data-motion="on"` from the moment the settings are known (`App.tsx`). */
+@media (prefers-reduced-motion: no-preference) {
+    :root[data-motion="on"] .home-blade > svg {
+        animation: home-arrive 0.38s cubic-bezier(0.3, 0, 0.1, 1) 1;
+    }
+}
+@keyframes home-arrive {
+    from { transform: rotate(-72deg); }
+    to { transform: rotate(0deg); }
+}

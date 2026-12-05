@@ -18,8 +18,11 @@ export type MachineKind = "blade" | "gear" | "stack-up" | "stack-starting" | "pr
  */
 export type MachineMotion = "run" | "settle";
 
-/** A mark's width and height: 9 px inside a label, 12 px beside a line, 14 px at most. */
-export type MachineSize = 9 | 12 | 14;
+/**
+ * A mark's width and height: 9 px inside a label, 12 px beside a line, 14 px at most where a
+ * mark can move. 18 px is the line of machines on Home's floor, which is still.
+ */
+export type MachineSize = 9 | 12 | 14 | 18;
 
 interface MachinePart {
     d: string;
@@ -137,6 +140,18 @@ export function keepMachinesInStep(root: Document): void {
             inStep(mark);
         }
     });
+}
+
+/**
+ * The cutter's outline for the one place that draws it at its own size: Home's big blade
+ * (`HomeFactory.tsx`), which its style sheet sizes and tones. It is decoration there.
+ */
+export function BladeOutline() {
+    return (
+        <svg viewBox="0 0 16 16" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+            {MACHINES.blade.parts.map((part) => <path key={part.d} d={part.d} />)}
+        </svg>
+    );
 }
 
 export function MachineMark(props: {

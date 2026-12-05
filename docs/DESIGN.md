@@ -273,6 +273,58 @@ still: the blade at rest, the press closed on its slab. Settings, General,
 Motion does the same when it is off. It is `motion: false` in `settings.yaml`,
 and a file without the key has motion on.
 
+## Loud and quiet
+
+The factory shows where he arrives and nothing is yet happening. Where he reads
+and decides it is the tool: flat, hairlines and the small machines. A loud thing
+is one per screen, made of scale, darkness and repetition and never of an
+effect, and it moves only to mark an arrival.
+
+Home is the one loud place. The operator saw the study's picture on 2026-12-04:
+"yes i want the loud home screen." "it adds a lot of personality". Earlier: "A
+lot of AI stuff feels very generic, middle of the road safe and ends up being
+bland. I want my software to have more personality and take a little more risk
+with the design". A session, Projects, Settings and every panel stay quiet.
+
+What Home carries (`HomeFactory.tsx`, `home.css`):
+
+| thing | what it is | tone | size |
+| --- | --- | --- | --- |
+| the big blade | the cutter of "The machines", behind the start box | `--bg-raised` on the fill: 1.05 to 1.15 against it in every built-in theme | as high as the work area, 938 px in a 1600 by 1000 window; 35% of it lies beyond the right edge |
+| the line of machines | press, blade, conveyor, gear and stack, repeated along the floor | `--line` | 18 px, 34 px over the floor |
+| the question | "What should Spinner build?" as a stamped plate | `--text-strong` | 30 px capitals in `--font-plate` |
+| the maker's plate | `SPINNER · SOFTWARE FACTORY` over the question, flat, in a hairline box | `--text-3`, edge `--line` | 10 px capitals in the code face |
+| the wordmark | the cutter and `SPINNER` in Home's title bar | `--text-strong` | 14 px mark, 17 px capitals |
+
+`--font-plate` is a condensed bold face the system has: DIN Condensed on a Mac,
+then Avenir Next Condensed, Bahnschrift Condensed, Roboto Condensed, Arial
+Narrow and Liberation Sans Narrow, then the UI face. No font file ships. The
+capitals are the style sheet's: the text, the heading's name and the window's
+title are as written.
+
+All of it is decoration. A screen reader hears none of it: the layer of the
+blade, the line and the maker's plate are hidden from it, and the wordmark's
+text is the app's name. The pointer passes through the blade and the line. The
+start box is opaque in the fill's tone, so the blade never lies under its text.
+The question can stand on the blade in a narrow window: `--text-strong` is at
+least 8.5:1 on `--bg-raised` in every built-in theme.
+
+**The arrival.** When Home appears the big blade turns one tooth, 72° in 0.38 s
+with the working blade's easing, and rests. It plays once for each arrival and
+never loops. It does not play under the system's reduced motion or with Motion
+off. It waits until the settings are read, so it never plays against a setting
+that is off. The start box has the focus from its first frame, as before.
+
+**Where things step back.** The blade follows the work area and not the window.
+It is at most 73% of the work area's width, so in a narrow window it stays a
+shape beside the box. Under 480 px of work area it is not drawn. The line of
+machines is not drawn in a window lower than 700 px, and the start box keeps a
+band of 64 px clear above the floor where the line is drawn. A page that grows
+past the window pushes the line down with it.
+
+Pages keep the plain name in the title bar: Projects and Settings are places
+where he reads and decides.
+
 ## Tokens
 
 The five surfaces and `--bg-hover` are above. `--line` and `--line-soft` are

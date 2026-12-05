@@ -15,6 +15,7 @@ import {
 import { cleanCommand } from "./command-text.ts";
 import { modelLabel } from "./chat.ts";
 import { fetchProjects } from "./events-client.ts";
+import { MakersPlate } from "./HomeFactory.tsx";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { pickerRows } from "./project-picker.ts";
 import { ProjectPicker } from "./ProjectPicker.tsx";
@@ -276,6 +277,7 @@ export function ComposeForm(
 
     return (
         <form className="sc-start" onSubmit={onSubmit} aria-label="New session">
+            <MakersPlate />
             <h2>What should Spinner build?</h2>
             <div className="sc-box">
                 <textarea

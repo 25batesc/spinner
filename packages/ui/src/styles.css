@@ -151,6 +151,10 @@
     --control-row: 24px;
     --control-form: 28px;
     --font-mono: ui-monospace, "SF Mono", Menlo, monospace;
+    /* The plate face: Home's question and the wordmark, in capitals (`home.css`). A condensed
+       bold face the system has: DIN Condensed on a Mac, then what other systems carry. */
+    --font-plate: "DIN Condensed", "Avenir Next Condensed", "Bahnschrift Condensed",
+        "Roboto Condensed", "Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif;
 }
 html {
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;

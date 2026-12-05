@@ -7,6 +7,7 @@ import {
 } from "./remote.ts";
 
 import { ComposerPane } from "./Composer.tsx";
+import { HomeFloor } from "./HomeFactory.tsx";
 import type { PaneName } from "@spinner/protocol";
 import { MachineMark } from "./MachineMark.tsx";
 import { ContextBar } from "./PaneHead.tsx";
@@ -160,15 +161,17 @@ export function App() {
         }
     }, [themeName, themes]);
     // Motion off stills every machine mark, as the system's reduced motion does
-    // (`machines.css`). Before the settings load the marks move: that is the default.
-    const motionOff = state.settings?.motion === false;
+    // (`machines.css`). Before the settings load the marks move, which is the default, and
+    // the root says nothing: Home's arrival waits for `on`, so it never plays against a
+    // setting that is not read yet (`home.css`).
+    const motion = state.settings === null ? undefined : state.settings.motion !== false;
     useEffect(() => {
-        if (motionOff) {
-            document.documentElement.dataset["motion"] = "off";
-        } else {
+        if (motion === undefined) {
             delete document.documentElement.dataset["motion"];
+        } else {
+            document.documentElement.dataset["motion"] = motion ? "on" : "off";
         }
-    }, [motionOff]);
+    }, [motion]);
     const noticeJob = app.job?.action === "new" && app.job.state === "running"
         && (starting || (view !== undefined && !view.agents_running.includes("lead")))
         ? undefined
@@ -719,7 +722,9 @@ export function App() {
                     }}
                 />
             }
-        />
+        >
+            <HomeFloor />
+        </ComposerPane>
     );
     const pluginPages: PluginPage[] = pluginTabs.map((tab) => ({
         id: tab.id,

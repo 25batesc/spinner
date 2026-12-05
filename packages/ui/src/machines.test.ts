@@ -74,8 +74,9 @@ describe("the machines' motion", () => {
             && name !== "machines.css");
         const names = others.flatMap((name) =>
             keyframes(readFileSync(`${SRC}/${name}`, "utf8")).map((frame) => frame.name));
-        // A row that was just changed flashes once, and the rainbow theme cycles its accent.
-        expect(names.sort()).toEqual(["flash", "rainbow-accent"]);
+        // A row that was just changed flashes once, Home's big blade turns once when Home
+        // appears (`home.test.ts`), and the rainbow theme cycles its accent.
+        expect(names.sort()).toEqual(["flash", "home-arrive", "rainbow-accent"]);
     });
 });
 

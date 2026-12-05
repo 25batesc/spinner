@@ -7,6 +7,7 @@
 // places what `App` hands it (`window.css` has the grid).
 import type { ReactNode } from "react";
 
+import { HomeBlade, Wordmark } from "./HomeFactory.tsx";
 import { IconButton } from "./PaneHead.tsx";
 
 import type { Page } from "./route.ts";
@@ -61,7 +62,8 @@ export function Pages(props: PagesProps) {
         <div className="window-pages" hidden={page === undefined}>
             <header className="context-bar page-bar" aria-label="Page">
                 <span className="context-title">
-                    {page === undefined ? "" : pageName(page, props.plugins)}
+                    {tab === "home" && <Wordmark />}
+                    {page !== undefined && tab !== "home" && pageName(page, props.plugins)}
                 </span>
                 {props.onClose !== undefined && tab !== "home" && (
                     <IconButton
@@ -73,6 +75,7 @@ export function Pages(props: PagesProps) {
                 )}
             </header>
             <main className="page-body" data-home={tab === "home" ? "" : undefined}>
+                {tab === "home" && <HomeBlade />}
                 {tab === "home" && <div className="page">{props.home}</div>}
                 {tab === "archive" && <div className="page">{props.archive}</div>}
                 <div className="page" hidden={tab !== "projects"}>{props.projects}</div>

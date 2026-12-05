@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**The loud Home**
+
+- Home has one cutter far larger than the window behind the start box, one step off the window's tone, cut by the right edge. When Home appears it turns one tooth and rests. It does not turn with Motion off or under the system's reduced motion.
+- The question is a stamped plate: capitals in a condensed bold face the system has (DIN Condensed on a Mac). A small maker's plate, `SPINNER · SOFTWARE FACTORY`, stands over it, and a line of the small machines runs along the floor.
+- Home's title bar has the wordmark: the cutter and `SPINNER`. Projects, Settings and a session keep their plain title bars, and nothing else in a session changed.
+- In a narrow window the big blade gets smaller and stays beside the box; in a window lower than 700 px the line of machines is not drawn. The start box, its footer and everything under it work as before.
+
 **The machines**
 
 - A session you start goes first in the sessions list at once, also while the pointer rests on the list.
