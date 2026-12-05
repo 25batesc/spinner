@@ -161,6 +161,14 @@ export const ROUTES = {
     "POST /sessions/:dir/down": "JobResponse",
     /** Remove containers, database and worktrees; archive the session. */
     "POST /sessions/:dir/close": "JobResponse",
+    /** Who owns the stack spec the session's stack runs from, and the session's own as text. */
+    "GET /sessions/:dir/stack-spec": "SessionStackSpecResponse",
+    /**
+     * Write the session's own stack spec. Body: SessionStackSpecRequest. 400 with one sentence
+     * per problem for a refused spec; 409 for a session that has a project, and while the
+     * stack is up or starting.
+     */
+    "PUT /sessions/:dir/stack-spec": "SessionStackSpecResponse",
     /**
      * The operator's shells in this session, and the places a new one can start
      * (the session directory and each worktree). The shells live in the terminal host
@@ -493,6 +501,20 @@ export interface ProjectCreateRequest {
 
 export interface ProjectCreateResponse {
     project: ProjectView;
+}
+
+/** `PUT /sessions/:dir/stack-spec`. */
+export interface SessionStackSpecRequest {
+    /** A session's own stack spec as YAML text (`SessionStackSpec`). */
+    spec: string;
+}
+
+/** `GET` and `PUT /sessions/:dir/stack-spec`. */
+export interface SessionStackSpecResponse {
+    /** Who owns the stack spec the session's stack runs from; null when it has none. */
+    owner: "session" | "project" | null;
+    /** The session's own stack spec as `PUT` takes it; null unless `owner` is `session`. */
+    spec: string | null;
 }
 
 /** `PUT /projects/:name/spec`: the operator's edit of the file. */

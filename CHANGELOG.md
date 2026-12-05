@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**A stack without a project**
+
+- A session with no project can have a stack. The lead writes the session's own stack spec with its `stack` tool and spins the stack up; the services run from the session's `artifacts/` directory, and each has a preview at its own hostname. A demo that needs a server no longer needs a project.
+- `spin up`, `spin down`, the Services panel, the previews, the logs and the row's `stack up` label work for it as for a project's stack. The Services panel says `Runs from the session's own stack spec, in artifacts/.`
+- A session's own stack spec has services only: no repo, no database, no sign-in account, no built image, no AWS and no export. The daemon refuses each other key with one sentence. A project is the way to those, and the lead makes one only when you ask.
+- A session with no project still has no worktree, no change and no pull request.
+- In a session with no stack spec, `spin up` is off and says why, and the previews panel names both ways to one: a stack spec of the session's own, or a project.
+- The words are now four: a project, a stack spec (the text), a stack (the running thing) and a session.
+
 **Skills**
 
 - A new page, Skills, is at the foot of the sessions list beside Projects. It lists every pi skill of this machine as pi finds it: your skills, the directories that pi's settings list, `~/.agents/skills` and each package. A row says if the skill is on, off, shadowed by another of the same name, or not loaded and why, and how many characters its name and description add to every prompt. The head line has the count that is on and the total.

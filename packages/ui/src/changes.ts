@@ -350,7 +350,7 @@ export function ciMark(pr: ChangePr): string {
     return pr.checks === "green" ? "✓" : pr.checks === "pending" ? "…" : "✗";
 }
 
-/** True when the session has a stack to run: a project with a spec was attached. */
+/** True when the session has a stack to run: from its project's stack spec, or its own. */
 export function hasStack(view: SessionView): boolean {
     return view.stack.project !== null;
 }

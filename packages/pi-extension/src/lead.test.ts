@@ -53,6 +53,9 @@ interface Recorded {
 
 const DIR = "s4-refunds";
 
+/** What the daemon answers for a session's own stack spec. */
+const OWN_SPEC = { owner: "session", spec: "services:\n  web:\n    runtime: host\n" };
+
 /** Answers the lead tools' routes; the adopt job finishes on the second poll. */
 async function fake_daemon(): Promise<{ url: string; requests: Recorded[]; close(): void }> {
     const requests: Recorded[] = [];
@@ -123,6 +126,13 @@ async function fake_daemon(): Promise<{ url: string; requests: Recorded[]; close
                 });
             } else if (path.endsWith("/steer")) {
                 answer(200, { ok: true, disposition: "queued" });
+            } else if (path === `/sessions/${DIR}/stack-spec` && method === "PUT") {
+                const refused = (body as { spec: string }).spec.includes("repos:");
+                const sentence =
+                    "`repos` belongs to a project; a session's own stack spec has no `repos`.";
+                answer(refused ? 400 : 200, refused ? { error: sentence } : OWN_SPEC);
+            } else if (path === `/sessions/${DIR}/stack-spec`) {
+                answer(200, OWN_SPEC);
             } else if (path === `/sessions/${DIR}`) {
                 answer(200, { session: { stack: { services: [] } } });
             } else {
@@ -328,6 +338,59 @@ describe("the lead role", () => {
         expect(refuse_branch_change("git checkout -- src/a.ts")).toBeNull();
         expect(refuse_branch_change("git -C /tmp/scratch checkout -b x")).toBeNull();
         expect(refuse_branch_change("git log --oneline")).toBeNull();
+    });
+
+    it("writes the session's own stack spec through the daemon, and explains it", async () => {
+        const daemon = await fake_daemon();
+        try {
+            const pi = fake_pi();
+            register(pi, { env: env_for(daemon.url), job_poll_ms: 1 });
+            const spec = "services:\n  web:\n    runtime: host\n    command: node server.js\n";
+            expect(await run(pi, "stack", { command: "define", spec })).toBe(
+                "Saved the session's own stack spec. Spin the stack up with `stack` `up`.",
+            );
+            expect(daemon.requests.at(-1)).toEqual({
+                method: "PUT",
+                path: `/sessions/${DIR}/stack-spec`,
+                body: { spec },
+            });
+            // A refused spec is the daemon's sentence, so the agent can fix it.
+            await expect(run(pi, "stack", { command: "define", spec: `repos: {}\n${spec}` }))
+                .rejects.toThrow(
+                    "`repos` belongs to a project; a session's own stack spec has no `repos`.",
+                );
+            const help = await run(pi, "stack", { command: "help" });
+            expect(help).toContain("A service runs from `artifacts/`");
+            expect(help).toContain("    command: python3 -m http.server $PORT");
+            expect(help).toContain(
+                'Reference: /repo/docs/STACK_SPEC.md, "A session\'s own stack spec".',
+            );
+            expect(help.split("\n").length).toBeLessThanOrEqual(18);
+        } finally {
+            daemon.close();
+        }
+        // Another agent of the session reads the stack; the write is the lead's.
+        const worker = fake_pi();
+        register(worker, { env: { ...env_for("http://127.0.0.1:1"), SPINNER_ROLE: "worker" } });
+        await expect(run(worker, "stack", { command: "define", spec: "x" })).rejects.toThrow(
+            "`stack` `define` is the lead's; ask the lead",
+        );
+    });
+
+    it("tells the lead what a session without a project has, in five lines", () => {
+        const env = read_env(env_for("http://127.0.0.1:1"));
+        const section = render_prompt_section(env, load_session_files(env, null));
+        const lines = [
+            "A session without a project has no worktree, no change and no pull request. Build a",
+            "small or one-off ask (a page, a demo, a script, a report) under `artifacts/`: he " +
+                "runs it",
+            "in the Library. When it needs a server, write the session's own stack spec (`stack`",
+            "`help`, `define`), then `stack` `up`. Make a project only when he asks for one.",
+            "Never create a GitHub repository unless he asks for one.",
+        ].join("\n");
+        expect(section).toContain(lines);
+        // The five lines they replace were 398 characters; he pays for each on every turn.
+        expect(lines.length).toBe(393);
     });
 
     it("groups a change, holds the group with a reason, and resumes it", async () => {

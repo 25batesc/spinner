@@ -247,10 +247,10 @@ function work_lines(): string[] {
         "commit on its change (`change` `switch` to it first when it is not the current one).",
         "Work that needs an unmerged change starts `on` it. Commit before you start or switch.",
         "Never make or switch a branch with git; the operator says when two requests share a PR.",
-        "A session without a project has no repo worktree, no stack and no pull request. Build",
-        "a small or one-off ask (a page, a demo, a script, a report) under `artifacts/`: he runs",
-        "it in the Library. Make a project (`project` `help`, `create`, `attach`, then `stack`",
-        "`up`) only when he asks for a repo or a pull request, or the work needs a server.",
+        "A session without a project has no worktree, no change and no pull request. Build a",
+        "small or one-off ask (a page, a demo, a script, a report) under `artifacts/`: he runs it",
+        "in the Library. When it needs a server, write the session's own stack spec (`stack`",
+        "`help`, `define`), then `stack` `up`. Make a project only when he asks for one.",
         "Never create a GitHub repository unless he asks for one.",
     ];
 }

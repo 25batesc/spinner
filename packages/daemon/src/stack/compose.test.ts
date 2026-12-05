@@ -114,6 +114,28 @@ describe("render_compose on examples/sample-stack", () => {
     });
 });
 
+describe("render_compose for a session's own stack spec", () => {
+    it("mounts the session's files at /app for a service without a repo", () => {
+        const files_dir = "/home/me/.spinner/sessions/s17-try-it/artifacts";
+        const spec: StackSpec = {
+            name: "s17",
+            base: "main",
+            repos: {},
+            services: {
+                web: { image: "node:22", command: "node server.js", workdir: "demo", port: 3000 },
+            },
+        };
+        const session = sample_input().session;
+        const own = render_compose({ spec, session, worktrees: {}, deps: {}, files_dir });
+        expect(own.compose).toContain(`- ${files_dir}:/app`);
+        expect(own.compose).toContain("working_dir: /app/demo");
+        // A project's service without a repo (a pulled image) mounts nothing of the session.
+        const project = render_compose({ spec, session, worktrees: {}, deps: {} });
+        expect(project.compose).not.toContain("volumes:");
+        expect(project.compose).not.toContain("working_dir:");
+    });
+});
+
 describe("render_compose options", () => {
     it("writes env_file content, prefixes the wrapper and passes host env by reference", () => {
         const input = sample_input();

@@ -11,9 +11,9 @@ change, and follows the feature's pull requests until they merge.
   the running stack and the pull requests.
 - Several agents work on one session. A lead agent takes your request, adds other agents
   and tells them what to do. You talk to any of them in a chat.
-- Each session runs its own **stack**: the Docker services and host services that the
-  project's stack spec (`spinner.yaml`) names. A preview shows each service at its own
-  hostname.
+- Each session runs its own **stack**: the Docker services and host services that a
+  stack spec names. The stack spec is the project's (`spinner.yaml`), or, in a session
+  with no project, the session's own. A preview shows each service at its own hostname.
 - Spinner reads GitHub every minute for the session's pull requests: checks, reviews and
   review threads. The PRs panel and the list of sessions say what needs you, and the
   chat marks the question the lead asks you.

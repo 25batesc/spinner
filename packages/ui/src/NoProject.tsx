@@ -1,6 +1,8 @@
-// A session without a project has no worktree, no stack and no preview. The previews tab
-// then offers the two ways to get one (the operator's request of 2026-11-13): ask the
-// session's agent to make a project for the work it does, or attach one that exists.
+// A session without a stack spec has no stack and no preview. The previews panel then
+// names the two ways to one: a stack spec of the session's own, which its lead writes when
+// the work under `artifacts/` needs a server, or a project. For a project it offers the
+// two ways of 2026-11-13: ask the lead to make one for the work it does, or attach one
+// that exists.
 import { useEffect, useState } from "react";
 
 import {
@@ -15,13 +17,13 @@ import type { RunAction } from "./SessionsPane.tsx";
 
 /** What the agent is asked: make a project for this session's work, attach it, run it. */
 export const MAKE_PROJECT_PROMPT =
-    "This session has no project, so it has no worktree, no stack and no preview. Make a " +
+    "This session has no project, so it has no worktree and no pull request. Make a " +
     "Spinner project for the work of this session with the `project` tool: read `help`, " +
     "`create` the spinner.yaml (the repo you work in, and a service for each thing I " +
     "should see in the preview pane), `attach` it to this session, then `stack` `up`. " +
     "Tell me which preview shows what.";
 
-/** True when the session has no project: its stack has no spec. */
+/** True when the session has no project and no stack spec of its own. */
 export function lacksProject(view: SessionView): boolean {
     return view.stack.project === null && view.summary.session.project === undefined;
 }
@@ -54,9 +56,11 @@ export function NoProject({ view, busy, run }: NoProjectProps) {
     return (
         <div className="no-project ui-card" aria-label="No project">
             <p>
-                <strong>This session has no project.</strong> A project names the repos the
-                session works in and the services the stack runs, so without one there is
-                nothing to run or to preview.
+                <strong>This session has no stack spec</strong>, so there is nothing to spin
+                up or to preview. There are two ways to one. {ASSISTANT_NAME} writes a stack
+                spec of the session's own when what it built under <code>artifacts/</code>{" "}
+                needs a server: ask in the chat. Or give the session a project, which brings
+                repos, worktrees and pull requests with its stack spec:
             </p>
             <div className="no-project-row">
                 <button

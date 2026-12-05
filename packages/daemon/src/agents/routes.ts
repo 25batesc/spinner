@@ -401,6 +401,12 @@ export function attach_blocker(summary: SessionSummary, project: string): string
     if (current !== undefined && current !== project) {
         return `${summary.dir} has the project ${current}; a session keeps its project`;
     }
+    const state = summary.session.stack?.state;
+    if (current === undefined && (state === "up" || state === "starting")) {
+        // The project's copy replaces the session's own stack spec, and what a stack is
+        // does not change under it.
+        return `${summary.dir} runs a stack of its own; spin it down, then attach the project`;
+    }
     return null;
 }
 

@@ -6,6 +6,7 @@ import type { ServiceStatus, ServiceUsage, ServiceView, SessionView } from "@spi
 
 import { commandBrief } from "./command-text.ts";
 import { MachineMark } from "./MachineMark.tsx";
+import { stackOwnerLine } from "./stack-owner.ts";
 import { StateMark, wordMark } from "./StateMark.tsx";
 
 import {
@@ -51,8 +52,12 @@ export function ServiceTable({ view, usage }: {
     const stack = stackUsageOf(view, usage);
     const starting = view.stack.state === "starting";
     const setupLine = setupQuietLine(view);
+    const ownerLine = stackOwnerLine(view);
     return (
         <>
+            {ownerLine !== null && (
+                <p className="usage-share" aria-label="Stack spec">{ownerLine}</p>
+            )}
             {starting && (
                 <p className="usage-share">
                     <MachineMark kind="stack-starting" motion="run" />

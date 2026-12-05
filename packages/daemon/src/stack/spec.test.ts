@@ -71,4 +71,17 @@ describe("check_spec_shape", () => {
         const external = { ...minimal, database: { mode: "template", server: "external" } };
         expect(check_spec_shape(external)).toMatch(/database.external/);
     });
+
+    it("asks a host service for a repo only in a spec that has repos", () => {
+        const on_host = { api: { runtime: "host", command: "node x.js" } };
+        expect(check_spec_shape({ ...minimal, services: on_host })).toMatch(
+            /runtime host needs a repo and a command/,
+        );
+        // A session's own stack spec has no repos: its services run from the session's files.
+        expect(check_spec_shape({ ...minimal, repos: {}, services: on_host })).toBeNull();
+        const no_command = { api: { runtime: "host" } };
+        expect(check_spec_shape({ ...minimal, repos: {}, services: no_command })).toMatch(
+            /runtime host needs a repo and a command/,
+        );
+    });
 });

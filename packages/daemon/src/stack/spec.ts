@@ -287,7 +287,10 @@ function check_service_shape(
     if (repo !== undefined && !(typeof repo === "string" && repo in repos)) {
         return `services.${name}.repo "${String(repo)}" is not under repos`;
     }
-    if (on_host && (repo === undefined || typeof service["command"] !== "string")) {
+    // A host service runs in its repo's worktree. A spec without repos is a session's own
+    // stack spec, whose services run from the session's files.
+    const lacks_repo = repo === undefined && Object.keys(repos).length > 0;
+    if (on_host && (lacks_repo || typeof service["command"] !== "string")) {
         return `services.${name}: runtime host needs a repo and a command`;
     }
     if (!on_host && service["host"] !== undefined && typeof service["port"] !== "number") {

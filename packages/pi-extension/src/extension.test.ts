@@ -160,6 +160,8 @@ async function fake_daemon(
                 answer(201, { file: "120000-alpha-beta.md" });
             } else if (/\/stack\/logs\/web\?lines=20$/.test(path)) {
                 answer(200, { service: "web", where: "host", lines: ["boot", "listening :8000"] });
+            } else if (path.endsWith("/stack-spec")) {
+                answer(200, { owner: "session", spec: "services:\n  web:\n    runtime: host\n" });
             } else if (/^\/sessions\/[^/]+$/.test(path)) {
                 answer(200, {
                     session: {
@@ -285,7 +287,7 @@ describe("registration", () => {
             properties: Record<string, unknown>;
         };
         expect(schema.required).toEqual(["command"]);
-        expect(Object.keys(schema.properties)).toEqual(["command", "service", "lines"]);
+        expect(Object.keys(schema.properties)).toEqual(["command", "service", "lines", "spec"]);
         expect(JSON.stringify(schema.properties["command"])).toContain('"show"');
     });
 });
@@ -436,6 +438,8 @@ describe("tools against the daemon routes", () => {
             expect(shown).toContain("Last job: `up` failed at 2026-10-29T21:00:00.000Z.");
             expect(shown).toContain("Error: service web is unhealthy");
             expect(shown).toContain("  web exited 1");
+            // The session has no project: the stack runs from the session's own stack spec.
+            expect(shown).toContain("The session's own stack spec:\nservices:\n  web:\n");
             expect(await run(pi, "stack", { command: "logs", service: "web", lines: 20 })).toBe(
                 "web (host), last 2 lines:\nboot\nlistening :8000",
             );

@@ -23,6 +23,7 @@ import type {
     MissionSectionResponse,
     MissionViewResponse,
     SessionResponse,
+    SessionStackSpecResponse,
     PrThreadsView,
     SessionView,
     StackLogsResponse,
@@ -154,6 +155,29 @@ function refuse_guarded(env: SpinnerEnv, what: string): void {
     }
 }
 
+/** The heading of docs/STACK_SPEC.md that `stack` `help` names. */
+const STACK_HELP_SECTION = "A session's own stack spec";
+
+/** `stack` `help`: the subset of a session's own stack spec, in a few lines. */
+const STACK_HELP_LINES = [
+    "A session without a project can have a stack spec of its own: `define` saves `spec`,",
+    "`up` spins the stack up. It has `services` (1 to 16) and nothing a project owns: no",
+    "`repos`, no `repo:`, no database, no accounts. A service runs from `artifacts/`, or from",
+    "`workdir`, a folder under it. `runtime: host` runs `command` on this machine; it must",
+    "listen on $PORT. `runtime: node` or `python` runs `image` with `artifacts/` at /app and",
+    "needs `port`. `host: web` gives the preview http://web.<session id>.localhost, and",
+    "`healthcheck: GET /` makes `up` wait for it. Also `env` and `depends_on`.",
+    "",
+    "services:",
+    "  web:",
+    "    runtime: host",
+    "    command: python3 -m http.server $PORT",
+    "    workdir: demo",
+    "    host: web",
+    "    healthcheck: GET /",
+    "",
+];
+
 /**
  * `stack up`: the `run local` job, waited for. A stack that needs longer than the wait (a
  * first install) keeps starting; the answer says how to look again.
@@ -256,7 +280,30 @@ export async function run_tool(
             if (command === "up") {
                 return stack_up(client, session, poll_ms);
             }
-            return render_stack(await client.get<{ session: SessionView }>(session), command);
+            if (command === "help") {
+                const help = await client.get<ProjectHelpResponse>("/projects/help");
+                return [...STACK_HELP_LINES, `Reference: ${help.doc}, "${STACK_HELP_SECTION}".`]
+                    .join("\n");
+            }
+            if (command === "define") {
+                if (env.role !== "lead") {
+                    throw new Error("`stack` `define` is the lead's; ask the lead");
+                }
+                const body = { spec: text("spec") };
+                await client.send<SessionStackSpecResponse>("PUT", `${session}/stack-spec`, body);
+                return "Saved the session's own stack spec. Spin the stack up with `stack` `up`.";
+            }
+            const view = await client.get<{ session: SessionView }>(session);
+            const shown = render_stack(view, command);
+            const own =
+                command === "show" &&
+                view.session.summary.session.project === undefined &&
+                view.session.stack.services.length > 0;
+            if (!own) {
+                return shown;
+            }
+            const { spec } = await client.get<SessionStackSpecResponse>(`${session}/stack-spec`);
+            return spec === null ? shown : `${shown}\n\nThe session's own stack spec:\n${spec}`;
         }
         case "pr": {
             if (text("command") !== "open") {
@@ -726,7 +773,8 @@ export function render_stack(response: { session: SessionView }, command: string
         return `This session has no stack (state ${stack.state}).`;
     }
     const lines = [
-        `Stack ${stack.state}` + (stack.project === null ? "" : ` · project ${stack.project}`),
+        `Stack ${stack.state}` +
+            (stack.project === null ? "" : ` · compose project ${stack.project}`),
     ];
     for (const service of stack.services) {
         lines.push(

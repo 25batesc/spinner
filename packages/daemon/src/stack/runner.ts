@@ -31,7 +31,7 @@ import type {
     StackService,
     StackSpec,
 } from "@spinner/protocol";
-import { SETUP_STEPS_MAX } from "@spinner/protocol";
+import { SESSION_FILES_DIR, SETUP_STEPS_MAX } from "@spinner/protocol";
 import { add_worktree, fetch_base, remove_worktree } from "../git/worktree.js";
 import type { SpinnerHome } from "../home.js";
 import { write_session, write_session_field } from "../store/session-store.js";
@@ -44,6 +44,7 @@ import {
     session_variables,
     substitute_env,
     type DepsInfo,
+    type RenderInput,
     type Rendered,
 } from "./compose.js";
 import {
@@ -141,13 +142,40 @@ export function stack_has_database(spec: StackSpec): boolean {
     return spec.database !== undefined;
 }
 
-/** Reads the session's own spec copy. Throws when the session has no project. */
+/**
+ * Reads the stack spec the session's stack runs from: its project's copy, or the session's
+ * own. Throws when the session has neither.
+ */
 export function read_session_spec(summary: SessionSummary): LoadedSpec {
     const path = join(summary.path, SESSION_SPEC);
     if (!existsSync(path)) {
-        throw new Error(`${summary.dir} has no stack; create it with spinner new --project`);
+        throw new Error(
+            `${summary.dir} has no stack spec: attach a project (\`project\` \`attach\`, or ` +
+                "spinner new --project), or give the session a stack spec of its own " +
+                "(the lead's `stack` `define`)",
+        );
     }
     return load_spec(path);
+}
+
+/**
+ * Where a service without a `repo` runs from, or null. A session with no project owns its
+ * stack spec, and its services run from the session's files; a project's service without
+ * a `repo` (a pulled image) runs from nothing of the session.
+ */
+function session_files_dir(summary: SessionSummary): string | null {
+    return summary.session.project === undefined
+        ? join(summary.path, SESSION_FILES_DIR)
+        : null;
+}
+
+/** The directory a service's `workdir` is under: its repo's worktree, or the session's files. */
+function service_root(summary: SessionSummary, service: StackService): string | null {
+    if (service.repo === undefined) {
+        return session_files_dir(summary);
+    }
+    const worktree = summary.session.repos[service.repo]?.worktree;
+    return worktree === undefined ? null : join(summary.path, worktree);
 }
 
 export interface AttachOptions {
@@ -650,9 +678,13 @@ async function start_host_services(
         if (existing !== undefined && existing.port === port && process_alive(existing.pid)) {
             processes[name] = existing;
         } else {
-            assert.ok(service.repo !== undefined, `services.${name}: host runtime needs a repo`);
-            const repo = session.repos[service.repo];
-            assert.ok(repo?.worktree !== undefined, `repo ${service.repo} has no worktree`);
+            const root = service_root(summary, service);
+            if (root === null) {
+                throw new Error(
+                    `services.${name}: a host service of a project runs in a worktree; ` +
+                        "name its `repo`, and attach the project again",
+                );
+            }
             // `${PORT}` is this service's own port. The renderer substitutes it too, for the
             // env file; this pass covers a host service that has no env file.
             const own = { ...variables, PORT: String(port) };
@@ -660,7 +692,7 @@ async function start_host_services(
             const input = {
                 name,
                 service,
-                worktree: join(summary.path, repo.worktree),
+                worktree: root,
                 session_dir: summary.path,
                 port,
                 env,
@@ -940,13 +972,18 @@ function render_stack(summary: SessionSummary, spec: StackSpec, db: string): Ren
             env_file_current[name] = existsSync(path) ? readFileSync(path, "utf8") : "";
         }
     }
-    const rendered = render_compose({
+    const input: RenderInput = {
         spec,
         session: { id: session.id, branch: session.branch, dir: summary.path, db },
         worktrees,
         deps,
         env_file_current,
-    });
+    };
+    const files_dir = session_files_dir(summary);
+    if (files_dir !== null) {
+        input.files_dir = files_dir;
+    }
+    const rendered = render_compose(input);
     writeFileSync(join(summary.path, COMPOSE_FILE), rendered.compose);
     writeFileSync(join(summary.path, ENV_FILE), rendered.env);
     return rendered;
@@ -996,8 +1033,8 @@ async function describe_host_exit(
 ): Promise<string> {
     const log_text = readFileSync(join(summary.path, process_info.log), "utf8");
     const service = spec.services[name];
-    const repo = service?.repo === undefined ? undefined : summary.session.repos[service.repo];
-    const dotenv = join(summary.path, repo?.worktree ?? ".", service?.workdir ?? ".", ".env");
+    const root = service === undefined ? null : service_root(summary, service);
+    const dotenv = join(root ?? summary.path, service?.workdir ?? ".", ".env");
     const dotenv_text = existsSync(dotenv) ? readFileSync(dotenv, "utf8") : "";
     const diagnosis = await diagnose_host_exit(log_text, dotenv_text);
     const state = process_alive(process_info.pid) ? "failed to start" : "exited";

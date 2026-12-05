@@ -311,15 +311,21 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
             description:
                 "Show the session's stack (and why its last job failed), tail a service's " +
                 "logs, restart a service, or bring the whole stack up (`up`, as the " +
-                "operator's `run local`) to test a change.",
+                "operator's `run local`) to test a change. In a session without a project " +
+                "the lead writes the session's own stack spec with `define`; read `help` " +
+                "first.",
             parameters: {
                 command: {
                     type: "string",
                     description: "What to do",
-                    enum: ["show", "logs", "restart", "up"],
+                    enum: ["show", "logs", "restart", "up", "define", "help"],
                 },
                 service: { type: "string", description: "Service name, for logs and restart" },
                 lines: { type: "number", description: "Log lines to tail (default 100, max 2000)" },
+                spec: {
+                    type: "string",
+                    description: "For `define`: the session's own stack spec as YAML text",
+                },
             },
             required: ["command"],
             roles: SESSION_ROLES,
@@ -407,10 +413,10 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
         {
             name: "project",
             description:
-                "Projects. A project is a spinner.yaml: the repos this session gets " +
-                "worktrees of, and the services that `stack` `up` starts and the preview " +
-                "pane shows. Use it when the session has no project and the work needs a " +
-                "repo worktree, a running stack or a preview. `help` answers the path of " +
+                "Projects. A project is a codebase the operator comes back to: the repos " +
+                "this session gets worktrees of, and its stack spec (spinner.yaml). Use " +
+                "it only when he asks for a project, a repo or a pull request; a server " +
+                "alone needs `stack` `define`, not a project. `help` answers the path of " +
                 "the format's reference and a small example: read both first. `list` " +
                 "shows the projects that exist. `create` saves `spec` (the whole " +
                 "spinner.yaml as text) as a new project; every repo path must be an " +

@@ -29,7 +29,10 @@ import { run } from "./shell.js";
 export interface HostServiceInput {
     name: string;
     service: StackService;
-    /** Absolute worktree path of the service's repo. */
+    /**
+     * Absolute worktree path of the service's repo, or the session's `artifacts/` directory
+     * for a service of a session's own stack spec.
+     */
     worktree: string;
     /** Absolute session directory. */
     session_dir: string;

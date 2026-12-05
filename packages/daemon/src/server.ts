@@ -67,6 +67,7 @@ import type {
     SessionsResponse,
     SessionSummary,
     SettingsResponse,
+    SessionStackSpecResponse,
     StackLogsResponse,
     StackSpec,
     UsageResponse,
@@ -135,6 +136,7 @@ import { mount_pipeline_routes } from "./pipeline/routes.js";
 import { watch_stack_jobs } from "./stack/job-record.js";
 import { interrupt_setups, SetupHost } from "./stack/setup.js";
 import { service_log_lines, StackLogsError } from "./stack/logs.js";
+import { StackSpecRefusal, stack_spec_of, write_stack_spec } from "./stack/session-spec.js";
 import { start_usage_sampler, type UsageSampler } from "./stack/usage.js";
 import { start_cost_ledger, session_cost_of, type LedgerLoop } from "./costs/ledger.js";
 import { parse_span, report } from "./costs/periods.js";
@@ -194,6 +196,7 @@ import {
     parse_extract,
     parse_new_session,
     parse_session_adopt,
+    parse_stack_spec,
     parse_up,
 } from "./requests.js";
 import { start_lead_session, type LeadStartDeps } from "./agents/lead.js";
@@ -752,6 +755,37 @@ export function create_app(deps: AppDeps): Hono {
         return start_job(c, deps, "down", summary.dir, (log) =>
             actions.down(deps.ctx, summary, log),
         );
+    });
+
+    app.get("/sessions/:dir/stack-spec", (c) => {
+        const summary = find_session(deps.home, c.req.param("dir"));
+        if (summary === null) {
+            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
+        }
+        const body: SessionStackSpecResponse = stack_spec_of(summary);
+        return c.json(body);
+    });
+
+    app.put("/sessions/:dir/stack-spec", async (c) => {
+        const request = parse_stack_spec(await json_body(c));
+        if (typeof request === "string") {
+            return c.json(error_body(request), 400);
+        }
+        const summary = find_session(deps.home, c.req.param("dir"));
+        if (summary === null) {
+            return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
+        }
+        let body: SessionStackSpecResponse;
+        try {
+            body = write_stack_spec(summary, request.spec);
+        } catch (error) {
+            if (error instanceof StackSpecRefusal) {
+                return c.json(error_body(error.message), error.status);
+            }
+            throw error;
+        }
+        await deps.refresh(summary.dir);
+        return c.json(body);
     });
 
     app.post("/sessions/:dir/close", (c) => {

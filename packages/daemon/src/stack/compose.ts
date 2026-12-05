@@ -45,6 +45,11 @@ export interface RenderInput {
      * only its own keys and the rest of the file survives.
      */
     env_file_current?: Record<string, string>;
+    /**
+     * The session's files directory, for a session's own stack spec: a service without a
+     * `repo` mounts it at `/app` and runs there. Absent for a project's stack.
+     */
+    files_dir?: string;
 }
 
 export interface EnvFile {
@@ -265,6 +270,9 @@ function render_service(
         mounts.push(`${worktree}:${APP_DIR}`);
         out["working_dir"] = workdir;
         env_file = render_env_file(service, input, env);
+    } else if (input.files_dir !== undefined) {
+        mounts.push(`${input.files_dir}:${APP_DIR}`);
+        out["working_dir"] = workdir;
     }
     const deps = render_deps(name, service, input);
     if (deps !== null) {

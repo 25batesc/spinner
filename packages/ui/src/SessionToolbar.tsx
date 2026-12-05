@@ -10,6 +10,7 @@ import { IconButton } from "./PaneHead.tsx";
 import { setSpendLimit } from "./remote.ts";
 import type { RunAction } from "./SessionForms.tsx";
 import { SpendChoices } from "./SpendPause.tsx";
+import { lacksStackSpec, spinUpTitle, stackUpTitle } from "./stack-owner.ts";
 import { StateMark } from "./StateMark.tsx";
 import { useMenu } from "./useMenu.ts";
 
@@ -54,7 +55,7 @@ function serviceUp(service: ServiceView): boolean {
 
 function runLocalTitle(view: SessionView | undefined, setupRunning: boolean): string {
     if (!setupRunning) {
-        return "Spin up this session's stack on this machine.";
+        return spinUpTitle(view);
     }
     const setup = view?.setup ?? view?.summary.session.setup;
     const step = setup?.steps.find((item) => item.state === "running")
@@ -83,11 +84,12 @@ function StackControl(props: {
 }) {
     const { state, off, view, onUp, onDown } = props;
     const setupRunning = (view?.setup ?? view?.summary.session.setup)?.state === "running";
-    const upOff = off && !setupRunning;
+    // A session with no stack spec has nothing to spin up: the button says why.
+    const upOff = (off && !setupRunning) || lacksStackSpec(view);
     if (state === "up") {
         return (
             <span className="toolbar-group">
-                <span className="sc-stack-mark" data-state="up" title="stack up">
+                <span className="sc-stack-mark" data-state="up" title={stackUpTitle(view)}>
                     <MachineMark kind="stack-up" size={10} />
                     stack up
                 </span>

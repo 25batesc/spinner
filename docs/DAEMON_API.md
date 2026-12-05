@@ -82,9 +82,11 @@ WebSockets below.
 | `POST /sessions/:dir/adopt` | `SessionAdoptRequest` | `JobResponse` | PR references into an existing session; the lead's `adopt` tool. 409 without a project. |
 | `PUT /sessions/:dir/title` | `SessionTitleRequest` | `SessionResponse` | `session.yaml` and the mission heading. Query `author`, default `operator`. The operator's `title` pins it (`title_pinned`), `{ pinned: false }` unpins; an agent's write is a 409 while pinned and a 400 with `pinned`. A changed title writes the Log line `title: <new> (was <old>)` by its author. |
 | `GET /sessions/:dir/mission/view` | | `MissionViewResponse` | The structured mission; below. |
-| `POST /sessions/:dir/attach` | `AttachRequest` | `JobResponse` | Worktrees on the PR branches. Installs, when needed, start a `setup` job and do not hold the attach job. |
+| `POST /sessions/:dir/attach` | `AttachRequest` | `JobResponse` | Worktrees on the PR branches. Installs, when needed, start a `setup` job and do not hold the attach job. 409 while a session with no project runs a stack from its own stack spec; once it is spun down, the project's copy replaces that spec. |
 | `POST /sessions/:dir/setup/retry` | | `JobResponse` | Runs the failed and skipped setup steps again. 409 when a setup job already runs, or when setup did not fail. One setup job per session. |
 | `POST /sessions/:dir/up` | `UpRequest`, optional | `JobResponse` | `build: true` rebuilds the dev images. |
+| `GET /sessions/:dir/stack-spec` | | `SessionStackSpecResponse` | Who owns the stack spec the session's stack runs from: `owner` is `session`, `project` or null. `spec` is the session's own stack spec as YAML text, null unless `owner` is `session`. 404 for an unknown session. |
+| `PUT /sessions/:dir/stack-spec` | `SessionStackSpecRequest` | `SessionStackSpecResponse` | Writes the session's own stack spec ([STACK_SPEC.md](STACK_SPEC.md#a-sessions-own-stack-spec)): `spec` is the YAML text. The lead's `stack` `define`. 400 with one sentence per problem, one per line, for a text that is not the subset; 409 for a session that has a project and while the stack is up or starting; 404 for an unknown session. The stack is then `down`, and `up` spins it up. |
 | `POST /sessions/:dir/down` | | `JobResponse` | Volumes and the database stay. |
 | `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. Terminals of the session are ended first. It does not refuse on a running agent, an open pull request, or uncommitted work. |
 | `GET /sessions/:dir/terminals` | | `TerminalsResponse` | The operator's shells in this session, and the places a new one can start. Below. |
@@ -838,6 +840,7 @@ The design is `docs/designs/talk-change-ship.md`, step 1. A new session is on th
 The lead's tools for it:
 
 - `stack` `up` runs the `up` job and waits up to 2 minutes. A longer start keeps running; `stack` `show` reads it.
+- `stack` `define` (the lead) writes the session's own stack spec with `PUT /sessions/:dir/stack-spec`; a refusal is the daemon's sentence. `stack` `help` explains the subset in a few lines and names the reference. In a session with no project, `stack` `show` also prints the session's own stack spec.
 - `pr` `open` runs the `pr` job: a push, one pull request per changed repo, with `body` as the description. It needs `agents.github: full`.
 - `thread_list`, `thread_reply`, `thread_resolve` and `thread_flag` are the lead's. `thread_reply` and `thread_resolve` need `agents.github: full`.
 
@@ -1123,5 +1126,5 @@ The types are in `@spinner/protocol` (`packages/protocol/src/api.ts`); the bound
 
 The daemon's log has one line per export, import and fix, with the project's name, and never a command's output.
 
-A session holds its own copy of the spec, `<session>/stack/spinner.yaml`, written when the project is attached. A save does not change it. `POST /sessions/:dir/attach` with the same project writes the copy again; the project page calls this `update its copy`. The Stacks section of the view lists every live session with a project, newest first, with `spin up` (`POST /sessions/:dir/up`) and `spin down` (`POST /sessions/:dir/down`).
+A session of a project holds its own copy of the project's stack spec, `<session>/stack/spinner.yaml`, written when the project is attached. A session with no project can hold a stack spec of its own in the same file (`PUT /sessions/:dir/stack-spec`). A save does not change it. `POST /sessions/:dir/attach` with the same project writes the copy again; the project page calls this `update its copy`. The Stacks section of the view lists every live session with a project, newest first, with `spin up` (`POST /sessions/:dir/up`) and `spin down` (`POST /sessions/:dir/down`).
 

@@ -1,6 +1,6 @@
 # Stack spec (`spinner.yaml`)
 
-A project tells Spinner what its stack is with one file. Spinner renders it, per session, into `stack/compose.yaml` and `stack/.env`. The format is generic: any set of repos and services that Docker Compose can run. Nothing in Spinner knows about a specific company's repos.
+A stack spec is the text that says what must run. A project owns one, in one file, and every session of the project runs a stack from its own copy of it. A session with no project can own one too: see [A session's own stack spec](#a-sessions-own-stack-spec). Spinner renders a stack spec, per session, into `stack/compose.yaml` and `stack/.env`. The format is generic: any set of repos and services that Docker Compose can run. Nothing in Spinner knows about a specific company's repos.
 
 ## Where the file lives
 
@@ -240,6 +240,62 @@ A file that names an unknown account, a field the account lacks, a `page` or `le
 - The proxy reaches the daemon at `host.docker.internal`, which Docker Desktop and OrbStack resolve on macOS. On Linux the proxy container needs a `host-gateway` entry for that name and the daemon must listen on the bridge address; neither is built, and Linux is not tested.
 
 [examples/sample-stack](../examples/sample-stack/spinner.yaml) has a `login`: its web page has a form at `/login` (any email; the password is `sample`). A session of the sample finds it with no setup.
+
+## A session's own stack spec
+
+A session with no project has no worktree, no change and no pull request. It builds under its `artifacts/` directory. When that work needs a server, the session can have a stack spec of its own and a stack that runs from it, with no project. The operator, 2026-12-04: "doesnt it make sense to decouple the project concept from a stack so that a session can have a stack without being in a project?"
+
+The lead writes it with the `stack` tool: `help`, then `define` with the text, then `up`. The daemon checks the text and keeps it at `<session>/stack/spinner.yaml`, the place where the copy of a project's stack spec lives. An agent does not edit that file.
+
+An example for a small web demo whose files are in `artifacts/demo/`:
+
+```yaml
+services:
+  web:
+    runtime: host
+    command: python3 -m http.server $PORT    # Spinner gives the port
+    workdir: demo                            # artifacts/demo
+    host: web                                # → web.<session>.localhost
+    healthcheck: GET /
+```
+
+**The subset.** A session's own stack spec has these keys and no other.
+
+| Key | What it is |
+|---|---|
+| `services` | 1 to 16 services. A name is lower-case letters, digits and dashes, at most 63 characters. |
+| `services.<name>.runtime` | `node` (the default), `python` or `host`. |
+| `services.<name>.image` | For `node` and `python`: the image, pulled and never built. At most 200 characters. A host service has none. |
+| `services.<name>.command` | What runs. Required for `runtime: host`. At most 2000 characters. |
+| `services.<name>.workdir` | A folder under `artifacts/` where `command` runs. A path that leaves `artifacts/` is refused. |
+| `services.<name>.port` | The port a container listens on, 1 to 65535. A host service has none: it listens on `$PORT`. |
+| `services.<name>.host` | The label of the preview address `<host>.<session>.localhost`. A container with a `host` needs a `port`. |
+| `services.<name>.env` | At most 64 names; a value is text, a number, `true` or `false`, at most 2000 characters. `${SESSION_ID}`, `${SESSION_DIR}` and `${PORT}` expand as in a project's stack spec. |
+| `services.<name>.healthcheck` | `GET /path`. `up` waits for it. A container needs a `port` for it. |
+| `services.<name>.depends_on` | A list of services of this spec. |
+| `proxy.http_port` | The port the machine's proxy listens on, when it is not 80. |
+
+The text has at most 64 KB. The daemon sets `name` (the session's id) itself, and writes `base` and an empty `repos` into the file so that everything that reads a stack spec reads this one too.
+
+**Where a service runs.** A service has no `repo:`. It runs from the session's files.
+
+| Runtime | Where `command` runs |
+|---|---|
+| `host` | On this machine, in `<session>/artifacts/<workdir>`, on the files as they are. |
+| `node`, `python` | In a container of `image`, with `<session>/artifacts` mounted at `/app`, in `/app/<workdir>`. |
+
+**What is refused.** Each refusal is one sentence that names the key, and a text with two problems gets two sentences.
+
+- A key that belongs to a project: `repos`, `base`, `accounts`, `requires`, `pipeline`, `files`, `harness`, `pass_env`, `designs`, the block of a plugin, and on a service `repo` and `login`. The sentence is `` `repos` belongs to a project; a session's own stack spec has no `repos`. ``
+- `name`: the daemon sets it from the session.
+- `database`: a session's database is a copy of a project's template database, and the runner has no other way to make one.
+- Every other key of a service, and of `proxy`, that a project's stack spec has (`dockerfile`, `wrapper`, `preflight`, `env_file`, `deps_volume`, `install`, `volumes`, `upstreams`, `publish`, `preview`, `proxy.strip_frame_headers`). They need a repo, a lockfile or a path outside `artifacts/`.
+- The write on a session that has a project: `This session's stack spec is its project's: change the stack spec of the project <name>.`
+- The write while the stack is up or spinning up: what a stack is does not change under it. Spin it down first.
+
+**What it runs like.** `up`, `down`, the service states, the logs, the previews, the proxy route, the terminal and the usage are the same as for a project's stack. Archive spins the stack down. A daemon restart finds it again. `up` in a session with neither a project nor a stack spec of its own fails with one sentence that names both ways. In the app such a session has nothing to spin up: the title bar's `spin up` is off and its tooltip names both ways, and the previews panel says the same in a card.
+
+**What it cannot do.** A session's own stack has no repo, so it has no worktree, no change and no pull request. It has no database, no sign-in account for its previews, no built image, no dependency volume, no block of a plugin (so no hosting and no tickets), no export and no import. Nothing turns it into a project yet. A project is the way to each of these: the lead makes one when the operator asks for it. Attaching a project to the session replaces the session's own stack spec with the project's copy; the stack must be spun down first.
 
 ## Commands this drives
 

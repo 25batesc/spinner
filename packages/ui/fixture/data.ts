@@ -820,6 +820,7 @@ export function initialWorkSessions(): SessionView[] {
         view("s210-csv-export", third, stackView("s210", "none")),
         seededView(),
         soloView(),
+        ownStackView(),
         crowdView(),
         pausedSpendView(),
         warmSpendView(),
@@ -1002,6 +1003,41 @@ function soloView(): SessionView {
         },
     });
     return view("s211-solo-note", lead, stackView("s211", "none"), [], ["lead"]);
+}
+
+/** The session with no project whose stack runs from its own stack spec. */
+export const OWN_STACK_DIR = "s244-order-demo";
+
+/**
+ * A session with no project and a stack spec of its own, up: one host service that runs
+ * from `artifacts/`, so the row, the title bar, the Services panel and a preview show a
+ * stack without a project.
+ */
+function ownStackView(): SessionView {
+    const lead = session({
+        id: "s244", slug: "order-demo", title: "Order page demo",
+        created: "2026-10-20T12:00:00Z", stage: "building",
+        agents: {
+            lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
+        },
+    });
+    const web = serviceUsages("healthy")["web"] ?? null;
+    const stack: StackView = {
+        state: "up",
+        project: "spinner-s244",
+        database: null,
+        services: [{
+            name: "web", where: "host", status: "healthy", host: "web.s244.localhost",
+            url: `http://web.s244.localhost:${FIXTURE_PORT}`, process: null, preview: "frame",
+            usage: web,
+        }],
+        observed: new Date().toISOString(),
+        last_job: null,
+        usage: web === null
+            ? null
+            : { cpu_pct: web.cpu_pct, mem_bytes: web.mem_bytes, sampled: new Date().toISOString() },
+    };
+    return view(OWN_STACK_DIR, lead, stack, [], ["lead"]);
 }
 
 /** Thirty subagents, so the menu has to scroll inside itself. */

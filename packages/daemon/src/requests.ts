@@ -10,6 +10,7 @@ import type {
     ExtractRequest,
     NewSessionRequest,
     SessionAdoptRequest,
+    SessionStackSpecRequest,
     SessionTitleRequest,
     UpRequest,
 } from "@spinner/protocol";
@@ -165,6 +166,19 @@ export function parse_adopt(input: unknown): AdoptRequest | string {
         return "`title` must be a non-empty string when given";
     }
     return request;
+}
+
+/** `PUT /sessions/:dir/stack-spec`: `spec` is the text; the stack spec's own check follows. */
+export function parse_stack_spec(input: unknown): SessionStackSpecRequest | string {
+    const record = as_record(input);
+    if (typeof record === "string") {
+        return record;
+    }
+    const spec = record["spec"];
+    if (typeof spec !== "string" || spec.trim().length === 0) {
+        return "`spec` is required: the stack spec as YAML text";
+    }
+    return { spec };
 }
 
 /** An empty or absent body means the defaults. */
