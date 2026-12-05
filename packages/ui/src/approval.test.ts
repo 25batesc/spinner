@@ -1,11 +1,15 @@
 // Goal: the pure part of the approval card says what the card draws: the lines with their
 // kinds, the primary button that names the act, the phrase rule, and how long it lives.
-// Method: `approvalView` and `waitingFor` on approvals written here.
+// A withdrawn approval is one line where its card was, until a later one takes the place
+// or its time passed. Method: `approvalView`, `waitingFor` and `withdrawnShown` on
+// approvals written here.
 import { describe, expect, it } from "vitest";
 
 import type { ApprovalView } from "@spinner/protocol";
 
-import { approvalView, timeLeft, waitingFor } from "./approval.ts";
+import {
+    approvalView, timeLeft, waitingFor, withdrawnLine, withdrawnShown,
+} from "./approval.ts";
 import { parseEvent } from "./events-client.ts";
 import { initialState, reduce } from "./state.ts";
 import { needsHuman } from "./state.ts";
@@ -99,6 +103,39 @@ describe("where an approval shows", () => {
     it("marks the row of the session whose agent asked", () => {
         const view = fixtureView("s17-refund", "Refund flow");
         expect(needsHuman({ ...view, approvals: [approval({ session: "s17-refund" })] }))
+            .toBe("approve or refuse: Say hello to acme out loud");
+    });
+
+    const withdrawn = approval({
+        state: "withdrawn", answered: "2026-12-04T11:59:30Z", answered_by: "plugin",
+        reason: "replaced by plan p-2", session: "s17-refund",
+    });
+
+    it("says a withdrawn approval's reason as one line, and gives it no button", () => {
+        expect(withdrawnLine(withdrawn)).toBe("Replaced by plan p-2");
+        expect(approvalView(withdrawn, "", NOW))
+            .toMatchObject({ waiting: false, life: "Replaced by plan p-2" });
+        expect(withdrawnLine(approval({ state: "withdrawn" }))).toBe("Withdrawn");
+    });
+
+    it("shows the line until a later approval of the same plugin and project is there, and "
+        + "for two minutes at most", () => {
+        expect(withdrawnShown([withdrawn], NOW).map((entry) => entry.id)).toEqual(["a-1"]);
+        const next = approval({ id: "a-2", asked: "2026-12-04T11:59:45Z" });
+        expect(withdrawnShown([withdrawn, next], NOW)).toEqual([]);
+        // An approval of another project, or one asked before the withdrawal, takes no place.
+        const elsewhere = approval({ id: "a-3", project: "atlas", asked: "2026-12-04T11:59:45Z" });
+        const earlier = approval({ id: "a-4", asked: "2026-12-04T11:58:00Z" });
+        expect(withdrawnShown([withdrawn, elsewhere, earlier], NOW)).toHaveLength(1);
+        expect(withdrawnShown([withdrawn], new Date("2026-12-04T12:01:31Z"))).toEqual([]);
+        expect(withdrawnShown([approval(), approval({ state: "refused" })], NOW)).toEqual([]);
+    });
+
+    it("does not mark the row of a session for an approval that was withdrawn", () => {
+        const view = fixtureView("s17-refund", "Refund flow");
+        expect(needsHuman({ ...view, approvals: [withdrawn] }))
+            .not.toBe("approve or refuse: Say hello to acme out loud");
+        expect(needsHuman({ ...view, approvals: [withdrawn, approval({ id: "a-2" })] }))
             .toBe("approve or refuse: Say hello to acme out loud");
     });
 

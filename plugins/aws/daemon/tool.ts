@@ -23,7 +23,17 @@ function worktrees_of(session: PluginSession): Record<string, string> {
     return found;
 }
 
-function answer(plan: AwsPlan): string {
+/** What became of the plan that waited when this one was asked; empty when none did. */
+function replaced_words(plans: Plans, plan: AwsPlan): string {
+    const old = plan.replaces === "" ? null : plans.get(plan.replaces);
+    if (old?.state === "replaced") {
+        return `It replaced plan ${old.id}, which waited: that approval was withdrawn and ` +
+            "its change set deleted.";
+    }
+    return old?.state === "waiting" ? `Plan ${old.id} still waits for the operator.` : "";
+}
+
+function answer(plan: AwsPlan, replaced: string): string {
     const head = `Plan ${plan.id} for ${plan.project} ${plan.environment}`;
     if (plan.state === "no-changes") {
         return `${head}: AWS found nothing to change. Nothing waits, and nothing was applied.`;
@@ -42,8 +52,10 @@ function answer(plan: AwsPlan): string {
     return [
         `${head}: ${counts_sentence(plan.items)}`,
         ...listed, ...more,
+        ...(replaced === "" ? [] : [replaced]),
         "Nothing is applied yet. The operator must approve it: it waits on the project's " +
-            "page and in this session. Tell him it waits, and do not plan it again.",
+            "page and in this session. Tell him it waits. Plan again only after you " +
+            "changed the file: a new plan replaces this one.",
     ].join("\n");
 }
 
@@ -79,10 +91,12 @@ export function plan_tool(plans: Plans): PluginTool {
             if (made === null) {
                 throw new Error(`The plan ${plan.id} is gone from the store.`);
             }
+            const replaced = replaced_words(plans, made);
             if (made.state === "refused" || made.state === "failed") {
-                throw new Error(`Plan ${made.id} was ${made.state}: ${made.detail}`);
+                throw new Error(`Plan ${made.id} was ${made.state}: ${made.detail}` +
+                    (replaced === "" ? "" : ` ${replaced}`));
             }
-            return answer(made);
+            return answer(made, replaced);
         },
     };
 }

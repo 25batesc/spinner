@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { LineCounter, isNode, parse, parseDocument, type Document } from "yaml";
 import { expand_repo_variables, login_problems, share_problems } from "@spinner/protocol";
 import type {
-    PluginBlock, PluginJson, SpecPath, SpecProblem, StackSpec,
+    PluginBlock, PluginJson, ProjectBlockProblem, SpecPath, SpecProblem, StackSpec,
 } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 
@@ -198,13 +198,38 @@ export function check_spec_shape(value: unknown): string | null {
  * The check of the top-level keys the base does not own: each is the block of a plugin
  * (docs/PLUGINS.md, "The data rule"). The daemon's plugin host sets it. While none is set,
  * as in the CLI and in a Spinner without plugins, such a key is carried and not checked.
+ * A problem it answers never fails the load: `spec_block_problems` answers it as a warning.
  */
-export type BlockCheck = (spec: PluginBlock) => SpecProblem[];
+export type BlockCheck = (spec: PluginBlock) => { plugin: string; problem: SpecProblem }[];
 
 let block_check: BlockCheck | null = null;
 
 export function set_block_check(check: BlockCheck | null): void {
     block_check = check;
+}
+
+/**
+ * What the plugins that are on find wrong with their blocks of a spec text, each with its
+ * line. Empty for a text that is not a YAML mapping: the loader says that.
+ */
+export function spec_block_problems(text: string): ProjectBlockProblem[] {
+    if (block_check === null) {
+        return [];
+    }
+    const lines = new LineCounter();
+    const document = parseDocument(text, { lineCounter: lines });
+    const parsed: unknown = document.errors.length > 0 ? null : document.toJS();
+    if (typeof parsed !== "object" || parsed === null) {
+        return [];
+    }
+    // SAFETY: the value came out of the YAML parser and is a mapping, so it is a JSON object.
+    return block_check(parsed as PluginBlock).map(({ plugin, problem }) => {
+        const line = line_of(document, lines, problem.path);
+        return {
+            plugin,
+            message: line === null ? problem.message : `line ${line}: ${problem.message}`,
+        };
+    });
 }
 
 /**
@@ -218,17 +243,9 @@ export function spec_block(spec: StackSpec, key: string): PluginJson | undefined
     return found as PluginJson | undefined;
 }
 
-/**
- * The problems of the sharing keys, then of `accounts` and each service's `login`, then of
- * the plugins' blocks.
- */
+/** The problems of the sharing keys, then of `accounts` and each service's `login`. */
 function key_problems(value: unknown): SpecProblem[] {
-    const base = [...share_problems(value), ...login_problems(value)];
-    if (block_check === null || typeof value !== "object" || value === null) {
-        return base;
-    }
-    // SAFETY: the value came out of the YAML parser and is a mapping, so it is a JSON object.
-    return [...base, ...block_check(value as PluginBlock)];
+    return [...share_problems(value), ...login_problems(value)];
 }
 
 /** The shape every spec has had; the later keys are checked by `key_problems`. */

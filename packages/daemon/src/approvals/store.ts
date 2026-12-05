@@ -5,7 +5,8 @@
 // there after a daemon restart. An approval takes one answer, once: `approved` or `refused`
 // from a route, or `expired` from the timer. The answer is handed to the plugin that asked;
 // until that call ended, the record says `delivered: false`, and the next start hands it
-// over again.
+// over again. The plugin that asked can take a waiting approval back (`withdrawn`): that is
+// the plugin's own act, so nothing is handed over, and no answer is taken after it.
 //
 // What this is not: a proof that a person answered. The routes are behind the daemon's
 // gate like every route, and a process of the same user passes the gate (SECURITY.md).
@@ -15,6 +16,8 @@ import { chmodSync, existsSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import {
     APPROVALS_WAITING_MAX,
+    APPROVAL_REASON_CHARS_MAX,
+    APPROVAL_WITHDRAWN_SHOWN_S,
     approval_request_problem,
     type ApprovalView,
     type PluginApprovalRequest,
@@ -151,10 +154,17 @@ export class ApprovalStore {
         ];
     }
 
-    /** The approvals that wait and that an agent of `session` asked for. */
-    waiting_of(session: string): ApprovalView[] {
+    /**
+     * The approvals an agent of `session` asked for that the session's chat shows: the
+     * ones that wait, and one a plugin withdrew in the last `APPROVAL_WITHDRAWN_SHOWN_S`
+     * seconds, so that its place can say why it left.
+     */
+    shown_of(session: string): ApprovalView[] {
+        const recent = this.now().getTime() - APPROVAL_WITHDRAWN_SHOWN_S * 1_000;
         return this.document.approvals
-            .filter((approval) => approval.state === "waiting" && approval.session === session)
+            .filter((approval) => approval.session === session &&
+                (approval.state === "waiting" || (approval.state === "withdrawn" &&
+                    Date.parse(approval.answered ?? "") >= recent)))
             .map(view_of);
     }
 
@@ -208,6 +218,11 @@ export class ApprovalStore {
             throw new ApprovalRefusal(404, `no approval ${id}`);
         }
         this.expire_due();
+        if (approval.state === "withdrawn") {
+            throw new ApprovalRefusal(409, `Approval ${id} was withdrawn by ` +
+                `${approval.plugin_label} at ${approval.answered ?? ""} ` +
+                `(${approval.reason ?? ""}), so it takes no answer and nothing ran.`);
+        }
         if (approval.state !== "waiting") {
             const when = approval.answered === undefined ? "" : ` at ${approval.answered}`;
             throw new ApprovalRefusal(409, `Approval ${id} was ${approval.state}${when}. An ` +
@@ -218,6 +233,38 @@ export class ApprovalStore {
         }
         this.settle(approval, answer, "operator");
         void this.deliver_pending();
+        return view_of(approval);
+    }
+
+    /**
+     * The plugin `plugin` takes back its own approval that waits. Throws the sentence for
+     * an unknown approval, a reason past its bound, and an approval that has its answer.
+     */
+    withdraw(plugin: string, id: string, reason: string): ApprovalView {
+        const approval = this.document.approvals.find((entry) =>
+            entry.id === id && entry.plugin === plugin);
+        if (approval === undefined) {
+            throw new Error(`no approval ${id}`);
+        }
+        if (reason === "" || reason.length > APPROVAL_REASON_CHARS_MAX || reason.includes("\n")) {
+            throw new Error(`the reason to withdraw ${id} is not one line of 1 to ` +
+                `${APPROVAL_REASON_CHARS_MAX} characters`);
+        }
+        this.expire_due();
+        if (approval.state !== "waiting") {
+            throw new Error(`Approval ${id} was ${approval.state} at ` +
+                `${approval.answered ?? ""}; it cannot be withdrawn.`);
+        }
+        approval.state = "withdrawn";
+        approval.answered = this.now().toISOString();
+        approval.answered_by = "plugin";
+        approval.reason = reason;
+        // The plugin did this itself: there is no answer to hand over.
+        approval.delivered = true;
+        this.write();
+        this.deps.log(`approvals: ${approval.id} (${approval.plugin}, ${approval.project}) ` +
+            `withdrawn by the plugin: ${reason}`);
+        this.changed(approval);
         return view_of(approval);
     }
 

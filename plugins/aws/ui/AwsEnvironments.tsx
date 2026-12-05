@@ -184,7 +184,8 @@ function Environment({ environment, binding, canPlan, onPlan }: {
                 <button
                     type="button"
                     className="ui-btn"
-                    disabled={!canPlan || active !== undefined}
+                    // A plan that waits does not hold the button: a new plan replaces it.
+                    disabled={!canPlan || (active !== undefined && active.state !== "waiting")}
                     onClick={onPlan}
                 >
                     {planLabel(name, binding)}

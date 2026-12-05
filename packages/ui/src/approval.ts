@@ -2,6 +2,7 @@
 // pure part. Every plugin's approval is drawn by the same card, in the manner of the import
 // screen: what will change, the exact commands, one primary button that names the act, and
 // Refuse. The card is the operator's: no plugin draws one of its own.
+import { APPROVAL_WITHDRAWN_SHOWN_S } from "@spinner/protocol";
 import type { ApprovalItem, ApprovalView } from "@spinner/protocol";
 
 /** One line of the card's list: the kind as a plain word, and whether it takes something away. */
@@ -42,6 +43,9 @@ function lifeOf(approval: ApprovalView, now: Date): string {
     if (approval.state === "waiting") {
         return `expires in ${timeLeft(approval.expires, now)}`;
     }
+    if (approval.state === "withdrawn") {
+        return withdrawnLine(approval);
+    }
     const by = approval.answered_by === "timer" ? "" : " by you";
     const at = approval.answered === undefined ? "" : ` at ${approval.answered.slice(11, 16)} UTC`;
     return `${approval.state}${by}${at}`;
@@ -70,6 +74,28 @@ export function waitingFor(
     return Object.values(approvals)
         .filter((approval) => approval.state === "waiting" && approval.project === project)
         .sort((a, b) => a.asked.localeCompare(b.asked));
+}
+
+/** The one line where a withdrawn approval's card was: the plugin's reason, as a sentence. */
+export function withdrawnLine(approval: ApprovalView): string {
+    const reason = approval.reason ?? "";
+    return reason === "" ? "Withdrawn" : `${reason.charAt(0).toUpperCase()}${reason.slice(1)}`;
+}
+
+/**
+ * The withdrawn approvals of `list` whose line still shows: withdrawn less than
+ * `APPROVAL_WITHDRAWN_SHOWN_S` ago, and no approval of the same plugin and project was
+ * asked since, which would have taken the place.
+ */
+export function withdrawnShown(list: readonly ApprovalView[], now: Date): ApprovalView[] {
+    const recent = now.getTime() - APPROVAL_WITHDRAWN_SHOWN_S * 1000;
+    return list.filter((approval) => {
+        const { answered } = approval;
+        return approval.state === "withdrawn" && answered !== undefined &&
+            Date.parse(answered) >= recent && !list.some((later) =>
+                later.plugin === approval.plugin && later.project === approval.project &&
+                later.id !== approval.id && later.asked >= answered);
+    }).sort((a, b) => a.asked.localeCompare(b.asked));
 }
 
 /** The id of the card of an approval in the page, for a link that brings him to it. */

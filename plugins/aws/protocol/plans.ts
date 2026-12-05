@@ -42,6 +42,8 @@ export type AwsAsker =
  *   waiting     the approval waits for the operator
  *   declined    the operator refused it; the change set was deleted
  *   expired     the approval's time passed; the change set was deleted
+ *   replaced    a newer plan of the environment took its place while it waited: its
+ *               approval was withdrawn and its change set deleted (`replaced_by`)
  *   approved    approved; the apply has not executed the change set yet
  *   applying    the change set was handed to AWS, which works on the cloud stack
  *   applied     the cloud stack reached its new state
@@ -49,11 +51,11 @@ export type AwsAsker =
  */
 export type AwsPlanState =
     | "planning" | "no-changes" | "refused" | "waiting" | "declined" | "expired"
-    | "approved" | "applying" | "applied" | "failed";
+    | "replaced" | "approved" | "applying" | "applied" | "failed";
 
 /** The states after which nothing more happens to a plan. */
 export const ENDED: readonly AwsPlanState[] = [
-    "no-changes", "refused", "declined", "expired", "applied", "failed",
+    "no-changes", "refused", "declined", "expired", "replaced", "applied", "failed",
 ];
 
 /** One output of a cloud stack. `hidden`: the value looked like a secret and was not kept. */
@@ -108,6 +110,18 @@ export type AwsPlan = {
     reasons: string[];
     /** The last lines of the cloud stack's events while and after the apply. */
     events: string[];
+    /**
+     * ISO 8601, when the base branch was fetched from the remote for this plan: a plan of
+     * a protected environment. Empty for a plan that fetched nothing, and in an older store.
+     */
+    fetched: string;
+    /**
+     * The plan that waited for this environment when this one was asked, which this one
+     * replaces once AWS is about to make its change set; and, on a plan that was replaced,
+     * the plan that took its place. Each empty when there is none, and in an older store.
+     */
+    replaces: string;
+    replaced_by: string;
 };
 
 /** How the page words the state of an environment's cloud stack. */
@@ -208,8 +222,8 @@ function items_of(value: PluginJson | undefined): AwsPlanItem[] {
 }
 
 const STATES: readonly AwsPlanState[] = [
-    "planning", "no-changes", "refused", "waiting", "declined", "expired", "approved",
-    "applying", "applied", "failed",
+    "planning", "no-changes", "refused", "waiting", "declined", "expired", "replaced",
+    "approved", "applying", "applied", "failed",
 ];
 
 function asker_of(value: PluginJson | undefined): AwsAsker {
@@ -259,6 +273,9 @@ export function plan_of(value: PluginJson | undefined): AwsPlan | null {
         outputs: outputs_of(value["outputs"]),
         reasons: texts(value["reasons"]),
         events: texts(value["events"]),
+        fetched: text(value["fetched"]),
+        replaces: text(value["replaces"]),
+        replaced_by: text(value["replaced_by"]),
     };
 }
 

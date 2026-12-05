@@ -25,6 +25,9 @@ Resources:
       ManageMasterUserPassword: true
       MasterUsername: arena
       DeletionProtection: true
+      BackupRetentionPeriod: 7
+      StorageEncrypted: true
+      PubliclyAccessible: false
   Assets:
     Type: AWS::S3::Bucket
     DeletionPolicy: Retain

@@ -99,7 +99,7 @@
                     "items": {
                         "$ref": "#/definitions/ApprovalView"
                     },
-                    "description": "The approvals that wait for the operator and that an agent of this session asked for. Absent when none waits."
+                    "description": "The approvals an agent of this session asked for that its chat shows: the ones that wait for the operator, and one the plugin withdrew a moment ago (`state` `withdrawn`), whose place says why it left. Absent when there is none."
                 },
                 "files_site_token": {
                     "type": "string",
@@ -2314,14 +2314,19 @@
                 },
                 "answered": {
                     "type": "string",
-                    "description": "When and by whom it was answered: the operator's request, or the timer at expiry."
+                    "description": "When and by whom it was answered: the operator's request, the timer at expiry, or the plugin that withdrew it."
                 },
                 "answered_by": {
                     "type": "string",
                     "enum": [
                         "operator",
-                        "timer"
+                        "timer",
+                        "plugin"
                     ]
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Why the plugin withdrew it, in the plugin's words; of a `withdrawn` approval only."
                 }
             },
             "required": [
@@ -2376,8 +2381,10 @@
                 "waiting",
                 "approved",
                 "refused",
-                "expired"
-            ]
+                "expired",
+                "withdrawn"
+            ],
+            "description": "Where an approval stands. `withdrawn`: the plugin that asked took it back before an answer (`PluginApprovals.withdraw`); the base takes no answer for it any more."
         }
     },
     "$id": "https://spinner.dev/schema/session-view.json",

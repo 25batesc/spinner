@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 
 import type { ApprovalView } from "@spinner/protocol";
 
-import { approvalAnchor, approvalView } from "./approval.ts";
+import { approvalAnchor, approvalView, withdrawnLine, withdrawnShown } from "./approval.ts";
 import { answerApproval } from "./remote.ts";
 import { daemonSentence } from "./session-cards.ts";
 import { StateMark } from "./StateMark.tsx";
@@ -15,15 +15,30 @@ import "./project-share.css";
 /** The card's clock moves this often, so `expires in` stays true while he reads. */
 const CLOCK_MS = 15_000;
 
-export function ApprovalCard({ approval }: { approval: ApprovalView }) {
-    const [typed, setTyped] = useState("");
-    const [sending, setSending] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+/** The time now, read again every `CLOCK_MS`. */
+function useNow(): Date {
     const [now, setNow] = useState(() => new Date());
     useEffect(() => {
         const timer = setInterval(() => setNow(new Date()), CLOCK_MS);
         return () => clearInterval(timer);
     }, []);
+    return now;
+}
+
+/** The lines where the cards of withdrawn approvals were (`withdrawnShown`). */
+function WithdrawnLines({ withdrawn }: { withdrawn: readonly ApprovalView[] }) {
+    return withdrawn.map((approval) => (
+        <p key={approval.id} className="ap-withdrawn muted" role="status">
+            <strong>{withdrawnLine(approval)}</strong> · {approval.title}
+        </p>
+    ));
+}
+
+export function ApprovalCard({ approval }: { approval: ApprovalView }) {
+    const [typed, setTyped] = useState("");
+    const [sending, setSending] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const now = useNow();
     const view = approvalView(approval, typed, now);
     const answer = (verb: "approve" | "refuse") => {
         setSending(true);
@@ -106,14 +121,23 @@ export function ApprovalCard({ approval }: { approval: ApprovalView }) {
     );
 }
 
-/** The approvals that wait for a project, as a section of its page; nothing when none does. */
-export function ProjectApprovals({ approvals }: { approvals: readonly ApprovalView[] }) {
-    if (approvals.length === 0) {
+/**
+ * The approvals that wait for a project, as a section of its page, with the line of one
+ * that was withdrawn a moment ago; nothing when there is neither. `all`: every approval
+ * of the project this window knows.
+ */
+export function ProjectApprovals({ approvals, all }: {
+    approvals: readonly ApprovalView[];
+    all: readonly ApprovalView[];
+}) {
+    const withdrawn = withdrawnShown(all, useNow());
+    if (approvals.length === 0 && withdrawn.length === 0) {
         return null;
     }
     return (
         <section className="hub-section" aria-label="Needs you">
             <h3 className="ui-label">Needs you</h3>
+            <WithdrawnLines withdrawn={withdrawn} />
             {approvals.map((approval) => <ApprovalCard key={approval.id} approval={approval} />)}
         </section>
     );
@@ -121,16 +145,20 @@ export function ProjectApprovals({ approvals }: { approvals: readonly ApprovalVi
 
 /**
  * The approvals an agent of the open session asked for, as the chat's needs-you box, after
- * the transcript: the title and `Review`, which opens the card in place.
+ * the transcript: the title and `Review`, which opens the card in place. One that was
+ * withdrawn a moment ago is one line that says why.
  */
 export function SessionApprovals({ approvals }: { approvals: readonly ApprovalView[] }) {
     const [open, setOpen] = useState<string | null>(null);
-    if (approvals.length === 0) {
+    const withdrawn = withdrawnShown(approvals, useNow());
+    const waiting = approvals.filter((approval) => approval.state === "waiting");
+    if (waiting.length === 0 && withdrawn.length === 0) {
         return null;
     }
     return (
         <section className="ui-notice ui-notice-warn chat-needs ap-needs" aria-label="Needs you">
-            {approvals.map((approval) => (
+            <WithdrawnLines withdrawn={withdrawn} />
+            {waiting.map((approval) => (
                 <div key={approval.id} className="ap-need">
                     <div className="ap-needs-head">
                         <span className="ui-dot ui-dot-warn" aria-hidden="true" />

@@ -197,7 +197,8 @@ export function activeLine(plan: AwsPlan): ActiveLine {
     if (plan.state === "waiting") {
         return {
             mark: "needs", review: plan.approval, events: [],
-            words: `Plan ${plan.id} waits for you: ${counts_sentence(plan.items)}`,
+            words: `Plan ${plan.id} waits for you: ${counts_sentence(plan.items)}` +
+                (plan.replaces === "" ? "" : ` It replaced ${plan.replaces}.`),
         };
     }
     if (plan.state === "planning") {
@@ -233,6 +234,9 @@ export function endedWords(plan: AwsPlan): string {
             return "refused by you";
         case "expired":
             return "not answered in time";
+        case "replaced":
+            return plan.replaced_by === "" ? "replaced by a newer plan"
+                : `replaced by ${plan.replaced_by}`;
         default:
             return plan.state;
     }

@@ -320,7 +320,7 @@ export function stageOf(view: SessionView): string {
  */
 export function needsHuman(view: SessionView): string | null {
     // An approval an agent of the session asked for waits on nobody but him.
-    const approval = view.approvals?.[0];
+    const approval = view.approvals?.find((entry) => entry.state === "waiting");
     if (approval !== undefined) {
         return `approve or refuse: ${approval.title}`;
     }

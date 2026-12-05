@@ -79,6 +79,8 @@ export interface StandIn {
     cloud(scenario: CloudScenario): void;
     /** Removes every change set of every stack, as if someone deleted them in AWS. */
     drop_change_sets(): void;
+    /** The names of the change sets that exist now, of every stack. */
+    change_sets(): string[];
 }
 
 export function make_stand_in(dir: string, profiles: StandInProfiles = two_accounts()): StandIn {
@@ -130,6 +132,16 @@ export function make_stand_in(dir: string, profiles: StandInProfiles = two_accou
                 stack.change_sets = [];
             }
             writeFileSync(stacks_file, JSON.stringify(stacks, null, 4));
+        },
+        change_sets: () => {
+            if (!existsSync(stacks_file)) {
+                return [];
+            }
+            // SAFETY: the stand-in wrote the file: stacks by key, each with its change sets.
+            const stacks = JSON.parse(readFileSync(stacks_file, "utf8")) as
+                Record<string, { change_sets: { name: string }[] }>;
+            return Object.values(stacks).flatMap((stack) =>
+                stack.change_sets.map((set) => set.name));
         },
     };
 }

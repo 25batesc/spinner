@@ -67,7 +67,7 @@ WebSockets below.
 | Route | Body | Response | Notes |
 |---|---|---|---|
 | `GET /health` | | `HealthResponse` | The home, the start time, the build, `ui_commit`, and `home_build` (the newest build that used this home). |
-| `GET /projects` | | `ProjectsResponse` | Every `spinner.yaml` the daemon can find. |
+| `GET /projects` | | `ProjectsResponse` | Every `spinner.yaml` the daemon can find. A project whose plugin block has a problem is listed, with `block_problems` (each `{ plugin, message }`); a file with a problem in a key of the base is left out, and the log says why. |
 | `GET /sessions` | | `SessionsResponse` | Every live session as the daemon sees it. |
 | `GET /archive` | | `ArchiveListResponse` | Archived sessions from `session.yaml` and the cost ledger. Nothing is started. The list does not walk the directories, so it carries no size. |
 | `GET /archive/:dir/size` | | `ArchiveSizeResponse` | Bytes and file count of one archived session. The walk stops at 100,000 entries and then sets `truncated`; the figures are a lower bound. |
@@ -971,13 +971,17 @@ waiting one is there after a restart.
 | `POST /approvals/:id/approve` | `{ phrase? }` | `ApprovalResponse` | The operator approves. 404 for an unknown id. 409 for an approval that has its answer or whose time passed: `Approval a-3 was refused at <time>. An approval takes one answer.` 400 when the approval asks for a phrase and `phrase` is not it: `Type prod to approve this.` |
 | `POST /approvals/:id/refuse` | | `ApprovalResponse` | The operator refuses. 404 and 409 as above. No phrase is asked. |
 
+Both routes answer 409 for an approval the plugin withdrew, with the plugin's label and its reason in the sentence: `Approval a-3 was withdrawn by <label> at <time> (<reason>), so it takes no answer and nothing ran.`
+
 An `ApprovalView` has `id`, `plugin`, `plugin_label`, `project`, `session?`, `key`,
 `title`, `summary`, `items` (each `{ kind, text }`, a kind of `add`, `change`, `replace`,
 `remove`, `note`), `commands`, `act`, `phrase?`, `asked`, `expires`, `state` (`waiting`,
-`approved`, `refused`, `expired`), and, once answered, `answered` and `answered_by`
-(`operator` or `timer`). The event `approval.changed` carries the approval when it is
-asked, answered or expired; its `session` is the session whose agent asked, or null.
-`SessionView.approvals` lists the waiting approvals an agent of the session asked for.
+`approved`, `refused`, `expired`, `withdrawn`), and, once answered, `answered` and
+`answered_by` (`operator`, `timer`, or `plugin` for a withdrawal), and `reason` for a
+withdrawn one. The event `approval.changed` carries the approval when it is asked,
+answered, expired or withdrawn; its `session` is the session whose agent asked, or null.
+`SessionView.approvals` lists the waiting approvals an agent of the session asked for,
+and one the plugin withdrew in the last 120 seconds, so that its place can say why.
 
 The two `POST` routes pass the gate like every route. The gate is not a login, so a
 process of the same user can call them. The pi extension refuses an agent's `bash` command
@@ -1086,7 +1090,7 @@ The types are in `@spinner/protocol` (`packages/protocol/src/api.ts`); the bound
 | `GET /projects/:name/export` | none | `ProjectExportResponse` | `{file_name, text, warnings[]}`: the project's spec as one file to send. Writes nothing. 404 unknown. |
 | `POST /projects/import/inspect` | `ProjectInspectRequest` `{text}` | `ProjectInspectResponse` | What the file holds. Runs nothing and writes nothing. |
 | `POST /projects/import` | `ProjectImportRequest` `{text, repos, replace?}` | 202 `JobResponse` | Starts the `import` job. |
-| `GET /projects/:name/check` | none | `ProjectCheckResponse` `{lines[]}` | What this machine lacks for the project. |
+| `GET /projects/:name/check` | none | `ProjectCheckResponse` `{lines[]}` | What this machine lacks for the project. A plugin's block of the file that has a problem is the line `<plugin>.block`, `missing`, with the problems as its detail. |
 | `POST /projects/:name/check/:id/fix` | none | 202 `JobResponse` | Starts the `fix` job of one line. |
 
 **Export.** `text` is the spec with its comments kept, `url` added to each repo from its primary checkout's `origin`, `path` written from `~`, `${REPO_<KEY>}` and `$HOME` in place of this machine's paths, and the files the spec names beside itself under `files:`. `warnings` has one sentence per repo without an `origin`, per file left out, and per absolute path that a command on the host would still read, as `line <n>: <key> names <path>, …`. Every project exports, also one of `examples/` and a linked one.

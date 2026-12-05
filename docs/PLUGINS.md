@@ -166,14 +166,25 @@ file, and export writes it out. Two points read it:
   The plugin answers its problems, each `{ path, message }`: `path` is inside the block,
   and `message` is a sentence that names the key, in the loader's own style. The base
   adds the line of the file. At most 20 problems of 300 characters
-  (`PLUGIN_BLOCK_PROBLEMS_MAX`, `PLUGIN_BLOCK_PROBLEM_CHARS_MAX`). A file with a problem
-  does not load, as a file with a problem in a base key does not. A hook that throws is a
+  (`PLUGIN_BLOCK_PROBLEMS_MAX`, `PLUGIN_BLOCK_PROBLEM_CHARS_MAX`). A hook that throws is a
   problem of the block. While the plugin is off, and in a Spinner without it, the block
-  is carried and not checked, so the file loads.
+  is carried and not checked.
+- **A problem is flagged, and the project loads.** A problem in a plugin's block never
+  fails the load: the project is listed, opens, starts sessions, and its agents get what
+  they got before. A problem in a key of the base fails the load as before. The base
+  carries the problems with the project, as `block_problems` of its row and its page
+  (`ProjectView`), each `{ plugin, message }` with the line in the message. It shows them
+  as warnings: once at the top of the project's page, and as the line `<id>.block` of the
+  project's check, which `spinner project check` prints.
+  So a plugin's check line cannot have the id `block`. An import of the file is not
+  refused, and an export keeps the block as it is.
 - **`ctx.project(name)`.** A project the daemon lists, by its name: the name, the path of
-  its file, the plugin's block as parsed, and the repos, each with its key, its path made
-  absolute and its base branch. Null for an unknown project and for a file that does not
-  load.
+  its file, the plugin's block as parsed, `problems` (what the plugin's own check
+  answered for that block, each with its line; empty for a block that is fine), and the
+  repos, each with its key, its path made absolute and its base branch. Null for an
+  unknown project and for a file that does not load. The plugin refuses the work that
+  needs the block while `problems` is not empty, and says them in its refusal; what
+  needs no block goes on.
 
 The base is the only writer of the three files. **A plugin never opens them.** It reads its
 block through the context and stores it with `ctx.write_block`. The base never reads inside
@@ -212,7 +223,7 @@ A plugin exports one `DaemonPlugin` (`packages/protocol/src/plugin.ts`). The bas
 | `project_checks(project)` | the project's check of the machine, each time it runs: the plugin's lines |
 | `agent_env(session, inherited)` | the harness, at each start of an agent: the variables to set and to unset |
 | `agent_env_required` | read with `agent_env`: true stops the start of an agent whose variables could not be set |
-| `check_project_block(block, spec)` | the loader of `spinner.yaml`, for a file that has the plugin's block |
+| `check_project_block(block, spec)` | `projects.ts`, for each listed project whose file has the plugin's block: its problems, which the base flags |
 | `approval_answered(approval)` | the approvals store, once for each approval the plugin asked |
 | `tools` | the session's view lists them; `POST /sessions/:dir/plugin-tool` calls `run` |
 | `prompt_lines(session)` | `build_session_view`: lines of the prompt of the session's agents |
@@ -340,8 +351,9 @@ A request past a bound throws. At most 8 approvals of one plugin wait for one pr
   the button is off until he typed it, and the daemon checks it again.
 - **Where it shows.** On the project's page, under `Needs you`. With `session`: in that
   session's chat as a needs-you box with `Review`, and as the mark on that session's row.
-  `SessionView.approvals` carries the waiting ones. A plugin's section gets its own
-  waiting approvals as `approvals` and points at one with `reviewApproval(id)`.
+  `SessionView.approvals` carries the waiting ones, and one that was withdrawn a moment
+  ago. A plugin's section gets its own waiting approvals as `approvals` and points at one
+  with `reviewApproval(id)`.
 - **It waits across a restart.** The base keeps the approvals in `<home>/approvals.json`,
   a file only the operator's user can read.
 - **One answer, once.** `POST /approvals/:id/approve` and `/refuse` take it. A second
@@ -352,6 +364,20 @@ A request past a bound throws. At most 8 approvals of one plugin wait for one pr
   answer and the end of the hook, it calls it once more at the next start. So the plugin
   keys what it does by `key`, and does nothing for an answer it has handled. While the
   plugin is off, the answer waits for it.
+- **The plugin can take it back.** `ctx.approvals.withdraw(id, reason)` withdraws an
+  approval of the plugin's own that waits, with a reason of one line of at most 120
+  characters (`APPROVAL_REASON_CHARS_MAX`), as `replaced by plan p-3`. The approval is
+  then `withdrawn`, and the record keeps who (`answered_by: plugin`), when and why
+  (`reason`). The base answers nothing more for it: an approve or a refuse gets 409 with
+  one sentence that holds the reason, it is never approved, also after a restart, and
+  `approval_answered` is not called, because the plugin did this itself. Its card and the
+  mark on the session's row leave at once, with the `approval.changed` event. Where the
+  card was, one line says the reason (`Replaced by plan p-3`) until a later approval of
+  the same plugin and project is there, and for 120 seconds at most
+  (`APPROVAL_WITHDRAWN_SHOWN_S`). `withdraw` throws for an unknown approval, for a reason
+  past its bound, and for an approval that has its answer: the operator was first, and
+  the plugin acts on his answer. A plugin that withdraws before it changes what the
+  approval was about never leaves him an approval of something that is gone.
 
 **What an approval is not.** The routes are behind the daemon's gate, like every route.
 The gate is not a login: a process that runs as the same user can call the daemon. An
@@ -570,10 +596,11 @@ plugin that is present, and on the example.
 | `project_summaries()` | what `project_summary` answered for each listed project |
 | `store.read()`, `store.write(document)` | the plugin's one JSON document at `<home>/plugins/<id>/state.json`; a write over 1 MiB throws |
 | `store.dir()` | `<home>/plugins/<id>`, made with mode 0700 when absent |
-| `project(name)` | a listed project: its name, the path of its file, the plugin's top-level block, the repos with their paths and base branches; null when gone |
+| `project(name)` | a listed project: its name, the path of its file, the plugin's top-level block with the problems its own check answered, the repos with their paths and base branches; null when gone |
 | `jobs.start(options, work)` | starts a job of the plugin's own and answers it; throws when the start is refused |
 | `approvals.ask(request)` | stores and shows an approval; answers it, state `waiting`; throws past a bound |
 | `approvals.get(id)` | one approval of the plugin's own; null for an unknown one |
+| `approvals.withdraw(id, reason)` | takes back an approval of the plugin's own that waits; throws for one that has its answer |
 | `notify(session, text)` | one notice to the session's running agents and one line in its Log; the names reached |
 
 ### The round
@@ -609,6 +636,7 @@ plugin that is present, and on the example.
 
 ## Decisions
 
+- 2026-12-05 Two additions to the seam, which keep `api: 1`, and one changed meaning made before the 1.0 release. The operator answered four questions on the AWS plugin with "1.yes 2.load and flag 3. yes 4. yes". On the first, whether a new plan may replace one that waits: a plugin can withdraw an approval it asked for (`ctx.approvals.withdraw`), and the base then answers nothing more for it. On the second, whether a project whose plugin block has a problem should still load, with the problem flagged: a problem that `check_project_block` answers no longer fails the load. The base carries it with the project (`block_problems`), shows it as a warning and hands it back as `ctx.project(name).problems`, so the plugin refuses its own work. This changes what the hook's answer does and keeps its signature; the number stays 1, as on 2026-12-01, because the change is made before the release from which the promise holds. A problem in a key of the base fails the load as before. Each point has a user in `plugins/aws` and in the example.
 - 2026-12-04 Six more additions to the seam, which keep `api: 1`, for a plugin that changes something after the operator approved it. The operator, on a plan and its apply: every change goes through an infrastructure file and a plan he approves ("lets go with your recommendations"), and an agent may ask for a plan by itself ("yes"), with nothing applied without him. The points: a plugin's own top-level block of `spinner.yaml` with a check and `ctx.project`; a job of the plugin's own; an approval that the base owns, draws and keeps; a tool for agents; a notice to a session's agents; and `agent_env_required`. On the last one, asked if an agent refuses to start when a plugin fails while it sets the agent's variables, he answered: "ok lets refuse to start in this case". The rule of 2026-12-01, "the seam has no point for a tool", becomes a bound: 4 tools, each description at most 600 characters, shown with its size on the plugin's row. Each point has a user in `plugins/aws` and in the example.
 - 2026-12-04 Six additions to the seam for a plugin that reaches a cloud account, which keep `api: 1`. The operator asked for a project tied to one command-line profile of the machine: "since people use aws for work on the same computer, we will need to be very careful and clear with how aws is being access and make sure we are only accessing the account authorized in the spinner app." Asked if this is a plugin or core, he answered: plugin. The base stays ignorant of it and gains what any such plugin needs. The points are project routes, lines of a project's check, variables for an agent, bounded prompt lines, a `bash` guard, and a section of a project's page. `project_summary` is also handed the project, and `ctx.store.dir()` answers the plugin's own directory. The rule of 2026-12-01, "must not add text to an agent's prompt", becomes a bound: 6 lines of 160 characters, shown with their size on the plugin's row. Each point has a user in `plugins/aws` and in the example.
 

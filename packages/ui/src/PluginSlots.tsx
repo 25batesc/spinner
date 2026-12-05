@@ -57,7 +57,9 @@ export function ProjectFacts({ summary }: { summary: ProjectSummary }) {
 
 /**
  * The plugins' sections of a project's page. Above a plugin's section the base draws the
- * jobs of that plugin that run for the project, by the title the plugin gave each.
+ * jobs of that plugin that run for the project, by the title the plugin gave each. The
+ * problems of a plugin's block stand once, at the top of the page (`ProjectsProject`): the
+ * page says nothing twice.
  */
 export function ProjectSections({ name, summary, jobs, approvals }: {
     name: string;

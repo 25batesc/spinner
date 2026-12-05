@@ -27,7 +27,16 @@ export interface CloudScenario {
     outputs?: Record<string, Record<string, string>>;
     /** Events one `describe-stacks` call moves an executing stack forward by; 3 when absent. */
     events_per_look?: number;
+    /** `create-change-set` answers after this many milliseconds; at once when absent. */
+    create_delay_ms?: number;
+    /** `create-change-set` fails with this message, and makes nothing. */
+    refuse_change_set?: string;
+    /** `delete-change-set` fails with this message, and deletes nothing. */
+    refuse_delete?: string;
 }
+
+/** The longest a scenario can hold one call: under the plugin's own bound of a call. */
+const DELAY_MS_MAX = 10_000;
 
 interface Event {
     EventId: string;
@@ -221,6 +230,14 @@ export function cloudformation(call: CloudCall): string {
         return JSON.stringify({ Parameters: [], Description: `${template.length} characters` });
     }
     if (operation === "create-change-set") {
+        if (scenario.create_delay_ms !== undefined) {
+            // The proof holds a plan between its replace and its new change set with this.
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0,
+                Math.min(scenario.create_delay_ms, DELAY_MS_MAX));
+        }
+        if (scenario.refuse_change_set !== undefined) {
+            return validation("CreateChangeSet", scenario.refuse_change_set);
+        }
         const type = option("--change-set-type") ?? "UPDATE";
         const fresh = stack === undefined || stack.status === "REVIEW_IN_PROGRESS";
         if (type === "CREATE" && !fresh) {
@@ -263,6 +280,9 @@ export function cloudformation(call: CloudCall): string {
         });
     }
     if (operation === "delete-change-set") {
+        if (scenario.refuse_delete !== undefined) {
+            return validation("DeleteChangeSet", scenario.refuse_delete);
+        }
         const found = find_set();
         if (found !== undefined) {
             found.stack.change_sets = found.stack.change_sets.filter((set) => set !== found.set);

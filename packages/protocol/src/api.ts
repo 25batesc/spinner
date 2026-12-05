@@ -485,6 +485,20 @@ export interface ProjectView {
     preview_services?: string[];
     /** What each plugin says of the spec's `pipeline.<id>`, by plugin id. Absent for none. */
     plugins?: Record<string, PluginJson>;
+    /**
+     * What the plugins that are on found wrong with their own blocks of the file. The
+     * project loads all the same: these are warnings, and the plugin refuses its own work
+     * until its block is right. Absent when no block has a problem.
+     */
+    block_problems?: ProjectBlockProblem[];
+}
+
+/** One problem of a plugin's block of a project's `spinner.yaml`. */
+export interface ProjectBlockProblem {
+    /** The id of the plugin whose block it is, and so the block's key. */
+    plugin: string;
+    /** A sentence that names the key, with its line when the file has it: `line 8: …`. */
+    message: string;
 }
 
 export interface ProjectsResponse {
@@ -988,8 +1002,9 @@ export interface SessionView {
      */
     agent_seam?: AgentSeamView;
     /**
-     * The approvals that wait for the operator and that an agent of this session asked
-     * for. Absent when none waits.
+     * The approvals an agent of this session asked for that its chat shows: the ones that
+     * wait for the operator, and one the plugin withdrew a moment ago (`state`
+     * `withdrawn`), whose place says why it left. Absent when there is none.
      */
     approvals?: ApprovalView[];
     /**
@@ -1222,7 +1237,11 @@ export interface ApprovalItem {
     text: string;
 }
 
-export type ApprovalState = "waiting" | "approved" | "refused" | "expired";
+/**
+ * Where an approval stands. `withdrawn`: the plugin that asked took it back before an
+ * answer (`PluginApprovals.withdraw`); the base takes no answer for it any more.
+ */
+export type ApprovalState = "waiting" | "approved" | "refused" | "expired" | "withdrawn";
 
 /**
  * One approval a plugin asked of the operator (`plugin.ts`, `PluginApprovalRequest`). The
@@ -1252,9 +1271,14 @@ export interface ApprovalView {
     asked: string;
     expires: string;
     state: ApprovalState;
-    /** When and by whom it was answered: the operator's request, or the timer at expiry. */
+    /**
+     * When and by whom it was answered: the operator's request, the timer at expiry, or
+     * the plugin that withdrew it.
+     */
     answered?: string;
-    answered_by?: "operator" | "timer";
+    answered_by?: "operator" | "timer" | "plugin";
+    /** Why the plugin withdrew it, in the plugin's words; of a `withdrawn` approval only. */
+    reason?: string;
 }
 
 /** `GET /approvals`: the waiting approvals, then the last answered ones, oldest first. */

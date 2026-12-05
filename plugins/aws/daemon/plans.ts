@@ -11,9 +11,11 @@
 // rules that stand where a second role would stand: an agent cannot start an apply (the
 // tool only plans); a plan that removes or replaces a data resource is refused in every
 // environment; a protected environment is planned only from the base branch as the remote
-// has it. README.md says what that does and does not stop.
+// has it now, after a fetch of that branch. README.md says what that does and does not
+// stop.
 //
 // Bounds on every wait:
+//   the fetch of a protected plan takes at most 30 s (`git.ts`, `fetch_ms`);
 //   a change set is looked at up to `CHANGE_SET_LOOKS_MAX` times, `poll_ms` apart;
 //   an apply is followed for at most `APPLY_WAIT_MS_MAX` (a database takes many minutes);
 //     past it the job ends, AWS goes on, and a refresh of the page finishes the record;
@@ -24,7 +26,7 @@ import type {
     ApprovalItem, ApprovalView, Job, PluginContext, PluginJobTools, PluginProjectDetail,
 } from "@spinner/protocol";
 import {
-    TAG_ENVIRONMENT, TAG_PROJECT, aws_block, block_problems, mismatch_sentence, stack_name,
+    TAG_ENVIRONMENT, TAG_PROJECT, aws_block, mismatch_sentence, stack_name,
     type AwsBinding, type AwsBlock, type AwsEnvironment, type AwsSignIn,
 } from "../protocol/aws.js";
 import {
@@ -38,7 +40,8 @@ import {
     type CfnFailure, type ResourceChange, type StackEvent, type Target,
 } from "./cloudformation.js";
 import {
-    git_runner, read_from_base, read_from_worktree, type RunGit, type TemplateRead,
+    fetch_base, fetch_ms, git_runner, read_from_base, read_from_worktree, type RunGit,
+    type TemplateRead,
 } from "./git.js";
 import { shown_outputs } from "./outputs.js";
 import type { AwsState } from "./state.js";
@@ -60,7 +63,10 @@ const TOOL_LOOK_MS = 200;
 /** Tries, 100 ms apart, for the daemon to be ready after a start, before recovery gives up. */
 const RECOVER_TRIES_MAX = 50;
 
-/** The states in which a plan holds its environment: no second plan or apply beside it. */
+/**
+ * The states in which a plan holds its environment. A plan that waits is replaced by a new
+ * one; in the three other states no second plan or apply runs beside it.
+ */
 const HOLDING: readonly AwsPlan["state"][] = ["planning", "waiting", "approved", "applying"];
 
 /** A plan Spinner refuses: the job ends with the sentence, and the record says `refused`. */
@@ -208,15 +214,16 @@ export class Plans {
         return join(dir, `${plan.id}.template`);
     }
 
-    /** The block of a project with its problems; the defaults when the file has none. */
+    /**
+     * The block of a project with its problems, as the base holds them: the project loads
+     * with a block that has one, and this plugin plans and reads nothing for it until the
+     * block is right. The defaults when the file has no block.
+     */
     private block_of(project: string): {
         detail: PluginProjectDetail | null; block: AwsBlock; problems: string[];
     } {
         const detail = this.ctx.project(project);
-        const repos = detail?.repos.map((repo) => repo.key) ?? [];
-        const problems = detail?.block === undefined
-            ? []
-            : block_problems(detail.block, project, repos).map((problem) => problem.message);
+        const problems = detail?.problems ?? [];
         return { detail, block: aws_block(detail?.block, project), problems };
     }
 
@@ -298,7 +305,8 @@ export class Plans {
     /**
      * Starts the plan job for one environment. Throws the sentence of a request that
      * cannot start: no binding, a block with problems, an unknown environment, no template
-     * named, or an environment that a plan or an apply holds already.
+     * named, or an environment whose plan is being made, was approved or is being applied.
+     * A plan that waits for the operator does not stop it: the new plan replaces it.
      */
     request(request: PlanRequest): { plan: AwsPlan; job: Job } {
         const { project, asked_by } = request;
@@ -316,7 +324,8 @@ export class Plans {
             throw new Error(`The project ${project} or its file does not load.`);
         }
         if (problems.length > 0) {
-            throw new Error(`The \`aws\` block of ${project} has a problem: ${problems[0]}.`);
+            throw new Error(`The \`aws\` block of ${project} has a problem: ` +
+                `${problems.join("; ")}. Correct it in the project file, then plan again.`);
         }
         const environment = block.environments.find((entry) => entry.name === request.environment);
         if (environment === undefined) {
@@ -330,15 +339,16 @@ export class Plans {
             throw new Error(`The project file of ${project} names no infrastructure file. ` +
                 "Add `aws.template` with the repo and the path of the CloudFormation template.");
         }
-        const holder = this.plans().find((plan) => plan.project === project &&
+        const holders = this.plans().filter((plan) => plan.project === project &&
             plan.environment === environment.name && HOLDING.includes(plan.state));
-        if (holder !== undefined) {
-            throw new Error(holder.state === "waiting"
-                ? `Plan ${holder.id} for ${project} ${environment.name} waits for the ` +
-                    "operator's answer. He approves or refuses it first; then ask again."
-                : `Plan ${holder.id} for ${project} ${environment.name} is ${holder.state} ` +
-                    "now. Wait for it to end; then ask again.");
+        // A plan that waits for his answer is replaced by this one (`replace_waiting`).
+        // One that is being made, was approved or is being applied is not: it holds.
+        const busy = holders.find((plan) => plan.state !== "waiting");
+        if (busy !== undefined) {
+            throw new Error(`Plan ${busy.id} for ${project} ${environment.name} is ` +
+                `${busy.state} now. Wait for it to end; then ask again.`);
         }
+        const waits = holders.at(-1);
         // A protected environment never reads a session's worktree, whoever asks.
         const worktree = environment.protected ? null
             : request.worktrees?.[template.repo] ?? null;
@@ -353,7 +363,7 @@ export class Plans {
             change_set: `spinner-${id}`, change_set_id: "", type: "CREATE", items: [],
             time: new Date().toISOString(), state: "planning", detail: "", approval: "",
             executed: "", event_mark: "", finished: "", stack_status: "", outputs: [],
-            reasons: [], events: [],
+            reasons: [], events: [], fetched: "", replaces: waits?.id ?? "", replaced_by: "",
         };
         loaded.next_plan += 1;
         loaded.plans.push(plan);
@@ -404,10 +414,23 @@ export class Plans {
         }
     }
 
-    private async read_template(plan: AwsPlan, planned: Planned): Promise<TemplateRead> {
+    private async read_template(
+        plan: AwsPlan,
+        planned: Planned,
+        job: PluginJobTools,
+    ): Promise<TemplateRead> {
         const repo = planned.detail.repos.find((entry) => entry.key === plan.repo);
         if (repo === undefined) {
             return { ok: false, why: `The project has no repo ${plan.repo}.` };
+        }
+        if (planned.environment.protected) {
+            const fetched = await fetch_base(this.git, repo, fetch_ms(this.ctx.env),
+                (line) => job.log(line));
+            if (!fetched.ok) {
+                return fetched;
+            }
+            this.update(plan, { fetched: fetched.time });
+            job.log(`fetched: origin/${repo.base} is at ${short(fetched.commit)}`);
         }
         return planned.worktree === null
             ? read_from_base(this.git, repo, plan.path, planned.environment.protected)
@@ -425,7 +448,7 @@ export class Plans {
         const where = planned.worktree === null
             ? `the base branch of ${plan.repo}` : `the session's worktree of ${plan.repo}`;
         job.step(2, 6, `reading ${plan.path} from ${where}`);
-        const read = await this.read_template(plan, planned);
+        const read = await this.read_template(plan, planned, job);
         if (!read.ok) {
             throw new PlanRefusal(read.why);
         }
@@ -449,6 +472,7 @@ export class Plans {
         }
         const type = this.change_set_type(plan, stack.status);
         this.update(plan, { type });
+        await this.replace_waiting(plan, job);
         job.step(5, 6, `aws cloudformation create-change-set (${type}) for ${plan.stack}`);
         const tags = { ...block.tags, [TAG_PROJECT]: plan.project,
             [TAG_ENVIRONMENT]: plan.environment };
@@ -488,6 +512,64 @@ export class Plans {
         }
         this.ask(plan, planned.environment);
         job.log(`plan ${plan.id}: ${counts_sentence(items)} It waits for the operator.`);
+    }
+
+    /**
+     * Replaces the plan that waited for this environment when `plan` was asked. The order,
+     * and what each failure leaves:
+     *   1. Everything that refuses a plan before AWS makes anything has passed: the
+     *      account, the fetch, the template's rules, `validate-template`, the cloud
+     *      stack's state. A plan refused there never comes here, so the old plan still
+     *      waits, with its approval and its change set.
+     *   2. The old approval is withdrawn, before its change set goes: he never holds an
+     *      approval whose change set is gone. If he answered first, the base refuses the
+     *      withdrawal, his answer stands, and this plan is refused.
+     *   3. The old change set is deleted, before the new one is made: the environment
+     *      never has two. If AWS does not delete it, this plan fails and makes none.
+     *   4. The old plan is marked `replaced`. What AWS refuses from here on (the change
+     *      set itself, the data rule) finds the old plan replaced: its change set was
+     *      deleted already, so nothing of it could be approved.
+     */
+    private async replace_waiting(plan: AwsPlan, job: PluginJobTools): Promise<void> {
+        const old = plan.replaces === "" ? null : this.get(plan.replaces);
+        if (old === null || ENDED.includes(old.state)) {
+            return;
+        }
+        if (old.state !== "waiting") {
+            throw new PlanRefusal(`Plan ${old.id} was approved while this plan was being ` +
+                "made, so it was not replaced. Wait for its apply to end; then ask again.");
+        }
+        try {
+            this.ctx.approvals.withdraw(old.approval, `replaced by plan ${plan.id}`);
+        } catch (error) {
+            throw new PlanRefusal(`Plan ${old.id} was not replaced: ${sentence_of(error)} ` +
+                "Ask again when it has ended.");
+        }
+        job.log(`plan ${old.id} waited: its approval ${old.approval} was withdrawn`);
+        // A change set of another account or profile is not this binding's to delete.
+        const reachable = old.account === plan.account && old.profile === plan.profile &&
+            old.region === plan.region;
+        const failed = reachable ? await delete_change_set(this.state.run, this.target(old),
+            old.stack, old.change_set) : null;
+        rmSync(this.template_file(old), { force: true });
+        this.update(old, {
+            state: "replaced", replaced_by: plan.id,
+            detail: failed !== null ? `Its change set was not deleted: ${failed.detail}`
+                : reachable ? "The change set was deleted."
+                : `Its change set stays in account ${old.account}, which the project is ` +
+                    "no longer bound to.",
+        });
+        if (old.asked_by.kind === "agent" && (plan.asked_by.kind !== "agent" ||
+            plan.asked_by.session !== old.asked_by.session)) {
+            await this.tell(old, `the plan ${old.id} for ${old.environment} was replaced ` +
+                `by plan ${plan.id}. Nothing was applied.`);
+        }
+        if (failed !== null) {
+            throw new Error(`The change set of plan ${old.id} was not deleted ` +
+                `(${failed.detail}), so no second one was made for ${plan.environment}. ` +
+                "Plan again.");
+        }
+        job.log(`replaced plan ${old.id}: its change set was deleted`);
     }
 
     /** CREATE for a cloud stack that does not exist yet; refusals for one that cannot change. */
@@ -572,7 +654,8 @@ export class Plans {
         const from = plan.source === "worktree"
             ? `the worktree of session ${plan.asked_by.kind === "agent" ? plan.asked_by.session
                 : ""} (HEAD ${short(plan.commit)}, as the file was on disk)`
-            : `the base branch at ${short(plan.commit)}`;
+            : `the base branch at ${short(plan.commit)}` + (plan.fetched === "" ? ""
+                : `, fetched from the remote at ${plan.fetched.slice(11, 16)} UTC`);
         const summary = `${counts_sentence(plan.items)} Cloud stack ${plan.stack} in ` +
             `${plan.region} (${plan.type === "CREATE" ? "it does not exist yet" : "an update"}). ` +
             `${plan.path} of ${plan.repo}, from ${from}. Asked by ${asker_words(plan.asked_by)}` +
@@ -837,6 +920,17 @@ export class Plans {
             this.update(plan, { state: "failed", detail: "The approval of this plan is " +
                 "gone. Nothing was executed. Plan again." });
             void this.drop_if_bound(plan);
+            return;
+        }
+        if (approval.state === "withdrawn") {
+            // A restart between the withdrawal and the record: the replace is finished
+            // here, and the plan is never applied.
+            void this.drop_if_bound(plan).then((live) => this.update(plan, {
+                state: "replaced",
+                detail: live ? "The change set was deleted."
+                    : "The change set was not deleted: AWS was not reachable as the bound " +
+                        "account.",
+            }));
             return;
         }
         if (plan.state === "approved" && approval.state === "approved") {

@@ -28,6 +28,7 @@ import { agent_env, prompt_lines } from "./agent.js";
 import { project_checks } from "./checks.js";
 import { CLI_ENV } from "./cli.js";
 import { GUARD_TRIGGER, check_command } from "./guard.js";
+import { FETCH_ENV, GIT_ENV } from "./git.js";
 import { POLL_ENV, Plans } from "./plans.js";
 import { project_routes } from "./routes.js";
 import { AwsState } from "./state.js";
@@ -94,6 +95,6 @@ function start(ctx: PluginContext): PluginHooks {
 export const plugin: DaemonPlugin = {
     id: AWS_ID,
     label: AWS_LABEL,
-    env: [...CLI_ENV, POLL_ENV],
+    env: [...CLI_ENV, ...GIT_ENV, POLL_ENV, FETCH_ENV],
     start,
 };

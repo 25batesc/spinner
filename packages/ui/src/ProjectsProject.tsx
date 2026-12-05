@@ -5,7 +5,7 @@
 import { useState, type ReactNode } from "react";
 
 import type {
-    ApprovalView, Job, ProjectDetailResponse, ProjectServiceSummary,
+    ApprovalView, Job, ProjectBlockProblem, ProjectDetailResponse, ProjectServiceSummary,
 } from "@spinner/protocol";
 
 import { ProjectApprovals } from "./Approval.tsx";
@@ -39,6 +39,8 @@ export function ProjectsProject(props: ProjectsProjectProps) {
     const detail = loaded.value;
     const [exporting, setExporting] = useState(false);
     const waiting = waitingFor(props.approvals, props.name);
+    const ofProject = Object.values(props.approvals)
+        .filter((approval) => approval.project === props.name);
     return (
         <section className="hub-page" aria-label={props.name}>
             <header className="hub-project-head ui-pane-head">
@@ -60,7 +62,10 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                     <ProjectExport name={props.name} onClose={() => setExporting(false)} />
                 )}
                 {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
-                <ProjectApprovals approvals={waiting} />
+                <ProjectApprovals approvals={waiting} all={ofProject} />
+                {detail !== undefined && (
+                    <BlockProblems problems={detail.project.block_problems ?? []} />
+                )}
                 {detail === undefined && loaded.error === null && (
                     <p className="muted">Loading {props.name}…</p>
                 )}
@@ -86,6 +91,33 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                     </ProjectBody>
                 )}
             </div>
+        </section>
+    );
+}
+
+/**
+ * What the plugins found wrong with their blocks of the project's file, as warnings at
+ * the top of the page: the project loaded, and each plugin refuses its own work until its
+ * block is right.
+ */
+function BlockProblems({ problems }: { problems: readonly ProjectBlockProblem[] }) {
+    if (problems.length === 0) {
+        return null;
+    }
+    return (
+        <section className="ui-notice ui-notice-warn hub-block-problems" aria-label="Problems">
+            <p>
+                The project file loaded with {problems.length === 1 ? "a problem" : "problems"}
+                {" "}in a plugin's block. The plugin does nothing that needs the block until
+                it is corrected.
+            </p>
+            <ul>
+                {problems.map((problem) => (
+                    <li key={`${problem.plugin} ${problem.message}`}>
+                        <code>{problem.plugin}</code>: {problem.message}
+                    </li>
+                ))}
+            </ul>
         </section>
     );
 }

@@ -1,6 +1,7 @@
 // Goal: an approval takes one answer, once, is there after a daemon restart, expires when
 // its time passes, and asks for the typed phrase when one is set. The plugin that asked is
-// handed the answer once, and again only when the first hand-over was not taken. Method:
+// handed the answer once, and again only when the first hand-over was not taken. The plugin
+// that asked can take a waiting approval back, and nothing answers it after that. Method:
 // the store on a temporary home with a clock the test moves and a `deliver` it records.
 import { mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -73,7 +74,7 @@ describe("an approval", () => {
             session: "s1-x", key: "ticket-7", state: "waiting",
             asked: "2026-12-04T12:00:00.000Z", expires: "2026-12-04T12:10:00.000Z",
         });
-        expect(approvals.waiting_of("s1-x").map((entry) => entry.id)).toEqual(["a-1"]);
+        expect(approvals.shown_of("s1-x").map((entry) => entry.id)).toEqual(["a-1"]);
         expect(statSync(join(root, "approvals.json")).mode & 0o777).toBe(0o600);
         expect(events.map((event) => event.type)).toEqual(["approval.changed"]);
         expect(refreshed).toEqual(["s1-x"]);
@@ -178,5 +179,79 @@ describe("an approval", () => {
             version: number; approvals: unknown[];
         };
         expect([file.version, file.approvals.length]).toEqual([1, 8]);
+    });
+});
+
+describe("an approval the plugin withdraws", () => {
+    it("is withdrawn with who, when and why, says so to an answer, and is handed to nobody",
+        async () => {
+            const approvals = store();
+            const asked = approvals.ask(PLUGIN, request({ session: "s1-x" }));
+            events = [];
+            now = new Date("2026-12-04T12:01:00Z");
+            const withdrawn = approvals.withdraw("tracker", asked.id, "replaced by ticket 8");
+            expect(withdrawn).toMatchObject({
+                state: "withdrawn", answered: "2026-12-04T12:01:00.000Z", answered_by: "plugin",
+                reason: "replaced by ticket 8",
+            });
+            // The event takes the card away at once, and the session's view is read again.
+            expect(events.map((event) => [event.type, event.session])).toEqual([
+                ["approval.changed", "s1-x"],
+            ]);
+            expect(refreshed).toContain("s1-x");
+            for (const answer of ["approved", "refused"] as const) {
+                expect(() => approvals.answer(asked.id, answer, undefined)).toThrow(
+                    new ApprovalRefusal(409, `Approval ${asked.id} was withdrawn by Tracker at ` +
+                        "2026-12-04T12:01:00.000Z (replaced by ticket 8), so it takes no " +
+                        "answer and nothing ran."),
+                );
+            }
+            await Promise.resolve();
+            expect(delivered).toEqual([]);
+            expect(approvals.get(asked.id)?.state).toBe("withdrawn");
+        });
+
+    it("is never approved after a restart, and its line leaves the session's view in time",
+        () => {
+            const first = store();
+            const asked = first.ask(PLUGIN, request({ session: "s1-x" }));
+            first.withdraw("tracker", asked.id, "replaced by ticket 8");
+            const second = store();
+            expect(second.get(asked.id)).toMatchObject({ state: "withdrawn" });
+            expect(() => second.answer(asked.id, "approved", undefined)).toThrow(ApprovalRefusal);
+            expect(second.shown_of("s1-x").map((entry) => entry.state)).toEqual(["withdrawn"]);
+            now = new Date(now.getTime() + 121_000);
+            expect(second.shown_of("s1-x")).toEqual([]);
+            // The timer leaves it alone: it does not expire, and nothing is handed over.
+            second.start();
+            second.stop();
+            expect(second.get(asked.id)?.state).toBe("withdrawn");
+            expect(delivered).toEqual([]);
+        });
+
+    it("refuses another plugin's approval, a reason past its bound, and one that has its "
+        + "answer", () => {
+        const approvals = store();
+        const asked = approvals.ask(PLUGIN, request());
+        expect(() => approvals.withdraw("other", asked.id, "mine now"))
+            .toThrow(`no approval ${asked.id}`);
+        expect(() => approvals.withdraw("tracker", asked.id, "x".repeat(121)))
+            .toThrow(`the reason to withdraw ${asked.id} is not one line of 1 to 120 characters`);
+        expect(() => approvals.withdraw("tracker", asked.id, "")).toThrow("is not one line");
+        approvals.answer(asked.id, "approved", undefined);
+        expect(() => approvals.withdraw("tracker", asked.id, "too late")).toThrow(
+            `Approval ${asked.id} was approved at 2026-12-04T12:00:00.000Z; it cannot be ` +
+            "withdrawn.",
+        );
+        expect(approvals.get(asked.id)?.state).toBe("approved");
+    });
+
+    it("loads a file written before there was a withdrawal, as it was", () => {
+        const first = store();
+        const asked = first.ask(PLUGIN, request());
+        first.answer(asked.id, "refused", undefined);
+        const file = join(root, "approvals.json");
+        expect(readFileSync(file, "utf8")).not.toContain("reason");
+        expect(store().get(asked.id)).toMatchObject({ state: "refused", answered_by: "operator" });
     });
 });

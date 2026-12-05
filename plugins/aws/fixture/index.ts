@@ -190,7 +190,7 @@ function plan_of(project: string, environment: string, state: AwsPlan["state"]):
             `changeSet/spinner-${id}/1`,
         type: "CREATE", items: ITEMS, time: new Date().toISOString(), state, detail: "",
         approval: "", executed: "", event_mark: "", finished: "", stack_status: "",
-        outputs: [], reasons: [], events: [],
+        outputs: [], reasons: [], events: [], fetched: "", replaces: "", replaced_by: "",
     };
 }
 

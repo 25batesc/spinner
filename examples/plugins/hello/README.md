@@ -78,7 +78,7 @@ once and answers the hooks. The context is all the plugin has of the daemon.
 | `agent_env_required` | is stated as `false`: an agent starts without the greeting. `true` stops the start of an agent whose variables could not be set |
 | `prompt_lines(session)` | adds the session's note to its agents' prompt, as one line |
 | `bash_guard` | refuses the made-up command `hello-shout` in an agent's shell |
-| `check_project_block(block, spec)` | checks `hello.greeting`, the plugin's own top-level block of a project's `spinner.yaml` |
+| `check_project_block(block, spec)` | checks `hello.greeting`, the plugin's own top-level block of a project's `spinner.yaml`. A problem is flagged by the base, and the project loads |
 | `approval_answered(approval)` | takes the operator's one answer to a wave: `approved` greets the project |
 | `tools` | gives the session's agents `hello_wave`, which asks for a wave |
 
@@ -86,9 +86,10 @@ And the context, beside `write_block` and `store`:
 
 | Member | Here it |
 |---|---|
-| `ctx.project(name)` | reads the project's `hello:` block by the project's name |
+| `ctx.project(name)` | reads the project's `hello:` block by the project's name, with the problems its own check answered: a wave is refused while there is one |
 | `ctx.jobs.start(options, work)` | runs a wave as a job with two steps and one redacted value |
 | `ctx.approvals.ask(request)` | asks the operator before the project is greeted out loud; the base draws the approval |
+| `ctx.approvals.withdraw(id, reason)` | takes back a wave that still waits when a newer wave is asked; the base then answers nothing more for it |
 | `ctx.notify(session, text)` | tells the session whose agent asked how the wave ended |
 
 `agent_env`, `prompt_lines`, `bash_guard` and `tools` change what an agent has or can do,

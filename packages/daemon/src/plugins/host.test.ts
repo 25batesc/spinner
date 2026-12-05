@@ -29,6 +29,7 @@ import type {
 import { PLUGIN_STORE_BYTES_MAX } from "@spinner/protocol";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { poll_once } from "../pipeline/poller.js";
+import { list_projects } from "../projects.js";
 import { start_daemon, type Daemon } from "../server.js";
 import { create_session, write_session } from "../store/session-store.js";
 import { PluginHost } from "./host.js";
@@ -673,6 +674,78 @@ describe("what a plugin adds to a project's check", () => {
             'plugin bad: check of acme: "Not An Id" is not a check id, or is there twice',
             "plugin throws: check of acme: boom",
         ]);
+    });
+});
+
+describe("a problem in a plugin's own block of a project's file", { timeout: 20_000 }, () => {
+    /** A project whose file has the block `tracker`, and whatever else `more` adds. */
+    function flagged_project(more = ""): string {
+        const dir = join(home.root, "projects", "acme");
+        mkdirSync(dir, { recursive: true });
+        const file = join(dir, "spinner.yaml");
+        writeFileSync(file, "name: acme\nbase: main\nrepos: {}\nservices: {}\n" +
+            `tracker:\n  team: 7\n${more}`);
+        return file;
+    }
+    const checking = (): Tracker => tracker("tracker", {
+        check_project_block: (block) => typeof block === "object" && block !== null &&
+            !Array.isArray(block) && typeof block["team"] === "string"
+            ? [] : [{ path: ["team"], message: "`tracker.team` must be a string" }],
+    });
+    const PROBLEM = { plugin: "tracker", message: "line 6: `tracker.team` must be a string" };
+
+    it("does not fail the load: the project is listed and opens with the problem, the "
+        + "plugin is handed it, the check has a line, and an export keeps the block",
+        async () => {
+            flagged_project();
+            const plugin = checking();
+            const base = await serve(loaded([plugin.plugin]));
+            // SAFETY: `GET /projects` answers a `ProjectsResponse`.
+            const listed = (await (await fetch(`${base}/projects`)).json()) as ProjectsResponse;
+            expect(listed.projects.find((project) => project.name === "acme")?.block_problems)
+                .toEqual([PROBLEM]);
+            const opened = await fetch(`${base}/projects/acme`);
+            expect(opened.status).toBe(200);
+            // SAFETY: `GET /projects/:name` answers the project with its row.
+            const detail = (await opened.json()) as { project: ProjectsResponse["projects"][0] };
+            expect(detail.project.block_problems).toEqual([PROBLEM]);
+            expect(plugin.ctx().project("acme")).toMatchObject({
+                block: { team: 7 }, problems: [PROBLEM.message],
+            });
+            // SAFETY: the check's route answers a `ProjectCheckResponse`.
+            const check = (await (await fetch(`${base}/projects/acme/check`)).json()) as
+                ProjectCheckResponse;
+            expect(check.lines.find((line) => line.id === "tracker.block")).toEqual({
+                id: "tracker.block", name: "A valid `tracker` block in the project file",
+                state: "missing", detail: PROBLEM.message,
+                help: "The project loads with it. Correct the block in spinner.yaml; until " +
+                    "then the plugin refuses the work that needs it.",
+            });
+            // SAFETY: the export's route answers the file's text.
+            const exported = (await (await fetch(`${base}/projects/acme/export`)).json()) as
+                { text: string };
+            expect(parse(exported.text)).toMatchObject({ tracker: { team: 7 } });
+        });
+
+    it("says nothing of a block that is fine, and nothing while the plugin is off", () => {
+        const file = flagged_project();
+        writeFileSync(file, readFileSync(file, "utf8").replace("team: 7", "team: ENG"));
+        const fine = checking();
+        host_of(loaded([fine.plugin]));
+        expect(list_projects(home, () => undefined)[0]?.block_problems).toBeUndefined();
+        expect(fine.ctx().project("acme")?.problems).toEqual([]);
+        flagged_project();
+        host_of(loaded([checking().plugin], ["tracker"]));
+        expect(list_projects(home, () => undefined)[0]?.block_problems).toBeUndefined();
+    });
+
+    it("still fails the load for a problem in a key of the base", () => {
+        flagged_project("accounts: 3\n");
+        host_of(loaded([checking().plugin]));
+        const skipped: string[] = [];
+        expect(list_projects(home, (line) => skipped.push(line))
+            .filter((project) => project.name === "acme")).toEqual([]);
+        expect(skipped.join("\n")).toContain("accounts");
     });
 });
 

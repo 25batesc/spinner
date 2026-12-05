@@ -1687,7 +1687,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         waiting_on_operator: (dir) => waits?.get(dir) ?? null,
         plugins: (summary) => plugins.session_slices(summary),
         agent_seam: (summary) => plugins.agent_seam(summary),
-        approvals: (dir) => approvals.waiting_of(dir),
+        approvals: (dir) => approvals.shown_of(dir),
     };
     const view: ViewBuilder = (summary) => build_session_view(view_ctx, summary);
     const publish_view = (dir: string): void => {

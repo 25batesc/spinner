@@ -3,9 +3,9 @@
 // made. The rules are Spinner's own: they stop a mistake in a template, and they are what
 // stands where a role with fewer rights would stand if the project had more than one
 // profile. Each property and policy name below was read in AWS's public documentation on
-// 2026-12-04; the page is named beside it.
+// 2026-12-04, and the four rules of a database on 2026-12-05; the page is named beside it.
 import { createHash } from "node:crypto";
-import { parseDocument } from "yaml";
+import { YAMLMap, parseDocument, visit } from "yaml";
 import type { PluginJson } from "@spinner/protocol";
 import type { AwsBlock } from "../protocol/aws.js";
 
@@ -74,14 +74,29 @@ function is_mapping(value: PluginJson | undefined): value is Mapping {
 
 /**
  * The template as data. CloudFormation's short forms (`!Ref`, `!Sub`, `!GetAtt`) are tags
- * the YAML parser does not know; it reads what follows one as the plain value, which is
- * enough here: every rule below asks for a literal. JSON is YAML, so one parser reads both.
+ * the YAML parser does not know. Each becomes the long form it stands for (`{ Ref: … }`,
+ * `{ "Fn::Sub": … }`), so that a rule tells a function from a literal: `!Ref Days` is not
+ * the string "Days". JSON is YAML, so one parser reads both.
  */
 function parsed(text: string): Mapping | string {
     const document = parseDocument(text, { logLevel: "silent" });
     if (document.errors.length > 0) {
         return `the template is not YAML or JSON: ${document.errors[0]?.message.split("\n")[0]}`;
     }
+    visit(document, {
+        Node(_key, node) {
+            const { tag } = node;
+            if (tag === undefined || !/^![A-Za-z]/.test(tag)) {
+                return undefined;
+            }
+            // The tag is taken off first: the visit goes on into the node that is answered.
+            delete node.tag;
+            const long = new YAMLMap();
+            long.set(tag === "!Ref" || tag === "!Condition" ? tag.slice(1) : `Fn::${tag.slice(1)}`,
+                node);
+            return long;
+        },
+    });
     // SAFETY: the YAML parser answers JSON values.
     const value = document.toJS() as PluginJson;
     return is_mapping(value) ? value : "the template is not a mapping";
@@ -114,12 +129,127 @@ function protection_problem(id: string, type: string, resource: Mapping): string
         "literal true, so that it can be checked here.";
 }
 
+/** The two types the four rules of a database below are for. */
+const INSTANCE = "AWS::RDS::DBInstance";
+const CLUSTER = "AWS::RDS::DBCluster";
+/** `BackupRetentionPeriod`, both pages: "Must be a value from 0 to 35" and "from 1 to 35". */
+const BACKUP_DAYS_MAX = 35;
+
 /**
- * Why a template is refused before AWS is asked, one sentence each; empty when it passes.
- * The rules: it is at most `TEMPLATE_BYTES_MAX` bytes, it is a mapping with `Resources`
- * and the `Environment` parameter, every resource type starts with an entry of the block's
- * `resources`, every resource whose type is in the block's `data` has both policies set to
- * keep it, and every database has its deletion protection on.
+ * A dynamic reference to a secret, as the whole of a string or inside a function's text.
+ * CloudFormation User Guide, "Get values stored in other services using dynamic
+ * references": the form is `{{resolve:service-name:reference-key}}`. The two service names
+ * that hold a secret, `secretsmanager` and `ssm-secure`, are from memory.
+ */
+const WHOLE_SECRET_REFERENCE = /^\{\{resolve:(secretsmanager|ssm-secure):[^{}]+\}\}$/;
+/** Inside `Fn::Sub` or `Fn::Join` the reference's key may hold a `${…}` of its own. */
+const SECRET_REFERENCE_START = /\{\{resolve:(secretsmanager|ssm-secure):/;
+
+/**
+ * True for a master password that is no secret of the project's repo: none, a dynamic
+ * reference to a secret, or a `Ref` to a parameter with `NoEcho: true` and no `Default`
+ * (a default would be the password, written in the file). Any other function is refused:
+ * the plugin evaluates none, and `!Sub hunter2` is a literal in a function's coat.
+ */
+function password_is_kept_out(value: PluginJson | undefined, parameters: Mapping): boolean {
+    if (value === undefined) {
+        return true;
+    }
+    if (typeof value === "string") {
+        return WHOLE_SECRET_REFERENCE.test(value);
+    }
+    if (!is_mapping(value)) {
+        return false;
+    }
+    const parameter = typeof value["Ref"] === "string" ? parameters[value["Ref"]] : undefined;
+    if (is_mapping(parameter)) {
+        const hidden = parameter["NoEcho"] === true || parameter["NoEcho"] === "true";
+        return hidden && parameter["Default"] === undefined;
+    }
+    const text = value["Fn::Sub"] ?? value["Fn::Join"];
+    return text !== undefined && SECRET_REFERENCE_START.test(JSON.stringify(text));
+}
+
+/**
+ * The four rules of a database, for `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster`
+ * (CloudFormation Template Reference, the page of each type). Each asks for a literal: the
+ * plugin evaluates no function, Spinner passes one parameter only, and a rule that
+ * `!Ref` of a parameter whose default is the bad value passes is not a rule. So a value
+ * given through `Ref`, `Fn::If` or any other function is refused like an absent one.
+ *
+ * Backups, `BackupRetentionPeriod`: a literal number of days from 1 to 35. The instance's
+ * page: "Setting this parameter to 0 disables automated backups", "Default: 1"; the
+ * cluster's: "Default: 1", "Must be a value from 1 to 35". An absent value is refused all
+ * the same: the default is the page's for a new database, and the rule holds only what
+ * the file says. An instance of an Aurora cluster is not asked: "Not applicable. The
+ * retention period for automated backups is managed by the DB cluster."
+ *
+ * Encryption, `StorageEncrypted`: the literal true. The instance's page: "By default, it
+ * isn't encrypted." An instance of a cluster is not asked: "Not applicable. The
+ * encryption for DB instances is managed by the DB cluster." Both pages say not to
+ * specify the property for a database made from a snapshot or another database, which
+ * inherits it; such a database does not pass, because the file does not show what it
+ * inherits.
+ *
+ * Public access, `PubliclyAccessible`: the literal false. The instance's page: "The
+ * default behavior value depends on your VPC setup and the database subnet group", so an
+ * absent value can end as public, and it is refused; an instance of a cluster is asked
+ * too. The cluster's page: "Valid for Cluster Type: Multi-AZ DB clusters only" and "If
+ * DBSubnetGroup isn't specified, PubliclyAccessible defaults to true", so a cluster is
+ * asked unless its `Engine` is a literal that starts with `aurora` (the engine names are
+ * from memory): an Aurora cluster does not take the property, and its instances carry it.
+ *
+ * The master password, `MasterUserPassword`: never a value in the file; see
+ * `password_is_kept_out`.
+ */
+function database_problems(
+    id: string,
+    type: string,
+    properties: Mapping,
+    parameters: Mapping,
+): string[] {
+    if (type !== INSTANCE && type !== CLUSTER) {
+        return [];
+    }
+    const named = `${id} (${type})`;
+    const problems: string[] = [];
+    const member = type === INSTANCE && properties["DBClusterIdentifier"] !== undefined;
+    const days = properties["BackupRetentionPeriod"];
+    const backed_up = typeof days === "number" && Number.isInteger(days) && days >= 1 &&
+        days <= BACKUP_DAYS_MAX;
+    if (!member && !backed_up) {
+        problems.push(`${named} is a database without backups. Write ` +
+            `\`BackupRetentionPeriod\` as a literal number of days from 1 to ` +
+            `${BACKUP_DAYS_MAX}, so that it can be checked here.`);
+    }
+    if (!member && properties["StorageEncrypted"] !== true) {
+        problems.push(`${named} is a database without \`StorageEncrypted: true\`. It must ` +
+            "be the literal true, so that it can be checked here.");
+    }
+    const engine = properties["Engine"];
+    const aurora_cluster = type === CLUSTER && typeof engine === "string" &&
+        engine.startsWith("aurora");
+    const access = properties["PubliclyAccessible"];
+    if (access !== false && !(aurora_cluster && access === undefined)) {
+        problems.push(`${named} is a database without \`PubliclyAccessible: false\`. It ` +
+            "must be the literal false: an absent value can end as public.");
+    }
+    if (!password_is_kept_out(properties["MasterUserPassword"], parameters)) {
+        problems.push(`${named} has its master password in the template. Write ` +
+            "`ManageMasterUserPassword: true`, a dynamic reference " +
+            "(`{{resolve:secretsmanager:…}}`), or a `Ref` to a parameter with `NoEcho: " +
+            "true` and no `Default`.");
+    }
+    return problems;
+}
+
+/**
+ * Why a template is refused before AWS is asked, one sentence each, every broken rule at
+ * once; empty when it passes. The rules: it is at most `TEMPLATE_BYTES_MAX` bytes, it is a
+ * mapping with `Resources` and the `Environment` parameter, every resource type starts
+ * with an entry of the block's `resources`, every resource whose type is in the block's
+ * `data` has both policies set to keep it, and every database has its deletion protection
+ * on, its backups on, its storage encrypted, no public access, and no password in the file.
  */
 export function template_problems(text: string, block: AwsBlock): string[] {
     const bytes = Buffer.byteLength(text);
@@ -166,6 +296,9 @@ export function template_problems(text: string, block: AwsBlock): string[] {
         if (protection !== null) {
             problems.push(protection);
         }
+        const properties = is_mapping(resource["Properties"]) ? resource["Properties"] : {};
+        problems.push(...database_problems(id, type, properties,
+            is_mapping(parameters) ? parameters : {}));
     }
     return problems;
 }

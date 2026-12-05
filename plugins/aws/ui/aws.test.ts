@@ -165,6 +165,8 @@ describe("an environment in the section", () => {
                 mark: "needs", review: "a-2", events: [],
                 words: "Plan p-3 waits for you: 1 add, no change, no replacement, no removal.",
             });
+            expect(activeLine(plan({ replaces: "p-2" })).words).toBe("Plan p-3 waits for " +
+                "you: 1 add, no change, no replacement, no removal. It replaced p-2.");
             expect(activeLine(plan({ state: "planning" })))
                 .toMatchObject({ mark: "working", review: "",
                     words: "Planning p-3 with personal (111122223333)…" });
@@ -192,5 +194,7 @@ describe("an environment in the section", () => {
             .map((state) => endedWords(plan({ state })))).toEqual([
             "no changes", "refused by Spinner", "refused by you", "not answered in time",
         ]);
+        expect(endedWords(plan({ state: "replaced", replaced_by: "p-4" })))
+            .toBe("replaced by p-4");
     });
 });

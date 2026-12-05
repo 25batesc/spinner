@@ -311,6 +311,23 @@ describe("what an agent gets", () => {
             });
         });
 
+    it("a project whose `aws:` block has a problem: the same variables as before, and its "
+        + "check says so", async () => {
+        await serve();
+        const file = bed.create_project("acme");
+        writeFileSync(file, `${readFileSync(file, "utf8")}aws:\n  profile: personal\n`);
+        await bind("acme", "personal", PERSONAL_ACCOUNT);
+        await bed.start_lead("Bound, bad block", "acme");
+        expect(last_agent_env()).toEqual({
+            AWS_PROFILE: "personal", AWS_REGION: "us-east-1", AWS_DEFAULT_REGION: "us-east-1",
+        });
+        expect((await check_lines("acme"))[0]).toMatchObject({
+            id: "aws.block", state: "missing", name: "A valid `aws` block in the project file",
+            detail: "line 6: `aws.profile` is not a key of the block (known: region, prefix, " +
+                "environments, template, tags, resources, data)",
+        });
+    });
+
     it("bound with an agents' profile: that profile", async () => {
         await serve();
         await bind("acme", "personal", PERSONAL_ACCOUNT);

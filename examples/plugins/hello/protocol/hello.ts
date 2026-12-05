@@ -82,6 +82,17 @@ export function greeted_projects(document: PluginBlock): string[] {
     return greeted.filter((name) => typeof name === "string").slice(-GREETED_PROJECTS_MAX);
 }
 
+/**
+ * The approval of the last wave at each project, of the plugin's store document: a newer
+ * wave withdraws one that still waits. A hand-edited file reads as none.
+ */
+export function wave_approvals(document: PluginBlock): Record<string, string> {
+    const { waves } = document;
+    const entries = is_block(waves) ? Object.entries(waves) : [];
+    return Object.fromEntries(entries.flatMap(([project, id]) =>
+        typeof id === "string" ? [[project, id]] : []).slice(-GREETED_PROJECTS_MAX));
+}
+
 /** The plugin's slice of a project; not greeted when the slice is absent. */
 export function project_hello(slice: PluginJson | undefined): ProjectHello {
     return { greeted: is_block(slice) && slice["greeted"] === true };

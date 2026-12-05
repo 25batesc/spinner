@@ -174,6 +174,12 @@ export interface PluginSpecRepo {
 export interface PluginProjectDetail extends PluginProject {
     /** The top-level key `<id>` of the spec as parsed; undefined when the file has none. */
     block: PluginJson | undefined;
+    /**
+     * What the plugin's own `check_project_block` answered for that block, each with its
+     * line; empty for a block that is fine. The project loads with them, so the plugin
+     * refuses the work that needs the block while this is not empty.
+     */
+    problems: string[];
     repos: PluginSpecRepo[];
 }
 
@@ -254,6 +260,13 @@ export const APPROVAL_LIFE_S_MIN = 1;
 export const APPROVAL_LIFE_S_MAX = 7 * 24 * 3600;
 /** Approvals of one plugin that wait for one project at the same time. */
 export const APPROVALS_WAITING_MAX = 8;
+/** Characters of the reason a plugin withdraws an approval with: one line. */
+export const APPROVAL_REASON_CHARS_MAX = 120;
+/**
+ * Seconds the line of a withdrawn approval stays where its card was, unless a later
+ * approval of the same plugin and project takes the place first.
+ */
+export const APPROVAL_WITHDRAWN_SHOWN_S = 120;
 
 /** What a plugin asks the operator to approve. The base draws it; the plugin draws none. */
 export interface PluginApprovalRequest {
@@ -286,6 +299,16 @@ export interface PluginApprovals {
     ask(request: PluginApprovalRequest): ApprovalView;
     /** One approval of the plugin's own by its id; null for an unknown one. */
     get(id: string): ApprovalView | null;
+    /**
+     * Takes back an approval of the plugin's own that waits, with a reason of one line of
+     * at most `APPROVAL_REASON_CHARS_MAX` characters, as `replaced by plan p-3`. The
+     * approval is then `withdrawn`: its card leaves, an approve or a refuse of it is
+     * answered 409 with the reason, it is never approved, and `approval_answered` is not
+     * called for it. Throws for an unknown approval, for a reason past its bound, and for
+     * an approval that has its answer already: the operator was first, and the plugin
+     * acts on his answer.
+     */
+    withdraw(id: string, reason: string): ApprovalView;
 }
 
 /** Why the base refuses an approval request; null when it takes it. */
@@ -688,9 +711,11 @@ export interface PluginHooks {
     bash_guard?: PluginBashGuard;
     project_routes?: PluginProjectRoute[];
     /**
-     * The problems of the plugin's block `<id>` of a `spinner.yaml`, called by the loader
-     * for a file that has the block; empty when the block is fine. A file with a problem
-     * does not load while the plugin is on. At most `PLUGIN_BLOCK_PROBLEMS_MAX`.
+     * The problems of the plugin's block `<id>` of a `spinner.yaml`, called for a file that
+     * has the block; empty when the block is fine. A file with a problem loads all the
+     * same: the base shows the problems on the project's row and page and in its check,
+     * and hands them back as `ctx.project(name).problems`. At most
+     * `PLUGIN_BLOCK_PROBLEMS_MAX`.
      */
     check_project_block?(block: PluginJson, spec: PluginSpecFacts): PluginBlockProblem[];
     /**

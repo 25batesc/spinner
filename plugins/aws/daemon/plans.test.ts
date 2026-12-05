@@ -4,13 +4,14 @@
 // and after nothing else. Method: the daemon's test kit and `test/stand-in.ts`, through
 // HTTP and the files. No test calls AWS: the only `aws` on the plugin's PATH is the
 // stand-in, which records every call, so each scenario also asserts what was run and when.
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
     ApprovalResponse, ApprovalView, ApprovalsResponse, JobResponse, PluginJson,
-    PluginToolResponse, SessionResponse,
+    PluginToolResponse, ProjectsResponse, SessionResponse,
 } from "@spinner/protocol";
 import { plugin_bed, type PluginBed } from "@spinner/daemon/plugin-testing";
 import {
@@ -28,13 +29,13 @@ let arena: Arena;
 let base: string;
 let stand_in_dir: string;
 
-async function serve(block: string = BLOCK): Promise<void> {
+async function serve(block: string = BLOCK, env: Record<string, string> = {}): Promise<void> {
     aws = make_stand_in(stand_in_dir);
     bed = plugin_bed({
         plugins: [{ plugin, default_enabled: true }],
         env: {
             PATH: `${aws.bin}:/usr/bin:/bin`, HOME: join(stand_in_dir, "home"),
-            SPINNER_AWS_POLL_MS: "10",
+            SPINNER_AWS_POLL_MS: "10", ...env,
         },
     });
     arena = make_arena(bed.root, bed.home.root, block);
@@ -53,7 +54,7 @@ afterEach(async () => {
 });
 
 async function call<T = PluginJson>(
-    method: "GET" | "POST",
+    method: "GET" | "POST" | "DELETE",
     path: string,
     body?: PluginJson,
 ): Promise<[number, T]> {
@@ -432,14 +433,141 @@ describe("the approval", () => {
         expect(count("execute-change-set")).toBe(0);
     });
 
-    it("holds the environment: no second plan while one waits", async () => {
+    it("holds the environment while a plan is applied: a second plan is refused", async () => {
         await serve();
         await plan("staging");
+        // The cloud stack does not move, so the apply stays an apply.
+        aws.cloud({ events_per_look: 0 });
+        await answer((await waiting()).id, "approve");
+        await expect.poll(async () => (await environment("staging")).active?.state)
+            .toBe("applying");
         expect(await call("POST", "/projects/arena/aws/plan", { environment: "staging" }))
-            .toEqual([409, { error: "Plan p-1 for arena staging waits for the operator's " +
-                "answer. He approves or refuses it first; then ask again." }]);
+            .toEqual([409, { error: "Plan p-1 for arena staging is applying now. Wait for " +
+                "it to end; then ask again." }]);
         // Another environment is not held.
         expect((await plan("prod")).state).toBe("ok");
+    });
+});
+
+describe("a new plan for an environment whose plan waits", () => {
+    it("replaces it: the old approval is withdrawn, its change set deleted, and one "
+        + "change set is left", async () => {
+        await serve();
+        await plan("staging");
+        const old = await waiting();
+        arena.commit(TEMPLATE.replace("micro", "small"));
+        const job = await plan("staging");
+        expect(job.state).toBe("ok");
+        expect(job.log).toContain(`plan p-1 waited: its approval ${old.id} was withdrawn`);
+        expect(job.log).toContain("replaced plan p-1: its change set was deleted");
+        // The old change set went before the new one was made, and after the withdrawal.
+        expect(operations().slice(4)).toEqual([
+            "validate-template", "describe-stacks", "delete-change-set", "create-change-set",
+            "describe-change-set",
+        ]);
+        expect(aws.change_sets()).toEqual(["spinner-p-2"]);
+        const all = await approvals();
+        expect(all.find((entry) => entry.id === old.id)).toMatchObject({
+            state: "withdrawn", answered_by: "plugin", reason: "replaced by plan p-2",
+        });
+        expect((await waiting()).key).toBe("p-2");
+        expect((await environment("staging")).active)
+            .toMatchObject({ id: "p-2", state: "waiting", replaces: "p-1" });
+        const store = join(bed.home.root, "plugins", "aws", "state.json");
+        // SAFETY: the plugin's document, with its plans.
+        const stored = JSON.parse(readFileSync(store, "utf8")) as { plans: AwsPlan[] };
+        expect(stored.plans[0]).toMatchObject({
+            id: "p-1", state: "replaced", replaced_by: "p-2",
+            detail: "The change set was deleted.",
+        });
+
+        // The old approval takes no answer, now and after a restart; nothing ran for it.
+        const refused = await call<{ error: string }>("POST", `/approvals/${old.id}/approve`, {});
+        expect(refused[0]).toBe(409);
+        expect(refused[1].error).toMatch(new RegExp(`^Approval ${old.id} was withdrawn by AWS ` +
+            "at \\S+ \\(replaced by plan p-2\\), so it takes no answer and nothing ran\\.$"));
+        await bed.restart();
+        base = await bed.serve();
+        expect(await answer(old.id, "approve")).toBe(409);
+        expect(await answer(old.id, "refuse")).toBe(409);
+        expect(count("execute-change-set")).toBe(0);
+        // The new one applies as any plan does.
+        expect(await answer((await waiting()).id, "approve")).toBe(200);
+        expect((await settled("staging")).id).toBe("p-2");
+        expect(count("execute-change-set")).toBe(1);
+        expect(aws.calls().filter((entry) => entry.args[1] === "execute-change-set")
+            .map((entry) => entry.args.join(" "))).toEqual([
+            expect.stringContaining("changeSet/spinner-p-2/"),
+        ]);
+    });
+
+    it("leaves the old plan waiting when a rule refuses the new one: nothing of the old "
+        + "one was touched", async () => {
+        await serve();
+        await plan("staging");
+        const old = await waiting();
+        arena.commit(TEMPLATE.replace("StorageEncrypted: true", "StorageEncrypted: false"));
+        const job = await plan("staging");
+        expect(job.error).toContain("is a database without `StorageEncrypted: true`.");
+        expect((await waiting()).id).toBe(old.id);
+        expect((await environment("staging")).active)
+            .toMatchObject({ id: "p-1", state: "waiting" });
+        expect(aws.change_sets()).toEqual(["spinner-p-1"]);
+        expect(count("delete-change-set")).toBe(0);
+        // His approval still applies the plan he read.
+        expect(await answer(old.id, "approve")).toBe(200);
+        await expect.poll(() => count("execute-change-set"), { timeout: 15_000 }).toBe(1);
+    });
+
+    it("has replaced the old plan when AWS refuses the new change set: no approval is "
+        + "left whose change set is gone, and no change set at all", async () => {
+        await serve();
+        await plan("staging");
+        const old = await waiting();
+        aws.cloud({ refuse_change_set: "Parameters: [Size] must have values" });
+        const job = await plan("staging");
+        expect(job.error).toBe("AWS made no change set: An error occurred (ValidationError) " +
+            "when calling the CreateChangeSet operation: Parameters: [Size] must have values");
+        expect((await approvals()).filter((entry) => entry.state === "waiting")).toEqual([]);
+        expect((await approvals()).find((entry) => entry.id === old.id)?.state)
+            .toBe("withdrawn");
+        expect(aws.change_sets()).toEqual([]);
+        expect(await settled("staging")).toMatchObject({ id: "p-2", state: "refused" });
+        expect(await answer(old.id, "approve")).toBe(409);
+        expect(count("execute-change-set")).toBe(0);
+    });
+
+    it("makes no second change set when AWS does not delete the old one", async () => {
+        await serve();
+        await plan("staging");
+        const old = await waiting();
+        aws.cloud({ refuse_delete: "Rate exceeded" });
+        const job = await plan("staging");
+        expect(job.error).toContain("The change set of plan p-1 was not deleted (");
+        expect(job.error).toContain("so no second one was made for staging. Plan again.");
+        expect(aws.change_sets()).toEqual(["spinner-p-1"]);
+        expect(count("create-change-set")).toBe(1);
+        // The change set that stayed has no approval: nobody can apply it from here.
+        expect(await answer(old.id, "approve")).toBe(409);
+        expect((await approvals()).filter((entry) => entry.state === "waiting")).toEqual([]);
+        expect(count("execute-change-set")).toBe(0);
+    });
+
+    it("does not replace a plan he approved first: his answer stands", async () => {
+        await serve();
+        await plan("staging");
+        const old = await waiting();
+        // He approves while the second plan is still at its account check.
+        aws.cloud({ events_per_look: 0 });
+        const [, started] = await call<{ job: string }>(
+            "POST", "/projects/arena/aws/plan", { environment: "staging" },
+        );
+        expect(await answer(old.id, "approve")).toBe(200);
+        const job = await ended(started.job);
+        expect(job.state).toBe("failed");
+        expect((await approvals()).find((entry) => entry.id === old.id)?.state).toBe("approved");
+        await expect.poll(() => count("execute-change-set"), { timeout: 15_000 }).toBe(1);
+        expect(aws.change_sets().filter((name) => name === "spinner-p-2")).toEqual([]);
     });
 });
 
@@ -547,7 +675,7 @@ describe("the template's rules", () => {
 
     it.each([
         ["a template that is too large", `${TEMPLATE}# ${"x".repeat(52_000)}\n`,
-            "The template has 52609 bytes; CloudFormation takes at most 51200 in a request."],
+            "The template has 52701 bytes; CloudFormation takes at most 51200 in a request."],
         ["a resource type outside `aws.resources`",
             `${TEMPLATE.replace("Outputs:", "  Queue:\n    Type: AWS::SQS::Queue\nOutputs:")}`,
             "Queue is a AWS::SQS::Queue, which `aws.resources` of the project file does not " +
@@ -584,6 +712,30 @@ describe("the template's rules", () => {
         expect(operations()).toEqual([]);
     });
 
+    it("lists every broken rule of a database at once, and makes no change set", async () => {
+        await serve();
+        arena.commit(TEMPLATE.replace("      BackupRetentionPeriod: 7\n", "")
+            .replace("StorageEncrypted: true", "StorageEncrypted: false")
+            .replace("PubliclyAccessible: false", "PubliclyAccessible: true")
+            .replace("ManageMasterUserPassword: true", "MasterUserPassword: hunter2hunter2"));
+        const job = await plan("staging");
+        expect(job.error).toBe(
+            "Db (AWS::RDS::DBInstance) is a database without backups. Write " +
+            "`BackupRetentionPeriod` as a literal number of days from 1 to 35, so that it " +
+            "can be checked here. " +
+            "Db (AWS::RDS::DBInstance) is a database without `StorageEncrypted: true`. It " +
+            "must be the literal true, so that it can be checked here. " +
+            "Db (AWS::RDS::DBInstance) is a database without `PubliclyAccessible: false`. " +
+            "It must be the literal false: an absent value can end as public. " +
+            "Db (AWS::RDS::DBInstance) has its master password in the template. Write " +
+            "`ManageMasterUserPassword: true`, a dynamic reference " +
+            "(`{{resolve:secretsmanager:…}}`), or a `Ref` to a parameter with `NoEcho: " +
+            "true` and no `Default`. AWS was not asked.",
+        );
+        expect((await settled("staging")).state).toBe("refused");
+        expect(operations()).toEqual([]);
+    });
+
     it("refuses what AWS's own validation refuses, with AWS's sentence", async () => {
         await serve();
         aws.cloud({ invalid: "Template format error: unsupported structure." });
@@ -609,6 +761,103 @@ describe("where the template is read from", () => {
             expect((await plan("staging")).state).toBe("ok");
             expect((await environment("staging")).active?.commit).toBe(commit);
         });
+
+    function git(cwd: string, ...args: string[]): string {
+        return execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8" }).trim();
+    }
+
+    /** The local branch, the index and the working tree of the project's clone, as text. */
+    function clone_state(): string {
+        return [
+            git(arena.repo, "rev-parse", "refs/heads/main"), git(arena.repo, "ls-files", "-s"),
+            git(arena.repo, "status", "--porcelain"),
+            readFileSync(join(arena.repo, TEMPLATE_PATH), "utf8"),
+        ].join("\n");
+    }
+
+    const FETCH = "git fetch --no-tags --no-recurse-submodules origin " +
+        "+refs/heads/main:refs/remotes/origin/main";
+
+    it("fetches for a protected environment, and sees a commit that was pushed after the "
+        + "last fetch, with the clone's branch and files untouched", async () => {
+        await serve();
+        // Somebody else pushes: a second clone of the same remote, which this one never saw.
+        const other = join(bed.root, "other");
+        execFileSync("git", ["clone", "--quiet", join(bed.root, "origin.git"), other]);
+        writeFileSync(join(other, TEMPLATE_PATH), TEMPLATE.replace("micro", "small"));
+        git(other, "-c", "user.email=o@example.com", "-c", "user.name=o", "commit", "--quiet",
+            "-am", "a larger database");
+        git(other, "push", "--quiet", "origin", "main");
+        const pushed = git(other, "rev-parse", "HEAD");
+        const before = clone_state();
+        expect(before.split("\n")[0]).not.toBe(pushed);
+
+        const job = await plan("prod");
+        expect(job.state).toBe("ok");
+        const at = job.log.indexOf(FETCH);
+        expect(job.log[at + 1]).toBe(`fetched: origin/main is at ${pushed.slice(0, 7)}`);
+        const active = (await environment("prod")).active;
+        expect(active?.commit).toBe(pushed);
+        expect(Date.parse(active?.fetched ?? "")).toBeGreaterThan(Date.now() - 60_000);
+        expect((await waiting()).summary).toMatch(new RegExp(
+            `from the base branch at ${pushed.slice(0, 7)}, fetched from the remote at ` +
+            "\\d\\d:\\d\\d UTC\\.",
+        ));
+        expect(clone_state()).toBe(before);
+    });
+
+    it("fetches nothing for an unprotected environment", async () => {
+        await serve();
+        git(arena.repo, "remote", "remove", "origin");
+        const job = await plan("staging");
+        expect(job.state).toBe("ok");
+        expect(job.log.join("\n")).not.toContain("git fetch");
+        expect((await environment("staging")).active?.fetched).toBe("");
+    });
+
+    it("refuses a protected plan when the repo has no remote, before AWS is asked",
+        async () => {
+            await serve();
+            git(arena.repo, "remote", "remove", "origin");
+            const before = clone_state();
+            const job = await plan("prod");
+            expect(job.error).toBe(`The repo server has no remote origin at ${arena.repo}, ` +
+                "so main could not be fetched. A protected environment is planned only " +
+                "from what is on the remote now.");
+            expect(job.log).toContain(FETCH);
+            expect((await settled("prod")).state).toBe("refused");
+            expect(operations()).toEqual([]);
+            expect(clone_state()).toBe(before);
+        });
+
+    it("refuses a protected plan when the remote is gone, with git's own reason", async () => {
+        await serve();
+        rmSync(join(bed.root, "origin.git"), { recursive: true });
+        const job = await plan("prod");
+        expect(job.error)
+            .toMatch(/^The fetch of main of server from origin failed \(fatal: .+\)\. /);
+        expect(job.error).toContain("A protected environment is planned only from what is " +
+            "on the remote now. Check the network and the remote, then plan again.");
+        expect(operations()).toEqual([]);
+    });
+
+    it("refuses a protected plan whose fetch hangs, at the time bound", async () => {
+        // The bound is 300 ms here; the remote is a helper that answers nothing for 20 s.
+        await serve(BLOCK, { SPINNER_AWS_FETCH_MS: "300" });
+        const helper = join(aws.bin, "git-remote-hang");
+        writeFileSync(helper, "#!/bin/sh\nexec sleep 20\n");
+        chmodSync(helper, 0o755);
+        git(arena.repo, "remote", "set-url", "origin", "hang::nowhere");
+        const before = clone_state();
+        const started = Date.now();
+        const job = await plan("prod");
+        expect(job.error).toBe("The fetch of main of server from origin failed (no answer " +
+            "in 0.3 s). A protected environment is planned only from what is on the remote " +
+            "now. Check the network and the remote, then plan again.");
+        expect(Date.now() - started).toBeLessThan(10_000);
+        expect(operations()).toEqual([]);
+        expect(clone_state()).toBe(before);
+    });
 
     it("the tool plans an unprotected environment from the session's worktree, and a "
         + "protected one from the base branch", async () => {
@@ -639,8 +888,8 @@ describe("where the template is read from", () => {
             "  add Assets AWS::S3::Bucket",
             "  add Logs AWS::S3::Bucket",
             "Nothing is applied yet. The operator must approve it: it waits on the " +
-                "project's page and in this session. Tell him it waits, and do not plan it " +
-                "again.",
+                "project's page and in this session. Tell him it waits. Plan again only " +
+                "after you changed the file: a new plan replaces this one.",
         ]);
         expect((await environment("staging")).active).toMatchObject({
             source: "worktree", asked_by: { kind: "agent", session: dir, agent: "lead" },
@@ -657,35 +906,80 @@ describe("where the template is read from", () => {
         expect((await environment("prod")).active).toMatchObject({
             source: "base", asked_by: { kind: "agent", session: dir, agent: "builder" },
         });
-        // A second plan of an environment that waits is refused, as the tool's error.
-        expect(await tool("lead", "staging")).toEqual({
-            text: "Plan p-1 for arena staging waits for the operator's answer. He approves " +
-                "or refuses it first; then ask again.",
-            error: true,
-        });
+        // A second plan of an environment that waits replaces the first, and says so.
+        const again = await tool("lead", "staging");
+        expect(again.error).toBeUndefined();
+        expect(again.text.split("\n")[0])
+            .toBe("Plan p-3 for arena staging: 4 adds, no change, no replacement, no removal.");
+        expect(again.text.split("\n").slice(-2)).toEqual([
+            "It replaced plan p-1, which waited: that approval was withdrawn and its change " +
+                "set deleted.",
+            "Nothing is applied yet. The operator must approve it: it waits on the " +
+                "project's page and in this session. Tell him it waits. Plan again only " +
+                "after you changed the file: a new plan replaces this one.",
+        ]);
+        // The session's view: the new approval waits, and the old one says why it left.
+        const replaced = (await call<SessionResponse>("GET", `/sessions/${dir}`))[1].session;
+        expect(replaced.approvals?.map((approval) => [approval.key, approval.state,
+            approval.reason])).toEqual([
+            ["p-1", "withdrawn", "replaced by plan p-3"], ["p-2", "waiting", undefined],
+            ["p-3", "waiting", undefined],
+        ]);
         // The session is told when the operator refuses.
-        const first = (await approvals()).find((approval) => approval.key === "p-1");
-        await answer(first?.id ?? "", "refuse");
+        const third = (await approvals()).find((approval) => approval.key === "p-3");
+        await answer(third?.id ?? "", "refuse");
         await expect.poll(() => readFileSync(join(bed.home.sessions, dir, "MISSION.md"), "utf8"))
-            .toContain("aws: AWS, arena: the plan p-1 for staging was refused by the operator.");
+            .toContain("aws: AWS, arena: the plan p-3 for staging was refused by the operator.");
         expect(count("execute-change-set")).toBe(0);
     });
 });
 
 describe("the `aws:` block", () => {
-    it("does not load with a problem while the plugin is on, and says the line", async () => {
+    it("is flagged when it has a problem, and the project loads: a plan, the tool and the "
+        + "live read are refused with the problems, and the binding still works", async () => {
         await serve();
-        const text = readFileSync(arena.spec, "utf8").replace("region: us-east-1",
-            "region: us-east-1\n  account: \"111122223333\"");
-        const [, inspected] = await call<{ problems: string[] }>(
-            "POST", "/projects/import/inspect", { text },
-        );
-        expect(inspected.problems).toEqual([
+        writeFileSync(arena.spec, readFileSync(arena.spec, "utf8").replace("region: us-east-1",
+            "region: us-east-1\n  account: \"111122223333\""));
+        const PROBLEMS = [
             "line 8: `aws.account` is not a key of the block (known: region, prefix, " +
                 "environments, template, tags, resources, data)",
             "line 7: `aws` holds an account id or an ARN. The block holds names and bounds " +
                 "only; the account is the binding's, on each machine",
-        ]);
+        ];
+        // The project is in the list and opens, with the problems as the base carries them.
+        const [, listed] = await call<ProjectsResponse>("GET", "/projects");
+        expect(listed.projects.find((project) => project.name === "arena")?.block_problems)
+            .toEqual(PROBLEMS.map((message) => ({ plugin: "aws", message })));
+        expect((await call("GET", "/projects/arena"))[0]).toBe(200);
+        // An import of the same text is not refused either: the file loads.
+        const [, inspected] = await call<{ problems: string[]; name: string }>(
+            "POST", "/projects/import/inspect", { text: readFileSync(arena.spec, "utf8") },
+        );
+        expect(inspected).toMatchObject({ problems: [], name: "arena" });
+
+        const refusal = `The \`aws\` block of arena has a problem: ${PROBLEMS.join("; ")}. ` +
+            "Correct it in the project file, then plan again.";
+        const before = aws.calls().length;
+        expect(await call("POST", "/projects/arena/aws/plan", { environment: "staging" }))
+            .toEqual([409, { error: refusal }]);
+        const [, live] = await call("POST", "/projects/arena/aws/environments/refresh", {});
+        expect(environments_of(live)).toMatchObject({ problems: PROBLEMS, environments: [] });
+        // A session starts, and its agent's tool is refused with the same sentence.
+        const dir = await bed.start_lead("With a bad block", "arena");
+        expect((await call<PluginToolResponse>("POST", `/sessions/${dir}/plugin-tool`, {
+            tool: "aws_plan", agent: "lead", args: { environment: "staging", reason: "try" },
+        }))[1]).toEqual({ text: refusal, error: true });
+        // AWS was asked nothing for any of the three.
+        expect(aws.calls().slice(before).filter((entry) => entry.args[0] === "cloudformation"))
+            .toEqual([]);
+        // The binding is the machine's, not the block's: he can still unbind and bind.
+        expect((await call("DELETE", "/projects/arena/aws/binding"))[0]).toBe(200);
+        const confirm = { profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1" };
+        expect((await call("POST", "/projects/arena/aws/binding", confirm))[0]).toBe(200);
+        // With the block corrected, the plan goes on.
+        writeFileSync(arena.spec, readFileSync(arena.spec, "utf8")
+            .replace("  account: \"111122223333\"\n", ""));
+        expect((await plan("staging")).state).toBe("ok");
     });
 
     it("lists the environments of the block, and one protected `prod` without a block",

@@ -5,7 +5,7 @@
 // that serves one pull request. No test reaches the network or the operator's home. The
 // last group is the plugin on a project and on an agent: its project routes, its line of
 // the check, and what a started agent (the kit's fake pi) has of it.
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
@@ -276,13 +276,29 @@ describe("the plugin's block of a project's file", () => {
         expect(exported.text).toContain("hello:\n  greeting: Ahoy\n");
     });
 
-    it("says a problem of the block with its line, as the loader says its own", async () => {
+    it("loads and is listed with the problem, and a wave is refused with it", async () => {
         const base = await bed_with(true).serve();
-        const text = "name: acme\nbase: main\nrepos: {}\nservices: {}\nhello:\n  greeting: \"\"\n";
-        const inspected = await send(`${base}/projects/import/inspect`, "POST", { text });
+        const file = bed.create_project("acme");
+        writeFileSync(file, `${readFileSync(file, "utf8")}hello:\n  greeting: ""\n`);
+        const problem = "line 6: `hello.greeting` must be 1 to 40 characters";
+        const { projects } = await get<ProjectsResponse>(`${base}/projects`);
+        expect(projects.find((project) => project.name === "acme")?.block_problems)
+            .toEqual([{ plugin: "hello", message: problem }]);
+        const wave = await send(`${base}/projects/acme/hello/wave`, "POST", {});
+        expect([wave.status, await wave.json()]).toEqual([409, {
+            error: `The \`hello\` block of acme has a problem: ${problem}.`,
+        }]);
+        // What needs no block still answers, an import of the text is not refused, and an
+        // export keeps the block as it is.
+        expect(await get(`${base}/projects/acme/hello/greeting`))
+            .toEqual({ line: "Hello, acme", greeted: false });
+        const inspected = await send(`${base}/projects/import/inspect`, "POST", {
+            text: readFileSync(file, "utf8"),
+        });
         // SAFETY: the route answers a `ProjectInspectResponse`.
-        expect(((await inspected.json()) as ProjectInspectResponse).problems)
-            .toEqual(["line 6: `hello.greeting` must be 1 to 40 characters"]);
+        expect(((await inspected.json()) as ProjectInspectResponse).problems).toEqual([]);
+        const exported = await get<ProjectExportResponse>(`${base}/projects/acme/export`);
+        expect(exported.text).toContain("hello:\n  greeting: \"\"\n");
     });
 
     it("carries a block it would refuse while the plugin is off", async () => {
@@ -366,6 +382,34 @@ describe("a wave: a job, an approval, a tool and a notice", () => {
             expect(await get(`${base}/projects/acme/hello/greeting`))
                 .toEqual({ line: "Hello, acme", greeted: false });
         });
+
+    it("withdraws a wave that waits when a newer one is asked: the old approval takes no "
+        + "answer", async () => {
+        const base = await bed_with(true).serve();
+        bed.create_project("acme");
+        await send(`${base}/projects/acme/hello/wave`, "POST", {});
+        const first = await waiting(base);
+        const started = await send(`${base}/projects/acme/hello/wave`, "POST", {});
+        // SAFETY: the plugin's route answers the id of the job it started.
+        const { job: id } = (await started.json()) as { job: string };
+        await expect.poll(async () => (await get<JobResponse>(`${base}/jobs/${id}`)).job.state)
+            .toBe("ok");
+        expect((await get<JobResponse>(`${base}/jobs/${id}`)).job.log)
+            .toContain(`withdrew the wave that waited (${first.id})`);
+        expect((await approvals(base)).map((approval) => [approval.id, approval.state,
+            approval.answered_by, approval.reason])).toEqual([
+            ["a-2", "waiting", undefined, undefined],
+            [first.id, "withdrawn", "plugin", "replaced by a newer wave"],
+        ]);
+        const late = await send(`${base}/approvals/${first.id}/approve`, "POST", {});
+        expect(late.status).toBe(409);
+        expect(await late.json()).toMatchObject({ error: expect.stringMatching(
+            /^Approval a-1 was withdrawn by Hello at \S+ \(replaced by a newer wave\), so it /,
+        ) });
+        // The withdrawal was the plugin's own act: nobody was greeted by it.
+        expect(await get(`${base}/projects/acme/hello/greeting`))
+            .toEqual({ line: "Hello, acme", greeted: false });
+    });
 
     it("gives the session's agents its tool, shows the approval in that session, and tells "
         + "the session the answer", async () => {

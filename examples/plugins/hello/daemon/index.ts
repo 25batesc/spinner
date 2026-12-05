@@ -16,7 +16,9 @@
 //   prompt_lines        the session's note, as one line of its agents' prompt
 //   bash_guard          a made-up command its agents may not run
 //   agent_env_required  stated as false: an agent starts without the greeting
-//   check_project_block the top-level key `hello` of a project's `spinner.yaml`
+//   check_project_block the top-level key `hello` of a project's `spinner.yaml`; a problem
+//                       is flagged by the base, and a wave is refused while there is one
+//   ctx.approvals       a wave asks the operator; a newer wave withdraws one that waits
 //   ctx.project         the project's block, read by the project's name
 //   ctx.jobs            `POST /projects/:name/hello/wave` runs a job with two steps
 //   ctx.approvals       the job asks the operator before the plugin says hello out loud
@@ -57,6 +59,7 @@ import {
     hello_block_problem,
     hello_settings,
     session_hello,
+    wave_approvals,
     type ProjectHello,
     type SessionHello,
 } from "../protocol/hello.js";
@@ -172,7 +175,18 @@ function greeted(ctx: PluginContext, name: string): boolean {
 function set_greeted(ctx: PluginContext, name: string, on: boolean): void {
     const others = greeted_projects(ctx.store.read()).filter((entry) => entry !== name);
     const names = on ? [...others, name] : others;
-    ctx.store.write({ greeted: names.slice(-GREETED_PROJECTS_MAX) });
+    ctx.store.write({ ...ctx.store.read(), greeted: names.slice(-GREETED_PROJECTS_MAX) });
+}
+
+/**
+ * Why the plugin does no work that needs the project's `hello:` block: the problems its
+ * own `check_project_block` answered, which the base hands back. The project loads with
+ * them; null when the block is fine.
+ */
+function block_refusal(ctx: PluginContext, project: string): string | null {
+    const problems = ctx.project(project)?.problems ?? [];
+    return problems.length === 0 ? null
+        : `The \`hello\` block of ${project} has a problem: ${problems.join("; ")}.`;
 }
 
 /**
@@ -187,12 +201,14 @@ function greeting_of(ctx: PluginContext, request: PluginProjectRequest): PluginP
 
 /**
  * The greeting of a project: `hello.greeting` of its `spinner.yaml` when the file has the
- * block, else the setting. `ctx.project` reads the file as it is now; the plugin never
- * opens it.
+ * block and the block is fine, else the setting. `ctx.project` reads the file as it is
+ * now, with the problems of the block; the plugin never opens it.
  */
 function greeting_for(ctx: PluginContext, project: string): string {
-    return hello_block(ctx.project(project)?.block).greeting ??
-        hello_settings(ctx.settings()).greeting;
+    const detail = ctx.project(project);
+    const stated = detail === null || detail.problems.length > 0
+        ? undefined : hello_block(detail.block).greeting;
+    return stated ?? hello_settings(ctx.settings()).greeting;
 }
 
 /**
@@ -203,6 +219,10 @@ function greeting_for(ctx: PluginContext, project: string): string {
  * across a restart and hands the one answer to `approval_answered`.
  */
 function wave(ctx: PluginContext, project: string, session?: string, whisper?: string): Job {
+    const refusal = block_refusal(ctx, project);
+    if (refusal !== null) {
+        throw new Error(refusal);
+    }
     const title = `Wave at ${project}`;
     return ctx.jobs.start({ project, title, ...(session ? { session } : {}) }, async (job) => {
         job.step(1, 2, "raising a hand");
@@ -212,7 +232,15 @@ function wave(ctx: PluginContext, project: string, session?: string, whisper?: s
         }
         job.step(2, 2, "asking the operator");
         const line = `${greeting_for(ctx, project)}, ${project}`;
-        ctx.approvals.ask({
+        // A wave that still waits would say the old line: this one takes its place. The
+        // base then answers nothing more for the old approval, and calls no hook for it.
+        const waves = wave_approvals(ctx.store.read());
+        const before = waves[project];
+        if (before !== undefined && ctx.approvals.get(before)?.state === "waiting") {
+            ctx.approvals.withdraw(before, "replaced by a newer wave");
+            job.log(`withdrew the wave that waited (${before})`);
+        }
+        const asked = ctx.approvals.ask({
             project,
             ...(session ? { session } : {}),
             key: project,
@@ -223,6 +251,7 @@ function wave(ctx: PluginContext, project: string, session?: string, whisper?: s
             act: "Say it",
             expires_in_s: WAVE_APPROVAL_LIFE_S,
         });
+        ctx.store.write({ ...ctx.store.read(), waves: { ...waves, [project]: asked.id } });
     });
 }
 
@@ -343,7 +372,8 @@ function start(ctx: PluginContext): PluginHooks {
                         const job = wave(ctx, request.project.name, undefined, whisper);
                         return Promise.resolve({ status: 200, body: { job: job.id } });
                     } catch (error) {
-                        // A second wave while one runs: the base refused the start.
+                        // A second wave while one runs: the base refused the start. Or
+                        // the project's `hello:` block has a problem.
                         const sentence = error instanceof Error ? error.message : String(error);
                         return Promise.resolve({ status: 409, error: sentence });
                     }

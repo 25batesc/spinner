@@ -91,6 +91,7 @@ A bound project has these lines in `This machine` and in `spinner project check`
 
 | Line | It is ok when |
 |---|---|
+| `aws.block` | shown only when the `aws:` block of the project file has a problem; the base adds it |
 | `aws.cli` | `aws --version` answers |
 | `aws.profile` | the profile is in `aws configure list-profiles` |
 | `aws.sign-in` | `sts get-caller-identity` answers for the profile |
@@ -203,9 +204,14 @@ number or `arn:aws` is refused.
 | `resources` | Optional. 1 to 32 resource types or prefixes of types. Default: `AWS::RDS::`, `AWS::EC2::SecurityGroup`, `AWS::EC2::Subnet`, `AWS::EC2::VPC`, `AWS::DynamoDB::Table`, `AWS::S3::Bucket`. | The allow-list. A template with another type is refused before AWS is asked. An entry is a prefix: `AWS::EC2::SecurityGroup` also allows `AWS::EC2::SecurityGroupIngress`. |
 | `data` | Optional. 1 to 32 resource types. Default: `AWS::RDS::DBInstance`, `AWS::RDS::DBCluster`, `AWS::DynamoDB::Table`, `AWS::S3::Bucket`, `AWS::EFS::FileSystem`. | The types treated as data. See "The rule for data". |
 
-While the plugin is on, a file whose block breaks a bound does not load. The sentence
-names the key and the line, as the loader's own problems do. While the plugin is off, and
-in a Spinner without it, the block is carried and not checked. Export keeps the block.
+A block that breaks a bound is flagged, and the project loads: it stays in the project
+list, opens, starts sessions, and its agents get the same variables as before. The
+sentence names the key and the line. It shows at the top of the project's page and of
+this section, and as the line `aws.block` of `This machine` and `spinner project check`.
+Until the block is corrected, `Plan`, the agents' tool and the live read of the
+environments are refused with the problems in the sentence. The binding is the machine's,
+not the block's: you can still bind and unbind. While the plugin is off, and in a Spinner
+without it, the block is carried and not checked. Export keeps the block as it is.
 
 The whole project file of "arena":
 
@@ -292,12 +298,28 @@ changes is refused. A plan that changes something asks you (below).
 
 | Environment | Asked by | Read from |
 |---|---|---|
-| protected | anyone | The repo's base branch, with `git show`, at a commit that is on `origin/<base>`. A commit that was not pushed or not merged is refused. A session's worktree is never read. |
+| protected | anyone | The repo's base branch as the remote has it now: the plugin fetches the branch, then reads the file with `git show` at the commit of `origin/<base>`. A local commit that was not pushed or not merged is refused. A session's worktree is never read. |
 | unprotected | the operator, on the page | The repo's base branch as this Mac has it. |
 | unprotected | an agent, with `aws_plan` | That session's worktree, as the file is on disk, committed or not. |
 
-Spinner does not fetch. "On the remote" is what the last fetch of the checkout knows.
-The plan records the repo, the commit, the path, the source and the SHA-256 of the text.
+**A protected plan fetches first.** Before it resolves the commit, the plan runs
+
+```sh
+git fetch --no-tags --no-recurse-submodules origin +refs/heads/<base>:refs/remotes/origin/<base>
+```
+
+in the project's clone. It updates the remote-tracking ref of that one branch and nothing
+else: no file of the working tree, not the index, no local branch. Git asks for no
+credential (`GIT_TERMINAL_PROMPT=0`); it is handed `SSH_AUTH_SOCK`, so a key your agent
+holds works. The fetch may take 30 seconds. The plan's job shows the command and, after
+it, `fetched: origin/<base> is at <commit>`. If the fetch fails, the plan is refused with
+the reason: the Mac is offline, the repo has no `origin`, the remote wants a password, or
+the 30 seconds passed. A protected plan needs to know what is on the remote now. So a
+commit that was pushed a minute ago is planned, also when this Mac's branch is behind.
+An unprotected environment fetches nothing.
+
+The plan records the repo, the commit, the path, the source, the SHA-256 of the text, and
+the time of the fetch.
 
 ### The template's rules
 
@@ -310,10 +332,40 @@ A template is refused before AWS is asked when:
   of `Retain` or `Snapshot` (`Snapshot` only for a type that supports snapshots);
 - a database lacks its deletion protection: `DeletionProtection: true` on
   `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster`, `DeletionProtectionEnabled: true` on
-  `AWS::DynamoDB::Table`. It must be the literal `true`, not a reference.
+  `AWS::DynamoDB::Table`. It must be the literal `true`, not a reference;
+- a database breaks one of the four rules of the table below.
 
 An instance of a cluster (`DBClusterIdentifier`) is not asked for the property: the
 cluster carries it.
+
+The four rules of a database, for `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster`. Each
+sentence names the logical id and says what to write. The refusal lists every broken rule
+of the template at once.
+
+| Rule | What passes | An instance | A cluster | An instance of a cluster |
+|---|---|---|---|---|
+| Backups | `BackupRetentionPeriod`: a literal number from 1 to 35 | asked | asked | not asked: the cluster carries it |
+| Encryption | `StorageEncrypted: true`, the literal | asked | asked | not asked: the cluster carries it |
+| No public access | `PubliclyAccessible: false`, the literal | asked | asked, unless `Engine` is a literal that starts with `aurora` and the property is absent; `true` is refused always | asked |
+| No password in the file | no `MasterUserPassword`; or one dynamic reference to a secret (`{{resolve:secretsmanager:…}}`, `{{resolve:ssm-secure:…}}`), also inside `!Sub` or `!Join`; or `!Ref` to a parameter with `NoEcho: true` and no `Default`. `ManageMasterUserPassword: true` needs no password at all | asked | asked | asked |
+
+Three things decided, and why:
+
+- **An absent value is refused, for all three properties.** AWS's page gives
+  `BackupRetentionPeriod` a default of 1 day. The rule still asks for the number: it
+  holds only what the file says, and you said a database without backups is refused.
+  `StorageEncrypted` is off by default. For `PubliclyAccessible`, the page says the
+  default depends on the VPC and the subnet group, and a cluster without a subnet group
+  defaults to public. So an absent value can end as public.
+- **A value given through a function is refused, for all three.** `!Ref`, `!If`,
+  `!FindInMap` and the like are not evaluated here. A rule that `!Ref` of a parameter
+  whose default is the bad value passes would not be a rule. The cost: the three values
+  are the same in every environment of one file.
+- **A database made from a snapshot or from another database does not pass.** AWS's
+  pages say not to write `StorageEncrypted` for one: it inherits the value, and the file
+  does not show what it inherits. A read replica and a restore are made outside Spinner.
+
+The short forms (`!Ref`, `!Sub`) and the long forms (`Ref:`, `Fn::Sub:`) read the same.
 
 ## The rule for data
 
@@ -346,9 +398,34 @@ every plugin's (docs/PLUGINS.md, "An approval").
 It shows on the project's page. When an agent asked, it also shows in that session's chat
 as a `Needs you` box, and the session's row is marked. It is there after a daemon restart.
 
-Refused or expired: the change set is deleted, and the session is told. While a plan
-waits, plans or applies, a second plan for the same environment is refused. Another
-environment is not held.
+Refused or expired: the change set is deleted, and the session is told.
+
+### A new plan replaces one that waits
+
+A plan asked for an environment whose plan waits for your answer takes its place. So an
+agent can change the file and plan again without you refusing each plan in between. The
+order:
+
+1. The new plan passes everything that needs nothing made in AWS: the account check, the
+   fetch, the template's rules, `validate-template`, the cloud stack's state. A plan
+   refused there changes nothing: the old plan still waits, with its change set.
+2. The old approval is withdrawn, with the reason `replaced by plan p-<n>`. From then on
+   an approve or a refuse of it is answered 409 with that reason, and nothing runs.
+3. The old change set is deleted. If AWS does not delete it, the new plan fails and makes
+   no change set.
+4. The old plan is marked `replaced`, and the new change set is made.
+
+So you never hold an approval whose change set is gone, and an environment never has two
+change sets. If AWS refuses the new plan after step 3, the old plan stays replaced and
+nothing waits: plan again. If you answer the old approval before step 2, your answer
+stands and the new plan is refused.
+
+Where the old approval was, one line says `Replaced by plan p-<n>` until the new approval
+is there. The environment's line names the newest plan. The agents' tool answers which
+plan it replaced.
+
+A plan that is being made, was approved or is being applied is not replaced: a second
+plan for its environment is refused until it ends. Another environment is not held.
 
 ## The apply
 
@@ -405,8 +482,8 @@ One tool, `aws_plan`, for the lead and for workers:
 | `reason` | Why, in one sentence. You read it with the plan. |
 
 It starts the plan job and waits for the plan, at most 90 seconds. It answers the counts
-and the list of changes, or the refusal. It says that the operator must approve. It
-cannot apply. Its name, description and parameters are 374 characters of prompt text.
+and the list of changes, or the refusal. It says that the operator must approve, and
+which waiting plan it replaced, if it did. It cannot apply. Its name, description and parameters are 374 characters of prompt text.
 Settings shows that size under the plugin's row, with the prompt lines.
 
 There is no second tool. The answer carries the plan. An agent reads the cloud with its
@@ -497,7 +574,9 @@ In the CloudFormation Template Reference and User Guide:
 | `Retain` works for any resource. `Snapshot` works for the listed types, `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster` among them. `RetainExceptOnCreate` exists for `DeletionPolicy` only. | "DeletionPolicy attribute" |
 | `Delete`, `Retain`, `Snapshot`. | "UpdateReplacePolicy attribute" |
 | `DeletionProtection`, `ManageMasterUserPassword`, `PubliclyAccessible`, `BackupRetentionPeriod` (0 disables backups), `StorageEncrypted`, `AllocatedStorage` (a string), `MaxAllocatedStorage`, `DBName`, `MasterUsername`, `MultiAZ`, `DBSubnetGroupName`, `VPCSecurityGroups`, `CopyTagsToSnapshot`; the return values `Endpoint.Address`, `Endpoint.Port`, `MasterUserSecret.SecretArn`. | `AWS::RDS::DBInstance` |
-| `DeletionProtection`. | `AWS::RDS::DBCluster` |
+| `DeletionProtection`. `BackupRetentionPeriod`: "Default: 1", "Must be a value from 1 to 35". `StorageEncrypted`: not to be specified with `SourceDBClusterIdentifier` or an encrypted `SnapshotIdentifier`, which it inherits from. `PubliclyAccessible`: "Valid for Cluster Type: Multi-AZ DB clusters only"; "If DBSubnetGroup isn't specified, PubliclyAccessible defaults to true." `MasterUserPassword`, `ManageMasterUserPassword`. Read on 2026-12-05. | `AWS::RDS::DBCluster` |
+| On an instance, read on 2026-12-05. `BackupRetentionPeriod`: "Setting this parameter to 0 disables automated backups", "Default: 1", "Must be a value from 0 to 35", and for Aurora "Not applicable. The retention period for automated backups is managed by the DB cluster." `StorageEncrypted`: "By default, it isn't encrypted"; inherited with `SourceDBInstanceIdentifier` and `DBSnapshotIdentifier`; for Aurora "Not applicable. The encryption for DB instances is managed by the DB cluster." `PubliclyAccessible`: "The default behavior value depends on your VPC setup and the database subnet group." `ManageMasterUserPassword`: not together with `MasterUserPassword`. | `AWS::RDS::DBInstance` |
+| The form of a dynamic reference, `{{resolve:service-name:reference-key}}`. | CloudFormation User Guide, "Get values stored in other services using dynamic references" |
 | `DeletionProtectionEnabled`. | `AWS::DynamoDB::Table` |
 | `DBSubnetGroupDescription`, `SubnetIds`. | `AWS::RDS::DBSubnetGroup` |
 | `GroupDescription`, `VpcId`; the advice to write a rule between two groups as its own resource. | `AWS::EC2::SecurityGroup` |
@@ -525,6 +604,12 @@ From memory, and not checked against a real `aws`:
 - That an executed change set starts with the cloud stack's own `…_IN_PROGRESS` event.
 - In the example: the instance class `db.t4g.micro`, that RDS needs subnets in two
   Availability Zones, and that the example creates a working database at all.
+- The service names of a dynamic reference to a secret, `secretsmanager` and
+  `ssm-secure`; that `NoEcho` hides a parameter's value; that the engines of an Aurora
+  cluster are named `aurora-…`; and that an Aurora cluster does not take
+  `PubliclyAccessible`. The page of the cluster says only which type it is valid for.
+- That `git fetch` with an explicit refspec writes the remote-tracking ref and
+  `FETCH_HEAD` and nothing else. The tests compare the branch, the index and the files.
 
 ## Tests
 
@@ -538,7 +623,8 @@ pi's own process. The error texts of the stand-in are written from memory, not r
 `test/fake-cloudformation.ts` is the stand-in's CloudFormation. It keeps cloud stacks and
 change sets in a file. It computes a change set from the template's text, as AWS does: a
 new resource is `Add`, a missing one `Remove`, a changed one `Modify`. The scenario says
-which change replaces a resource, which resource fails, and the outputs. An executed
+which change replaces a resource, which resource fails, the outputs, a change set AWS
+refuses to make or to delete, and a wait before it is made. An executed
 change set plays out over the following `describe-stacks` calls. The tests assert from the
 call record: every call named `--profile` and `--region`; nothing but the plan's own calls
 ran before an approval; `execute-change-set` ran once, and only after `approved`.

@@ -6,7 +6,7 @@
 // a plugin that is off is called. A plugin that throws is logged in a sentence and the
 // caller goes on. The host names no plugin; `discover.ts` finds them.
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type {
     AgentSeamView,
@@ -32,6 +32,7 @@ import type {
     PluginToolRequest,
     PluginToolResponse,
     PluginToolSpec,
+    ProjectBlockProblem,
     Job,
     SessionSummary,
     SpecProblem,
@@ -71,7 +72,9 @@ import { list_projects } from "../projects.js";
 import { read_settings, type SettingsPlugin } from "../settings.js";
 import { plugin_store } from "./store.js";
 import { SESSION_SPEC } from "../stack/runner.js";
-import { load_spec, project_spec_path, set_block_check, spec_block } from "../stack/spec.js";
+import {
+    load_spec, project_spec_path, set_block_check, spec_block, spec_block_problems,
+} from "../stack/spec.js";
 import {
     is_session_key,
     list_sessions,
@@ -316,6 +319,8 @@ export class PluginHost {
                     const found = this.bound("approvals").approvals.get(approval);
                     return found?.plugin === id ? found : null;
                 },
+                withdraw: (approval, reason) =>
+                    this.bound("approvals").approvals.withdraw(id, approval, reason),
             },
             notify: (session, text) => this.notify(id, session, text),
         };
@@ -333,7 +338,9 @@ export class PluginHost {
             const repos = Object.entries(spec.repos).map(([key, repo]) => (
                 { key, path: repo.path, base: repo.base ?? spec.base }
             ));
-            return { name, path: project.path, block: spec_block(spec, id), repos };
+            const problems = (project.block_problems ?? [])
+                .filter((problem) => problem.plugin === id).map((problem) => problem.message);
+            return { name, path: project.path, block: spec_block(spec, id), problems, repos };
         } catch (error) {
             this.deps.log(`plugin ${id}: project ${name}: ${message_of(error)}`);
             return null;
@@ -395,12 +402,13 @@ export class PluginHost {
     }
 
     /**
-     * The problems of the plugins' blocks of a spec, for the loader: each plugin that is on
-     * and has the hook checks its own top-level key, when the file has it. A hook that
-     * throws is a problem of the block: a block nobody checked does not pass as checked.
+     * The problems of the plugins' blocks of a spec, each with its plugin: every plugin
+     * that is on and has the hook checks its own top-level key, when the file has it. A
+     * hook that throws is a problem of the block: a block nobody checked does not pass as
+     * checked. None of them fails the load (`stack/spec.ts`, `spec_block_problems`).
      */
-    private block_problems(spec: PluginBlock): SpecProblem[] {
-        const problems: SpecProblem[] = [];
+    private block_problems(spec: PluginBlock): { plugin: string; problem: SpecProblem }[] {
+        const problems: { plugin: string; problem: SpecProblem }[] = [];
         const { name, repos } = spec;
         const facts = {
             name: typeof name === "string" ? name : "",
@@ -416,15 +424,15 @@ export class PluginHost {
             try {
                 const found = check(block, facts);
                 for (const problem of found.slice(0, PLUGIN_BLOCK_PROBLEMS_MAX)) {
-                    problems.push({
+                    problems.push({ plugin: id, problem: {
                         path: [id, ...problem.path],
                         message: problem.message.slice(0, PLUGIN_BLOCK_PROBLEM_CHARS_MAX),
-                    });
+                    } });
                 }
             } catch (error) {
                 const message = `\`${id}\`: the ${label} plugin could not check this block: ` +
                     message_of(error);
-                problems.push({ path: [id], message });
+                problems.push({ plugin: id, problem: { path: [id], message } });
             }
         }
         return problems;
@@ -729,12 +737,18 @@ export class PluginHost {
     /**
      * The lines the plugins that are on add to a project's check, each under the id
      * `<plugin>.<id>`. A plugin whose hook throws, or that answers a line the base cannot
-     * show, adds none; the log says why.
+     * show, adds none; the log says why. A plugin whose block of the project's file has a
+     * problem gets one line of the base's before its own, `<plugin>.block`.
      */
     project_checks(project: PluginProject): PluginCheck[] {
         const checks: PluginCheck[] = [];
+        const flagged = block_problems_of(project.path);
         for (const entry of this.started) {
             const { id } = entry.plugin;
+            const own = flagged.filter((problem) => problem.plugin === id);
+            if (own.length > 0) {
+                checks.push(block_check_line(id, own.map((problem) => problem.message)));
+            }
             if (entry.hooks.project_checks === undefined || !this.enabled(entry)) {
                 continue;
             }
@@ -887,9 +901,37 @@ export class PluginHost {
     }
 }
 
+/** The id, under the plugin's, of the base's line for a plugin's block with a problem. */
+const BLOCK_CHECK_ID = "block";
+
+/** What the plugins that are on find wrong with their blocks of the file at `path`. */
+function block_problems_of(path: string): ProjectBlockProblem[] {
+    try {
+        return spec_block_problems(readFileSync(path, "utf8"));
+    } catch {
+        // No file: the check's own lines say that the project is gone.
+        return [];
+    }
+}
+
+/**
+ * The line of a project's check for a plugin's block that has problems. It needs no look
+ * at the machine: the file says it. Its name is worded so that `missing` reads true.
+ */
+function block_check_line(plugin: string, problems: readonly string[]): PluginCheck {
+    return {
+        id: `${plugin}.${BLOCK_CHECK_ID}`,
+        name: `A valid \`${plugin}\` block in the project file`.slice(0, PLUGIN_CHECK_NAME_MAX),
+        help: "The project loads with it. Correct the block in spinner.yaml; until then " +
+            "the plugin refuses the work that needs it.",
+        look: () => Promise.resolve({ state: "missing", detail: problems.join("; ") }),
+    };
+}
+
 /**
  * A plugin's check lines as the base shows them: at most `PLUGIN_CHECKS_MAX`, the id under
- * the plugin's, the texts cut to their bounds. Throws for an id that is not one, or twice.
+ * the plugin's, the texts cut to their bounds. Throws for an id that is not one, or twice,
+ * or that is the base's own `block`.
  */
 function shown_checks(plugin: string, checks: readonly PluginCheck[]): PluginCheck[] {
     if (checks.length > PLUGIN_CHECKS_MAX) {
@@ -897,7 +939,8 @@ function shown_checks(plugin: string, checks: readonly PluginCheck[]): PluginChe
     }
     const ids = new Set<string>();
     return checks.map((check) => {
-        if (!PLUGIN_CHECK_ID_PATTERN.test(check.id) || ids.has(check.id)) {
+        if (!PLUGIN_CHECK_ID_PATTERN.test(check.id) || ids.has(check.id) ||
+            check.id === BLOCK_CHECK_ID) {
             throw new Error(`"${check.id}" is not a check id, or is there twice`);
         }
         ids.add(check.id);

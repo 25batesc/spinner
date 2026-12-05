@@ -1,7 +1,8 @@
 // `GET /projects`: every `spinner.yaml` the daemon can offer the new-session form, from the
 // same places `find_spec` looks (`<home>/projects/<name>`, `local/<name>` in this checkout)
 // plus `examples/<name>` for the sample stack. A spec that does not load is reported on the
-// log and skipped, so one broken file does not hide the others.
+// log and skipped, so one broken file does not hide the others. A problem in a plugin's own
+// block is not such a failure: the project is listed with it (`block_problems`).
 import {
     existsSync,
     lstatSync,
@@ -21,6 +22,7 @@ import { parse } from "yaml";
 import type {
     PluginJson,
     PluginProject,
+    ProjectBlockProblem,
     ProjectDetailResponse,
     ProjectHelpResponse,
     ProjectSummary,
@@ -30,7 +32,9 @@ import type {
 } from "@spinner/protocol";
 import type { SpinnerHome } from "./home.js";
 import { pipeline_config_from_spec } from "./pipeline/config.js";
-import { SPEC_FILE, check_spec_shape, expand_home, load_spec } from "./stack/spec.js";
+import {
+    SPEC_FILE, check_spec_shape, expand_home, load_spec, spec_block_problems,
+} from "./stack/spec.js";
 
 /** Upper bound on project directories scanned per source. */
 const PROJECT_DIRS_MAX = 200;
@@ -80,7 +84,9 @@ export function list_projects(
                 seen.add(real);
                 const { spec } = load_spec(path);
                 const sliced = slices?.(spec, { name: spec.name, path });
-                projects.push(project_view(spec, path, source, sliced));
+                // A problem in a plugin's block is a warning on the row: the project loads.
+                const flagged = spec_block_problems(readFileSync(path, "utf8"));
+                projects.push(project_view(spec, path, source, sliced, flagged));
             } catch (error) {
                 log(`projects: skipped ${path}: ${describe(error)}`);
             }
@@ -95,6 +101,7 @@ function project_view(
     path: string,
     source: ProjectView["source"],
     plugins: Record<string, PluginJson> | undefined,
+    block_problems: ProjectBlockProblem[],
 ): ProjectView {
     const view: ProjectView = {
         name: spec.name,
@@ -112,6 +119,9 @@ function project_view(
     };
     if (plugins !== undefined) {
         view.plugins = plugins;
+    }
+    if (block_problems.length > 0) {
+        view.block_problems = block_problems;
     }
     return view;
 }
