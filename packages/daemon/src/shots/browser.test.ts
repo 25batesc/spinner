@@ -54,6 +54,42 @@ async function gone(pid: number, within_ms: number): Promise<boolean> {
     return !alive(pid);
 }
 
+/**
+ * The renderer processes under the browser `browser`. On macOS a renderer is the browser's
+ * child; on Linux it is a child of the browser's zygote, so the search follows the parents
+ * of each renderer upward. Only a renderer of this browser is answered: the machine may run
+ * other browsers, the operator's own among them.
+ */
+function renderers_of(browser: number): number[] {
+    const listed = spawnSync("ps", ["-A", "-o", "pid=,ppid=,args="], { encoding: "utf8" });
+    const parents = new Map<number, number>();
+    const renderers: number[] = [];
+    for (const line of listed.stdout.split("\n")) {
+        const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+        if (match === null) {
+            continue;
+        }
+        parents.set(Number(match[1]), Number(match[2]));
+        if ((match[3] ?? "").includes("--type=renderer")) {
+            renderers.push(Number(match[1]));
+        }
+    }
+    return renderers.filter((renderer) => {
+        let at = renderer;
+        for (let depth = 0; depth < 8; depth += 1) {
+            const parent = parents.get(at);
+            if (parent === undefined) {
+                return false;
+            }
+            if (parent === browser) {
+                return true;
+            }
+            at = parent;
+        }
+        return false;
+    });
+}
+
 describe.skipIf(!found.ok)(`the daemon's browser${reason}`, () => {
     let root: string;
     let engine: BrowserShots;
@@ -184,9 +220,7 @@ describe.skipIf(!found.ok)(`the daemon's browser${reason}`, () => {
         const waiting = engine.shoot(shot(`${origin}/landed`, { wait: "#never" }))
             .then(() => null, (caught: Error) => caught);
         await new Promise((resolve_wait) => setTimeout(resolve_wait, 1_000));
-        const renderers = spawnSync("pgrep", ["-P", String(pid), "-f", "--", "--type=renderer"], {
-            encoding: "utf8",
-        }).stdout.split("\n").filter((line) => line !== "").map(Number);
+        const renderers = renderers_of(pid);
         expect(renderers.length).toBeGreaterThan(0);
         for (const renderer of renderers) {
             process.kill(renderer, "SIGKILL");
