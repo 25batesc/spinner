@@ -140,7 +140,9 @@ describe.skipIf(!found.ok)(`the daemon's browser${reason}`, () => {
         // SAFETY: a TCP server that listens has an AddressInfo.
         origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
         const home = resolve_home({ SPINNER_HOME: join(root, "home") });
-        engine = new BrowserShots({ home, log: (line) => logged.push(line), page_ms: 4_000 });
+        // The bound of a page is the daemon's own (20 s). A shorter one made pictures fail on
+        // a machine that runs other work: five at once did not finish in 4 s under load.
+        engine = new BrowserShots({ home, log: (line) => logged.push(line) });
     });
 
     afterAll(async () => {
@@ -205,12 +207,29 @@ describe.skipIf(!found.ok)(`the daemon's browser${reason}`, () => {
         // A download is refused: nothing is saved, and the page has nothing to show.
         expect(await refused(shot(`${origin}/report.zip`)))
             .toMatch(/^409 The page .*\/report\.zip did not load \(net::ERR_ABORTED\)/);
-        expect(await refused(shot(`${origin}/hang`)))
-            .toMatch(/^504 The page .*\/hang did not load in 4 s/);
-        expect(await refused(shot(`${origin}/landed`, { wait: "#never" })))
-            .toMatch(/^504 Nothing matched the `wait` selector #never/);
         const after = await engine.shoot(shot(file_url));
         expect(read_png(after.png).width).toBe(400);
+    }, 30_000);
+
+    it("gives a page its bound and no longer: a sentence for a load and for a wait", async () => {
+        // A browser of its own with a short bound, so that the two waits of this test do not
+        // take the daemon's 20 s each and no other test runs under the short bound.
+        mkdirSync(join(root, "short-home"));
+        const home = resolve_home({ SPINNER_HOME: join(root, "short-home") });
+        const short = new BrowserShots({ home, log: () => undefined, page_ms: 4_000 });
+        const refused = async (request: ShootRequest): Promise<string> => {
+            const error = await short.shoot(request).then(() => null, (caught: Error) => caught);
+            expect(error).toBeInstanceOf(ShotRefused);
+            return error instanceof ShotRefused ? `${error.status} ${error.message}` : "";
+        };
+        try {
+            expect(await refused(shot(`${origin}/hang`)))
+                .toMatch(/^504 The page .*\/hang did not load in 4 s/);
+            expect(await refused(shot(`${origin}/landed`, { wait: "#never" })))
+                .toMatch(/^504 Nothing matched the `wait` selector #never/);
+        } finally {
+            await short.close();
+        }
     }, 30_000);
 
     it("survives a page that crashes: a sentence, the same browser, the next picture", async () => {
