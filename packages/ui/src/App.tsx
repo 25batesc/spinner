@@ -47,7 +47,7 @@ import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
-import { askedProject, type NewFrom } from "./session-groups.ts";
+import { boxProject, type NewFrom } from "./session-groups.ts";
 import { SessionProject } from "./SessionProject.tsx";
 import {
     daemonSentence, memoryPastWarn, pendingTitle as titleOf, type ListedSession,
@@ -237,11 +237,12 @@ export function App() {
     const projectsLoaded = useLoaded(projectsKey, fetchProjects);
     const projects = projectsLoaded.value ?? [];
     const projectNames = projectsLoaded.value?.map((project) => project.name);
-    // Home with the start box focused. Asked from a project's header or from inside a
-    // session, the box takes that project and keeps the text he typed.
+    // Home with the start box focused. Asked from a project's header the box takes that
+    // project; asked any other way it starts with none. The text he typed stays.
     const composeNew = (from: NewFrom) => {
-        const project = askedProject(from, projects)
-            ?? preselectedProject(app.draft.project, state.settings);
+        const project = boxProject(
+            from, projects, app.draft, preselectedProject("", state.settings),
+        );
         if (project !== app.draft.project) {
             app.setDraft({ ...app.draft, project });
         }
@@ -262,10 +263,6 @@ export function App() {
         archived: archived.map((entry) => entry.view.summary.dir),
     });
     const drawerShown = drawerShows(sessions.length, archived.length, starting);
-    // Where `+ New session`, `⌘N` and the strip's `+` are pressed: in a session, or not.
-    const here: NewFrom = inSession && view !== undefined
-        ? { kind: "session", project: view.summary.session.project }
-        : { kind: "page" };
     useWindowKeys({
         enabled: route === undefined,
         inSession,
@@ -279,7 +276,7 @@ export function App() {
         // The way back in finds the dock as he left it: no panel is brought forward.
         onEnter: enter,
         onHome: () => toPage(HOME),
-        onNew: () => composeNew(here),
+        onNew: () => composeNew({ kind: "list" }),
         onNewTab: () => keyNewTab(),
         onNextNeeds: () => {
             const next = nextNeeding(sessions, inSession ? selected : undefined);
@@ -882,7 +879,7 @@ export function App() {
                         onDelete: (dir) => setDeleting(dir),
                     }}
                     pendingTitle={pendingTitle}
-                    onNew={() => composeNew(here)}
+                    onNew={() => composeNew({ kind: "list" })}
                     onNewIn={(project) => composeNew({ kind: "group", project })}
                     projects={projectNames}
                     atHome={page?.tab === "home"}

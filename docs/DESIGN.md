@@ -577,15 +577,17 @@ Escape closes the menu and nothing else: it does not leave Home. Every way the m
 puts the focus back in the text. The picker has no shortcut of its own, because the app
 has no free key that other tools use for it.
 
-**The project the box takes** follows where he asked for the new session (the operator,
-2026-12-03: "if we create a new session in the project it will auto grab those
-settings"). The `+` of a project's header in the list chooses that project, and the `+`
-of `No project` chooses `No project`. `+ New session`, `⌘N` and the strip's `+`, pressed
-while a session is on screen, choose that session's project. A session without a project
-chooses `No project`. Pressed on Home or on a page, they keep what the box has: the
-project he started last. A text he typed stays; only the project changes, and the picker
-still changes it. A project that is gone leaves the choice as it is. `Start` stores the
-project as the last one, as before. The rule is `askedProject` in `session-groups.ts`.
+**The project the box takes.** A new session has no project unless he asks for one (the
+operator, 2026-12-04: "new session needs to default to no project"). `+ New session`, `⌘N`
+and the strip's `+` open the box with `No project`, also while a session of a project is
+on screen, and so does a launch and the box after a start. The `+` of a project's header
+in the list is the one way to ask for a project: it chooses that project (2026-12-03: "if
+we create a new session in the project it will auto grab those settings"), and the `+` of
+`No project` chooses none. If Settings names a default project, a fresh box starts from
+it. A box he is writing in keeps the project he chose in it; a text he typed always
+stays, and the picker still changes the project. A project that is gone leaves the choice
+as it is. The project he started last is no longer remembered. The rule is `boxProject`
+in `session-groups.ts`.
 
 **A launch** is a load with no place in the address: no hash, `#` or `#/`. It shows the
 session he was in last. Asked on 2026-12-02 "Should launch open the session you were in

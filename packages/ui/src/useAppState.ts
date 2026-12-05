@@ -15,9 +15,7 @@ import { saveLastSession } from "./last-session.ts";
 import { formatRoute, HOME_ROUTE, liveRoute, type Page, type SessionOpen } from "./route.ts";
 import { daemonSentence } from "./session-cards.ts";
 import { onSessionChange } from "./session-writes.ts";
-import {
-    EMPTY_DRAFT, loadLastProject, saveLastProject, type ComposeDraft,
-} from "./SessionForms.tsx";
+import { EMPTY_DRAFT, type ComposeDraft } from "./SessionForms.tsx";
 import { loadSeen, markSeen, saveSeen, type Seen } from "./sidebar.ts";
 import { needsHuman, runningJob, sortedSessions, type UiState } from "./state.ts";
 import { storageOrUndefined } from "./useDock.ts";
@@ -85,11 +83,7 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     const [actionError, setActionError] = useState<string | null>(null);
     // The composer's text: it lives here, so a look at a session and back keeps it; the
     // created session clears it.
-    const [draft, setDraft] = useState<ComposeDraft>(() => ({
-        ...EMPTY_DRAFT,
-        // In `localStorage`: the app that starts the next day opens on his project.
-        project: inRoute ? "" : loadLastProject(storageOrUndefined()),
-    }));
+    const [draft, setDraft] = useState<ComposeDraft>(EMPTY_DRAFT);
     const [pending, setPending] = useState<{
         title: string; text: string; dir: string | null;
     } | null>(null);
@@ -196,7 +190,7 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
         if (!created.agents_running.includes("lead")) {
             return;
         }
-        setDraft((old) => ({ ...EMPTY_DRAFT, project: old.project }));
+        setDraft(EMPTY_DRAFT);
         setPending(null);
         setAgentPicked("lead");
     }, [pending?.dir, state.sessions]);
@@ -231,7 +225,6 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     }, [job?.session, pending]);
     // `text` is what the creating view shows: the draft, or a message a page wrote.
     const beginStart = (body: unknown, title: string, text: string = draft.text) => {
-        saveLastProject(storageOrUndefined(), draft.project);
         setStartError(null);
         // The job he watched before is not this start's: its session must not be taken for
         // the new one while the daemon has not answered.

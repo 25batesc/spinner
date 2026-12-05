@@ -12,7 +12,7 @@ import {
     CARD_SORTS, visibleSessions, type CardFilter, type CardSort, type ListedSession,
 } from "./session-cards.ts";
 import {
-    askedProject, barProject, foldedMarks, foldKey, FOLDS_KEY, FOLDS_MAX, GROUP_HEAD_PX,
+    askedProject, barProject, boxProject, foldedMarks, foldKey, FOLDS_KEY, FOLDS_MAX, GROUP_HEAD_PX,
     groupLabel, groupSessions, groupStop, listStops, loadFolds, NEW_STOP, newInLabel, nextStop,
     NO_PROJECT, pruneFolds, rowStop, saveFolds, SEARCH_STOP, toggleFold,
     type SessionGroup,
@@ -311,21 +311,31 @@ describe("the project of a new session", () => {
         expect(askedProject({ kind: "group", project: NO_PROJECT }, projects)).toBe("");
     });
 
-    it("is the session's while a session is on screen", () => {
-        expect(askedProject({ kind: "session", project: "webshop" }, projects)).toBe(webshop);
-        // A session without a project: the box takes `No project`.
-        expect(askedProject({ kind: "session", project: undefined }, projects)).toBe("");
+    it("is none from the list's own `+ New session`, whatever the box had", () => {
+        const empty = { text: "", project: webshop };
+        expect(boxProject({ kind: "list" }, projects, empty, "")).toBe("");
+        // Settings names a default project: a fresh box starts from it.
+        const arcade = "/home/fixture/.spinner/projects/arcade/spinner.yaml";
+        expect(boxProject({ kind: "list" }, projects, empty, arcade)).toBe(arcade);
     });
 
-    it("stays what the box has from Home or a page", () => {
-        expect(askedProject({ kind: "page" }, projects)).toBeUndefined();
+    it("keeps the project of a box he is writing in", () => {
+        const writing = { text: "Add a gift note", project: webshop };
+        expect(boxProject({ kind: "list" }, projects, writing, "")).toBe(webshop);
+    });
+
+    it("takes the header's project also over a box he is writing in", () => {
+        const writing = { text: "Add a gift note", project: "" };
+        expect(boxProject({ kind: "group", project: "webshop" }, projects, writing, ""))
+            .toBe(webshop);
     });
 
     it("stays what the box has for a project that is gone", () => {
-        expect(askedProject({ kind: "session", project: "legacy" }, projects)).toBeUndefined();
         expect(askedProject({ kind: "group", project: "legacy" }, projects)).toBeUndefined();
         // The projects have not loaded: there is no spec to name yet.
-        expect(askedProject({ kind: "session", project: "webshop" }, [])).toBeUndefined();
+        expect(askedProject({ kind: "group", project: "webshop" }, [])).toBeUndefined();
+        const box = { text: "", project: webshop };
+        expect(boxProject({ kind: "group", project: "legacy" }, projects, box, "")).toBe(webshop);
     });
 });
 

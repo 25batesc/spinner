@@ -212,27 +212,47 @@ export function foldKey(key: string, open: boolean): boolean | null {
 export type NewFrom =
     /** A header's `+`: `project` is the group's, `NO_PROJECT` for the group without one. */
     | { kind: "group"; project: string }
-    /** The first row, `⌘N` or the strip's `+` while a session is on screen. */
-    | { kind: "session"; project: string | undefined }
-    /** The same from Home or a page. */
-    | { kind: "page" };
+    /** The first row, `⌘N` or the strip's `+`: no project is asked for. */
+    | { kind: "list" };
 
 /**
- * The project the start box takes for a new session, as the draft holds it (a spec's
- * path, "" for none). Undefined keeps what the box has: he asked from Home or a page, or
- * the project is gone and has no spec to name.
+ * The project a header's `+` asks for, as the draft holds it (a spec's path, "" for none).
+ * Undefined when nothing is asked: the list's own `+ New session`, or a project that is
+ * gone and has no spec to name.
  */
 export function askedProject(
     from: NewFrom,
     projects: readonly ProjectView[],
 ): string | undefined {
-    if (from.kind === "page") {
+    if (from.kind === "list") {
         return undefined;
     }
-    if (from.project === undefined || from.project === NO_PROJECT) {
+    if (from.project === NO_PROJECT) {
         return NO_PROJECT_ROW.value;
     }
     return projects.find((project) => project.name === from.project)?.path;
+}
+
+/**
+ * The project the start box shows when a new session is asked for. A header's `+` asks for
+ * its project. Anything else asks for none (the operator, 2026-12-04: "new session needs to
+ * default to no project"): a box with no text starts from `fresh`, which is no project
+ * unless Settings names a default, and a box he is writing in keeps the choice he made.
+ */
+export function boxProject(
+    from: NewFrom,
+    projects: readonly ProjectView[],
+    draft: { text: string; project: string },
+    fresh: string,
+): string {
+    const asked = askedProject(from, projects);
+    if (asked !== undefined) {
+        return asked;
+    }
+    if (from.kind === "group" || draft.text !== "") {
+        return draft.project;
+    }
+    return fresh;
 }
 
 /** The project a session's title bar names before the session's name. */

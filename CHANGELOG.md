@@ -12,6 +12,10 @@
 - A service that needs a sign-in is shown signed out for now. Pictures in a pull request are not part of this step.
 - A record of pi that is larger than 16 MiB is skipped with a line in the log. Before, it ended the daemon; a run with many pictures makes such a record.
 
+**Home**
+
+- A new session starts with `No project`. `+ New session`, `Cmd+N`, the strip's `+`, a launch and the box after a start no longer take the project of the session on screen or the project started last. The `+` of a project's header still chooses that project, and a default project set in Settings still applies.
+
 **Fixes**
 
 - An open window loads the page again by itself when the daemon comes back on a new build, at the same address. It waits while you are typing: with text in a chat box, the start box, a comment, a rename, a search field or a form, or with a dialog open, the status strip shows `New build · reload` instead. The page then reloads once your text is sent or cleared, or when you press the control.

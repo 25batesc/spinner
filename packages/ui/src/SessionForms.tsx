@@ -23,7 +23,6 @@ import { usesOf } from "./projects-hub.ts";
 import { pendingTitle } from "./session-cards.ts";
 import { withDefaultModel, withDefaultThinking } from "./settings-page.ts";
 import { extractPrs } from "./remote.ts";
-import type { SidebarStorage } from "./sidebar.ts";
 import { StateMark } from "./StateMark.tsx";
 
 export type RunAction = (path: string, body?: unknown) => Promise<void>;
@@ -37,21 +36,6 @@ function useProjects(): ProjectView[] | null {
         return () => abort.abort();
     }, []);
     return projects;
-}
-
-const LAST_PROJECT_KEY = "spinner.last-project.v1";
-
-/** The project the operator started last, or "" for no project. Kept across restarts. */
-export function loadLastProject(storage: SidebarStorage | undefined): string {
-    return storage?.getItem(LAST_PROJECT_KEY) ?? "";
-}
-
-export function saveLastProject(storage: SidebarStorage | undefined, project: string): void {
-    try {
-        storage?.setItem(LAST_PROJECT_KEY, project);
-    } catch {
-        // A full quota keeps the choice for this page only.
-    }
 }
 
 export interface Extraction {
