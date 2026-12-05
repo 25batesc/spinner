@@ -5,15 +5,16 @@
 // route over the in-memory sessions. Without it the plugin's UI would have nothing to draw
 // on the fixture. It makes no call to anything.
 import type {
-    PluginBlock, PluginJson, PluginStatus, ProjectCheckLine, ProjectView,
+    ApprovalView, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine, ProjectView,
 } from "@spinner/protocol";
+import { plugin_tool_chars } from "@spinner/protocol";
 import type {
     FixtureAnswer, FixturePlugin, FixtureProjectRequest, FixtureRequest,
 } from "@spinner/ui/plugin-fixture";
 
 import {
-    HELLO_GREETING_ENV, HELLO_ID, NOTE_CHARS_MAX, hello_settings, session_hello,
-    type SessionHello,
+    HELLO_GREETING_ENV, HELLO_ID, HELLO_TOOL, NOTE_CHARS_MAX, WAVE_APPROVAL_LIFE_S,
+    hello_settings, session_hello, type SessionHello,
 } from "../protocol/hello.ts";
 
 /** The block of the fixture's `Refund flow` session, by the session's id. */
@@ -43,8 +44,30 @@ function route(request: FixtureRequest): FixtureAnswer {
 /** The projects the fixture's operator said hello to: the daemon half keeps them in its store. */
 const greeted = new Set<string>();
 
+/** The waves that wait for the fixture's operator, as the daemon's approvals store holds them. */
+const waves: ApprovalView[] = [];
+
+/** `POST wave`: the daemon half's job ends by asking; the fixture asks at once. */
+function wave(project: string): { status: number; body: PluginJson } {
+    const asked = new Date();
+    const line = `Hello, ${project}`;
+    waves.push({
+        id: `a-${waves.length + 1}`, plugin: HELLO_ID, plugin_label: "Hello", project,
+        key: project, title: `Say hello to ${project} out loud`,
+        summary: "The Hello example marks the project as greeted. Nothing else changes.",
+        items: [{ kind: "note", text: line }], commands: [`echo "${line}"`], act: "Say it",
+        asked: asked.toISOString(),
+        expires: new Date(asked.getTime() + WAVE_APPROVAL_LIFE_S * 1000).toISOString(),
+        state: "waiting",
+    });
+    return { status: 200, body: { job: "j-1" } };
+}
+
 /** The project route over that set: `GET` reads, `POST` says hello, `DELETE` takes it back. */
 function projectRoute(request: FixtureProjectRequest): { status: number; body: PluginJson } {
+    if (request.rest === "wave" && request.method === "POST") {
+        return wave(request.project);
+    }
     if (request.rest !== "greeting") {
         return { status: 404, body: { error: `the fixture has no ${request.rest}` } };
     }
@@ -93,5 +116,16 @@ export const plugin: FixturePlugin = {
             chars: 49,
         },
         bash_guard: true,
+        tools: { names: [HELLO_TOOL.name], chars: plugin_tool_chars(HELLO_TOOL) },
     }),
+    approvals: () => waves,
+    answerApproval: (id, answer) => {
+        const waiting = waves.find((entry) => entry.id === id);
+        if (waiting !== undefined) {
+            waiting.state = answer;
+            if (answer === "approved") {
+                greeted.add(waiting.project);
+            }
+        }
+    },
 };

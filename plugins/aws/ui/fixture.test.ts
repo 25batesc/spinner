@@ -6,7 +6,8 @@ import type { PluginBlock, PluginJson } from "@spinner/protocol";
 
 import { plugin } from "../fixture/index.ts";
 import { status_of } from "../protocol/aws.ts";
-import { sectionKind, signInLine } from "./aws.ts";
+import { environments_of } from "../protocol/plans.ts";
+import { activeLine, sectionKind, signInLine, stackLine } from "./aws.ts";
 
 function call(method: string, project: string, rest: string, body: PluginBlock = {}): PluginJson {
     return plugin.projectRoute?.({ method, project, rest, body }).body ?? null;
@@ -56,5 +57,53 @@ describe("the fixture's machine", () => {
         expect(status_of(call("POST", "arcade", "agents-profile", same))?.binding?.agents?.profile)
             .toBe("personal-read");
         expect(status_of(call("DELETE", "arcade", "binding"))?.binding).toBeNull();
+    });
+});
+
+describe("the fixture's cloud", () => {
+    const staging = () => environments_of(call("GET", "webshop", "environments"))
+        ?.environments.find((entry) => entry.name === "staging");
+    const cloud = (name: string): void => {
+        call("POST", "webshop", "fixture/cloud", { cloud: name });
+    };
+
+    it("shows each state of an environment as the control switches it", () => {
+        cloud("none");
+        expect(stackLine(staging()?.read).words).toBe("none yet");
+        cloud("applying");
+        expect(stackLine(staging()?.read).words).toBe("in progress");
+        expect(staging()?.active?.events.at(-1)).toBe("Db CREATE_IN_PROGRESS");
+        cloud("ok");
+        expect(staging()?.read?.outputs.map((output) => [output.key, output.hidden])).toEqual([
+            ["DbHost", false], ["DbPort", false], ["DbPassword", true],
+        ]);
+        cloud("failed");
+        expect(staging()?.last_apply?.reasons).toHaveLength(1);
+        cloud("refused");
+        expect(staging()?.last_plan?.detail).toContain("would replace Db");
+        cloud("none");
+    });
+
+    it("makes a plan that waits with its approval, and applies it when he approves", () => {
+        cloud("none");
+        expect(call("POST", "webshop", "plan", { environment: "staging" }))
+            .toMatchObject({ job: "j-1" });
+        const active = staging()?.active;
+        expect(active === undefined ? null : activeLine(active).review).not.toBe("");
+        const waiting = plugin.approvals?.().find((approval) => approval.state === "waiting");
+        expect(waiting).toMatchObject({
+            project: "webshop", act: "Apply",
+            title: `Apply plan ${active?.id} to webshop staging with profile work, account ` +
+                "444455556666",
+        });
+        expect(waiting?.phrase).toBeUndefined();
+        plugin.answerApproval?.(waiting?.id ?? "", "approved");
+        expect(staging()?.active).toBeUndefined();
+        expect(staging()?.last_apply?.state).toBe("applied");
+        // A protected environment's approval asks for its name typed.
+        cloud("waiting-prod");
+        expect(plugin.approvals?.().find((approval) => approval.state === "waiting")?.phrase)
+            .toBe("prod");
+        cloud("none");
     });
 });

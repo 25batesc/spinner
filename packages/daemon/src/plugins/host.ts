@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
     AgentSeamView,
+    ApprovalView,
     DaemonPlugin,
     IntegrationAgents,
     IntegrationView,
@@ -19,16 +20,26 @@ import type {
     PluginCheck,
     PluginContext,
     PluginHooks,
+    PluginJobOptions,
+    PluginJobTools,
     PluginJson,
     PluginProject,
+    PluginProjectDetail,
     PluginProjectRoute,
     PluginRound,
     PluginRoute,
     PluginSession,
+    PluginToolRequest,
+    PluginToolResponse,
+    PluginToolSpec,
+    Job,
     SessionSummary,
+    SpecProblem,
     StackSpec,
 } from "@spinner/protocol";
 import {
+    PLUGIN_BLOCK_PROBLEM_CHARS_MAX,
+    PLUGIN_BLOCK_PROBLEMS_MAX,
     PLUGIN_CHECK_HELP_MAX,
     PLUGIN_CHECK_ID_PATTERN,
     PLUGIN_CHECK_NAME_MAX,
@@ -37,21 +48,30 @@ import {
     PLUGIN_GUARD_MESSAGE_CHARS_MAX,
     PLUGIN_GUARD_TRIGGER_CHARS_MAX,
     PLUGIN_ID_PATTERN,
+    PLUGIN_JOB_STEP_CHARS_MAX,
+    PLUGIN_JOB_TITLE_CHARS_MAX,
+    PLUGIN_NOTICE_CHARS_MAX,
     PLUGIN_STATE_FAILED,
     PLUGIN_STATE_OFF,
     PLUGIN_SWITCH_KEY,
+    PLUGIN_TOOL_RESULT_CHARS_MAX,
     agent_env_problem,
     plugin_enabled,
+    plugin_tool_chars,
+    plugin_tools_problem,
     prompt_lines_problem,
+    role_of_agent,
 } from "@spinner/protocol";
+import type { ApprovalStore } from "../approvals/store.js";
 import type { SpinnerHome } from "../home.js";
+import type { JobRunner } from "../jobs/jobs.js";
 import { changes_view } from "../pipeline/changes.js";
 import { pipeline_block } from "../pipeline/config.js";
 import { list_projects } from "../projects.js";
 import { read_settings, type SettingsPlugin } from "../settings.js";
 import { plugin_store } from "./store.js";
 import { SESSION_SPEC } from "../stack/runner.js";
-import { load_spec, project_spec_path } from "../stack/spec.js";
+import { load_spec, project_spec_path, set_block_check, spec_block } from "../stack/spec.js";
 import {
     is_session_key,
     list_sessions,
@@ -77,6 +97,29 @@ const SPEC_FALLBACK_NOTES_MAX = 10_000;
 const PROJECT_ROUTE_SEGMENTS: readonly string[] = [
     "spec", "export", "check", "accounts", "inspect",
 ];
+
+/**
+ * The top-level keys of `spinner.yaml` the base owns. A plugin with one of them as its id
+ * cannot own a block of the file, so it is refused, as for a key of `session.yaml`.
+ */
+const SPEC_BASE_KEYS: readonly string[] = [
+    "name", "base", "repos", "services", "database", "proxy", "accounts", "pass_env",
+    "harness", "pipeline", "requires", "files", "designs",
+];
+
+/**
+ * What the host has of the running daemon for the plugins' jobs, approvals and notices.
+ * The daemon binds it once the pieces exist; a host without it (a unit test, the test
+ * kit's own host) refuses those three in a sentence.
+ */
+export interface PluginServices {
+    jobs: JobRunner;
+    approvals: ApprovalStore;
+    /** A notice to every running agent of the session; the names reached. */
+    notify_agents(dir: string, text: string): Promise<string[]>;
+    /** One line in the Log of the session's mission. */
+    log_line(dir: string, text: string): void;
+}
 
 /** One spec file as the host read it: its `pipeline`, or why it did not load. */
 type SpecRead =
@@ -113,7 +156,13 @@ interface Started extends LoadedPlugin {
 /** True for a plugin with a hook that adds to an agent: its row then says what. */
 function adds_to_agents(hooks: PluginHooks): boolean {
     return hooks.agent_env !== undefined || hooks.prompt_lines !== undefined ||
-        hooks.bash_guard !== undefined;
+        hooks.bash_guard !== undefined || (hooks.tools ?? []).length > 0;
+}
+
+/** A tool as the extension registers it: the plugin's own function left out. */
+function tool_spec(tool: PluginToolSpec): PluginToolSpec {
+    const { name, description, parameters, required, roles } = tool;
+    return { name, description, parameters, required, roles };
 }
 
 /** The compiled trigger of a guard. Throws for one the extension could not run. */
@@ -144,6 +193,7 @@ export class PluginHost {
     private round_specs: Map<string, SpecRead> | null = null;
     /** The sessions whose fallback to their own copy of the spec was said. */
     private readonly fallbacks_said = new Set<string>();
+    private services: PluginServices | null = null;
 
     constructor(
         private readonly deps: PluginHostDeps,
@@ -160,11 +210,31 @@ export class PluginHost {
                 const trigger = compiled_trigger(hooks);
                 const agents: IntegrationAgents =
                     hooks.bash_guard === undefined ? {} : { bash_guard: true };
+                const tools = hooks.tools ?? [];
+                if (tools.length > 0) {
+                    agents.tools = {
+                        names: tools.map((tool) => tool.name),
+                        chars: tools.reduce((sum, tool) => sum + plugin_tool_chars(tool), 0),
+                    };
+                }
                 this.started.push({ ...loaded, hooks, busy: false, trigger, agents });
             } catch (error) {
                 this.fail(loaded.plugin.id, message_of(error));
             }
         }
+        set_block_check((spec) => this.block_problems(spec));
+    }
+
+    /** Hands the host the daemon's job runner, approvals and agents, once they exist. */
+    bind(services: PluginServices): void {
+        this.services = services;
+    }
+
+    private bound(what: string): PluginServices {
+        if (this.services === null) {
+            throw new Error(`this daemon has no ${what} for a plugin yet`);
+        }
+        return this.services;
     }
 
     /** The loaded plugins, as `settings.ts` needs them to check `integrations.<id>`. */
@@ -180,7 +250,7 @@ export class PluginHost {
     /** Checks what the base relies on, then starts the plugin with its context. */
     private start(loaded: LoadedPlugin): PluginHooks {
         const { id } = loaded.plugin;
-        if (!PLUGIN_ID_PATTERN.test(id) || is_session_key(id)) {
+        if (!PLUGIN_ID_PATTERN.test(id) || is_session_key(id) || SPEC_BASE_KEYS.includes(id)) {
             throw new Error(`"${id}" cannot be a plugin id`);
         }
         if (this.started.some((entry) => entry.plugin.id === id)) {
@@ -201,6 +271,10 @@ export class PluginHost {
                 throw new Error(`its route ${route.path} is not under /projects/:name/${id}/`);
             }
         }
+        const tools = plugin_tools_problem(id, hooks.tools ?? []);
+        if (tools !== null) {
+            throw new Error(tools);
+        }
         return hooks;
     }
 
@@ -208,9 +282,9 @@ export class PluginHost {
      * What a plugin has of the daemon, bound to its id. Public so that the test kit hands a
      * plugin's own tests the door the plugin uses (`plugin-testing.ts`).
      */
-    context(plugin: Pick<DaemonPlugin, "id" | "env">): PluginContext {
+    context(plugin: Pick<DaemonPlugin, "id" | "env" | "label">): PluginContext {
         const { home, log } = this.deps;
-        const { id } = plugin;
+        const { id, label } = plugin;
         const env: Record<string, string> = {};
         for (const name of plugin.env) {
             const value = this.deps.env[name];
@@ -234,7 +308,160 @@ export class PluginHost {
             spec_block: (session) => this.spec_block(session.summary, id),
             project_summaries: () => this.project_summaries(id),
             store: plugin_store(home, id, log),
+            project: (name) => this.project_detail(name, id),
+            jobs: { start: (options, work) => this.start_job({ id, label }, options, work) },
+            approvals: {
+                ask: (request) => this.bound("approvals").approvals.ask({ id, label }, request),
+                get: (approval) => {
+                    const found = this.bound("approvals").approvals.get(approval);
+                    return found?.plugin === id ? found : null;
+                },
+            },
+            notify: (session, text) => this.notify(id, session, text),
         };
+    }
+
+    /** A listed project with the plugin's block and the repos of its spec; null when gone. */
+    private project_detail(name: string, id: string): PluginProjectDetail | null {
+        const project = list_projects(this.deps.home, this.deps.log)
+            .find((entry) => entry.name === name);
+        if (project === undefined) {
+            return null;
+        }
+        try {
+            const { spec } = load_spec(project.path);
+            const repos = Object.entries(spec.repos).map(([key, repo]) => (
+                { key, path: repo.path, base: repo.base ?? spec.base }
+            ));
+            return { name, path: project.path, block: spec_block(spec, id), repos };
+        } catch (error) {
+            this.deps.log(`plugin ${id}: project ${name}: ${message_of(error)}`);
+            return null;
+        }
+    }
+
+    /**
+     * A job of a plugin. It holds no session: it touches nothing of a session's state, so
+     * it runs beside the session's own jobs. One job per plugin and project runs at a time
+     * unless the plugin says `parallel`.
+     */
+    private start_job(
+        plugin: { id: string; label: string },
+        options: PluginJobOptions,
+        work: (job: PluginJobTools) => Promise<void>,
+    ): Job {
+        const { jobs } = this.bound("job runner");
+        const { project } = options;
+        const title = options.title.slice(0, PLUGIN_JOB_TITLE_CHARS_MAX);
+        const other = options.parallel === true ? undefined : jobs.recent().find((job) =>
+            job.state === "running" && job.plugin?.id === plugin.id &&
+            job.plugin.project === project);
+        if (other !== undefined) {
+            throw new Error(`${plugin.label} already runs "${other.plugin?.title ?? ""}" for ` +
+                `${project} (job ${other.id}); wait for it to end`);
+        }
+        return jobs.start("plugin", options.session ?? null, (log, _set_session, add_secret) =>
+            work({
+                log,
+                step: (n, m, text) =>
+                    log(`step ${n} of ${m}: ${text.slice(0, PLUGIN_JOB_STEP_CHARS_MAX)}`),
+                secret: add_secret,
+            }), { exclusive: false, plugin: { id: plugin.id, title, project } });
+    }
+
+    /** A plugin's notice to a session's agents, with one line in the session's Log. */
+    private async notify(id: string, session: string, text: string): Promise<string[]> {
+        const services = this.bound("agents");
+        const cut = text.trim().slice(0, PLUGIN_NOTICE_CHARS_MAX);
+        if (cut === "" || session === "" || session.includes("/")) {
+            return [];
+        }
+        const first_line = cut.split("\n")[0] ?? cut;
+        services.log_line(session, `${id}: ${first_line}`);
+        return services.notify_agents(session, cut);
+    }
+
+    /**
+     * Hands an answered approval to the plugin that asked. False while that plugin is off
+     * or was not loaded: the answer waits for it.
+     */
+    async deliver_approval(approval: ApprovalView): Promise<boolean> {
+        const entry = this.started.find((started) => started.plugin.id === approval.plugin);
+        if (entry === undefined || !this.enabled(entry)) {
+            return false;
+        }
+        await entry.hooks.approval_answered?.(approval);
+        return true;
+    }
+
+    /**
+     * The problems of the plugins' blocks of a spec, for the loader: each plugin that is on
+     * and has the hook checks its own top-level key, when the file has it. A hook that
+     * throws is a problem of the block: a block nobody checked does not pass as checked.
+     */
+    private block_problems(spec: PluginBlock): SpecProblem[] {
+        const problems: SpecProblem[] = [];
+        const { name, repos } = spec;
+        const facts = {
+            name: typeof name === "string" ? name : "",
+            repos: typeof repos === "object" && repos !== null ? Object.keys(repos) : [],
+        };
+        for (const entry of this.started) {
+            const { id, label } = entry.plugin;
+            const check = entry.hooks.check_project_block;
+            const block = spec[id];
+            if (check === undefined || block === undefined || !this.enabled(entry)) {
+                continue;
+            }
+            try {
+                const found = check(block, facts);
+                for (const problem of found.slice(0, PLUGIN_BLOCK_PROBLEMS_MAX)) {
+                    problems.push({
+                        path: [id, ...problem.path],
+                        message: problem.message.slice(0, PLUGIN_BLOCK_PROBLEM_CHARS_MAX),
+                    });
+                }
+            } catch (error) {
+                const message = `\`${id}\`: the ${label} plugin could not check this block: ` +
+                    message_of(error);
+                problems.push({ path: [id], message });
+            }
+        }
+        return problems;
+    }
+
+    /**
+     * One call of a plugin's tool by an agent of the session. The tool must be one of a
+     * plugin that is on, for the agent's role. The answer is cut to its bound; a tool that
+     * throws answers its sentence as an error.
+     */
+    async run_tool(
+        summary: SessionSummary,
+        request: PluginToolRequest,
+    ): Promise<PluginToolResponse> {
+        const role = role_of_agent(request.agent);
+        for (const entry of this.started) {
+            const { id } = entry.plugin;
+            const tool = (entry.hooks.tools ?? []).find((known) => known.name === request.tool);
+            if (tool === undefined || !this.enabled(entry) || !tool.roles.includes(role)) {
+                continue;
+            }
+            try {
+                const session = plugin_session(read_session_at(summary.dir, summary.path), id);
+                if (session === null) {
+                    throw new Error("its session file does not load");
+                }
+                const text = await tool.run({ session, agent: request.agent, args: request.args });
+                return { text: text.slice(0, PLUGIN_TOOL_RESULT_CHARS_MAX) };
+            } catch (error) {
+                this.deps.log(`plugin ${id}: tool ${tool.name} in ${summary.dir}: ` +
+                    message_of(error));
+                return { text: message_of(error).slice(0, PLUGIN_TOOL_RESULT_CHARS_MAX),
+                    error: true };
+            }
+        }
+        return { text: `There is no tool ${request.tool} for ${request.agent} here.`,
+            error: true };
     }
 
     private sessions(id: string): PluginSession[] {
@@ -524,7 +751,9 @@ export class PluginHost {
      * What the plugins that are on change of the environment of an agent that starts now.
      * `inherited` is the names of the daemon's variables the agent would get. A plugin that
      * throws, or whose answer the base refuses, changes nothing: the agent starts with the
-     * base's environment, and the plugin's row says why.
+     * base's environment, and the plugin's row says why. A plugin that states
+     * `agent_env_required` is the exception: this then throws the sentence the failed start
+     * shows, and the agent does not start.
      */
     agent_env(
         summary: SessionSummary,
@@ -533,7 +762,7 @@ export class PluginHost {
     ): PluginAgentEnv {
         const merged: PluginAgentEnv = { set: {}, unset: [] };
         for (const entry of this.started) {
-            const { id } = entry.plugin;
+            const { id, label } = entry.plugin;
             if (entry.hooks.agent_env === undefined || !this.enabled(entry)) {
                 continue;
             }
@@ -557,9 +786,15 @@ export class PluginHost {
                     unset: [...change.unset].sort(),
                 };
             } catch (error) {
+                const required = entry.hooks.agent_env_required === true;
                 entry.agents.problem = `the variables of ${agent} in ${summary.dir}: ` +
-                    `${message_of(error)}; the agent started without them`;
+                    `${message_of(error)}; the agent ` +
+                    (required ? "was not started" : "started without them");
                 this.deps.log(`plugin ${id}: ${entry.agents.problem}`);
+                if (required) {
+                    throw new Error(`The ${label} plugin could not set the variables of ` +
+                        `${agent} (${message_of(error)}), so the agent was not started.`);
+                }
             }
         }
         return merged;
@@ -571,12 +806,17 @@ export class PluginHost {
      */
     agent_seam(summary: SessionSummary): AgentSeamView | undefined {
         const seam: AgentSeamView = { prompt_lines: [], bash_triggers: [] };
+        const tools: PluginToolSpec[] = [];
         for (const entry of this.started) {
             const { id } = entry.plugin;
             const { prompt_lines, bash_guard } = entry.hooks;
-            if ((prompt_lines === undefined && bash_guard === undefined) || !this.enabled(entry)) {
+            const own_tools = entry.hooks.tools ?? [];
+            const adds = prompt_lines !== undefined || bash_guard !== undefined ||
+                own_tools.length > 0;
+            if (!adds || !this.enabled(entry)) {
                 continue;
             }
+            tools.push(...own_tools.map(tool_spec));
             if (bash_guard !== undefined) {
                 seam.bash_triggers.push({ plugin: id, trigger: bash_guard.trigger });
             }
@@ -603,7 +843,11 @@ export class PluginHost {
                 entry.agents.problem = problem;
             }
         }
-        const empty = seam.prompt_lines.length === 0 && seam.bash_triggers.length === 0;
+        if (tools.length > 0) {
+            seam.tools = tools;
+        }
+        const empty = seam.prompt_lines.length === 0 && seam.bash_triggers.length === 0 &&
+            tools.length === 0;
         return empty ? undefined : seam;
     }
 

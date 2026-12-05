@@ -10,6 +10,7 @@ import {
     fetchSettings,
     fetchUsage,
 } from "./events-client.ts";
+import { fetchApprovals } from "./remote.ts";
 import { initialState, reduce, type Action, type UiState } from "./state.ts";
 
 export function useSpinner(): [UiState, Dispatch<Action>] {
@@ -34,6 +35,10 @@ export function useSpinner(): [UiState, Dispatch<Action>] {
         fetchJobs(abort.signal)
             .then((jobs) => dispatch({ kind: "jobs", jobs }))
             .catch(report("jobs"));
+        // An older daemon has no `GET /approvals`; the UI then shows none.
+        fetchApprovals(abort.signal)
+            .then((approvals) => dispatch({ kind: "approvals", approvals }))
+            .catch(report("approvals"));
         fetchUsage(abort.signal)
             .then((usage) => {
                 if (usage !== null) {

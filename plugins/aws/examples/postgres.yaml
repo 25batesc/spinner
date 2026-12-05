@@ -1,0 +1,136 @@
+# AN EXAMPLE. IT WAS NEVER RUN AGAINST AWS.
+#
+# A small private PostgreSQL for the project "arena": the infrastructure file the README
+# walks through. It passes the plan's own rules (plugins/aws/daemon/template.ts), which a
+# test checks. Nobody has created a cloud stack from it: before you rely on it, plan it
+# for an unprotected environment in an account of your own and read what AWS says.
+#
+# Every property name below was read in AWS's public documentation on 2026-12-04, in the
+# CloudFormation Template Reference page of its resource type. What is not from a page is
+# marked "from memory".
+#
+# What it holds, and why:
+#   - No secret. `ManageMasterUserPassword` has RDS make the master password and keep it
+#     in AWS Secrets Manager; the template, the plan and Spinner never see it.
+#   - No public access. `PubliclyAccessible: false`, two subnets without a route to the
+#     internet, and a security group that admits port 5432 from one other group only.
+#   - Its data is kept. `DeletionProtection: true`, and `DeletionPolicy` and
+#     `UpdateReplacePolicy` of `Snapshot`.
+#   - Backups are on: `BackupRetentionPeriod: 7` days.
+#   - One file for every environment: Spinner passes the environment's name as the
+#     `Environment` parameter, and nothing else.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: A small private PostgreSQL for arena. An example that was never run.
+
+Parameters:
+  Environment:
+    Type: String
+    Description: The environment's name, as staging or prod. Spinner passes it.
+
+Resources:
+  # AWS::EC2::VPC: CidrBlock, EnableDnsSupport, EnableDnsHostnames.
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+
+  # AWS::EC2::Subnet: VpcId, CidrBlock, AvailabilityZone, MapPublicIpOnLaunch. RDS asks
+  # for subnets in two Availability Zones (from memory). The form of `!Select` with
+  # `!GetAZs` is the one of the Fn::GetAZs page.
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.20.1.0/24
+      MapPublicIpOnLaunch: false
+      AvailabilityZone: !Select
+        - 0
+        - !GetAZs
+          Ref: "AWS::Region"
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Network
+      CidrBlock: 10.20.2.0/24
+      MapPublicIpOnLaunch: false
+      AvailabilityZone: !Select
+        - 1
+        - !GetAZs
+          Ref: "AWS::Region"
+
+  # AWS::EC2::SecurityGroup: GroupDescription (required), VpcId. A member of AppGroup may
+  # reach the database; today nothing is a member. The game server joins it later.
+  AppGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Members may reach the arena database
+      VpcId: !Ref Network
+  DbGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: The arena database
+      VpcId: !Ref Network
+
+  # AWS::EC2::SecurityGroupIngress: GroupId, IpProtocol, FromPort, ToPort,
+  # SourceSecurityGroupId. A rule of its own, as the AWS::EC2::SecurityGroup page advises
+  # for two groups that name each other.
+  DbFromApp:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref DbGroup
+      IpProtocol: tcp
+      FromPort: 5432
+      ToPort: 5432
+      SourceSecurityGroupId: !Ref AppGroup
+
+  # AWS::RDS::DBSubnetGroup: DBSubnetGroupDescription and SubnetIds, both required.
+  DbSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: The private subnets of the arena database
+      SubnetIds:
+        - !Ref SubnetA
+        - !Ref SubnetB
+
+  # AWS::RDS::DBInstance. `AllocatedStorage` is a string in gibibytes; `MaxAllocatedStorage`
+  # lets RDS grow the storage up to that many. The instance class and the engine's name
+  # are from memory: the page lists `postgres` among the valid values of `Engine`, and
+  # says of the class only that it is "for example db.m5.large".
+  Db:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: "20"
+      MaxAllocatedStorage: 50
+      StorageEncrypted: true
+      DBName: arena
+      MasterUsername: arena_admin
+      ManageMasterUserPassword: true
+      PubliclyAccessible: false
+      MultiAZ: false
+      DBSubnetGroupName: !Ref DbSubnets
+      VPCSecurityGroups:
+        - !Ref DbGroup
+      BackupRetentionPeriod: 7
+      CopyTagsToSnapshot: true
+      DeletionProtection: true
+
+# The return values are from the AWS::RDS::DBInstance page: `Endpoint.Address`,
+# `Endpoint.Port` and `MasterUserSecret.SecretArn`. The last is the name of the secret,
+# not the secret: Spinner shows it, and shows no output whose key or value looks like one.
+Outputs:
+  DbHost:
+    Value: !GetAtt Db.Endpoint.Address
+  DbPort:
+    Value: !GetAtt Db.Endpoint.Port
+  DbName:
+    Value: arena
+  DbSecretArn:
+    Value: !GetAtt Db.MasterUserSecret.SecretArn
+  AppGroupId:
+    Value: !Ref AppGroup

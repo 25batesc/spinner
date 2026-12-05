@@ -1,9 +1,12 @@
 // Goal: the base app names no plugin (docs/PLUGINS.md). The first integration left the base
-// on 2026-12-01; this test fails when a later change puts its name back into a base
-// package or a base document, so that a build without the plugin stays free of it. Method:
-// walk the sources, fixtures, tests, scripts and schemas of every package under `packages/`
-// and every document under `docs/` except `docs/PLUGINS.md`, and look for the name in each
-// file and each path. The one thing allowed is the CSS keyword of the same spelling.
+// on 2026-12-01; this test fails when a later change puts the name of a plugin under
+// `plugins/` into a base package or a base document, so that a build without the plugin
+// stays free of it. Method: walk the sources, fixtures, tests, scripts and schemas of every
+// package under `packages/` and every document under `docs/` except `docs/PLUGINS.md`, and
+// look for each name in each file and each path. A name counts where no letter stands in
+// front of it, or where it starts a hump of a camelCase identifier: a short name is the
+// tail of ordinary words (`draws`), and those are not the plugin. The one other thing
+// allowed is the CSS keyword of the first plugin's spelling.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,8 +14,23 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 
-/** The plugin's name, put together here so that this file passes its own check. */
-const NAME = ["lin", "ear"].join("");
+/** The directories under `plugins/` are the plugins' ids. The daemon loads at most 16. */
+const PLUGINS_MAX = 16;
+
+function plugin_names(): string[] {
+    try {
+        const names = readdirSync(join(root, "plugins")).filter((name) =>
+            statSync(join(root, "plugins", name)).isDirectory());
+        expect(names.length).toBeLessThanOrEqual(PLUGINS_MAX);
+        return names;
+    } catch {
+        // A release without a plugin has no directory, and then no name to guard.
+        return [];
+    }
+}
+
+/** The first plugin's name, put together here so that this file passes its own check. */
+const FIRST = ["lin", "ear"].join("");
 
 const PACKAGE_DIRS = ["src", "fixture", "test", "scripts", "schema"];
 /** The document that describes the plugins, and so names the first one. */
@@ -22,7 +40,19 @@ const TEXT = /\.(ts|tsx|js|mjs|css|json|md|ya?ml|html|graphql|sh|txt)$/;
 const FILES_MAX = 20_000;
 
 /** CSS's own words: the gradient function, and the timing function after a duration. */
-const CSS_WORDS = [new RegExp(`${NAME}-gradient\\(`, "g"), new RegExp(`(\\d+m?s) ${NAME}\\b`, "g")];
+const CSS_WORDS = [
+    new RegExp(`${FIRST}-gradient\\(`, "gi"), new RegExp(`(\\d+m?s) ${FIRST}\\b`, "gi"),
+];
+
+/**
+ * The name as the guard counts it, in the text as written: in any case with no letter in
+ * front, or capitalized or in capitals after a lower-case letter (`pluginName`).
+ */
+function name_pattern(name: string): RegExp {
+    const hump = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    const any_case = [...name].map((char) => `[${char}${char.toUpperCase()}]`).join("");
+    return new RegExp(`(?<![A-Za-z])${any_case}|(?<=[a-z])(${hump}|${name.toUpperCase()})`);
+}
 
 function files_under(dir: string, found: string[]): string[] {
     let entries: string[];
@@ -57,22 +87,23 @@ function base_files(): string[] {
     return files.filter((file) => !DOCS_ALLOWED.includes(relative(root, file)));
 }
 
-/** `path:line` of every place the name is written, CSS keywords apart. */
-function mentions(file: string): string[] {
+/** `path:line` of every place `name` is written, CSS keywords apart. */
+function mentions(file: string, name: string): string[] {
     const path = relative(root, file);
-    const found: string[] = path.toLowerCase().includes(NAME) ? [path] : [];
+    const pattern = name_pattern(name);
+    const found: string[] = pattern.test(path) ? [path] : [];
     if (!TEXT.test(file)) {
         return found;
     }
     const css = file.endsWith(".css");
     readFileSync(file, "utf8").split("\n").forEach((line, index) => {
-        let text = line.toLowerCase();
+        let text = line;
         if (css) {
             for (const word of CSS_WORDS) {
                 text = text.replace(word, "$1");
             }
         }
-        if (text.includes(NAME)) {
+        if (pattern.test(text)) {
             found.push(`${path}:${index + 1}`);
         }
     });
@@ -80,17 +111,36 @@ function mentions(file: string): string[] {
 }
 
 describe("the base app", () => {
-    it("names the first plugin in no package and in no document but docs/PLUGINS.md", () => {
+    it("names no plugin in a package, and in no document but docs/PLUGINS.md", () => {
         const files = base_files();
         // A walk that found nothing would pass for the wrong reason.
         expect(files.length).toBeGreaterThan(300);
         expect(files.some((file) => file.endsWith(join("ui", "src", "styles.css")))).toBe(true);
-        expect(files.flatMap(mentions)).toEqual([]);
+        for (const name of plugin_names()) {
+            expect(files.flatMap((file) => mentions(file, name)), name).toEqual([]);
+        }
     });
 
-    it("finds the name where it is written, and lets the CSS keyword pass", () => {
+    it("finds each name where it is written, and lets the CSS keyword pass", () => {
         const here = fileURLToPath(import.meta.url);
-        expect(mentions(here)).toEqual([]);
-        expect(mentions(join(root, "docs", "PLUGINS.md")).length).toBeGreaterThan(0);
+        for (const name of plugin_names()) {
+            expect(mentions(here, name), name).toEqual([]);
+            expect(mentions(join(root, "docs", "PLUGINS.md"), name).length, name)
+                .toBeGreaterThan(0);
+        }
+    });
+
+    it("counts a name as a word and as a hump, and not as the tail of another word", () => {
+        // A short name, put together here so that this file passes its own check.
+        const name = ["a", "ws"].join("");
+        const pattern = name_pattern(name);
+        const upper = name.toUpperCase();
+        const hump = `my${upper.charAt(0)}${name.slice(1)}`;
+        for (const text of [`the ${upper} plugin`, `${upper}_PROFILE`, `plugin${upper}`, hump]) {
+            expect(pattern.test(text), text).toBe(true);
+        }
+        for (const text of ["it draws a line", "DRAWS", "the laws of the base"]) {
+            expect(pattern.test(text), text).toBe(false);
+        }
     });
 });

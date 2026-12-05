@@ -5,6 +5,7 @@
 // `SessionView`; partial events such as `stack.state` do not edit it.
 import { preview_key } from "@spinner/protocol";
 import type {
+    ApprovalView,
     AgentTranscriptResponse,
     CostsEvent,
     Job,
@@ -65,6 +66,8 @@ export interface UiState {
     missions: Record<string, MissionView>;
     /** How the last sign-in of each preview ended, by preview key (`preview.login`). */
     previewLogins: Record<string, PreviewLoginEnd>;
+    /** The approvals the plugins asked, by id: `GET /approvals`, then `approval.changed`. */
+    approvals: Record<string, ApprovalView>;
 }
 
 /** What the `costs` event carries for the Usage section's three figures. */
@@ -90,6 +93,7 @@ const NO_REVISIONS: Revisions = { mission: 0, threads: 0, pipeline: 0, inbox: 0,
 export type Action =
     | { kind: "snapshot"; sessions: SessionView[] }
     | { kind: "jobs"; jobs: Job[] }
+    | { kind: "approvals"; approvals: ApprovalView[] }
     | { kind: "event"; event: SpinnerEvent }
     | { kind: "transcript"; session: string; agent: string; page: AgentTranscriptResponse }
     | { kind: "connection"; status: ConnectionStatus }
@@ -108,6 +112,7 @@ export const initialState: UiState = {
     costs: null,
     missions: {},
     previewLogins: {},
+    approvals: {},
 };
 
 export function transcriptKey(dir: string, agent: string): string {
@@ -200,6 +205,8 @@ function applyEvent(state: UiState, event: SpinnerEvent): UiState {
             const key = preview_key(event.session, event.service);
             return { ...state, previewLogins: { ...state.previewLogins, [key]: end } };
         }
+        case "approval.changed":
+            return { ...state, approvals: { ...state.approvals, [event.data.id]: event.data } };
         default:
             return state;
     }
@@ -267,6 +274,15 @@ export function reduce(state: UiState, action: Action): UiState {
             return { ...state, settings: action.settings };
         case "jobs":
             return applyJobs(state, action.jobs);
+        case "approvals":
+            // An event that arrived before the snapshot is newer than it.
+            return {
+                ...state,
+                approvals: {
+                    ...Object.fromEntries(action.approvals.map((entry) => [entry.id, entry])),
+                    ...state.approvals,
+                },
+            };
         case "event":
             return bumpRevision(applyEvent(state, action.event), action.event);
         case "transcript": {
@@ -303,6 +319,11 @@ export function stageOf(view: SessionView): string {
  * another open change with its title (docs/designs/talk-change-ship.md, 2.9).
  */
 export function needsHuman(view: SessionView): string | null {
+    // An approval an agent of the session asked for waits on nobody but him.
+    const approval = view.approvals?.[0];
+    if (approval !== undefined) {
+        return `approve or refuse: ${approval.title}`;
+    }
     const waiting = view.waiting_on_operator;
     if (waiting !== undefined && waiting !== null && waiting.excerpt.length > 0) {
         return `waiting on you: ${waiting.excerpt}`;
@@ -375,7 +396,17 @@ export function agoText(iso: string | undefined, now: Date): string | null {
     return `${Math.floor(hours / 24)} d ago`;
 }
 
-/** The job that is running on a session, if any. Used to disable that session's buttons. */
+/**
+ * The job that is running on a session, if any. Used to disable that session's buttons. A
+ * plugin's job holds no session: it touches nothing of the session's state.
+ */
 export function runningJob(state: UiState, dir: string): Job | undefined {
-    return Object.values(state.jobs).find((job) => job.session === dir && job.state === "running");
+    return Object.values(state.jobs).find((job) =>
+        job.session === dir && job.state === "running" && job.action !== "plugin");
+}
+
+/** The plugins' jobs that run for a session: the strip above its chat names the newest. */
+export function runningPluginJob(state: UiState, dir: string): Job | undefined {
+    return Object.values(state.jobs).findLast((job) =>
+        job.session === dir && job.state === "running" && job.action === "plugin");
 }

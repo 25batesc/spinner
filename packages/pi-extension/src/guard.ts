@@ -70,6 +70,25 @@ export function refuse_process_sweep(command: string): string | null {
 }
 
 /**
+ * The shell commands every role refuses because the answer is the operator's: a call of a
+ * route that answers an approval (`POST /approvals/:id/approve` or `/refuse`), with `curl`
+ * or any other program whose command line holds the route. It stops an agent that tries
+ * the obvious thing. It is not a boundary: an agent runs as the same user as the operator,
+ * and a route put together at run time, or called from a script file, passes it. Null when
+ * the command is allowed.
+ */
+export function refuse_approval_answer(command: string): string | null {
+    const match = /\/approvals\/[^\s'"`;&|]*\/(approve|refuse)\b/.exec(command);
+    if (match === null) {
+        return null;
+    }
+    return (
+        `A call that would ${match[1]} an approval is refused for every agent: an approval ` +
+        "is the operator's answer. Say what waits for the operator and stop."
+    );
+}
+
+/**
  * True when a plugin's trigger matches the command: the daemon is then asked before the
  * command runs (`ask_bash_guard` in `index.ts`). The triggers come with the session's view.
  * One that is not a regular expression matches: a command it might have caught is asked

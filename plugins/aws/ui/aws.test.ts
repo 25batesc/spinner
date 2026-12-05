@@ -4,9 +4,10 @@ import { describe, expect, it } from "vitest";
 import type { ProjectView } from "@spinner/protocol";
 
 import { status_of, type AwsBinding, type AwsStatus } from "../protocol/aws.ts";
+import { plan_of, type AwsPlan, type AwsStackRead } from "../protocol/plans.ts";
 import {
-    agentsConfirmLabel, agentsSentence, boundProjects, confirmLabel, repairOf, sectionKind,
-    signInLine,
+    activeLine, agentsConfirmLabel, agentsSentence, applyLine, boundProjects, confirmLabel,
+    endedWords, planLabel, repairOf, sectionKind, signInLine, stackLine,
 } from "./aws.ts";
 import { plugin } from "./index.ts";
 
@@ -119,5 +120,77 @@ describe("the plugin", () => {
         expect(plugin.id).toBe("aws");
         expect(plugin.ProjectSection).toBeDefined();
         expect(plugin.SettingsSection).toBeDefined();
+    });
+});
+
+describe("an environment in the section", () => {
+    const plan = (change: Partial<AwsPlan> = {}): AwsPlan => {
+        const stored = plan_of({
+            id: "p-3", project: "arena", environment: "staging", profile: "personal",
+            account: "111122223333", region: "us-east-1", state: "waiting", approval: "a-2",
+            commit: "4f2a9c1d0b7e", time: "2026-12-04T14:00:00Z",
+            items: [{ id: "Db", type: "AWS::RDS::DBInstance", action: "add" }],
+        });
+        if (stored === null) {
+            throw new Error("the plan of the test does not read");
+        }
+        return { ...stored, ...change };
+    };
+
+    it("words the cloud stack's state, with a mark only where something moves or is wrong",
+        () => {
+            const read = (state: AwsStackRead["state"], status = "", detail = ""): AwsStackRead => (
+                { state, status, detail, outputs: [], time: "2026-12-04T14:00:00Z" }
+            );
+            expect(stackLine(undefined)).toEqual({ mark: null, words: "not read yet", detail: "" });
+            expect(stackLine(read("none"))).toEqual({ mark: null, words: "none yet", detail: "" });
+            expect(stackLine(read("in-progress", "CREATE_IN_PROGRESS")))
+                .toEqual({ mark: "working", words: "in progress", detail: "CREATE_IN_PROGRESS" });
+            expect(stackLine(read("ok", "UPDATE_COMPLETE")))
+                .toEqual({ mark: null, words: "ok", detail: "UPDATE_COMPLETE" });
+            expect(stackLine(read("failed", "ROLLBACK_COMPLETE")).mark).toBe("failed");
+            expect(stackLine(read("unknown", "", "aws did not answer in time")))
+                .toEqual({ mark: "seen", words: "could not read",
+                    detail: "aws did not answer in time" });
+        });
+
+    it("names the profile and the account on the button that plans", () => {
+        expect(planLabel("staging", { profile: "personal", account: "111122223333" }))
+            .toBe("Plan staging with personal (111122223333)");
+    });
+
+    it("says what a plan that holds the environment does, and offers Review while it waits",
+        () => {
+            expect(activeLine(plan())).toEqual({
+                mark: "needs", review: "a-2", events: [],
+                words: "Plan p-3 waits for you: 1 add, no change, no replacement, no removal.",
+            });
+            expect(activeLine(plan({ state: "planning" })))
+                .toMatchObject({ mark: "working", review: "",
+                    words: "Planning p-3 with personal (111122223333)…" });
+            const applying = plan({ state: "applying", events: ["Db CREATE_IN_PROGRESS"] });
+            expect(activeLine(applying)).toEqual({
+                mark: "working", review: "", events: ["Db CREATE_IN_PROGRESS"],
+                words: "Applying p-3 with personal (111122223333)…",
+            });
+        });
+
+    it("says the last apply in one line: when, the commit, who asked", () => {
+        const applied = plan({ state: "applied", finished: "2026-12-04T14:05:00" });
+        expect(applyLine(applied)).toBe("p-3 · 4 Dec 14:05 · commit 4f2a9c1 · asked by you");
+        const asked: AwsPlan = {
+            ...applied, source: "worktree",
+            asked_by: { kind: "agent", session: "s17-db", agent: "lead" },
+        };
+        expect(applyLine(asked)).toBe(
+            "p-3 · 4 Dec 14:05 · a session's worktree at 4f2a9c1 · asked by lead of s17-db",
+        );
+    });
+
+    it("words how a plan ended without an apply", () => {
+        expect((["no-changes", "refused", "declined", "expired"] as const)
+            .map((state) => endedWords(plan({ state })))).toEqual([
+            "no changes", "refused by Spinner", "refused by you", "not answered in time",
+        ]);
     });
 });

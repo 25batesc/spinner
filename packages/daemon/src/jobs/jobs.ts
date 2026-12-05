@@ -3,8 +3,10 @@
 // runner serializes jobs per session, bounds how many run at once, and keeps finished jobs in
 // memory for `GET /jobs/:id`. Nothing here touches disk; the work function does.
 import assert from "node:assert/strict";
-import type { Job, JobAction, SecretValue } from "@spinner/protocol";
-import { JOBS_RECENT_MAX, redact_values, secret_values } from "@spinner/protocol";
+import type { Job, JobAction, JobPlugin, SecretValue } from "@spinner/protocol";
+import {
+    JOBS_RECENT_MAX, PLUGIN_JOB_SECRETS_MAX, SECRET_VALUE_MIN, redact_values, secret_values,
+} from "@spinner/protocol";
 import type { EventBus } from "../event-bus.js";
 
 /** Lines a job keeps. A stack `up` with image builds prints a few hundred. */
@@ -18,8 +20,16 @@ const JOBS_KEPT_MAX = 500;
 
 export type JobLog = (line: string) => void;
 
-/** The work of a job. `set_session` names the session once an `adopt` job created it. */
-export type JobWork = (log: JobLog, set_session: (dir: string) => void) => Promise<void>;
+/**
+ * The work of a job. `set_session` names the session once an `adopt` job created it.
+ * `add_secret` marks a value the work fetched at run time: it is replaced in every later
+ * line of this job's log and in its error.
+ */
+export type JobWork = (
+    log: JobLog,
+    set_session: (dir: string) => void,
+    add_secret: (value: string) => void,
+) => Promise<void>;
 
 export interface JobRunnerOptions {
     now?: () => Date;
@@ -34,6 +44,8 @@ export interface JobStartOptions {
      * several run beside each other and beside an exclusive job.
      */
     exclusive?: boolean;
+    /** Of a `plugin` job: whose it is, its title and its project. */
+    plugin?: JobPlugin;
 }
 
 export class JobRunner {
@@ -44,6 +56,8 @@ export class JobRunner {
     private readonly now: () => Date;
     /** Read once: a job's commands print what the daemon's environment holds (dogfood #48). */
     private readonly secrets: readonly SecretValue[];
+    /** The values a running job marked secret, by job id; gone when the job ends. */
+    private readonly job_secrets = new Map<string, SecretValue[]>();
 
     constructor(
         private readonly bus: EventBus,
@@ -97,6 +111,7 @@ export class JobRunner {
             finished: null,
             log: [],
             error: null,
+            ...(options.plugin === undefined ? {} : { plugin: options.plugin }),
         };
         this.next_id += 1;
         this.jobs.set(job.id, job);
@@ -118,14 +133,22 @@ export class JobRunner {
             job.session = dir;
             this.running_by_session.set(dir, job.id);
         };
+        const add_secret = (value: string): void => {
+            const own = this.job_secrets.get(job.id) ?? [];
+            // A short value would match ordinary text, as in `secret_values`.
+            if (value.length >= SECRET_VALUE_MIN && own.length < PLUGIN_JOB_SECRETS_MAX) {
+                this.job_secrets.set(job.id, [...own, { name: "secret", value }]);
+            }
+        };
         try {
-            await work(log, set_session);
+            await work(log, set_session, add_secret);
             job.state = "ok";
         } catch (error) {
             job.state = "failed";
             const message = error instanceof Error ? error.message : String(error);
-            job.error = redact_values(message, this.secrets);
+            job.error = redact_values(message, this.secrets_of(job));
         }
+        this.job_secrets.delete(job.id);
         job.finished = this.now().toISOString();
         this.running_count -= 1;
         if (job.session !== null && this.running_by_session.get(job.session) === job.id) {
@@ -143,10 +166,16 @@ export class JobRunner {
         });
     }
 
+    /** The daemon's secrets and the job's own. */
+    private secrets_of(job: Job): readonly SecretValue[] {
+        const own = this.job_secrets.get(job.id);
+        return own === undefined ? this.secrets : [...this.secrets, ...own];
+    }
+
     private append(job: Job, line: string): void {
         // A multi-line message (a docker log tail) becomes one event per line, so the UI's
         // drawer and the CLI print the same thing. A secret value goes before either sees it.
-        for (const part of redact_values(line, this.secrets).split("\n")) {
+        for (const part of redact_values(line, this.secrets_of(job)).split("\n")) {
             if (job.log.length < JOB_LOG_LINES_MAX) {
                 job.log.push(part);
             } else if (job.log.length === JOB_LOG_LINES_MAX) {

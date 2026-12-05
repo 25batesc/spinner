@@ -12,8 +12,9 @@ import { caller_identity, type RunAws } from "./cli.js";
 export async function check_account(
     run: RunAws,
     bound: Pick<AwsIdentity, "profile" | "account">,
+    region = "",
 ): Promise<AwsSignIn> {
-    const caller = await caller_identity(run, bound.profile);
+    const caller = await caller_identity(run, bound.profile, region);
     if (!caller.ok) {
         return caller.why === "expired"
             ? { state: "expired", detail: caller.detail }

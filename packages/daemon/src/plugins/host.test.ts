@@ -676,6 +676,39 @@ describe("what a plugin adds to a project's check", () => {
     });
 });
 
+describe("what the seam refuses at start", () => {
+    it("refuses an id that is a key of the base in a project's file", () => {
+        const host = host_of(loaded([{ ...tracker().plugin, id: "services" }]));
+        expect(host.integration_rows()).toMatchObject([
+            { id: "services", state: "failed", detail: 'did not load: "services" cannot be a ' +
+                "plugin id" },
+        ]);
+    });
+
+    it.each([
+        ["peek", '"peek" is not a tool name of its own: it starts with tracker_, and is ' +
+            "there once"],
+        ["mission_log", '"mission_log" is not a tool name of its own: it starts with ' +
+            "tracker_, and is there once"],
+    ])("refuses a tool whose name is not the plugin's own: %s", (name, why) => {
+        const host = host_of(loaded([tracker("tracker", { tools: [{
+            name, description: "Reads.", parameters: {}, required: [], roles: ["lead"],
+            run: () => Promise.resolve(""),
+        }] }).plugin]));
+        expect(host.integration_rows()[0]?.detail).toBe(`did not load: ${why}`);
+    });
+
+    it("refuses a job, an approval and a notice in a sentence while no daemon is bound", () => {
+        const plugin = tracker();
+        host_of(loaded([plugin.plugin]));
+        const ctx = plugin.ctx();
+        expect(() => ctx.jobs.start({ project: "acme", title: "x" }, () => Promise.resolve()))
+            .toThrow("this daemon has no job runner for a plugin yet");
+        expect(() => ctx.approvals.get("a-1"))
+            .toThrow("this daemon has no approvals for a plugin yet");
+    });
+});
+
 describe("what a plugin adds to an agent", () => {
     const summary = () => create_session(home, { title: "Agents" });
 
@@ -727,6 +760,25 @@ describe("what a plugin adds to an agent", () => {
         ]));
         expect(host.agent_env(summary(), "lead", [])).toEqual({ set: { FINE: "1" }, unset: [] });
         expect(logged[0]).toContain("plugin throws: the variables of lead");
+    });
+
+    it("throws the sentence of a failed start when a required hook throws", () => {
+        const host = host_of(loaded([
+            tracker("strict", {
+                agent_env: () => {
+                    throw new Error("boom");
+                },
+                agent_env_required: true,
+            }).plugin,
+        ]));
+        const session = summary();
+        expect(() => host.agent_env(session, "lead", [])).toThrow(
+            "The Tracker plugin could not set the variables of lead (boom), so the agent " +
+                "was not started.",
+        );
+        expect(host.integration_rows()[0]?.agents?.problem).toBe(
+            `the variables of lead in ${session.dir}: boom; the agent was not started`,
+        );
     });
 
     it("carries bounded prompt lines and the guards' triggers in the session's view", () => {

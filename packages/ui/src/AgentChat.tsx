@@ -77,6 +77,7 @@ import {
     useLoaded,
 } from "./remote.ts";
 import type { RunAction } from "./SessionsPane.tsx";
+import { SessionApprovals } from "./Approval.tsx";
 import { emptyChat, needsPage, type ChatState } from "./transcript-sync.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
@@ -970,6 +971,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
             <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
                 <div className="chat-column">
                     <TranscriptView transcript={transcript} who={who} ask={ask} />
+                    <SessionApprovals approvals={view.approvals ?? []} />
                     <div
                         className="chat-status"
                         role="status"

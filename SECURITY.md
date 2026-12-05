@@ -81,6 +81,13 @@ Spinner does not protect against these, and a report about one is not a vulnerab
   sign-in is live. Sign out of the work profile while agents of a personal project run,
   and the reverse ([plugins/aws/README.md](plugins/aws/README.md), "The limit").
 - **The gate is not a login.** A process on your machine can call the daemon's API.
+- **An approval is not proof that a person answered.** A plugin can ask you to approve
+  something, and the daemon takes one answer, once, through two routes. Those routes are
+  behind the gate like every route, and an agent runs as your user. The pi extension
+  refuses an agent's `bash` command that names one of them, which stops a mistake and a
+  misled agent. It does not stop a script file, an interpreter, or a process that sets out
+  to call the route. What limits such a process is what your credentials may do: for the
+  AWS plugin, the rights of the project's profile.
 - **A stack runs what its `spinner.yaml` says.** A project's spec starts containers and
   host commands as you.
 - **An app sees the account you enter for it.** A project's `login` block names where the

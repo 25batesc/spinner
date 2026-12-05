@@ -5,16 +5,26 @@
 // `{ "scenario": "ready" | "no-cli" | "expired" | "mismatch" }` switches what the machine
 // is like, so that each face of the section can be drawn and photographed. The slices of
 // the seeded projects are set once: the list in Settings shows the first bindings.
+//
+// The environments of a bound project are `staging` and `prod` (protected). `Plan` makes a
+// plan that waits, with its approval; the answer applies it or ends it, as the daemon half
+// would. `POST /projects/<name>/aws/fixture/cloud` with `{ "cloud": "none" | "waiting" |
+// "waiting-prod" | "applying" | "ok" | "failed" | "refused" }` puts the cloud of the
+// project in one state, for a picture of each.
 import type {
-    IntegrationAgents, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine,
+    ApprovalView, IntegrationAgents, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine,
 } from "@spinner/protocol";
 import type { FixturePlugin, FixtureProjectRequest } from "@spinner/ui/plugin-fixture";
 
 import {
-    ACCOUNT_PATTERN, AWS_ID, AWS_LABEL, CHANGE_REFUSAL, INSTALL_HELP, REGION_PATTERN,
-    mismatch_sentence, sso_login_command, type AwsBinding, type AwsCandidate, type AwsSignIn,
-    type AwsStatus, type ProjectAws,
+    ACCOUNT_PATTERN, AWS_ID, AWS_LABEL, CHANGE_REFUSAL, INSTALL_HELP, PLAN_TOOL,
+    REGION_PATTERN, mismatch_sentence, sso_login_command, type AwsBinding, type AwsCandidate,
+    type AwsSignIn, type AwsStatus, type ProjectAws,
 } from "../protocol/aws.ts";
+import {
+    APPROVAL_LIFE_S, counts_sentence, type AwsEnvironmentView, type AwsEnvironments,
+    type AwsPlan, type AwsPlanItem, type AwsStackRead,
+} from "../protocol/plans.ts";
 
 const PERSONAL = "111122223333";
 const WORK = "444455556666";
@@ -130,9 +140,214 @@ function set_agents(project: string, body: PluginBlock): { status: number; body:
     return { status: 200, body: status_of(project) };
 }
 
+const ITEMS: AwsPlanItem[] = [
+    { id: "DbGroup", type: "AWS::EC2::SecurityGroup", action: "add", replaced: "false" },
+    { id: "DbSubnets", type: "AWS::RDS::DBSubnetGroup", action: "add", replaced: "false" },
+    { id: "Db", type: "AWS::RDS::DBInstance", action: "add", replaced: "false" },
+];
+
+/** What the fixture knows of one environment of one project. */
+interface Cloud {
+    read: AwsStackRead;
+    active?: AwsPlan;
+    last_apply?: AwsPlan;
+    last_plan?: AwsPlan;
+}
+
+const clouds = new Map<string, Cloud>();
+const asked: ApprovalView[] = [];
+let plans_made = 0;
+
+function cloud_of(project: string, environment: string): Cloud {
+    const key = `${project}/${environment}`;
+    const known = clouds.get(key) ?? { read: read_as("none", "") };
+    clouds.set(key, known);
+    return known;
+}
+
+function read_as(state: AwsStackRead["state"], status: string): AwsStackRead {
+    const outputs = state !== "ok" ? [] : [
+        { key: "DbHost", value: "arena-staging.c1example.us-east-1.rds.amazonaws.com",
+            hidden: false },
+        { key: "DbPort", value: "5432", hidden: false },
+        { key: "DbPassword", value: "", hidden: true },
+    ];
+    return { state, status, detail: "", outputs, time: new Date().toISOString() };
+}
+
+function plan_of(project: string, environment: string, state: AwsPlan["state"]): AwsPlan {
+    const binding = bindings.get(project);
+    plans_made += 1;
+    const id = `p-${plans_made}`;
+    return {
+        id, project, environment, profile: binding?.profile ?? "",
+        account: binding?.account ?? "", region: binding?.region ?? "",
+        asked_by: { kind: "operator" }, reason: "", repo: "server", path: "infra/arena.yaml",
+        commit: "4f2a9c1d0b7e4f2a9c1d0b7e4f2a9c1d0b7e4f2a", source: "base",
+        hash: "9b1c".repeat(16), stack: `${project}-${environment}`,
+        change_set: `spinner-${id}`,
+        change_set_id: `arn:aws:cloudformation:${binding?.region}:${binding?.account}:` +
+            `changeSet/spinner-${id}/1`,
+        type: "CREATE", items: ITEMS, time: new Date().toISOString(), state, detail: "",
+        approval: "", executed: "", event_mark: "", finished: "", stack_status: "",
+        outputs: [], reasons: [], events: [],
+    };
+}
+
+/** The approval of a plan that waits, as the daemon half asks the base for one. */
+function ask(plan: AwsPlan, protect: boolean): void {
+    const at = `--profile ${plan.profile} --region ${plan.region}`;
+    const asked_at = new Date();
+    plan.approval = `a-${asked.length + 1}`;
+    plan.state = "waiting";
+    asked.push({
+        id: plan.approval, plugin: AWS_ID, plugin_label: AWS_LABEL, project: plan.project,
+        key: plan.id,
+        title: `Apply plan ${plan.id} to ${plan.project} ${plan.environment} with profile ` +
+            `${plan.profile}, account ${plan.account}`,
+        summary: `${counts_sentence(plan.items)} Cloud stack ${plan.stack} in ${plan.region} ` +
+            `(it does not exist yet). ${plan.path} of ${plan.repo}, from the base branch at ` +
+            `${plan.commit.slice(0, 7)}. Asked by you.`,
+        items: plan.items.map((item) => ({ kind: "add", text: `${item.id}  ${item.type}` })),
+        commands: [
+            `aws cloudformation execute-change-set --change-set-name ${plan.change_set_id} ${at}`,
+            `aws cloudformation describe-stacks --stack-name ${plan.stack} ${at}` +
+                "   # until the cloud stack settles",
+            `aws cloudformation describe-stack-events --stack-name ${plan.stack} ${at}`,
+        ],
+        act: "Apply",
+        ...(protect ? { phrase: plan.environment } : {}),
+        asked: asked_at.toISOString(),
+        expires: new Date(asked_at.getTime() + APPROVAL_LIFE_S * 1000).toISOString(),
+        state: "waiting",
+    });
+}
+
+const EVENTS: readonly string[] = [
+    "webshop-staging CREATE_IN_PROGRESS: User Initiated", "DbGroup CREATE_IN_PROGRESS",
+    "DbGroup CREATE_COMPLETE", "DbSubnets CREATE_IN_PROGRESS", "DbSubnets CREATE_COMPLETE",
+    "Db CREATE_IN_PROGRESS",
+];
+
+type CloudState = "none" | "waiting" | "waiting-prod" | "applying" | "ok" | "failed" | "refused";
+const CLOUD_STATES: readonly string[] = [
+    "none", "waiting", "waiting-prod", "applying", "ok", "failed", "refused",
+];
+
+/** Puts the project's cloud in one state, for a picture of that state. */
+function set_cloud(project: string, state: CloudState): void {
+    for (const environment of ["staging", "prod"]) {
+        clouds.delete(`${project}/${environment}`);
+    }
+    for (const waiting of asked.filter((approval) => approval.project === project)) {
+        waiting.state = waiting.state === "waiting" ? "refused" : waiting.state;
+    }
+    const staging = cloud_of(project, "staging");
+    const done = new Date().toISOString();
+    if (state === "waiting") {
+        staging.active = plan_of(project, "staging", "waiting");
+        ask(staging.active, false);
+    } else if (state === "waiting-prod") {
+        const prod = cloud_of(project, "prod");
+        prod.active = plan_of(project, "prod", "waiting");
+        ask(prod.active, true);
+    } else if (state === "applying") {
+        staging.read = read_as("in-progress", "CREATE_IN_PROGRESS");
+        staging.active = { ...plan_of(project, "staging", "applying"), events: [...EVENTS] };
+    } else if (state === "ok") {
+        staging.read = read_as("ok", "CREATE_COMPLETE");
+        staging.last_apply = {
+            ...plan_of(project, "staging", "applied"), executed: done, finished: done,
+            stack_status: "CREATE_COMPLETE", outputs: staging.read.outputs,
+        };
+    } else if (state === "failed") {
+        staging.read = read_as("failed", "ROLLBACK_COMPLETE");
+        const reasons = ["Db: The DB subnet group does not cover two Availability Zones."];
+        staging.last_apply = {
+            ...plan_of(project, "staging", "failed"), executed: done, finished: done,
+            stack_status: "ROLLBACK_COMPLETE", reasons,
+            detail: `The cloud stack ${project}-staging ended in ROLLBACK_COMPLETE. ${reasons[0]}`,
+        };
+    } else if (state === "refused") {
+        staging.read = read_as("ok", "UPDATE_COMPLETE");
+        staging.last_plan = {
+            ...plan_of(project, "staging", "refused"), type: "UPDATE",
+            detail: "This plan would replace Db (AWS::RDS::DBInstance). Spinner refuses a " +
+                "plan that removes or replaces a data resource, in every environment: such " +
+                "a change is made outside Spinner with the operator's own tools. The " +
+                "change set was deleted.",
+        };
+    }
+}
+
+function environments_of(project: string): AwsEnvironments {
+    const environments: AwsEnvironmentView[] = [
+        { name: "staging", protected: false }, { name: "prod", protected: true },
+    ].map((environment) => (
+        { ...environment, stack: `${project}-${environment.name}`,
+            ...cloud_of(project, environment.name) }
+    ));
+    return {
+        problems: [], live_problem: "", region: "us-east-1",
+        template: { repo: "server", path: "infra/arena.yaml" }, environments,
+    };
+}
+
+/** `POST plan`: a plan that waits at once; the daemon half's job takes a few seconds. */
+function plan(project: string, body: PluginBlock): { status: number; body: PluginJson } {
+    const environment = text(body, "environment");
+    const cloud = cloud_of(project, environment);
+    if (cloud.active !== undefined) {
+        return refuse(409, `Plan ${cloud.active.id} for ${project} ${environment} waits ` +
+            "for the operator's answer. He approves or refuses it first; then ask again.");
+    }
+    cloud.active = plan_of(project, environment, "waiting");
+    ask(cloud.active, environment === "prod");
+    return { status: 200, body: { plan: cloud.active.id, job: "j-1" } };
+}
+
+/** The operator's answer, as the daemon half's `approval_answered` moves the record. */
+function answered(id: string, answer: "approved" | "refused"): void {
+    const approval = asked.find((entry) => entry.id === id);
+    const found = [...clouds.values()].find((cloud) => cloud.active?.approval === id);
+    if (approval === undefined || found?.active === undefined) {
+        return;
+    }
+    approval.state = answer;
+    const plan_ = found.active;
+    delete found.active;
+    const done = new Date().toISOString();
+    if (answer === "approved") {
+        found.read = read_as("ok", "CREATE_COMPLETE");
+        found.last_apply = {
+            ...plan_, state: "applied", executed: done, finished: done,
+            stack_status: "CREATE_COMPLETE", outputs: found.read.outputs,
+        };
+    } else {
+        found.last_plan = {
+            ...plan_, state: "declined", detail: "The change set was deleted.",
+        };
+    }
+}
+
 function projectRoute(request: FixtureProjectRequest): { status: number; body: PluginJson } {
     const { method, project, rest, body } = request;
     const what = `${method} ${rest}`;
+    if (what === "POST fixture/cloud") {
+        const named = text(body, "cloud");
+        if (!CLOUD_STATES.includes(named)) {
+            return refuse(400, `a cloud state is one of ${CLOUD_STATES.join(", ")}`);
+        }
+        // SAFETY: `CLOUD_STATES` lists the members of `CloudState`.
+        set_cloud(project, named as CloudState);
+        return { status: 200, body: { cloud: named } };
+    }
+    if (what === "GET environments" || what === "POST environments/refresh") {
+        return { status: 200, body: environments_of(project) };
+    }
+    if (what === "POST plan") {
+        return plan(project, body);
+    }
     if (what === "POST fixture/scenario") {
         const named = text(body, "scenario");
         if (!SCENARIOS.includes(named)) {
@@ -247,6 +462,7 @@ function agents(): IntegrationAgents {
         },
         prompt: { session: "s17-refund", lines, chars: lines.join("\n").length },
         bash_guard: true,
+        tools: { names: [PLAN_TOOL], chars: 374 },
     };
 }
 
@@ -273,4 +489,6 @@ export const plugin: FixturePlugin = {
         ];
     },
     agents,
+    approvals: () => asked,
+    answerApproval: answered,
 };

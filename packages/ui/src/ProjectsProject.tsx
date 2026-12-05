@@ -4,8 +4,12 @@
 // runs when he presses its button, because it runs the project's own commands.
 import { useState, type ReactNode } from "react";
 
-import type { Job, ProjectDetailResponse, ProjectServiceSummary } from "@spinner/protocol";
+import type {
+    ApprovalView, Job, ProjectDetailResponse, ProjectServiceSummary,
+} from "@spinner/protocol";
 
+import { ProjectApprovals } from "./Approval.tsx";
+import { waitingFor } from "./approval.ts";
 import { ProjectFacts, ProjectSections } from "./PluginSlots.tsx";
 import { ProjectAccounts } from "./ProjectAccounts.tsx";
 import { ProjectCheck } from "./ProjectCheck.tsx";
@@ -19,6 +23,8 @@ export interface ProjectsProjectProps {
     /** Changes when the project list is read again, so a save elsewhere shows up. */
     revision: string;
     jobs: Readonly<Record<string, Job>>;
+    /** The approvals this window knows, by id; the page shows the ones that wait for it. */
+    approvals: Readonly<Record<string, ApprovalView>>;
     onBack: () => void;
     onSession: (dir: string) => void;
     /** Starts a session without a project whose first message is `text`. */
@@ -32,6 +38,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
     );
     const detail = loaded.value;
     const [exporting, setExporting] = useState(false);
+    const waiting = waitingFor(props.approvals, props.name);
     return (
         <section className="hub-page" aria-label={props.name}>
             <header className="hub-project-head ui-pane-head">
@@ -53,6 +60,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                     <ProjectExport name={props.name} onClose={() => setExporting(false)} />
                 )}
                 {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
+                <ProjectApprovals approvals={waiting} />
                 {detail === undefined && loaded.error === null && (
                     <p className="muted">Loading {props.name}…</p>
                 )}
@@ -73,6 +81,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                             name={props.name}
                             summary={detail.summary}
                             jobs={props.jobs}
+                            approvals={waiting}
                         />
                     </ProjectBody>
                 )}

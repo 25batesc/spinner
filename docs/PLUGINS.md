@@ -122,7 +122,12 @@ A plugin owns the key named by its id, in three files:
 |---|---|
 | `session.yaml` | `<id>` at the top level |
 | `settings.yaml` | `integrations.<id>`, apart from `enabled`, which is the base's |
-| a project's `spinner.yaml` | `pipeline.<id>` |
+| a project's `spinner.yaml` | `<id>` at the top level, and `pipeline.<id>`, the older place |
+
+So a plugin's id cannot be a key the base has at the top of `spinner.yaml` (`name`, `base`,
+`repos`, `services`, `database`, `proxy`, `accounts`, `pass_env`, `harness`, `pipeline`,
+`requires`, `files`, `designs`). The host refuses such a plugin, as it refuses an id that
+is a key of `session.yaml`.
 
 A plugin also has one file of its own, outside the sessions:
 
@@ -150,6 +155,24 @@ change to the project's file holds for every session of the project at the next 
 session's copy is read only when the project or its file is gone or does not load. The log
 says so once per session. A session that names no project reads its copy. In a poll
 round the base reads each spec file once, whatever the number of sessions and plugins.
+
+**A plugin's own top-level block of `spinner.yaml`.** The key `<id>` at the top of a
+project's file is the plugin's. The loader keeps it, the project's page shows it with the
+file, and export writes it out. Two points read it:
+
+- **`check_project_block(block, spec)`.** The loader calls it for a file that has the
+  block, while the plugin is on. `spec` is the file's `name` and the keys under `repos`.
+  The plugin answers its problems, each `{ path, message }`: `path` is inside the block,
+  and `message` is a sentence that names the key, in the loader's own style. The base
+  adds the line of the file. At most 20 problems of 300 characters
+  (`PLUGIN_BLOCK_PROBLEMS_MAX`, `PLUGIN_BLOCK_PROBLEM_CHARS_MAX`). A file with a problem
+  does not load, as a file with a problem in a base key does not. A hook that throws is a
+  problem of the block. While the plugin is off, and in a Spinner without it, the block
+  is carried and not checked, so the file loads.
+- **`ctx.project(name)`.** A project the daemon lists, by its name: the name, the path of
+  its file, the plugin's block as parsed, and the repos, each with its key, its path made
+  absolute and its base branch. Null for an unknown project and for a file that does not
+  load.
 
 The base is the only writer of the three files. **A plugin never opens them.** It reads its
 block through the context and stores it with `ctx.write_block`. The base never reads inside
@@ -187,13 +210,17 @@ A plugin exports one `DaemonPlugin` (`packages/protocol/src/plugin.ts`). The bas
 | `project_routes` | `create_app` mounts them under `/projects/:name/<id>/`; a request calls `handle` |
 | `project_checks(project)` | the project's check of the machine, each time it runs: the plugin's lines |
 | `agent_env(session, inherited)` | the harness, at each start of an agent: the variables to set and to unset |
+| `agent_env_required` | read with `agent_env`: true stops the start of an agent whose variables could not be set |
+| `check_project_block(block, spec)` | the loader of `spinner.yaml`, for a file that has the plugin's block |
+| `approval_answered(approval)` | the approvals store, once for each approval the plugin asked |
+| `tools` | the session's view lists them; `POST /sessions/:dir/plugin-tool` calls `run` |
 | `prompt_lines(session)` | `build_session_view`: lines of the prompt of the session's agents |
 | `bash_guard` | the host, for a `bash` command of an agent that matches the guard's trigger |
 
 The context is what a plugin has of the daemon. Every member is bound to the plugin's key:
 `env`, `log(line)`, `settings()`, `sessions()`, `session(dir)`, `write_block(dir, block)`,
-`spec_block(session)`, `project_summaries()` and `store`. The reference at the end says what
-each answers.
+`spec_block(session)`, `project_summaries()`, `store`, `project(name)`, `jobs`, `approvals`
+and `notify(session, text)`. The reference at the end says what each answers.
 
 A route answers an error sentence, or names a session. The base then answers that
 session's view and tells the open windows, as its own routes do.
@@ -232,8 +259,15 @@ commands.
   16 names in `set` and 64 in `unset`; a name has at most 64 characters and a value 1024.
   An answer the base refuses is applied in no part. A hook that throws, or a refused
   answer, does not stop the start. The agent starts with the base's environment. The log
-  says so, and the plugin's row shows the reason. A plugin for which that is unsafe must
-  not rely on this point alone.
+  says so, and the plugin's row shows the reason.
+- **`agent_env_required: true`.** A plugin for which that is unsafe marks the hook as
+  required. Then a hook that throws, or an answer the base refuses, stops the start: the
+  agent does not start. The spawn fails with one sentence, `The <Label> plugin could not
+  set the variables of <agent> (<reason>), so the agent was not started.` It shows where a
+  failed start shows: the job's error for the lead of a new session, the answer of the
+  route for a worker and a resume, the daemon's log for a restore after a restart. The
+  plugin's row in Settings shows the reason too. A hook that is not marked keeps the
+  behaviour above.
 - **`prompt_lines(session)`.** At most 6 lines of 160 characters, each one line
   (`PLUGIN_PROMPT_LINES_MAX`, `PLUGIN_PROMPT_LINE_CHARS_MAX`). The operator pays for every
   token on every turn. The pi extension puts the lines in the session's prompt section,
@@ -253,6 +287,111 @@ commands.
   nothing else. A script file, an interpreter, an alias and a command put together at run
   time pass it. An agent that never got a session's view has no trigger at all. A plugin's
   README must say what passes its guard.
+
+### A job of a plugin's own
+
+`ctx.jobs.start({ project, session?, title, parallel? }, work)` starts a job and answers
+it at once, state `running`. It is a job like the base's: `GET /jobs` lists it, the
+`job.*` events carry it, and its `action` is `plugin`. `job.plugin` holds the plugin's id,
+the title and the project.
+
+- **`work(job)`** gets three things. `job.log(line)` writes one line. `job.step(n, m,
+  text)` writes `step n of m: text`, as the import job writes its steps. `job.secret(value)`
+  marks a value the work fetched at run time: every later line of this job's log, and its
+  error, has `[redacted:secret]` in its place. At most 16 values of 8 characters or more.
+- **A throw** ends the job as `failed` with the throw's sentence.
+- **Where it shows.** On the project's page, above the plugin's section, while it runs.
+  With `session`, also in that session's strip above the chat. The title is cut to 80
+  characters and a step's text to 300. The log holds 2 000 lines, as every job's does.
+- **One at a time.** While a job of the plugin runs for the project, a second start
+  throws, unless the plugin says `parallel: true` and keeps its own order. The daemon runs
+  at most 8 jobs at once, of any kind.
+- **It holds no session.** A plugin's job touches nothing of a session's state. It runs
+  beside the session's own jobs and does not disable the session's buttons.
+- A job is in memory. It ends with the daemon. What must outlive a restart is in the
+  plugin's store.
+
+### An approval
+
+An approval is the base's, so that every plugin's approval looks the same and the operator
+keeps reading them. A plugin draws none.
+
+`ctx.approvals.ask(request)` stores the request and shows it. It answers the approval,
+state `waiting`. The request:
+
+| Field | Bound | Meaning |
+|---|---|---|
+| `project` | | the project whose page shows it |
+| `session` | optional | the session whose agent asked: its chat and its row show it too |
+| `key` | 64 characters | the plugin's own name for what waits, handed back with the answer |
+| `title` | one line, 200 | what, where, with which identity |
+| `summary` | 600 | a plain sentence or two |
+| `items` | 200, each one line of 300 | what will change; each has a kind: `add`, `change`, `replace`, `remove`, `note` |
+| `commands` | 20, each 2 000 | the exact commands that run after `approved` |
+| `act` | 24 | the word on the primary button, as `Apply` |
+| `phrase` | optional, 64 | what he must type to approve |
+| `expires_in_s` | 1 second to 7 days | its life: unanswered, it expires |
+
+A request past a bound throws. At most 8 approvals of one plugin wait for one project.
+
+- **How it is drawn.** In the import screen's manner: the items, the commands, one
+  primary button that names the act (`I read it. Apply`), and `Refuse`. With a `phrase`,
+  the button is off until he typed it, and the daemon checks it again.
+- **Where it shows.** On the project's page, under `Needs you`. With `session`: in that
+  session's chat as a needs-you box with `Review`, and as the mark on that session's row.
+  `SessionView.approvals` carries the waiting ones. A plugin's section gets its own
+  waiting approvals as `approvals` and points at one with `reviewApproval(id)`.
+- **It waits across a restart.** The base keeps the approvals in `<home>/approvals.json`,
+  a file only the operator's user can read.
+- **One answer, once.** `POST /approvals/:id/approve` and `/refuse` take it. A second
+  answer is refused with 409. An approval whose time passed is `expired`. The record says
+  who answered, `operator` or `timer`, and when.
+- **The answer reaches the plugin** at `approval_answered(approval)`: `approved`,
+  `refused` or `expired`. The base calls the hook once. If the daemon dies between the
+  answer and the end of the hook, it calls it once more at the next start. So the plugin
+  keys what it does by `key`, and does nothing for an answer it has handled. While the
+  plugin is off, the answer waits for it.
+
+**What an approval is not.** The routes are behind the daemon's gate, like every route.
+The gate is not a login: a process that runs as the same user can call the daemon. An
+agent runs as that user. The pi extension refuses an agent's `bash` command whose command
+line holds an approvals route with `approve` or `refuse`. That stops an agent that tries
+the plain thing. It does not stop a script file, an interpreter, or a route put together
+at run time. So an approval stops a mistake and a misled agent. It is no proof that a
+person answered, and a plugin must not treat it as one. [SECURITY.md](../SECURITY.md) says
+the same.
+
+### A tool for agents
+
+A plugin gives the session's agents tools with `tools`. Each one:
+
+| Field | Bound |
+|---|---|
+| `name` | lower-case letters, digits and `_`, at most 40; it starts with the plugin's id and `_` (a `-` of the id is a `_`); it is no tool of the base |
+| `description` | 1 to 600 characters |
+| `parameters`, `required` | at most 8 parameters, each a string or a number with a description of at most 200 characters |
+| `roles` | `lead`, `worker`, or both |
+| `run({ session, agent, args })` | answers the text the agent reads; a throw is the tool's error |
+
+At most 4 tools (`PLUGIN_TOOLS_MAX`). A plugin whose tools break a bound does not load.
+
+- **How an agent gets one.** `SessionView.agent_seam.tools` lists the tools of the plugins
+  that are on. The pi extension reads the view when the agent loads, and registers each
+  tool whose roles name the agent's role. A use is one call, `POST
+  /sessions/:dir/plugin-tool { tool, agent, args }`. The daemon checks the role again and
+  calls `run`. The extension waits 120 seconds (`PLUGIN_TOOL_WAIT_MS`). An answer is cut
+  to 8 000 characters.
+- **A tool of a plugin that is off does not exist.** It is in no view, and a call of it
+  answers an error.
+- **A description is prompt text.** The operator pays for it on every turn. The plugin's
+  row in Settings shows the tools and their size in characters, with the prompt lines.
+
+### A notice to a session's agents
+
+`ctx.notify(session, text)` sends one notice to every running agent of the session, as a
+failed stack job does. It writes one line in the session's Log, `- HH:MM spinner: <id>:
+<first line>`. The text is cut to 2 000 characters (`PLUGIN_NOTICE_CHARS_MAX`). It answers
+the names of the agents reached; none when no agent of the session runs.
 
 ### When a plugin fails
 
@@ -283,7 +422,7 @@ A plugin exports one `UiPlugin`. It states the slots it fills. The base draws ea
 | `SettingsSection` | under the plugin's row in Settings | the plugin's own settings |
 | `projectChips(project)` | a project card | chips on the card |
 | `projectFacts(summary)` | a project page | lines of its Integrations list |
-| `ProjectSection` | a project page, after `This machine` | a section of the plugin's own: it gets the project's name, its summary and the window's jobs |
+| `ProjectSection` | a project page, after `This machine` | a section of the plugin's own: it gets the project's name, its summary, the window's jobs and the plugin's waiting approvals |
 
 A plugin's data reaches its UI as `view.plugins.<id>`, which is what `session_view`
 answered.
@@ -366,9 +505,11 @@ A plugin's UI follows [DESIGN.md](DESIGN.md), as the base's does.
 ## What a plugin must not do
 
 - **Open `session.yaml`, `settings.yaml` or a `spinner.yaml`.** Use the context.
-- **Add a tool to the pi extension, or prompt text past `prompt_lines`.** The operator
-  pays for prompt tokens. The one point that adds prompt text is bounded and shows what it
-  adds. The seam has no point for a tool.
+- **Add a tool to the pi extension past `tools`, or prompt text past `prompt_lines`.** The
+  operator pays for prompt tokens. Both points are bounded, and the plugin's row shows
+  what each adds.
+- **Draw an approval of its own, or treat an approval as proof of a person.** The base
+  draws every approval. An approval stops a mistake; see "An approval".
 - **Hand an agent a secret.** `agent_env` sets names and plain values. A credential stays
   where its own tool keeps it.
 - **Call its guard a boundary.** A `bash_guard` stops a mistake. What limits an agent is
@@ -381,7 +522,7 @@ A plugin's UI follows [DESIGN.md](DESIGN.md), as the base's does.
 - **Add a route outside `/sessions/:dir/<id>/` and `/projects/:name/<id>/`.** The host
   refuses the plugin.
 - **Name itself in the base.** No file under `packages/` and no other document under
-  `docs/` names a plugin. `base-names.test.ts` checks it for the bundled one.
+  `docs/` names a plugin. `base-names.test.ts` checks it for every plugin under `plugins/`.
 - **Log a secret, or write one to a session.**
 
 ## Proposing a new extension point
@@ -428,6 +569,11 @@ plugin that is present, and on the example.
 | `project_summaries()` | what `project_summary` answered for each listed project |
 | `store.read()`, `store.write(document)` | the plugin's one JSON document at `<home>/plugins/<id>/state.json`; a write over 1 MiB throws |
 | `store.dir()` | `<home>/plugins/<id>`, made with mode 0700 when absent |
+| `project(name)` | a listed project: its name, the path of its file, the plugin's top-level block, the repos with their paths and base branches; null when gone |
+| `jobs.start(options, work)` | starts a job of the plugin's own and answers it; throws when the start is refused |
+| `approvals.ask(request)` | stores and shows an approval; answers it, state `waiting`; throws past a bound |
+| `approvals.get(id)` | one approval of the plugin's own; null for an unknown one |
+| `notify(session, text)` | one notice to the session's running agents and one line in its Log; the names reached |
 
 ### The round
 
@@ -447,6 +593,7 @@ plugin that is present, and on the example.
 | `pluginPost(id, dir, rest, body)`, `pluginDelete(id, dir, rest)` | a call to the plugin's own route, made as the base makes its own |
 | `pluginProjectGet(id, name, rest, signal?)`, `pluginProjectPost(id, name, rest, body)`, `pluginProjectDelete(id, name, rest)` | a call to the plugin's own project route; it answers the plugin's JSON or rejects with the daemon's sentence |
 | `startCheckFix(name, line)` | starts the fix of a line of the project's check as the base's `fix` job |
+| `reviewApproval(id)` | brings the operator to the base's card of an approval on the page he is on; false when the page has none |
 | `fetchIntegration(id, signal)` | the plugin's row of `GET /integrations` |
 | `fetchProjects(signal)` | every project the daemon lists, each with the plugin's slice as `plugins.<id>` |
 
@@ -461,6 +608,7 @@ plugin that is present, and on the example.
 
 ## Decisions
 
+- 2026-12-04 Six more additions to the seam, which keep `api: 1`, for a plugin that changes something after the operator approved it. The operator, on a plan and its apply: every change goes through an infrastructure file and a plan he approves ("lets go with your recommendations"), and an agent may ask for a plan by itself ("yes"), with nothing applied without him. The points: a plugin's own top-level block of `spinner.yaml` with a check and `ctx.project`; a job of the plugin's own; an approval that the base owns, draws and keeps; a tool for agents; a notice to a session's agents; and `agent_env_required`. On the last one, asked if an agent refuses to start when a plugin fails while it sets the agent's variables, he answered: "ok lets refuse to start in this case". The rule of 2026-12-01, "the seam has no point for a tool", becomes a bound: 4 tools, each description at most 600 characters, shown with its size on the plugin's row. Each point has a user in `plugins/aws` and in the example.
 - 2026-12-04 Six additions to the seam for a plugin that reaches a cloud account, which keep `api: 1`. The operator asked for a project tied to one command-line profile of the machine: "since people use aws for work on the same computer, we will need to be very careful and clear with how aws is being access and make sure we are only accessing the account authorized in the spinner app." Asked if this is a plugin or core, he answered: plugin. The base stays ignorant of it and gains what any such plugin needs. The points are project routes, lines of a project's check, variables for an agent, bounded prompt lines, a `bash` guard, and a section of a project's page. `project_summary` is also handed the project, and `ctx.store.dir()` answers the plugin's own directory. The rule of 2026-12-01, "must not add text to an agent's prompt", becomes a bound: 6 lines of 160 characters, shown with their size on the plugin's row. Each point has a user in `plugins/aws` and in the example.
 
 - 2026-12-01 Linear leaves the base app and becomes a plugin. The operator: "Can we have a bot encapsulate the Linear functionality into a separate plugin, so that the base Spinner app has no Linear in the main code, and we can release a 0.1 version of Spinner without the half baked Linear support." The rule: an integration is a package under `plugins/<id>/`; the base defines the seam above, finds the plugins that are present and names none; a plugin owns the key named by its id, and the base carries that key untouched. Slack and Godot are to use the same seam; nothing is built for them yet.

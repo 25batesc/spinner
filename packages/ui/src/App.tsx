@@ -71,7 +71,7 @@ import { BUILD_CONTROL_HINT, BUILD_CONTROL_LABEL } from "./new-build.ts";
 import { useNewBuild } from "./useNewBuild.ts";
 import { PluginSettings, usePanelSwitch } from "./PluginSlots.tsx";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
-import { revisionsOf, type ConnectionStatus } from "./state.ts";
+import { revisionsOf, runningPluginJob, type ConnectionStatus } from "./state.ts";
 import type { ArchiveEntry } from "@spinner/protocol";
 import type { ChatState } from "./transcript-sync.ts";
 import { useSpinner } from "./useSpinner.ts";
@@ -185,8 +185,11 @@ export function App() {
         && (starting || (view !== undefined && !view.agents_running.includes("lead")))
         ? undefined
         : app.job;
-    const notice = noticeJob !== undefined || app.actionError !== null
-        ? <JobNotice job={noticeJob} error={app.actionError} onDismiss={app.dismiss} />
+    // A plugin's job that runs for the open session shows where the session's own jobs do.
+    const pluginJob = selected === undefined ? undefined : runningPluginJob(state, selected);
+    const shownJob = noticeJob ?? pluginJob;
+    const notice = shownJob !== undefined || app.actionError !== null
+        ? <JobNotice job={shownJob} error={app.actionError} onDismiss={app.dismiss} />
         : undefined;
     const popped = useRef<Partial<Record<PaneName, PoppedOut>>>({});
 
@@ -463,6 +466,7 @@ export function App() {
                 name={projectName}
                 revision={projectsKey}
                 jobs={state.jobs}
+                approvals={state.approvals}
                 onBack={() => toPage({ tab: "projects", project: undefined })}
                 onSession={openSession}
                 onAsk={askSpinner}

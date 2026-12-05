@@ -2,25 +2,32 @@
 // The daemon loads it into every agent with `--extension` and `SPINNER_SESSION_DIR`,
 // `SPINNER_AGENT`, `SPINNER_DAEMON_URL`, `SPINNER_ROLE` in the environment. It adds the
 // `spinner_session` prompt section on every run, registers the manifest's tools (the
-// `thread_*` ones for the lead), guards `edit`/`write` outside the brief's owned globs,
-// puts the picture of `screenshot` inside that tool's answer as an image part,
-// and registers `/spinner-reload`, which the daemon sends after a context edit. The daemon
-// talks to pi over its rpc mode, not through this extension.
+// `thread_*` ones for the lead) and the tools the plugins give the session's agents, guards
+// `edit`/`write` outside the brief's owned globs, puts the picture of `screenshot` inside
+// that tool's answer as an image part, and registers `/spinner-reload`, which the daemon
+// sends after a context edit. The daemon talks to pi over its rpc mode, not through this
+// extension.
 // Outside a Spinner session (no `SPINNER_SESSION_DIR`) it registers nothing.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
     EXTENSION_MANIFEST,
     PLUGIN_GUARD_WAIT_MS,
+    PLUGIN_TOOL_WAIT_MS,
+    PLUGIN_TOOLS_MAX,
     redact_values,
     secret_values,
     type BashGuardResponse,
+    type PluginToolRequest,
+    type PluginToolResponse,
+    type PluginToolSpec,
     type SecretValue,
     type SessionView,
 } from "@spinner/protocol";
 import { read_env, type SpinnerEnv } from "./env.js";
 import {
     guard_edit,
+    refuse_approval_answer,
     refuse_branch_change,
     refuse_operator_bash,
     refuse_process_sweep,
@@ -45,9 +52,85 @@ export interface SpinnerExtensionOptions {
     job_poll_ms?: number;
 }
 
-/** The factory pi calls. `register` is the testable core; this reads the real environment. */
-export default function spinner_extension(pi: ExtensionAPI): void {
-    register(pi, {});
+/**
+ * The factory pi calls, and waits for. `register` is the testable core; this reads the
+ * real environment, then registers the plugins' tools from the session's view.
+ */
+export default async function spinner_extension(pi: ExtensionAPI): Promise<void> {
+    const env = register(pi, {});
+    if (env !== null) {
+        await register_plugin_tools(pi, env, fetch);
+    }
+}
+
+/**
+ * The most tools the extension registers from one view: the daemon's bound per plugin
+ * times the plugins it loads.
+ */
+const PLUGIN_TOOLS_REGISTERED_MAX = PLUGIN_TOOLS_MAX * 16;
+
+/**
+ * Registers the tools the plugins that are on give this agent's role, as the session's
+ * view lists them when the agent loads. A tool is one call to the daemon, which asks the
+ * plugin. A daemon that does not answer the view in time registers none: the agent then
+ * works without them, and a reload asks again.
+ */
+export async function register_plugin_tools(
+    pi: ExtensionAPI,
+    env: SpinnerEnv,
+    fetch_: Fetch,
+): Promise<string[]> {
+    const view = await session_view(env, fetch_);
+    const tools = (view?.agent_seam?.tools ?? [])
+        .filter((tool) => tool.roles.includes(env.role))
+        .slice(0, PLUGIN_TOOLS_REGISTERED_MAX);
+    for (const spec of tools) {
+        pi.registerTool({
+            name: spec.name,
+            label: spec.name.replace(/_/g, " "),
+            description: spec.description,
+            promptSnippet: spec.description,
+            parameters: schema_of(spec),
+            async execute(_id, params) {
+                const text = await run_plugin_tool(env, fetch_, spec, params);
+                return { content: [{ type: "text", text }], details: undefined };
+            },
+        });
+    }
+    return tools.map((tool) => tool.name);
+}
+
+/** `POST /sessions/:dir/plugin-tool`. Throws the tool's sentence when it refused or failed. */
+async function run_plugin_tool(
+    env: SpinnerEnv,
+    fetch_: Fetch,
+    spec: PluginToolSpec,
+    params: Record<string, unknown>,
+): Promise<string> {
+    // A tool's schema has strings and numbers; anything else a model sent is left out.
+    const args: PluginToolRequest["args"] = {};
+    for (const [name, value] of Object.entries(params)) {
+        if (typeof value === "string" || typeof value === "number") {
+            args[name] = value;
+        }
+    }
+    const request: PluginToolRequest = { tool: spec.name, agent: env.agent, args };
+    const url = `${env.daemon_url}/sessions/${encodeURIComponent(env.dir)}/plugin-tool`;
+    const response = await fetch_(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(request),
+        signal: AbortSignal.timeout(PLUGIN_TOOL_WAIT_MS),
+    });
+    if (!response.ok) {
+        throw new Error(`${spec.name}: the daemon answered ${response.status}`);
+    }
+    // SAFETY: the route answers a `PluginToolResponse`.
+    const body = (await response.json()) as PluginToolResponse;
+    if (body.error === true) {
+        throw new Error(body.text);
+    }
+    return body.text;
 }
 
 export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): SpinnerEnv | null {
@@ -132,7 +215,8 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
     pi.on("tool_call", (event, ctx) => {
         if (event.toolName === "bash") {
             const command = String(event.input["command"] ?? "");
-            const sweep = refuse_process_sweep(command) ?? refuse_branch_change(command);
+            const sweep = refuse_process_sweep(command) ?? refuse_branch_change(command) ??
+                refuse_approval_answer(command);
             if (sweep !== null) {
                 return blocked(ctx, sweep);
             }

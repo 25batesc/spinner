@@ -916,14 +916,50 @@ An integration is a plugin: a package under `plugins/`, found at start, behind t
 has none of these.
 
 A row of `GET /integrations` has `agents` when the plugin adds to an agent. It holds the
-names of the variables of the last start, the prompt lines with their size, and
-`bash_guard: true` for a plugin that checks commands. It never holds a value.
-`SessionView.agent_seam` is `{ prompt_lines, bash_triggers }` of the plugins that are on.
-The pi extension reads it at the start of each run.
+names of the variables of the last start, the prompt lines with their size, `tools` (the
+names of the plugin's tools and their size in characters), and `bash_guard: true` for a
+plugin that checks commands. It never holds a value. `SessionView.agent_seam` is
+`{ prompt_lines, bash_triggers, tools? }` of the plugins that are on. The pi extension
+reads it when an agent loads, for the tools, and at the start of each run.
 
 `POST /sessions/:dir/bash-guard { command }` answers `{ refuse? }`. The pi extension calls
 it for a `bash` command that matches a trigger. `refuse` is the sentence the agent reads.
 An absent `refuse` lets the command run. Without a plugin the route answers `{}`.
+
+`POST /sessions/:dir/plugin-tool { tool, agent, args }` answers `{ text, error? }`. The pi
+extension calls it for a tool that a plugin gave the session's agents. `text` is what the
+agent reads, cut to 8 000 characters. `error: true` says that the tool refused or failed,
+or that no plugin that is on has a tool of that name for the agent's role. 404 for an
+unknown session, 400 without `tool` and `agent`.
+
+**A plugin's job.** A job a plugin started has `action: "plugin"` and `plugin: { id,
+title, project }`. `session` is the session that asked, or null. It is in `GET /jobs` and
+on the `job.*` events like every job. It holds no session: it runs beside the session's
+own jobs.
+
+### Approvals
+
+A plugin asks the operator to approve something through the base ([PLUGINS.md](PLUGINS.md),
+"An approval"). The base keeps the approvals in `<home>/approvals.json`, mode 600, so a
+waiting one is there after a restart.
+
+| Route | Body | Response | Notes |
+|---|---|---|---|
+| `GET /approvals` | | `ApprovalsResponse` | The waiting approvals, then the answered ones that are kept (100), each oldest first. |
+| `POST /approvals/:id/approve` | `{ phrase? }` | `ApprovalResponse` | The operator approves. 404 for an unknown id. 409 for an approval that has its answer or whose time passed: `Approval a-3 was refused at <time>. An approval takes one answer.` 400 when the approval asks for a phrase and `phrase` is not it: `Type prod to approve this.` |
+| `POST /approvals/:id/refuse` | | `ApprovalResponse` | The operator refuses. 404 and 409 as above. No phrase is asked. |
+
+An `ApprovalView` has `id`, `plugin`, `plugin_label`, `project`, `session?`, `key`,
+`title`, `summary`, `items` (each `{ kind, text }`, a kind of `add`, `change`, `replace`,
+`remove`, `note`), `commands`, `act`, `phrase?`, `asked`, `expires`, `state` (`waiting`,
+`approved`, `refused`, `expired`), and, once answered, `answered` and `answered_by`
+(`operator` or `timer`). The event `approval.changed` carries the approval when it is
+asked, answered or expired; its `session` is the session whose agent asked, or null.
+`SessionView.approvals` lists the waiting approvals an agent of the session asked for.
+
+The two `POST` routes pass the gate like every route. The gate is not a login, so a
+process of the same user can call them. The pi extension refuses an agent's `bash` command
+that names one of them. That is a guard, not a boundary.
 
 ## The chat
 

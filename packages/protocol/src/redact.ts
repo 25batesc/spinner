@@ -11,7 +11,8 @@ export const SECRET_NAMES: readonly string[] = ["SLACK_USER_TOKEN", "GH_TOKEN", 
 
 /**
  * A variable whose name ends with one of these is a secret too. `_SECRET_ACCESS_KEY` is the
- * name AWS and the S3-compatible stores give a secret key: it ends in none of the others.
+ * name of a cloud provider's secret key and of the S3-compatible stores': it ends in none
+ * of the others.
  */
 export const SECRET_SUFFIXES: readonly string[] = [
     "_TOKEN", "_SECRET", "_API_KEY", "_SECRET_ACCESS_KEY",

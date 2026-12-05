@@ -179,6 +179,44 @@ describe("reading a command line", () => {
     });
 });
 
+describe("the CloudFormation verbs that change", () => {
+    it.each([
+        "aws cloudformation create-change-set --stack-name arena-prod --change-set-name x",
+        "aws cloudformation execute-change-set --change-set-name spinner-p-3",
+        "aws cloudformation delete-change-set --change-set-name spinner-p-3",
+        "aws cloudformation deploy --template-file infra/arena.yaml --stack-name arena-prod",
+        "aws cloudformation create-stack --stack-name arena-prod --template-body file://x",
+        "aws cloudformation update-stack --stack-name arena-prod --use-previous-template",
+        "aws cloudformation delete-stack --stack-name arena-prod",
+        "aws cloudformation set-stack-policy --stack-name arena-prod --stack-policy-body {}",
+        "aws cloudformation update-termination-protection --stack-name arena-prod " +
+            "--no-enable-termination-protection",
+        "aws cloudformation continue-update-rollback --stack-name arena-prod",
+        "aws cloudformation cancel-update-stack --stack-name arena-prod",
+        "aws cloudformation package --template-file x --s3-bucket arena-assets",
+    ])("is refused, and the sentence points to the tool: `%s`", (command) => {
+        expect(verdict(command)).toBe(CHANGE_REFUSAL);
+        expect(CHANGE_REFUSAL).toContain("`aws_plan`");
+    });
+
+    it.each([
+        "aws cloudformation describe-stacks --stack-name arena-prod",
+        "aws cloudformation describe-stack-events --stack-name arena-prod",
+        "aws cloudformation describe-change-set --stack-name arena-prod --change-set-name x",
+        "aws cloudformation list-change-sets --stack-name arena-prod",
+        "aws cloudformation get-template --stack-name arena-prod",
+        "aws cloudformation wait stack-update-complete --stack-name arena-prod",
+    ])("lets a read pass: `%s`", (command) => {
+        expect(verdict(command)).toBeNull();
+    });
+
+    it("refuses `validate-template`, which reads nothing of the account: the tool does it",
+        () => {
+            expect(verdict("aws cloudformation validate-template --template-body file://x"))
+                .toBe(CHANGE_REFUSAL);
+        });
+});
+
 describe("what the guard does not see (it is not a boundary)", () => {
     it.each([
         "./deploy.sh",

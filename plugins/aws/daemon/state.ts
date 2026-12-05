@@ -1,6 +1,6 @@
-// What the plugin's hooks share while the daemon runs: the `aws` runner, the bindings, and
-// what the last looks at the machine found. Nothing here outlives the daemon but the
-// bindings, which are the store's.
+// What the plugin's hooks share while the daemon runs: the `aws` runner, the store's
+// document, and what the last looks at the machine found. Nothing here outlives the daemon
+// but the document, which is the store's.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PluginContext } from "@spinner/protocol";
@@ -11,6 +11,7 @@ import { check_account } from "./account.js";
 import { NOT_BOUND, type AgentAccess } from "./agent.js";
 import { Bindings } from "./bindings.js";
 import { aws_runner, cli_version, type RunAws } from "./cli.js";
+import { AwsDocument } from "./document.js";
 
 /** The empty file an agent without a binding has as its AWS config and credentials. */
 const EMPTY_CONFIG = "empty-config";
@@ -24,6 +25,8 @@ function mismatch_key(project: string, profile: string): string {
 
 export class AwsState {
     readonly run: RunAws;
+    /** The store's one document: the bindings, the plans and the last reads. */
+    readonly document: AwsDocument;
     readonly bindings: Bindings;
     /** The first line of `aws --version` as last looked; undefined before the first look. */
     private version: string | null | undefined;
@@ -38,7 +41,8 @@ export class AwsState {
 
     constructor(private readonly ctx: PluginContext) {
         this.run = aws_runner(ctx.env);
-        this.bindings = new Bindings(ctx.store);
+        this.document = new AwsDocument(ctx.store);
+        this.bindings = new Bindings(this.document);
     }
 
     /** `aws --version`, looked up now. */
@@ -69,7 +73,8 @@ export class AwsState {
         project: string,
         bound: Pick<AwsBinding, "profile" | "account">,
     ): Promise<AwsSignIn> {
-        const found = await check_account(this.run, bound);
+        const region = this.bindings.get(project)?.region ?? "";
+        const found = await check_account(this.run, bound, region);
         const key = mismatch_key(project, bound.profile);
         if (found.state === "mismatch") {
             this.mismatched.set(key, found.detail);

@@ -139,6 +139,8 @@ A monorepo needs one entry under `repos` and `path: .`. A single-service project
 
 **Designs.** Where the design doc of a design-track session lives ([designs/egm-adoption.md](history/designs/egm-adoption.md), D3). `repo` is a key of `repos` and defaults to the first repo. `dir` is relative to that repo and defaults to `docs/designs`. The lead's `design_doc` tool accepts only a `.md` file directly in that directory of the repo's worktree. `spinner.yaml` is refused when `designs` is not a mapping, when a key is not a non-empty string, or when `repo` is not a key of `repos`.
 
+**A plugin's block.** A plugin owns the top-level key named by its id ([PLUGINS.md](PLUGINS.md#the-data-rule)). The base carries such a block and reads nothing inside it: the loader keeps it, the project's page shows it with the file, and export writes it out. While the plugin is on, the plugin checks its block when the file is loaded, and a problem is one sentence with the key and the line, as for a base key. While the plugin is off, and in a Spinner without the plugin, the file loads with the block as it is. A top-level key that neither the base nor a plugin owns is carried too.
+
 ## Sharing a project
 
 A project file can be sent to another person. Four keys make that work; all are optional, and a file without them loads as it always has.

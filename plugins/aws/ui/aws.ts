@@ -7,6 +7,9 @@ import {
     AWS_ID, SIGN_IN_HELP, project_aws, sso_login_command, type AwsBinding, type AwsIdentity,
     type AwsSignIn, type AwsStatus,
 } from "../protocol/aws.ts";
+import {
+    counts_sentence, type AwsAsker, type AwsPlan, type AwsStackRead,
+} from "../protocol/plans.ts";
 
 /** Which of its three faces the section shows. */
 export function sectionKind(status: AwsStatus): "no-cli" | "unbound" | "bound" {
@@ -116,3 +119,121 @@ export function boundProjects(projects: readonly ProjectView[]): BoundProject[] 
 export const NO_CREDENTIAL_SENTENCE =
     "Spinner stores no AWS credential. A binding is a profile's name and the account you " +
     "confirmed; the sign-in stays with the AWS CLI on this Mac.";
+
+/** A cloud stack's state as one small mark and plain words. */
+export interface StackLine {
+    mark: "working" | "failed" | "seen" | null;
+    words: string;
+    /** CloudFormation's own status, or why the read could not say; empty when neither. */
+    detail: string;
+}
+
+/**
+ * `none yet`, `in progress`, `ok` or `failed`, from the last read of the cloud stack.
+ * `applying`: an apply runs now, so the stack is in progress whatever was read before it;
+ * the line of the apply has the mark that turns, so this one has none.
+ */
+export function stackLine(read: AwsStackRead | undefined, applying = false): StackLine {
+    if (applying) {
+        return { mark: null, words: "in progress", detail: "" };
+    }
+    if (read === undefined) {
+        return { mark: null, words: "not read yet", detail: "" };
+    }
+    switch (read.state) {
+        case "none":
+            return { mark: null, words: "none yet", detail: "" };
+        case "in-progress":
+            return { mark: "working", words: "in progress", detail: read.status };
+        case "ok":
+            return { mark: null, words: "ok", detail: read.status };
+        case "failed":
+            return { mark: "failed", words: "failed", detail: read.status };
+        case "unknown":
+            return { mark: "seen", words: "could not read", detail: read.detail };
+    }
+}
+
+/** `4 Dec 14:05`, in the reader's own time zone; empty for a time that is not one. */
+export function shortTime(iso: string): string {
+    const time = new Date(iso);
+    if (iso === "" || Number.isNaN(time.getTime())) {
+        return "";
+    }
+    const month = time.toLocaleString("en-GB", { month: "short" });
+    const clock = `${String(time.getHours()).padStart(2, "0")}:` +
+        `${String(time.getMinutes()).padStart(2, "0")}`;
+    return `${time.getDate()} ${month} ${clock}`;
+}
+
+/** Who asked for a plan, as the page says it. */
+export function askerWords(asked: AwsAsker): string {
+    return asked.kind === "operator" ? "you" : `${asked.agent} of ${asked.session}`;
+}
+
+/**
+ * The button that asks for a plan. Like every line of the section that acts, it names the
+ * profile and the account.
+ */
+export function planLabel(
+    environment: string,
+    binding: Pick<AwsBinding, "profile" | "account">,
+): string {
+    return `Plan ${environment} with ${binding.profile} (${binding.account})`;
+}
+
+/** What the section says of a plan that holds its environment now. */
+export interface ActiveLine {
+    mark: "working" | "needs";
+    words: string;
+    /** The base's approval to bring him to; empty unless the plan waits for him. */
+    review: string;
+    /** The last events of the cloud stack, while an apply runs. */
+    events: string[];
+}
+
+export function activeLine(plan: AwsPlan): ActiveLine {
+    const whose = `with ${plan.profile} (${plan.account})`;
+    if (plan.state === "waiting") {
+        return {
+            mark: "needs", review: plan.approval, events: [],
+            words: `Plan ${plan.id} waits for you: ${counts_sentence(plan.items)}`,
+        };
+    }
+    if (plan.state === "planning") {
+        return {
+            mark: "working", review: "", events: [],
+            words: `Planning ${plan.id} ${whose}…`,
+        };
+    }
+    return {
+        mark: "working", review: "", events: plan.events,
+        words: `Applying ${plan.id} ${whose}…`,
+    };
+}
+
+/** `p-3 · 4 Dec 14:05 · commit abc1234 · asked by you`: the last apply, in one line. */
+export function applyLine(plan: AwsPlan): string {
+    const when = shortTime(plan.finished === "" ? plan.time : plan.finished);
+    const where = plan.source === "worktree" ? "a session's worktree at" : "commit";
+    return [
+        plan.id, when, `${where} ${plan.commit.slice(0, 7)}`,
+        `asked by ${askerWords(plan.asked_by)}`,
+    ].filter((part) => part !== "").join(" · ");
+}
+
+/** How a plan that ended without an apply is worded: `refused`, `no changes`, … */
+export function endedWords(plan: AwsPlan): string {
+    switch (plan.state) {
+        case "no-changes":
+            return "no changes";
+        case "refused":
+            return "refused by Spinner";
+        case "declined":
+            return "refused by you";
+        case "expired":
+            return "not answered in time";
+        default:
+            return plan.state;
+    }
+}

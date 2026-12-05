@@ -48,6 +48,11 @@ export function jobNotice(
     return null;
 }
 
+/** What a job is called: a plugin's job by the title the plugin gave it, else its action. */
+export function jobName(job: Job): string {
+    return job.plugin?.title ?? job.action;
+}
+
 function runningNotice(job: Job, now: Date): JobNoticeView {
     if (job.action === "new") {
         return {
@@ -61,7 +66,7 @@ function runningNotice(job: Job, now: Date): JobNoticeView {
     const last = job.log.at(-1);
     return {
         tone: "running",
-        title: `${job.action} · running`,
+        title: `${jobName(job)} · running`,
         detail: last === undefined ? null : cleanCommand(last),
         log: [],
         retry: false,
@@ -99,7 +104,7 @@ function failedNotice(job: Job, error: string | null): JobNoticeView {
     const detail = job.error ?? error;
     if (job.action !== "setup") {
         return {
-            tone: "failed", title: `${job.action} · failed`, detail, log: job.log,
+            tone: "failed", title: `${jobName(job)} · failed`, detail, log: job.log,
             retry: false, session: job.session,
         };
     }

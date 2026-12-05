@@ -2,7 +2,7 @@
     "name": "@spinner/plugin-aws",
     "version": "1.0.0",
     "private": true,
-    "description": "The AWS plugin of Spinner: a project is bound to one AWS CLI profile.",
+    "description": "The AWS plugin of Spinner: a project is bound to one AWS CLI profile, and changes its cloud through a plan the operator approves.",
     "license": "MIT",
     "type": "module",
     "spinner": {
@@ -21,7 +21,8 @@
     "dependencies": {
         "@spinner/protocol": "workspace:*",
         "@spinner/ui": "workspace:*",
-        "react": "^19.3.1"
+        "react": "^19.3.1",
+        "yaml": "^2.9.1"
     },
     "devDependencies": {
         "@spinner/daemon": "workspace:*",

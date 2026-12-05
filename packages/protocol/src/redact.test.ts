@@ -22,10 +22,10 @@ describe("redact", () => {
         expect(is_secret_name("ANTHROPIC_API_KEY")).toBe(true);
         expect(is_secret_name("WEBHOOK_SECRET")).toBe(true);
         // A cloud provider's secret key ends in neither `_SECRET` nor `_API_KEY`.
-        expect(is_secret_name("AWS_SECRET_ACCESS_KEY")).toBe(true);
-        expect(is_secret_name("AWS_SESSION_TOKEN")).toBe(true);
-        // The key's id is not a secret: it names the key and appears in AWS's own logs.
-        expect(is_secret_name("AWS_ACCESS_KEY_ID")).toBe(false);
+        expect(is_secret_name("CLOUD_SECRET_ACCESS_KEY")).toBe(true);
+        expect(is_secret_name("CLOUD_SESSION_TOKEN")).toBe(true);
+        // The key's id is not a secret: it names the key and appears in the provider's logs.
+        expect(is_secret_name("CLOUD_ACCESS_KEY_ID")).toBe(false);
         expect(is_secret_name("TOKEN_PATH")).toBe(false);
         expect(is_secret_name("PATH")).toBe(false);
         expect(secret_values(ENV).map((secret) => secret.name)).toEqual([
@@ -37,9 +37,9 @@ describe("redact", () => {
     });
 
     it("replaces a cloud secret key that an agent's `env` prints", () => {
-        const env = { AWS_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" };
-        const out = redact(`AWS_SECRET_ACCESS_KEY=${env.AWS_SECRET_ACCESS_KEY}`, env);
-        expect(out).toBe("AWS_SECRET_ACCESS_KEY=[redacted:AWS_SECRET_ACCESS_KEY]");
+        const env = { CLOUD_SECRET_ACCESS_KEY: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" };
+        const out = redact(`CLOUD_SECRET_ACCESS_KEY=${env.CLOUD_SECRET_ACCESS_KEY}`, env);
+        expect(out).toBe("CLOUD_SECRET_ACCESS_KEY=[redacted:CLOUD_SECRET_ACCESS_KEY]");
     });
 
     it("replaces every value with its name and keeps the rest of an env dump", () => {

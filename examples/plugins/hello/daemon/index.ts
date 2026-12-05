@@ -15,8 +15,18 @@
 //   agent_env           one variable for each agent of a session
 //   prompt_lines        the session's note, as one line of its agents' prompt
 //   bash_guard          a made-up command its agents may not run
+//   agent_env_required  stated as false: an agent starts without the greeting
+//   check_project_block the top-level key `hello` of a project's `spinner.yaml`
+//   ctx.project         the project's block, read by the project's name
+//   ctx.jobs            `POST /projects/:name/hello/wave` runs a job with two steps
+//   ctx.approvals       the job asks the operator before the plugin says hello out loud
+//   approval_answered   the answer: the project is greeted, or it is not
+//   tools               `hello_wave`, the same wave asked by an agent
+//   ctx.notify          the session whose agent asked is told the answer
 import type {
+    ApprovalView,
     DaemonPlugin,
+    Job,
     PluginBlock,
     PluginCheck,
     PluginContext,
@@ -29,6 +39,7 @@ import type {
     PluginRound,
     PluginSession,
     PluginStatus,
+    PluginTool,
 } from "@spinner/protocol";
 import {
     GREETED_PROJECTS_MAX,
@@ -37,9 +48,13 @@ import {
     HELLO_COMMAND_TRIGGER,
     HELLO_GREETING_ENV,
     HELLO_ID,
+    HELLO_TOOL,
     NOTE_CHARS_MAX,
     NOTE_PROMPT_CHARS_MAX,
+    WAVE_APPROVAL_LIFE_S,
     greeted_projects,
+    hello_block,
+    hello_block_problem,
     hello_settings,
     session_hello,
     type ProjectHello,
@@ -165,9 +180,83 @@ function set_greeted(ctx: PluginContext, name: string, on: boolean): void {
  * the plugin's own JSON, which the UI half reads with `pluginProjectGet`.
  */
 function greeting_of(ctx: PluginContext, request: PluginProjectRequest): PluginProjectResponse {
-    const { greeting } = hello_settings(ctx.settings());
     const { name } = request.project;
-    return { status: 200, body: { line: `${greeting}, ${name}`, greeted: greeted(ctx, name) } };
+    const line = `${greeting_for(ctx, name)}, ${name}`;
+    return { status: 200, body: { line, greeted: greeted(ctx, name) } };
+}
+
+/**
+ * The greeting of a project: `hello.greeting` of its `spinner.yaml` when the file has the
+ * block, else the setting. `ctx.project` reads the file as it is now; the plugin never
+ * opens it.
+ */
+function greeting_for(ctx: PluginContext, project: string): string {
+    return hello_block(ctx.project(project)?.block).greeting ??
+        hello_settings(ctx.settings()).greeting;
+}
+
+/**
+ * A wave: a job of the plugin's own that ends by asking the operator. The job has a log
+ * and numbered steps, and shows where the base's jobs do. `whisper` is a value the caller
+ * wants kept out of the log: `job.secret` marks it, and the line after it shows the mark.
+ * The approval is the base's: the plugin says what waits, and the base draws it, keeps it
+ * across a restart and hands the one answer to `approval_answered`.
+ */
+function wave(ctx: PluginContext, project: string, session?: string, whisper?: string): Job {
+    const title = `Wave at ${project}`;
+    return ctx.jobs.start({ project, title, ...(session ? { session } : {}) }, async (job) => {
+        job.step(1, 2, "raising a hand");
+        if (whisper !== undefined) {
+            job.secret(whisper);
+            job.log(`whispering ${whisper}`);
+        }
+        job.step(2, 2, "asking the operator");
+        const line = `${greeting_for(ctx, project)}, ${project}`;
+        ctx.approvals.ask({
+            project,
+            ...(session ? { session } : {}),
+            key: project,
+            title: `Say hello to ${project} out loud`,
+            summary: "The Hello example marks the project as greeted. Nothing else changes.",
+            items: [{ kind: "note", text: line }],
+            commands: [`echo "${line}"`],
+            act: "Say it",
+            expires_in_s: WAVE_APPROVAL_LIFE_S,
+        });
+    });
+}
+
+/**
+ * The one answer to a wave's approval. The base calls this once; after a crash it may call
+ * it once more, so what it does is keyed by the approval's `key` and can run twice.
+ */
+async function wave_answered(ctx: PluginContext, approval: ApprovalView): Promise<void> {
+    const project = approval.key;
+    if (approval.state === "approved") {
+        set_greeted(ctx, project, true);
+    }
+    if (approval.session !== undefined) {
+        await ctx.notify(approval.session, `Hello: the wave at ${project} was ${approval.state}.`);
+    }
+}
+
+/**
+ * The plugin's tool for agents: what the model reads of it (`HELLO_TOOL`) and what it does.
+ * The pi extension registers it from the session's view, for the roles it names, and calls
+ * the daemon for each use.
+ */
+function wave_tool(ctx: PluginContext): PluginTool {
+    return {
+        ...HELLO_TOOL,
+        run: ({ session }) => {
+            const { project } = session.summary.session;
+            if (project === undefined) {
+                throw new Error("This session has no project to wave at.");
+            }
+            const job = wave(ctx, project, session.summary.dir);
+            return Promise.resolve(`Started ${job.id}. The operator must approve the wave.`);
+        },
+    };
 }
 
 /**
@@ -242,13 +331,41 @@ function start(ctx: PluginContext): PluginHooks {
             },
             { method: "POST", path: project_route, handle: greet(true) },
             { method: "DELETE", path: project_route, handle: greet(false) },
+            {
+                method: "POST",
+                path: `/projects/:name/${HELLO_ID}/wave`,
+                handle: (request) => {
+                    const { body } = request;
+                    const whisper = typeof body === "object" && body !== null &&
+                        !Array.isArray(body) && typeof body["whisper"] === "string"
+                        ? body["whisper"] : undefined;
+                    try {
+                        const job = wave(ctx, request.project.name, undefined, whisper);
+                        return Promise.resolve({ status: 200, body: { job: job.id } });
+                    } catch (error) {
+                        // A second wave while one runs: the base refused the start.
+                        const sentence = error instanceof Error ? error.message : String(error);
+                        return Promise.resolve({ status: 409, error: sentence });
+                    }
+                },
+            },
         ],
+        check_project_block: (block) => {
+            const problem = hello_block_problem(block);
+            return problem === null ? [] : [{ path: ["greeting"], message: problem }];
+        },
+        approval_answered: (approval) => wave_answered(ctx, approval),
+        tools: [wave_tool(ctx)],
         project_checks: (project) => project_checks(ctx, project),
         // The names are shown on the plugin's row in Settings; a value never is. The base
         // refuses a name that starts with `SPINNER_` or `PI_`, and the name of a secret.
         agent_env: () => (
             { set: { [HELLO_GREETING_ENV]: hello_settings(ctx.settings()).greeting }, unset: [] }
         ),
+        // An agent can work without a greeting, so a failure here does not stop its start.
+        // A plugin whose variables decide what an agent may reach states `true`: the start
+        // then fails with one sentence that names the plugin and the reason.
+        agent_env_required: false,
         prompt_lines,
         bash_guard: { trigger: HELLO_COMMAND_TRIGGER, check: (_session, command) =>
             check_command(command) },

@@ -1,12 +1,18 @@
 # The AWS plugin
 
 `@spinner/plugin-aws` ties a project to one AWS CLI profile of this Mac. Spinner checks
-the machine, and the project's agents reach AWS through that profile only. It is a plugin
-([docs/PLUGINS.md](../../docs/PLUGINS.md)), and it ships switched off. Switch it on in
-Settings › Integrations.
+the machine, and the project's agents reach AWS through that profile only. A change to the
+cloud is a plan of the project's infrastructure file. You read the plan and approve it, and
+then Spinner applies it. It is a plugin ([docs/PLUGINS.md](../../docs/PLUGINS.md)), and it
+ships switched off. Switch it on in Settings › Integrations.
 
-**This is the first step.** Nothing in it creates or changes a cloud resource. The plan,
-the apply and the database are not built yet. See "Not built yet".
+**Two steps are built.** Step 1 binds a project to a profile. Step 2 is plan and apply
+over CloudFormation change sets. See "Not built yet" for the rest.
+
+**No command of this plugin was run against a real AWS account.** Every test uses a
+stand-in `aws`. The option names and the template rules were read in AWS's public
+documentation; "What was checked against AWS's documentation" lists the pages and what
+stays from memory. Try a first plan on an unprotected environment in an account of your own.
 
 ## Why a profile per project
 
@@ -27,7 +33,10 @@ Two projects can use two accounts. A project with no binding gets no AWS access.
 A binding is the profile's name, the 12-digit account id you confirmed, the identity at
 that moment, a region, and the time. With an agents' profile it holds that one's name and
 identity too. It is in the plugin's store, `<home>/plugins/aws/state.json`, a file only
-your user can read. The document states its version (`1`).
+your user can read. The same document holds the last 20 plans and what was last read of
+each environment. It states its version (`2`). A store that step 1 wrote (version `1`)
+loads as it is, and the next write stores version `2`. A store of a later version is left
+alone, with a sentence that says so.
 
 - **Spinner stores no AWS credential.** The sign-in stays with the AWS CLI. The section
   has no field for a key.
@@ -66,13 +75,15 @@ names a second profile for the project's agents. AWS then enforces the limit.
 
 Wherever the plugin is about to use a profile, it first asks AWS who the profile is. It
 compares the account with the one you confirmed. One function does this
-(`daemon/account.ts`): the section, the check lines, the confirm of a bind and the
-agents' profile all call it.
+(`daemon/account.ts`): the section, the check lines, the confirm of a bind, the agents'
+profile, the plan, the apply and the live read all call it.
 
 A profile that answers with another account is refused: `The profile <name> is now in
 account <b>. This project was bound to <a>.` The project's agents then get no AWS until
-you bind it again. The check runs when the section or the check of the machine is read.
-It does not run at each start of an agent: a start must not wait for the network.
+you bind it again. The check runs when the section or the check of the machine is read,
+and before every plan, every apply and every live read of the environments. It does not
+run at each start of an agent: a start must not wait for the network. A check that knows
+the project's region passes `--region` beside `--profile`.
 
 ## This machine
 
@@ -114,10 +125,18 @@ environment. This holds for the lead and each worker, and for a resume and a res
   the variables your daemon has.
 
 An agent of a bound project also reads four prompt lines. The profile and the region are
-set. AWS is read-only for the agent. It must never print or read a secret's value. A
-change goes through a plan you approve. The lines are 397 characters for the profile
-`personal` in `us-east-1`. Settings shows them, with their size, under the plugin's row. An agent of
-another session gets no line.
+set. AWS is read-only for the agent. It must never print or read a secret's value. The
+fourth line: ``A change to AWS is an edit of the project's infrastructure file, then the
+`aws_plan` tool. Nothing applies without the operator.`` The lines are 403 characters for
+the profile `personal` in `us-east-1`; they were 397 in step 1. Settings shows them, with
+their size, under the plugin's row. An agent of another session gets no line.
+
+**A start fails when the variables cannot be set.** The plugin marks its hook as required
+(docs/PLUGINS.md, `agent_env_required`). When the hook throws, or the base refuses its
+answer, the agent does not start. The failed start says one sentence: `The AWS plugin
+could not set the variables of <agent> (<reason>), so the agent was not started.` The
+operator, asked on 2026-12-04: "ok lets refuse to start in this case". Without the
+variables an agent would have the daemon's own AWS environment.
 
 ## The guard
 
@@ -136,7 +155,7 @@ word `aws` or an `AWS_` name. Other commands pay nothing.
 | `ssm get-parameter*` with `--with-decryption`; `ssm start-session` | refused by name |
 | `--profile <name>` that is not the profile this project's agents use | refused by name |
 | A command that sets, exports or unsets an `AWS_*` variable | refused by name |
-| Every other `aws` command | `A change to AWS goes through a plan the operator approves. That step is not built yet: say what you would change and stop.` |
+| Every other `aws` command, the CloudFormation verbs that change among them (`create-change-set`, `execute-change-set`, `delete-change-set`, `deploy`, `create-stack`, `update-stack`, `delete-stack`, `set-stack-policy`, …) | ``A change to AWS is an edit of the project's infrastructure file, then the `aws_plan` tool. Nothing applies without the operator.`` |
 | In a project that is not bound: every `aws` command that needs credentials | `This project is not bound to an AWS profile. The operator binds one on the project's page.` |
 
 The guard reads `;`, `&&`, `|`, a newline, quotes, `$( … )` and backticks. It follows
@@ -164,30 +183,292 @@ An agent that passes it can use any profile of this Mac whose sign-in is live. S
 - A hard wall on one Mac needs a second macOS user or a sandbox for agents. That is not
   built.
 
-Two more limits of this step:
+One more limit: an agent's extension gets the guard's trigger with the session's view. An
+agent that never got a view has no guard.
 
-- If the plugin's hook fails at a start, the agent starts with the daemon's environment.
-  The plugin's row in Settings says so. This is the seam's rule.
-- An agent's extension gets the guard's trigger with the session's view. An agent that
-  never got a view has no guard.
+## The `aws:` block of the project file
+
+The block is the plugin's own top-level key of `spinner.yaml`. It holds names and bounds
+only. It never holds an account id, an ARN, a profile name or a secret: the file is
+shared, and those belong to one machine or one account. A block that holds a 12-digit
+number or `arn:aws` is refused.
+
+| Key | Bounds and default | Meaning |
+|---|---|---|
+| `region` | Optional. A region name, as `us-east-1`. | The bind form offers it when the profile has no region. The binding's region wins on a machine. |
+| `prefix` | Optional. `^[a-z][a-z0-9-]{0,19}$`. Default: the project's name. A project whose name is not a prefix must state one. | The cloud stack's name is `<prefix>-<environment>`. |
+| `environments` | Optional. 1 to 8 names, each `^[a-z][a-z0-9-]{0,15}$`, each with `protected: true` or `false`. Default: one environment `prod`, protected. An environment is protected unless it says `false`. | The hosted copies of the project. |
+| `template` | `repo` (a key of `repos`) and `path` (inside the repo, no `..`, ends in `.yaml`, `.yml` or `.json`). Needed for a plan. | The infrastructure file: one CloudFormation template for every environment. Spinner passes the environment's name as the parameter `Environment`. |
+| `tags` | Optional. At most 8. A key has at most 64 characters, a value 128. A key does not start with `aws:` or `spinner:`. | Tags of the cloud stack. Spinner adds `spinner:project` and `spinner:environment`. |
+| `resources` | Optional. 1 to 32 resource types or prefixes of types. Default: `AWS::RDS::`, `AWS::EC2::SecurityGroup`, `AWS::EC2::Subnet`, `AWS::EC2::VPC`, `AWS::DynamoDB::Table`, `AWS::S3::Bucket`. | The allow-list. A template with another type is refused before AWS is asked. An entry is a prefix: `AWS::EC2::SecurityGroup` also allows `AWS::EC2::SecurityGroupIngress`. |
+| `data` | Optional. 1 to 32 resource types. Default: `AWS::RDS::DBInstance`, `AWS::RDS::DBCluster`, `AWS::DynamoDB::Table`, `AWS::S3::Bucket`, `AWS::EFS::FileSystem`. | The types treated as data. See "The rule for data". |
+
+While the plugin is on, a file whose block breaks a bound does not load. The sentence
+names the key and the line, as the loader's own problems do. While the plugin is off, and
+in a Spinner without it, the block is carried and not checked. Export keeps the block.
+
+The whole project file of "arena":
+
+```yaml
+name: arena
+base: main
+repos:
+  server: { path: ~/code/arena-server }
+services: {}
+aws:
+  region: us-east-1
+  prefix: arena
+  environments:
+    staging: { protected: false }
+    prod: { protected: true }
+  template: { repo: server, path: infra/arena.yaml }
+  tags: { team: games }
+  resources:
+    - "AWS::RDS::"
+    - "AWS::EC2::SecurityGroup"
+    - "AWS::EC2::Subnet"
+    - "AWS::EC2::VPC"
+  data:
+    - "AWS::RDS::DBInstance"
+```
+
+## "Set up the production database for real"
+
+This is the road from the bind to the approved apply. `examples/postgres.yaml` is the
+infrastructure file it uses: a small private PostgreSQL. **The example was never run
+against AWS.**
+
+1. **Bind.** On arena's page, `AWS` › `Bind a profile` › `personal`. Read the account id.
+   Press `Use account 111122223333 for arena`.
+2. **The block.** Add the `aws:` block above to arena's `spinner.yaml`. The section then
+   lists `staging` and `prod`, each with `none yet`.
+3. **The infrastructure file.** Tell the lead: "set up the production database for real".
+   The lead copies the example to `infra/arena.yaml` in its worktree and edits it.
+4. **A plan for staging.** The lead calls `aws_plan` with `staging`. Spinner reads the
+   file from the lead's worktree, checks it, and asks AWS for a change set. The lead gets
+   the list of adds. Nothing changed.
+5. **You approve.** The session's chat shows a `Needs you` box, and its row is marked.
+   `Review` opens the approval: the project, the environment, the profile and the account
+   id; each resource with `add`; the exact commands. Press `I read it. Apply`.
+6. **The apply.** A job executes the change set and follows the cloud stack. Each resource
+   that completes is a step. A new database takes 10 to 20 minutes. The environment then
+   reads `ok`, with its outputs: the host, the port, the name of the secret.
+7. **Merge.** The pull request with `infra/arena.yaml` merges into `main` by Spinner's
+   normal road.
+8. **A plan for prod.** Press `Plan prod with personal (111122223333)` on the page, or let
+   an agent call `aws_plan` with `prod`. A protected environment is planned from `main` as
+   the remote has it. The approval asks you to type `prod`. Then the apply runs as before.
+
+The password never passes through Spinner. `ManageMasterUserPassword` has RDS make it and
+keep it in AWS Secrets Manager. The output `DbSecretArn` is the name of that secret.
+
+## A plan
+
+A plan is one CloudFormation change set: the exact changes AWS would make. It is a job.
+The operator starts it with `Plan` on the page, or an agent with `aws_plan`. The job's
+six steps:
+
+1. The account check, as everywhere.
+2. Read the template (below).
+3. Check the template against the project's rules (below). A refusal ends the plan here,
+   and AWS was asked nothing.
+4. `aws cloudformation validate-template`.
+5. `aws cloudformation create-change-set`, type `CREATE` for a cloud stack that does not
+   exist yet, else `UPDATE`. The change set's name is `spinner-<plan id>`. Its parameters
+   are `Environment=<environment>`. No `--capabilities` is passed, so AWS refuses a
+   template that creates IAM resources. No `--role-arn` is passed: the project's profile
+   does the work.
+6. `describe-change-set`, until AWS has computed it: at most 60 looks, 5 seconds apart.
+   Each change becomes an item: the logical id, the type, `add`, `change` or `remove`, and
+   if a change replaces the resource (`true`, `false`, `conditional`).
+
+Every command names `--profile` and `--region` explicitly, and runs with none of the
+daemon's `AWS_*` variables.
+
+A plan without changes says so, and its change set is deleted. A plan with more than 150
+changes is refused. A plan that changes something asks you (below).
+
+### Where the template is read from
+
+| Environment | Asked by | Read from |
+|---|---|---|
+| protected | anyone | The repo's base branch, with `git show`, at a commit that is on `origin/<base>`. A commit that was not pushed or not merged is refused. A session's worktree is never read. |
+| unprotected | the operator, on the page | The repo's base branch as this Mac has it. |
+| unprotected | an agent, with `aws_plan` | That session's worktree, as the file is on disk, committed or not. |
+
+Spinner does not fetch. "On the remote" is what the last fetch of the checkout knows.
+The plan records the repo, the commit, the path, the source and the SHA-256 of the text.
+
+### The template's rules
+
+A template is refused before AWS is asked when:
+
+- it is larger than 51,200 bytes, which is CloudFormation's limit for a request;
+- it is not YAML or JSON, has no `Resources`, or has no `Environment` parameter;
+- a resource type starts with no entry of `aws.resources`;
+- a resource whose type is in `aws.data` lacks `DeletionPolicy` or `UpdateReplacePolicy`
+  of `Retain` or `Snapshot` (`Snapshot` only for a type that supports snapshots);
+- a database lacks its deletion protection: `DeletionProtection: true` on
+  `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster`, `DeletionProtectionEnabled: true` on
+  `AWS::DynamoDB::Table`. It must be the literal `true`, not a reference.
+
+An instance of a cluster (`DBClusterIdentifier`) is not asked for the property: the
+cluster carries it.
+
+## The rule for data
+
+**A plan that removes or replaces a `data` resource is refused by Spinner at once, in
+every environment.** The sentence names each resource and says: such a change is made
+outside Spinner with the operator's own tools. The change set is deleted. A `conditional`
+replacement counts as replaced. Nothing waits for you.
+
+**This rule is the mechanism that stands in for a role.** The exploration planned three
+IAM roles per environment. The role that runs CloudFormation could then not delete a
+database, and AWS would refuse. The decision is one profile per project, so that role does
+not exist. Spinner's plan and apply use the project's profile as it is. What AWS would have
+refused, Spinner refuses, in its own code. That stops a mistake in a plan. It does not stop
+a process that calls AWS without Spinner. See "What one profile cannot protect".
+
+## The approval
+
+Every plan that changes something waits for you. The base draws the approval, as it draws
+every plugin's (docs/PLUGINS.md, "An approval").
+
+- **The title** names the project, the environment, the profile and the account id.
+- **The summary** counts adds, changes, replacements and removals. It names the cloud
+  stack, the region, the file, the commit and who asked.
+- **The items** are the plan's, one line each: `add`, `change`, `replace` or `remove`.
+- **The commands** are the exact `aws cloudformation execute-change-set …` line, then the
+  two commands that follow the cloud stack.
+- **A protected environment** asks you to type the environment's name.
+- **It expires** after 24 hours.
+
+It shows on the project's page. When an agent asked, it also shows in that session's chat
+as a `Needs you` box, and the session's row is marked. It is there after a daemon restart.
+
+Refused or expired: the change set is deleted, and the session is told. While a plan
+waits, plans or applies, a second plan for the same environment is refused. Another
+environment is not held.
+
+## The apply
+
+The apply is a job. Only the answer `approved` starts it. An agent's tool cannot. Before
+the one call that changes the cloud, it checks again:
+
+1. The account. A profile that now answers another account is refused with both ids. An
+   ended sign-in is refused too. `execute-change-set` did not run.
+2. The change set. It must still exist, have the recorded id, and be `AVAILABLE`.
+3. The template. The text Spinner kept must have the recorded hash.
+
+When check 2 or 3 fails, the change set is deleted. When check 1 fails, it is left: the
+account that holds it could not be reached.
+
+Then `aws cloudformation execute-change-set --change-set-name <the change set's ARN>`.
+The record says `applying` before the call. The job follows the cloud stack with
+`describe-stack-events` and `describe-stacks`, every 5 seconds:
+
+- each resource of the plan that completes is one step, `step 2 of 5: Db CREATE_COMPLETE`;
+- the other events are lines of the job's log, and the last 30 are kept for the page;
+- the stack has settled when its own event says so.
+
+**Bounds.** The job follows the cloud stack for at most 90 minutes. Past that the job
+ends, and AWS goes on. `Refresh` on the page then reads where the stack stands.
+
+**A failure.** A create or an update that fails rolls back in AWS. The record gets the
+failing resources' reasons from the events, at most 10. A resource that was only
+cancelled is left out. A cloud stack in `ROLLBACK_COMPLETE` takes no further change, and
+Spinner deletes no cloud stack: the next plan says so, and you delete it with your tools.
+
+**A daemon restart.** The apply goes on in AWS. After the restart the plugin looks at
+every plan it recorded as `applying`. A job follows the cloud stack to its end and
+finishes the record. It never executes a second time. A plan that was approved and not
+yet executed starts its apply, when the base still holds its approval as approved. A plan
+that was being made is ended, and its change set is deleted.
+
+**The outputs** are shown as they are, at most 30, each value cut to 512 characters. A
+value whose key or value looks like a secret is never stored or shown. The rule:
+
+- by its key: it holds `password`, `passwd`, `secret`, `token`, `credential`, `private`,
+  `apikey` or `accesskey`, unless it ends in `Arn`, `Name` or `Id`;
+- by its value: an AWS access key id, the first line of a PEM block, or an address with a
+  user and a password before the `@`.
+
+The page shows such an output's key and `hidden: it looks like a secret`.
+
+## For agents
+
+One tool, `aws_plan`, for the lead and for workers:
+
+| Parameter | Meaning |
+|---|---|
+| `environment` | The environment's name. |
+| `reason` | Why, in one sentence. You read it with the plan. |
+
+It starts the plan job and waits for the plan, at most 90 seconds. It answers the counts
+and the list of changes, or the refusal. It says that the operator must approve. It
+cannot apply. Its name, description and parameters are 374 characters of prompt text.
+Settings shows that size under the plugin's row, with the prompt lines.
+
+There is no second tool. The answer carries the plan. An agent reads the cloud with its
+shell's `aws`: `describe-stacks`, `describe-stack-events` and the like pass the guard.
+
+## The page
+
+Under the binding, `Environments` lists each environment of the block:
+
+- its name, `protected` when it is, and the cloud stack's name;
+- the stack's state in plain words: `none yet`, `in progress`, `ok` or `failed`, with
+  CloudFormation's own status and the time it was read;
+- a plan that waits, with `Review`, which brings you to the approval on the same page;
+- an apply that runs, with the cloud stack's last events;
+- the last apply: the plan, the time, the commit and who asked, and why it failed;
+- the outputs;
+- `Plan <environment> with <profile> (<account id>)`.
+
+The page shows the plugin's last record first, with its time. It reads AWS live only when
+you open the section or press `Refresh`: the account check, then one `describe-stacks`
+per environment. Nothing is read on a timer.
+
+## What one profile cannot protect, and what Spinner holds instead
+
+With one profile, an agent's shell and Spinner's apply have the same rights in AWS.
+
+| The exploration's protection | With one profile | What Spinner holds instead |
+|---|---|---|
+| Agents hold a read-only role. | Gone, unless you add the optional agents' profile. Then AWS enforces it. | The guard refuses every `aws` command that is not a read. A guard is not a boundary. |
+| Only CloudFormation's own role can create or change a resource. | Gone. The profile can call any service it has rights for. | Spinner changes the cloud in one place: `execute-change-set`, after your approval. |
+| That role cannot delete or replace a database. | Gone. | The rule for data, and the template's rules: deletion protection and the two policies. RDS's own deletion protection then holds against any caller that does not switch it off first. |
+| A stack policy and termination protection, set by a role agents cannot use. | Not set. Any caller with the profile could lift them. | Nothing. |
+| An approval cannot be given by an agent. | It never could: an agent runs as you and can call the daemon. | The approval's routes are refused in an agent's shell by the extension's guard. See SECURITY.md. |
+| A permissions boundary on roles a template creates. | Not needed yet: no `--capabilities` is passed, so a template cannot create IAM resources. | AWS's own refusal. |
+
+What bounds a determined process is what the profile itself may do. For a personal
+account, give the project a profile with fewer rights than your admin sign-in. For agents,
+add the read-only profile.
 
 ## Settings
 
 The plugin's row says if the CLI was found and how many projects are bound. Under it is
-what the plugin added to the last agent: names, never a value, and the prompt lines. Then
-comes each bound project with its profile and account id.
+what the plugin added to the last agent: names, never a value, the prompt lines with
+their size, and the tool with its size. Then comes each bound project with its profile
+and account id.
 
 ## Not built yet
 
-- A plan and its approval. Every change to AWS is to go through an infrastructure file
-  and a plan you approve.
-- The apply, and Spinner's own jobs with the project's profile.
-- The database, its secret and its migrations.
-- A block in `spinner.yaml`, a tool for agents, a notice to a session.
+- Migrations of the database's schema.
+- Backup and restore.
+- Tear down: Spinner deletes no cloud stack and no change set but its own.
+- Cost, and the spend warning.
+- Drift.
+- Health.
+- A tunnel to the database.
+- The game server.
 
 ## What was checked against AWS's documentation
 
-Read on 2026-12-04, in the AWS CLI user guide for version 2:
+Read on 2026-12-04. No real `aws` ran.
+
+In the AWS CLI user guide for version 2:
 
 | Fact | Page |
 |---|---|
@@ -197,6 +478,36 @@ Read on 2026-12-04, in the AWS CLI user guide for version 2:
 | `aws configure list-profiles`, `aws configure get`, `sso_session`, `sso_start_url`. | "Configuration and credential file settings" |
 | `aws sso login --profile <name>` opens the browser and caches the sign-in. | "Configuring IAM Identity Center authentication with the AWS CLI" |
 
+In the AWS CLI command reference, `cloudformation`:
+
+| Fact | Page |
+|---|---|
+| `--stack-name`, `--change-set-name`, `--change-set-type` (`CREATE`, `UPDATE`, `IMPORT`), `--template-body` (at most 51,200 bytes), `--parameters`, `--tags`, `--description`, `--capabilities`, `--role-arn`. A change set's name has letters, digits and hyphens and starts with a letter. A `CREATE` change set makes a stack in `REVIEW_IN_PROGRESS`. The output is `Id` and `StackId`. | `create-change-set` |
+| `Status` (`CREATE_PENDING`, `CREATE_IN_PROGRESS`, `CREATE_COMPLETE`, `FAILED`, …), `StatusReason`, `ExecutionStatus` (`AVAILABLE`, `OBSOLETE`, …), `Changes[].ResourceChange` with `Action` (`Add`, `Modify`, `Remove`, `Import`, `Dynamic`, `SyncWithActual`), `LogicalResourceId`, `ResourceType`, `Replacement` (`True`, `False`, `Conditional`). | `describe-change-set` |
+| `--change-set-name` takes the name or the ARN; `--stack-name` is optional. | `execute-change-set`, `delete-change-set` |
+| `--template-body`. | `validate-template` |
+| `StackStatus` and its values, `Outputs[].OutputKey` and `OutputValue`. | `describe-stacks` |
+| The events come newest first. `EventId`, `Timestamp`, `LogicalResourceId`, `ResourceType`, `ResourceStatus`, `ResourceStatusReason`. | `describe-stack-events` |
+| The waiter polls every 30 seconds and gives up after 120 checks. So the plugin does not use `wait`: it looks itself, with its own bounds. | `wait change-set-create-complete` |
+
+In the CloudFormation Template Reference and User Guide:
+
+| Fact | Page |
+|---|---|
+| `Retain` works for any resource. `Snapshot` works for the listed types, `AWS::RDS::DBInstance` and `AWS::RDS::DBCluster` among them. `RetainExceptOnCreate` exists for `DeletionPolicy` only. | "DeletionPolicy attribute" |
+| `Delete`, `Retain`, `Snapshot`. | "UpdateReplacePolicy attribute" |
+| `DeletionProtection`, `ManageMasterUserPassword`, `PubliclyAccessible`, `BackupRetentionPeriod` (0 disables backups), `StorageEncrypted`, `AllocatedStorage` (a string), `MaxAllocatedStorage`, `DBName`, `MasterUsername`, `MultiAZ`, `DBSubnetGroupName`, `VPCSecurityGroups`, `CopyTagsToSnapshot`; the return values `Endpoint.Address`, `Endpoint.Port`, `MasterUserSecret.SecretArn`. | `AWS::RDS::DBInstance` |
+| `DeletionProtection`. | `AWS::RDS::DBCluster` |
+| `DeletionProtectionEnabled`. | `AWS::DynamoDB::Table` |
+| `DBSubnetGroupDescription`, `SubnetIds`. | `AWS::RDS::DBSubnetGroup` |
+| `GroupDescription`, `VpcId`; the advice to write a rule between two groups as its own resource. | `AWS::EC2::SecurityGroup` |
+| `GroupId`, `IpProtocol`, `FromPort`, `ToPort`, `SourceSecurityGroupId`. | `AWS::EC2::SecurityGroupIngress` |
+| `CidrBlock`, `EnableDnsSupport`, `EnableDnsHostnames`. | `AWS::EC2::VPC` |
+| `VpcId`, `CidrBlock`, `AvailabilityZone`, `MapPublicIpOnLaunch`. | `AWS::EC2::Subnet` |
+| The form of `!Select` with `!GetAZs`. | `Fn::GetAZs` |
+| A template body in a request has at most 51,200 bytes. | "Understand CloudFormation quotas" |
+| RDS can manage the master user password in Secrets Manager. | Amazon RDS User Guide, "Password management with Amazon RDS and AWS Secrets Manager" |
+
 From memory, and not checked against a real `aws`:
 
 - The CLI's exact words for an ended sign-in. The plugin shows the CLI's own last line
@@ -204,6 +515,16 @@ From memory, and not checked against a real `aws`:
 - The CLI's message when both files are empty.
 - That `configure export-credentials` prints credentials, and which `get-*` operations
   answer a secret. The list is a pattern on the name.
+- The CLI's words for a stack or a change set that does not exist (`does not exist`,
+  `ChangeSetNotFound`). A message the plugin does not know reads as a failure.
+- The status reason of a change set without changes (`didn't contain changes`). One the
+  plugin does not know reads as a refusal by AWS, with AWS's sentence.
+- That a `file://` value of `--template-body` is read from the file by the CLI.
+- That a stack in `ROLLBACK_COMPLETE` takes no update, and that the stack's own events
+  carry the stack's name as the logical id.
+- That an executed change set starts with the stack's own `…_IN_PROGRESS` event.
+- In the example: the instance class `db.t4g.micro`, that RDS needs subnets in two
+  Availability Zones, and that the example creates a working database at all.
 
 ## Tests
 
@@ -214,10 +535,20 @@ saw. So the tests assert that no call ran without `--profile` and that no call f
 project named another project's profile. The agent's variables are read from the fake
 pi's own process. The error texts of the stand-in are written from memory, not recorded.
 
+`test/fake-cloudformation.ts` is the stand-in's CloudFormation. It keeps cloud stacks and
+change sets in a file. It computes a change set from the template's text, as AWS does: a
+new resource is `Add`, a missing one `Remove`, a changed one `Modify`. The scenario says
+which change replaces a resource, which resource fails, and the outputs. An executed
+change set plays out over the following `describe-stacks` calls. The tests assert from the
+call record: every call named `--profile` and `--region`; nothing but the plan's own calls
+ran before an approval; `execute-change-set` ran once, and only after `approved`.
+
 ```sh
 pnpm --filter @spinner/plugin-aws test
 ```
 
 `fixture/index.ts` is the plugin on the UI's fixture server. `POST
 /projects/<name>/aws/fixture/scenario` with `{ "scenario": "expired" }` switches the
-fixture's machine: `ready`, `no-cli`, `expired`, `mismatch`.
+fixture's machine: `ready`, `no-cli`, `expired`, `mismatch`. `POST
+/projects/<name>/aws/fixture/cloud` with `{ "cloud": "applying" }` switches the project's
+cloud: `none`, `waiting`, `waiting-prod`, `applying`, `ok`, `failed`, `refused`.

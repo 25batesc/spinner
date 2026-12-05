@@ -121,7 +121,7 @@ function error_of(text: string): string {
 }
 
 /** The TypeBox schema for a manifest tool's parameters. */
-export function schema_of(spec: ExtensionToolSpec): TSchema {
+export function schema_of(spec: Pick<ExtensionToolSpec, "parameters" | "required">): TSchema {
     const properties: TProperties = {};
     for (const [name, parameter] of Object.entries(spec.parameters)) {
         const options = { description: parameter.description };

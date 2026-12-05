@@ -5,12 +5,17 @@
 // that serves one pull request. No test reaches the network or the operator's home. The
 // last group is the plugin on a project and on an agent: its project routes, its line of
 // the check, and what a started agent (the kit's fake pi) has of it.
+import { appendFileSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
-    BashGuardResponse, IntegrationsResponse, JobResponse, PluginBlock, ProjectCheckResponse,
-    ProjectsResponse, SessionResponse, SettingsResponse,
+    ApprovalResponse, ApprovalsResponse, BashGuardResponse, IntegrationsResponse, JobResponse,
+    PluginBlock, PluginToolResponse, ProjectCheckResponse, ProjectExportResponse,
+    ProjectInspectResponse, ProjectsResponse, SessionResponse, SettingsResponse,
 } from "@spinner/protocol";
+import { plugin_tool_chars } from "@spinner/protocol";
 import { plugin_bed, type PluginBed } from "@spinner/daemon/plugin-testing";
+import { HELLO_TOOL } from "../protocol/hello.js";
 import { plugin } from "./index.js";
 
 let bed: PluginBed;
@@ -107,7 +112,11 @@ describe("the row in Settings and the plugin's own setting", () => {
             id: "hello", name: "Hello", enabled: true, state: "on",
             detail: "Hello: 1 session has a note",
             // The plugin adds to an agent, so its row says what; nothing was started yet.
-            agents: { bash_guard: true },
+            // A tool's size is prompt text the operator pays for, so the row counts it.
+            agents: {
+                bash_guard: true,
+                tools: { names: [HELLO_TOOL.name], chars: plugin_tool_chars(HELLO_TOOL) },
+            },
         }]);
         const saved = await send(`${base}/settings`, "PUT", {
             theme: "system", integrations: { hello: { greeting: "Hi" } },
@@ -212,7 +221,7 @@ describe("the plugin on an agent", () => {
             const view = async () =>
                 (await get<SessionResponse>(`${base}/sessions/${dir}`)).session.agent_seam;
             // Without a note the plugin adds no line; its guard's trigger is there.
-            expect(await view()).toEqual({
+            expect(await view()).toMatchObject({
                 prompt_lines: [],
                 bash_triggers: [{ plugin: "hello", trigger: "\\bhello-[a-z]+" }],
             });
@@ -255,4 +264,144 @@ describe("the plugin on an agent", () => {
             });
             expect(await guard.json()).toEqual({});
         });
+});
+
+describe("the plugin's block of a project's file", () => {
+    it("reads `hello.greeting` by the project's name, and export keeps the block", async () => {
+        const base = await bed_with(true).serve();
+        appendFileSync(bed.create_project("acme"), "hello:\n  greeting: Ahoy\n");
+        expect(await get(`${base}/projects/acme/hello/greeting`))
+            .toEqual({ line: "Ahoy, acme", greeted: false });
+        const exported = await get<ProjectExportResponse>(`${base}/projects/acme/export`);
+        expect(exported.text).toContain("hello:\n  greeting: Ahoy\n");
+    });
+
+    it("says a problem of the block with its line, as the loader says its own", async () => {
+        const base = await bed_with(true).serve();
+        const text = "name: acme\nbase: main\nrepos: {}\nservices: {}\nhello:\n  greeting: \"\"\n";
+        const inspected = await send(`${base}/projects/import/inspect`, "POST", { text });
+        // SAFETY: the route answers a `ProjectInspectResponse`.
+        expect(((await inspected.json()) as ProjectInspectResponse).problems)
+            .toEqual(["line 6: `hello.greeting` must be 1 to 40 characters"]);
+    });
+
+    it("carries a block it would refuse while the plugin is off", async () => {
+        const base = await bed_with(false).serve();
+        appendFileSync(bed.create_project("acme"), "hello:\n  greeting: \"\"\n");
+        const { projects } = await get<ProjectsResponse>(`${base}/projects`);
+        expect(projects.map((project) => project.name)).toContain("acme");
+    });
+});
+
+describe("a wave: a job, an approval, a tool and a notice", () => {
+    async function approvals(base: string): Promise<ApprovalsResponse["approvals"]> {
+        return (await get<ApprovalsResponse>(`${base}/approvals`)).approvals;
+    }
+
+    async function waiting(base: string): Promise<ApprovalsResponse["approvals"][number]> {
+        await expect.poll(async () => (await approvals(base)).length).toBe(1);
+        const [approval] = await approvals(base);
+        if (approval === undefined) {
+            throw new Error("no approval waits");
+        }
+        return approval;
+    }
+
+    it("runs a job with steps and a redacted value, then asks the operator", async () => {
+        const base = await bed_with(true).serve();
+        bed.create_project("acme");
+        const started = await send(`${base}/projects/acme/hello/wave`, "POST", {
+            whisper: "open-sesame-42",
+        });
+        // SAFETY: the plugin's route answers the id of the job it started.
+        const { job: id } = (await started.json()) as { job: string };
+        await expect.poll(async () => (await get<JobResponse>(`${base}/jobs/${id}`)).job.state)
+            .toBe("ok");
+        const { job } = await get<JobResponse>(`${base}/jobs/${id}`);
+        expect(job).toMatchObject({
+            action: "plugin", session: null,
+            plugin: { id: "hello", title: "Wave at acme", project: "acme" },
+        });
+        expect(job.log).toEqual([
+            "step 1 of 2: raising a hand",
+            "whispering [redacted:secret]",
+            "step 2 of 2: asking the operator",
+        ]);
+        expect(await waiting(base)).toMatchObject({
+            id: "a-1", plugin: "hello", plugin_label: "Hello", project: "acme", key: "acme",
+            title: "Say hello to acme out loud", state: "waiting", act: "Say it",
+            items: [{ kind: "note", text: "Hello, acme" }], commands: ['echo "Hello, acme"'],
+        });
+    });
+
+    it("takes one answer, once, and the plugin then greets the project", async () => {
+        const base = await bed_with(true).serve();
+        bed.create_project("acme");
+        await send(`${base}/projects/acme/hello/wave`, "POST", {});
+        const { id } = await waiting(base);
+        const approved = await send(`${base}/approvals/${id}/approve`, "POST", {});
+        // SAFETY: the route answers an `ApprovalResponse`.
+        expect(((await approved.json()) as ApprovalResponse).approval)
+            .toMatchObject({ state: "approved", answered_by: "operator" });
+        await expect.poll(async () => get(`${base}/projects/acme/hello/greeting`))
+            .toEqual({ line: "Hello, acme", greeted: true });
+        const second = await send(`${base}/approvals/${id}/refuse`, "POST", {});
+        expect(second.status).toBe(409);
+        expect(await second.json()).toMatchObject({
+            error: expect.stringContaining("An approval takes one answer."),
+        });
+    });
+
+    it("keeps a waiting approval across a daemon restart, and a refusal greets nobody",
+        async () => {
+            let base = await bed_with(true).serve();
+            bed.create_project("acme");
+            await send(`${base}/projects/acme/hello/wave`, "POST", {});
+            const { id } = await waiting(base);
+            await bed.restart();
+            base = await bed.serve();
+            expect((await approvals(base)).map((approval) => [approval.id, approval.state]))
+                .toEqual([[id, "waiting"]]);
+            expect((await send(`${base}/approvals/${id}/refuse`, "POST", {})).status).toBe(200);
+            expect(await get(`${base}/projects/acme/hello/greeting`))
+                .toEqual({ line: "Hello, acme", greeted: false });
+        });
+
+    it("gives the session's agents its tool, shows the approval in that session, and tells "
+        + "the session the answer", async () => {
+        const base = await bed_with(true).serve();
+        bed.create_project("acme");
+        const dir = await bed.start_lead("Wave", "acme");
+        const view = async () => (await get<SessionResponse>(`${base}/sessions/${dir}`)).session;
+        expect((await view()).agent_seam?.tools).toMatchObject([
+            { name: "hello_wave", roles: ["lead", "worker"], required: [] },
+        ]);
+        expect((await rows(base))[0]?.agents?.tools?.names).toEqual(["hello_wave"]);
+        const called = await send(`${base}/sessions/${dir}/plugin-tool`, "POST", {
+            tool: "hello_wave", agent: "lead", args: { reason: "to greet" },
+        });
+        // SAFETY: the route answers a `PluginToolResponse`.
+        expect(((await called.json()) as PluginToolResponse).text)
+            .toMatch(/^Started j-\d+\. The operator must approve the wave\.$/);
+        const approval = await waiting(base);
+        expect(approval.session).toBe(dir);
+        expect((await view()).approvals?.map((entry) => entry.id)).toEqual([approval.id]);
+        await send(`${base}/approvals/${approval.id}/approve`, "POST", {});
+        const mission = join(bed.home.sessions, dir, "MISSION.md");
+        await expect.poll(() => readFileSync(mission, "utf8"))
+            .toContain("spinner: hello: Hello: the wave at acme was approved.");
+        expect((await view()).approvals).toBeUndefined();
+    });
+
+    it("has no tool while it is off", async () => {
+        const base = await bed_with(false).serve();
+        bed.create_project("acme");
+        const dir = await bed.start_lead("Wave", "acme");
+        const called = await send(`${base}/sessions/${dir}/plugin-tool`, "POST", {
+            tool: "hello_wave", agent: "lead", args: {},
+        });
+        expect(await called.json()).toEqual({
+            text: "There is no tool hello_wave for lead here.", error: true,
+        });
+    });
 });

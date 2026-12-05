@@ -46,6 +46,7 @@ function hasEnvelope(value: unknown): value is SpinnerEvent {
                 (type.startsWith("job.") ||
                     type === "usage" ||
                     type === "settings" ||
+                    type === "approval.changed" ||
                     type === "operator.updated")))
     );
 }

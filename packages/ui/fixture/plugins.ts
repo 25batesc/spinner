@@ -10,7 +10,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type {
-    IntegrationAgents, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine, ProjectView,
+    ApprovalView, IntegrationAgents, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine,
+    ProjectView,
 } from "@spinner/protocol";
 import { plugin_manifest } from "@spinner/protocol";
 
@@ -65,6 +66,13 @@ export interface FixturePlugin {
     fix?(project: string, id: string): string[];
     /** `IntegrationView.agents` of the plugin's row: what it adds to an agent. */
     agents?(): IntegrationAgents;
+    /**
+     * The approvals the plugin's in-memory state has now, as the daemon's store answers
+     * them in `GET /approvals`. The fixture serves the two routes that answer one.
+     */
+    approvals?(): ApprovalView[];
+    /** The operator answered one of them: the plugin moves its state, as its hook would. */
+    answerApproval?(id: string, answer: "approved" | "refused"): void;
 }
 
 /** A fixture part with the default of its plugin's manifest. */

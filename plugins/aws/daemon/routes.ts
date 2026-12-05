@@ -10,6 +10,7 @@ import {
     sso_login_command, type AwsBinding, type AwsCandidate, type AwsIdentity,
 } from "../protocol/aws.js";
 import { caller_identity, is_sso_profile, list_profiles, profile_region } from "./cli.js";
+import type { Plans } from "./plans.js";
 import type { AwsState } from "./state.js";
 
 type Refusal = Extract<PluginProjectResponse, { error: string }>;
@@ -161,9 +162,47 @@ function unbind_agents(state: AwsState, project: string): Promise<PluginProjectR
     return stored(state, project, { profile, account, arn, sso, region, bound });
 }
 
-export function project_routes(state: AwsState): PluginProjectRoute[] {
+/** `POST plan`: the operator asks for a plan of one environment, from the base branch. */
+function plan(plans: Plans, request: PluginProjectRequest): PluginProjectResponse {
+    const environment = text_of(body_of(request)["environment"]);
+    if (environment === "") {
+        return refuse(400, "`environment` is required: the environment's name.");
+    }
+    try {
+        const started = plans.request({
+            project: request.project.name, environment, asked_by: { kind: "operator" },
+            reason: "",
+        });
+        return { status: 200, body: { plan: started.plan.id, job: started.job.id } };
+    } catch (error) {
+        return refuse(409, error instanceof Error ? error.message : String(error));
+    }
+}
+
+export function project_routes(state: AwsState, plans: Plans): PluginProjectRoute[] {
     const at = (rest: string): string => `/projects/:name/${AWS_ID}/${rest}`;
     return [
+        {
+            // What the store knows of the environments. It asks AWS nothing.
+            method: "GET",
+            path: at("environments"),
+            handle: (request) => Promise.resolve(
+                { status: 200, body: plans.environments(request.project.name) },
+            ),
+        },
+        {
+            // The live read: when the operator opens the section or presses refresh.
+            method: "POST",
+            path: at("environments/refresh"),
+            handle: async (request) => (
+                { status: 200, body: await plans.refresh(request.project.name) }
+            ),
+        },
+        {
+            method: "POST",
+            path: at("plan"),
+            handle: (request) => Promise.resolve(plan(plans, request)),
+        },
         {
             method: "GET",
             path: at("binding"),

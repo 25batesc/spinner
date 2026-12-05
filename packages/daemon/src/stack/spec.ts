@@ -8,7 +8,9 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LineCounter, isNode, parse, parseDocument, type Document } from "yaml";
 import { expand_repo_variables, login_problems, share_problems } from "@spinner/protocol";
-import type { SpecPath, SpecProblem, StackSpec } from "@spinner/protocol";
+import type {
+    PluginBlock, PluginJson, SpecPath, SpecProblem, StackSpec,
+} from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 
 export const SPEC_FILE = "spinner.yaml";
@@ -192,9 +194,41 @@ export function check_spec_shape(value: unknown): string | null {
     return check_basic_shape(value) ?? key_problems(value)[0]?.message ?? null;
 }
 
-/** The problems of the sharing keys, then of `accounts` and each service's `login`. */
+/**
+ * The check of the top-level keys the base does not own: each is the block of a plugin
+ * (docs/PLUGINS.md, "The data rule"). The daemon's plugin host sets it. While none is set,
+ * as in the CLI and in a Spinner without plugins, such a key is carried and not checked.
+ */
+export type BlockCheck = (spec: PluginBlock) => SpecProblem[];
+
+let block_check: BlockCheck | null = null;
+
+export function set_block_check(check: BlockCheck | null): void {
+    block_check = check;
+}
+
+/**
+ * The top-level key `key` of a loaded spec as parsed: a plugin's block, which the base
+ * carries and does not read. Undefined when the file has none.
+ */
+export function spec_block(spec: StackSpec, key: string): PluginJson | undefined {
+    const found: unknown = Object.entries(spec).find(([name]) => name === key)?.[1];
+    // SAFETY: the spec came out of the YAML parser with every key of the file, so a key
+    // the type does not name is there as JSON.
+    return found as PluginJson | undefined;
+}
+
+/**
+ * The problems of the sharing keys, then of `accounts` and each service's `login`, then of
+ * the plugins' blocks.
+ */
 function key_problems(value: unknown): SpecProblem[] {
-    return [...share_problems(value), ...login_problems(value)];
+    const base = [...share_problems(value), ...login_problems(value)];
+    if (block_check === null || typeof value !== "object" || value === null) {
+        return base;
+    }
+    // SAFETY: the value came out of the YAML parser and is a mapping, so it is a JSON object.
+    return [...base, ...block_check(value as PluginBlock)];
 }
 
 /** The shape every spec has had; the later keys are checked by `key_problems`. */

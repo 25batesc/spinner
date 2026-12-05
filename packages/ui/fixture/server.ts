@@ -62,7 +62,7 @@ import {
     initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
     fixtureProject, pr, session, stackView, view, withContext, type FixtureProject,
 } from "./data.ts";
-import type { AgentTranscriptResponse } from "@spinner/protocol";
+import type { AgentTranscriptResponse, ApprovalView } from "@spinner/protocol";
 
 /** An agent's context figure after the fixture's compaction: pi's summary and the brief. */
 export const COMPACTED_PCT = 6;
@@ -1087,6 +1087,54 @@ class FixtureDaemon {
         return null;
     }
 
+    /** The approvals of the plugins that are on, as the daemon's `GET /approvals` lists them. */
+    approvals(): ApprovalView[] {
+        return this.plugins.filter((loaded) => this.pluginOn(loaded))
+            .flatMap(({ plugin }) => plugin.approvals?.() ?? []);
+    }
+
+    /**
+     * `POST /approvals/:id/approve` and `/refuse`: one answer, once, with the phrase when
+     * one is asked. The plugin's fixture part moves its state; the windows get the event.
+     */
+    async approvalRoute(
+        request: IncomingMessage, response: ServerResponse, method: string, path: string,
+    ): Promise<boolean> {
+        const match = /^\/approvals\/([^/]+)\/(approve|refuse)$/.exec(path);
+        if (method !== "POST" || match === null) {
+            return false;
+        }
+        const id = decodeURIComponent(match[1] ?? "");
+        const loaded = this.plugins.find(({ plugin }) =>
+            (plugin.approvals?.() ?? []).some((approval) => approval.id === id));
+        const approval = loaded?.plugin.approvals?.().find((entry) => entry.id === id);
+        if (loaded === undefined || approval === undefined) {
+            sendJson(response, { error: `no approval ${id}` }, 404);
+            return true;
+        }
+        if (approval.state !== "waiting") {
+            const error = `Approval ${id} was ${approval.state}. An approval takes one answer.`;
+            sendJson(response, { error }, 409);
+            return true;
+        }
+        const body = await readBody(request);
+        const approve = match[2] === "approve";
+        if (approve && approval.phrase !== undefined && body["phrase"] !== approval.phrase) {
+            sendJson(response, { error: `Type ${approval.phrase} to approve this.` }, 400);
+            return true;
+        }
+        const ts = new Date().toISOString();
+        const answered: ApprovalView = {
+            ...approval, state: approve ? "approved" : "refused", answered: ts,
+            answered_by: "operator",
+        };
+        loaded.plugin.answerApproval?.(id, approve ? "approved" : "refused");
+        this.emit({ type: "approval.changed", ts, session: approval.session ?? null,
+            data: answered });
+        sendJson(response, { approval: answered });
+        return true;
+    }
+
     /** A request under `/projects/:name/<id>/` of a plugin of the build that is on. */
     async pluginProjectRoute(
         request: IncomingMessage, response: ServerResponse, method: string, path: string,
@@ -1177,6 +1225,9 @@ class FixtureDaemon {
             return;
         }
         if (await this.pluginProjectRoute(request, response, method, path)) {
+            return;
+        }
+        if (await this.approvalRoute(request, response, method, path)) {
             return;
         }
         if (FILES_ROUTE.test(path)) {
@@ -1306,6 +1357,8 @@ class FixtureDaemon {
             sendJson(response, this.models.list());
         } else if (method === "POST" && path === "/models/refresh") {
             sendJson(response, this.models.refresh(this.takeFailure()));
+        } else if (method === "GET" && path === "/approvals") {
+            sendJson(response, { approvals: this.approvals() });
         } else if (method === "GET" && path === "/jobs") {
             sendJson(response, { jobs: [...this.jobs.values()] });
         } else if (method === "GET" && jobId !== undefined && this.jobs.has(jobId)) {

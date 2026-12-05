@@ -75,12 +75,27 @@ once and answers the hooks. The context is all the plugin has of the daemon.
 | `project_routes` | `GET`, `POST`, `DELETE /projects/:name/hello/greeting`, which answer the plugin's own JSON |
 | `project_checks(project)` | adds one line, `hello.greeted`, to the project's check, with a fix |
 | `agent_env(session, inherited)` | sets `HELLO_GREETING` for each agent the daemon starts |
+| `agent_env_required` | is stated as `false`: an agent starts without the greeting. `true` stops the start of an agent whose variables could not be set |
 | `prompt_lines(session)` | adds the session's note to its agents' prompt, as one line |
 | `bash_guard` | refuses the made-up command `hello-shout` in an agent's shell |
+| `check_project_block(block, spec)` | checks `hello.greeting`, the plugin's own top-level block of a project's `spinner.yaml` |
+| `approval_answered(approval)` | takes the operator's one answer to a wave: `approved` greets the project |
+| `tools` | gives the session's agents `hello_wave`, which asks for a wave |
 
-The last three change what an agent has or can do, so the base bounds them and shows what
-they add under the plugin's row in Settings. A guard like this one stops a mistake. It is
-not a boundary: a script file runs the same command unseen.
+And the context, beside `write_block` and `store`:
+
+| Member | Here it |
+|---|---|
+| `ctx.project(name)` | reads the project's `hello:` block by the project's name |
+| `ctx.jobs.start(options, work)` | runs a wave as a job with two steps and one redacted value |
+| `ctx.approvals.ask(request)` | asks the operator before the project is greeted out loud; the base draws the approval |
+| `ctx.notify(session, text)` | tells the session whose agent asked how the wave ended |
+
+`agent_env`, `prompt_lines`, `bash_guard` and `tools` change what an agent has or can do,
+so the base bounds them and shows what they add under the plugin's row in Settings. A
+guard like this one stops a mistake. It is not a boundary: a script file runs the same
+command unseen. An approval is not a boundary either: it is the base's, it takes one
+answer, and docs/PLUGINS.md says what it does not prove.
 
 Three things to copy from it. It writes through `ctx.write_block` and never opens
 `session.yaml`. Its route answers an error sentence or names a session, and the base
@@ -130,5 +145,5 @@ The seam has more points than a note needs. `plugins/linear` uses them:
 
 - badges on a pull-request row and a group headline (`prChips`, `groupChips`);
 - a chip and a line for a project (`projectChips`, `projectFacts`);
-- a block in a project's `spinner.yaml` (`ctx.spec_block`);
+- the older place of a project's block, `pipeline.<id>` (`ctx.spec_block`);
 - an environment variable, and a `DELETE` route.

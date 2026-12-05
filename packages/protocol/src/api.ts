@@ -592,6 +592,8 @@ export interface IntegrationAgents {
     bash_guard?: boolean;
     /** Why the base took nothing of the plugin's last answer; absent when it took it. */
     problem?: string;
+    /** The plugin's tools for agents and their size as prompt text, in characters. */
+    tools?: { names: string[]; chars: number };
 }
 
 export interface IntegrationsResponse {
@@ -964,6 +966,11 @@ export interface SessionView {
      */
     agent_seam?: AgentSeamView;
     /**
+     * The approvals that wait for the operator and that an agent of this session asked
+     * for. Absent when none waits.
+     */
+    approvals?: ApprovalView[];
+    /**
      * 32 hex characters for `/files/site/<token>/`. The daemon always sets it. Absent on
      * a fixture written before the token existed. It is not a secret from the session's
      * own page: that page is who the token is for.
@@ -1128,7 +1135,8 @@ export type JobAction =
     | "setup"
     | "import"
     | "fix"
-    | "skills";
+    | "skills"
+    | "plugin";
 
 export const JOB_ACTIONS: readonly JobAction[] = [
     "new",
@@ -1146,6 +1154,7 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "import",
     "fix",
     "skills",
+    "plugin",
 ];
 
 export type JobState = "running" | "ok" | "failed";
@@ -1168,6 +1177,77 @@ export interface Job {
     log: string[];
     /** The failure message when `state` is `failed`. */
     error: string | null;
+    /** Of a `plugin` job: whose it is, what the plugin called it, and its project. */
+    plugin?: JobPlugin;
+}
+
+/** What a plugin's job says of itself, for where the base shows it. */
+export interface JobPlugin {
+    /** The plugin's id. */
+    id: string;
+    /** The job's title, as the operator reads it. */
+    title: string;
+    /** The project the job works on. */
+    project: string;
+}
+
+/** The kind of one line of an approval: what happens to the thing the line names. */
+export type ApprovalItemKind = "add" | "change" | "replace" | "remove" | "note";
+
+export interface ApprovalItem {
+    kind: ApprovalItemKind;
+    /** One line. */
+    text: string;
+}
+
+export type ApprovalState = "waiting" | "approved" | "refused" | "expired";
+
+/**
+ * One approval a plugin asked of the operator (`plugin.ts`, `PluginApprovalRequest`). The
+ * base draws it, keeps it across a daemon restart and takes one answer.
+ */
+export interface ApprovalView {
+    /** Unique within the home, for example `a-12`. */
+    id: string;
+    /** The id and the label of the plugin that asked. */
+    plugin: string;
+    plugin_label: string;
+    project: string;
+    /** The session directory whose agent asked; absent when the operator did. */
+    session?: string;
+    /** The plugin's own name for what waits. */
+    key: string;
+    title: string;
+    summary: string;
+    items: ApprovalItem[];
+    /** The exact commands that run after `approved`. */
+    commands: string[];
+    /** The word on the primary button. */
+    act: string;
+    /** When set, the operator types exactly this to approve. */
+    phrase?: string;
+    /** ISO 8601. */
+    asked: string;
+    expires: string;
+    state: ApprovalState;
+    /** When and by whom it was answered: the operator's request, or the timer at expiry. */
+    answered?: string;
+    answered_by?: "operator" | "timer";
+}
+
+/** `GET /approvals`: the waiting approvals, then the last answered ones, oldest first. */
+export interface ApprovalsResponse {
+    approvals: ApprovalView[];
+}
+
+/** `POST /approvals/:id/approve`. `phrase` is what the operator typed, when one is asked. */
+export interface ApprovalAnswerRequest {
+    phrase?: string;
+}
+
+/** The answer of the two routes that answer an approval. */
+export interface ApprovalResponse {
+    approval: ApprovalView;
 }
 
 export interface JobResponse {

@@ -15,7 +15,9 @@ import {
     AWS_ID, INSTALL_HELP, candidate_of, mismatch_sentence, status_of, type AwsCandidate,
     type AwsIdentity, type AwsSignIn, type AwsStatus,
 } from "../protocol/aws.ts";
+import { environments_of } from "../protocol/plans.ts";
 import "./aws.css";
+import { AwsEnvironments } from "./AwsEnvironments.tsx";
 import {
     ONLY_SENTENCE, agentsConfirmLabel, agentsSentence, confirmLabel, repairOf, sectionKind,
     signInLine,
@@ -44,7 +46,7 @@ function profilesOf(body: PluginJson): string[] {
         : [];
 }
 
-export function AwsProject({ name, jobs }: UiProjectSectionProps) {
+export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps) {
     const [status, setStatus] = useState<AwsStatus | null>(null);
     const [step, setStep] = useState<Step | null>(null);
     const [busy, setBusy] = useState(false);
@@ -88,9 +90,19 @@ export function AwsProject({ name, jobs }: UiProjectSectionProps) {
     const ask = (purpose: Purpose, profile: string) => {
         act(pluginProjectPost(AWS_ID, name, "identity", { profile }), (body) => {
             const candidate = candidate_of(body);
-            if (candidate !== null) {
-                setStep({ at: "confirm", purpose, candidate, region: candidate.region });
+            if (candidate === null) {
+                return;
             }
+            setStep({ at: "confirm", purpose, candidate, region: candidate.region });
+            if (candidate.region !== "" || purpose !== "project") {
+                return;
+            }
+            // A profile without a region: the form offers the one the project file names.
+            pluginProjectGet(AWS_ID, name, "environments").then((listed) => {
+                const offered = environments_of(listed)?.region ?? "";
+                setStep((old) => old?.at === "confirm" && old.region === ""
+                    ? { ...old, region: offered } : old);
+            }, () => undefined);
         });
     };
     const confirm = (confirming: Extract<Step, { at: "confirm" }>) => {
@@ -150,6 +162,9 @@ export function AwsProject({ name, jobs }: UiProjectSectionProps) {
                     }}
                     fixRunning={fixState === "running"}
                 />
+            )}
+            {binding !== null && step === null && status.cli !== null && (
+                <AwsEnvironments name={name} binding={binding} jobs={jobs} approvals={approvals} />
             )}
             {step?.at === "choose" && (
                 <div className="aws-row" aria-label="Choose a profile">

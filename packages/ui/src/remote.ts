@@ -4,6 +4,9 @@
 import { useEffect, useState } from "react";
 
 import type {
+    ApprovalAnswerRequest,
+    ApprovalView,
+    ApprovalsResponse,
     ArchiveListResponse,
     ArchiveSizeResponse,
     AttachmentResponse,
@@ -113,6 +116,37 @@ export async function pluginProjectCall(
     }
     // SAFETY: a plugin's project route answers JSON.
     return (await response.json()) as PluginJson;
+}
+
+/** `GET /approvals`: the approvals that wait, and the last answered ones. */
+export async function fetchApprovals(signal: AbortSignal): Promise<ApprovalView[]> {
+    const response = await fetch("/approvals", { signal });
+    if (!response.ok) {
+        throw new Error(`GET /approvals failed with status ${response.status}`);
+    }
+    // SAFETY: the route answers an `ApprovalsResponse`.
+    return ((await response.json()) as ApprovalsResponse).approvals;
+}
+
+/**
+ * The operator's one answer to an approval. It rejects with the daemon's sentence: a
+ * phrase that is not the one asked, or an approval that has its answer already.
+ */
+export async function answerApproval(
+    id: string,
+    verb: "approve" | "refuse",
+    phrase: string | undefined,
+): Promise<void> {
+    const path = `/approvals/${encodeURIComponent(id)}/${verb}`;
+    const body: ApprovalAnswerRequest = phrase === undefined ? {} : { phrase };
+    const response = await fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+    });
+    if (!response.ok) {
+        throw new Error(postFailure(path, response.status, await response.text()));
+    }
 }
 
 /**

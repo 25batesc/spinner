@@ -5,6 +5,8 @@
 // sentence; the plugin is not called. A project route (`/projects/:name/<id>/`) answers the
 // plugin's own JSON, and 404 while the plugin is off. `POST /sessions/:dir/bash-guard` is
 // the base's: the pi extension asks it about a command a plugin's trigger matched.
+// `POST /sessions/:dir/plugin-tool` is the base's too: the extension calls it for a tool a
+// plugin gave the session's agents.
 import type { Context, Hono } from "hono";
 import type {
     BashGuardResponse,
@@ -12,6 +14,7 @@ import type {
     PluginJson,
     PluginProjectRoute,
     PluginRoute,
+    PluginToolResponse,
     SessionResponse,
     SessionSummary,
     SessionView,
@@ -135,6 +138,24 @@ async function answer_bash_guard(c: Context, deps: PluginRouteDeps): Promise<Res
     return c.json(body);
 }
 
+/** `POST /sessions/:dir/plugin-tool`: one call of a plugin's tool by an agent. */
+async function answer_tool(c: Context, deps: PluginRouteDeps): Promise<Response> {
+    const session = find_session(deps.home, c.req.param("dir") ?? "");
+    if (session === null) {
+        return c.json(error_body(`no session ${c.req.param("dir")}`), 404);
+    }
+    const sent = await json_body(c);
+    const block = typeof sent === "object" && sent !== null && !Array.isArray(sent) ? sent : {};
+    const { tool, agent, args } = block;
+    if (typeof tool !== "string" || typeof agent !== "string") {
+        return c.json(error_body("`tool` and `agent` are required"), 400);
+    }
+    const given = typeof args === "object" && args !== null && !Array.isArray(args) ? args : {};
+    const body: PluginToolResponse =
+        await deps.plugins.run_tool(session, { tool, agent, args: given });
+    return c.json(body);
+}
+
 export function mount_plugin_routes(app: Hono, deps: PluginRouteDeps): void {
     for (const mounted of deps.plugins.routes()) {
         const { route } = mounted;
@@ -144,4 +165,5 @@ export function mount_plugin_routes(app: Hono, deps: PluginRouteDeps): void {
         app.on(route.method, route.path, (c) => answer_project(c, deps, id, route));
     }
     app.post("/sessions/:dir/bash-guard", (c) => answer_bash_guard(c, deps));
+    app.post("/sessions/:dir/plugin-tool", (c) => answer_tool(c, deps));
 }

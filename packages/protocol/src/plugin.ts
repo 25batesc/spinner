@@ -2,7 +2,9 @@
 // `plugins/<id>/` that the daemon finds at start; the base never names one. This file holds
 // the daemon half of the seam and the data the base carries for a plugin. It names no
 // plugin and uses no `node:` module. The UI half names React, so it lives in the UI package.
-import type { ChangeView, ProjectCheckState } from "./api.js";
+import type { ApprovalItem, ApprovalView, ChangeView, Job, ProjectCheckState } from "./api.js";
+import type { ExtensionRole, ToolParameterSpec } from "./extension.js";
+import { EXTENSION_MANIFEST } from "./extension.js";
 import { is_secret_name } from "./redact.js";
 import type { SessionSummary } from "./session.js";
 
@@ -141,6 +143,296 @@ export interface PluginContext {
     project_summaries(): PluginJson[];
     /** The plugin's own document outside the sessions. */
     store: PluginStore;
+    /**
+     * A project the daemon lists, by its name, with the plugin's block `<id>` of its
+     * `spinner.yaml` as the file is now. Null for an unknown project and for a file that
+     * does not load.
+     */
+    project(name: string): PluginProjectDetail | null;
+    /** Jobs of the plugin's own, shown where the base's jobs are. */
+    jobs: PluginJobs;
+    /** Approvals the base draws, keeps and answers for the plugin. */
+    approvals: PluginApprovals;
+    /**
+     * One notice to every running agent of a session, and one line in the session's Log.
+     * The text is cut to `PLUGIN_NOTICE_CHARS_MAX`. Answers the names of the agents reached;
+     * none when no agent of the session runs.
+     */
+    notify(session: string, text: string): Promise<string[]>;
+}
+
+/** One repo of a project's spec, with its path made absolute. */
+export interface PluginSpecRepo {
+    /** The key under `repos`. */
+    key: string;
+    path: string;
+    /** The branch a worktree starts from: the repo's own `base`, else the spec's. */
+    base: string;
+}
+
+/** A project with what a plugin reads of its spec. */
+export interface PluginProjectDetail extends PluginProject {
+    /** The top-level key `<id>` of the spec as parsed; undefined when the file has none. */
+    block: PluginJson | undefined;
+    repos: PluginSpecRepo[];
+}
+
+/** What a plugin's check of its block is told of the file the block is in. */
+export interface PluginSpecFacts {
+    /** The spec's `name`. */
+    name: string;
+    /** The keys under `repos`. */
+    repos: string[];
+}
+
+/** One thing wrong with a plugin's block. `path` is inside the block; the base adds the line. */
+export interface PluginBlockProblem {
+    path: (string | number)[];
+    /** A sentence that names the key, as the loader's own problems do. */
+    message: string;
+}
+
+/** A plugin answers at most this many problems of its block, each of so many characters. */
+export const PLUGIN_BLOCK_PROBLEMS_MAX = 20;
+export const PLUGIN_BLOCK_PROBLEM_CHARS_MAX = 300;
+
+/** Characters of a plugin job's title. */
+export const PLUGIN_JOB_TITLE_CHARS_MAX = 80;
+/** Characters of the text of one step of a plugin job. */
+export const PLUGIN_JOB_STEP_CHARS_MAX = 300;
+/** A plugin job redacts at most this many values of its own from its log. */
+export const PLUGIN_JOB_SECRETS_MAX = 16;
+
+export interface PluginJobOptions {
+    /** The project the job works on; the job shows on its page. */
+    project: string;
+    /** The session that asked, when one did; the job then shows in that session too. */
+    session?: string;
+    /** What the job is, as the operator reads it; cut to `PLUGIN_JOB_TITLE_CHARS_MAX`. */
+    title: string;
+    /**
+     * False or absent: the start is refused while another job of this plugin runs for the
+     * project. True: the plugin keeps its own order.
+     */
+    parallel?: boolean;
+}
+
+/** What the work of a plugin job writes with. */
+export interface PluginJobTools {
+    /** One line of the job's log. The log is bounded as every job's is. */
+    log(line: string): void;
+    /** `step n of m: text`, as the import job writes its steps. */
+    step(n: number, m: number, text: string): void;
+    /**
+     * A value that must not reach this job's log or its error: every later line has it
+     * replaced. For a value fetched at run time, which no variable's name marks as secret.
+     */
+    secret(value: string): void;
+}
+
+export interface PluginJobs {
+    /**
+     * Starts a job and answers it at once, state `running`. The work's throw ends the job
+     * as `failed` with its sentence. Throws when the start is refused: another job of the
+     * plugin runs for the project, or too many jobs run.
+     */
+    start(options: PluginJobOptions, work: (job: PluginJobTools) => Promise<void>): Job;
+}
+
+/** Bounds of an approval: the base refuses a request past one of them. */
+export const APPROVAL_TITLE_CHARS_MAX = 200;
+export const APPROVAL_SUMMARY_CHARS_MAX = 600;
+export const APPROVAL_ITEMS_MAX = 200;
+export const APPROVAL_ITEM_CHARS_MAX = 300;
+export const APPROVAL_COMMANDS_MAX = 20;
+export const APPROVAL_COMMAND_CHARS_MAX = 2_000;
+export const APPROVAL_ACT_CHARS_MAX = 24;
+export const APPROVAL_PHRASE_CHARS_MAX = 64;
+export const APPROVAL_KEY_CHARS_MAX = 64;
+/** An approval lives at least one second and at most seven days. */
+export const APPROVAL_LIFE_S_MIN = 1;
+export const APPROVAL_LIFE_S_MAX = 7 * 24 * 3600;
+/** Approvals of one plugin that wait for one project at the same time. */
+export const APPROVALS_WAITING_MAX = 8;
+
+/** What a plugin asks the operator to approve. The base draws it; the plugin draws none. */
+export interface PluginApprovalRequest {
+    project: string;
+    /** The session whose agent asked, when one did: its chat and its row then show it. */
+    session?: string;
+    /** The plugin's own name for what waits, handed back with the answer. */
+    key: string;
+    /** One line that says what, where and with which identity. */
+    title: string;
+    /** A plain sentence or two: the counts, the consequence. */
+    summary: string;
+    /** What will change, one line each. */
+    items: ApprovalItem[];
+    /** The exact commands that run after `approved`, in order. */
+    commands: string[];
+    /** The word on the primary button, as `Apply`. */
+    act: string;
+    /** When set, he must type exactly this to approve. */
+    phrase?: string;
+    /** Seconds until the approval expires unanswered. */
+    expires_in_s: number;
+}
+
+export interface PluginApprovals {
+    /**
+     * Stores the request and shows it. Answers the approval, state `waiting`. Throws for a
+     * request past a bound. The answer arrives at the `approval_answered` hook, once.
+     */
+    ask(request: PluginApprovalRequest): ApprovalView;
+    /** One approval of the plugin's own by its id; null for an unknown one. */
+    get(id: string): ApprovalView | null;
+}
+
+/** Why the base refuses an approval request; null when it takes it. */
+export function approval_request_problem(request: PluginApprovalRequest): string | null {
+    const text_fits = (text: string, max: number): boolean =>
+        typeof text === "string" && text !== "" && text.length <= max && !text.includes("\n");
+    if (!text_fits(request.title, APPROVAL_TITLE_CHARS_MAX)) {
+        return `its title is not one line of 1 to ${APPROVAL_TITLE_CHARS_MAX} characters`;
+    }
+    if (typeof request.summary !== "string" ||
+        request.summary.length > APPROVAL_SUMMARY_CHARS_MAX) {
+        return `its summary has more than ${APPROVAL_SUMMARY_CHARS_MAX} characters`;
+    }
+    if (!text_fits(request.act, APPROVAL_ACT_CHARS_MAX)) {
+        return `its act is not 1 to ${APPROVAL_ACT_CHARS_MAX} characters`;
+    }
+    if (!text_fits(request.key, APPROVAL_KEY_CHARS_MAX)) {
+        return `its key is not 1 to ${APPROVAL_KEY_CHARS_MAX} characters`;
+    }
+    if (request.items.length > APPROVAL_ITEMS_MAX ||
+        request.items.some((item) => !text_fits(item.text, APPROVAL_ITEM_CHARS_MAX) ||
+            !APPROVAL_ITEM_KINDS.includes(item.kind))) {
+        return `it has more than ${APPROVAL_ITEMS_MAX} items, or an item that is not one ` +
+            `line of at most ${APPROVAL_ITEM_CHARS_MAX} characters with a known kind`;
+    }
+    if (request.commands.length > APPROVAL_COMMANDS_MAX ||
+        request.commands.some((command) => typeof command !== "string" || command === "" ||
+            command.length > APPROVAL_COMMAND_CHARS_MAX)) {
+        return `it has more than ${APPROVAL_COMMANDS_MAX} commands, or one of more than ` +
+            `${APPROVAL_COMMAND_CHARS_MAX} characters`;
+    }
+    if (request.phrase !== undefined && !text_fits(request.phrase, APPROVAL_PHRASE_CHARS_MAX)) {
+        return `its phrase is not 1 to ${APPROVAL_PHRASE_CHARS_MAX} characters`;
+    }
+    const life = request.expires_in_s;
+    if (!Number.isFinite(life) || life < APPROVAL_LIFE_S_MIN || life > APPROVAL_LIFE_S_MAX) {
+        return `it must expire in ${APPROVAL_LIFE_S_MIN} to ${APPROVAL_LIFE_S_MAX} seconds`;
+    }
+    return null;
+}
+
+/** The kinds of an approval's item, in the order the base lists them in a legend. */
+export const APPROVAL_ITEM_KINDS: readonly ApprovalItem["kind"][] = [
+    "add", "change", "replace", "remove", "note",
+];
+
+/** Characters of a notice a plugin sends to a session's agents. */
+export const PLUGIN_NOTICE_CHARS_MAX = 2_000;
+
+/** A plugin gives the agents at most this many tools. */
+export const PLUGIN_TOOLS_MAX = 4;
+/** Characters of a tool's description. It is prompt text: the operator pays for it. */
+export const PLUGIN_TOOL_DESCRIPTION_CHARS_MAX = 600;
+/** Parameters of one tool, and characters of the description of one. */
+export const PLUGIN_TOOL_PARAMETERS_MAX = 8;
+export const PLUGIN_TOOL_PARAMETER_CHARS_MAX = 200;
+/** Characters of what a tool answers; the base cuts a longer text. */
+export const PLUGIN_TOOL_RESULT_CHARS_MAX = 8_000;
+/** How long the extension waits for a plugin's tool to answer. */
+export const PLUGIN_TOOL_WAIT_MS = 120_000;
+/** A tool's name: lower-case letters, digits and `_`. It starts with the plugin's id. */
+export const PLUGIN_TOOL_NAME_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
+
+/** A tool as the pi extension registers it: what the model reads of it. */
+export interface PluginToolSpec {
+    name: string;
+    description: string;
+    parameters: Record<string, ToolParameterSpec>;
+    required: string[];
+    /** The roles that get the tool. */
+    roles: ExtensionRole[];
+}
+
+/** One call of a plugin's tool by an agent. */
+export interface PluginToolCall {
+    session: PluginSession;
+    /** The agent that called, as `lead`. */
+    agent: string;
+    /** The arguments as the model sent them; the plugin checks them. */
+    args: PluginBlock;
+}
+
+/** A tool a plugin gives the agents of a session, and its answer. */
+export interface PluginTool extends PluginToolSpec {
+    /** The text the agent reads. A throw is answered as an error with its sentence. */
+    run(call: PluginToolCall): Promise<string>;
+}
+
+/** The prefix every tool of plugin `id` has: the id with `_` for `-`, then `_`. */
+export function plugin_tool_prefix(id: string): string {
+    return `${id.replace(/-/g, "_")}_`;
+}
+
+/** The size of a tool as prompt text: its name, its description and its parameters'. */
+export function plugin_tool_chars(tool: PluginToolSpec): number {
+    let chars = tool.name.length + tool.description.length;
+    for (const [name, parameter] of Object.entries(tool.parameters)) {
+        chars += name.length + parameter.description.length;
+    }
+    return chars;
+}
+
+/** Why the base refuses a plugin's tools; null when it takes them. */
+export function plugin_tools_problem(id: string, tools: readonly PluginToolSpec[]): string | null {
+    if (tools.length > PLUGIN_TOOLS_MAX) {
+        return `it has ${tools.length} tools; at most ${PLUGIN_TOOLS_MAX}`;
+    }
+    const names = new Set<string>();
+    const base = new Set<string>(EXTENSION_MANIFEST.tools.map((tool) => tool.name));
+    for (const tool of tools) {
+        const { name } = tool;
+        if (!PLUGIN_TOOL_NAME_PATTERN.test(name) || !name.startsWith(plugin_tool_prefix(id)) ||
+            names.has(name) || base.has(name)) {
+            return `"${name}" is not a tool name of its own: it starts with ` +
+                `${plugin_tool_prefix(id)}, and is there once`;
+        }
+        names.add(name);
+        if (tool.description === "" ||
+            tool.description.length > PLUGIN_TOOL_DESCRIPTION_CHARS_MAX) {
+            return `the description of ${name} is not 1 to ` +
+                `${PLUGIN_TOOL_DESCRIPTION_CHARS_MAX} characters`;
+        }
+        const parameters = Object.entries(tool.parameters);
+        if (parameters.length > PLUGIN_TOOL_PARAMETERS_MAX || parameters.some(([, parameter]) =>
+            parameter.description.length > PLUGIN_TOOL_PARAMETER_CHARS_MAX)) {
+            return `${name} has more than ${PLUGIN_TOOL_PARAMETERS_MAX} parameters, or one ` +
+                `described in more than ${PLUGIN_TOOL_PARAMETER_CHARS_MAX} characters`;
+        }
+        if (tool.required.some((required) => !(required in tool.parameters)) ||
+            tool.roles.length === 0) {
+            return `${name} requires a parameter it does not have, or names no role`;
+        }
+    }
+    return null;
+}
+
+/** `POST /sessions/:dir/plugin-tool`: one call of a plugin's tool by an agent. */
+export interface PluginToolRequest {
+    tool: string;
+    agent: string;
+    args: PluginBlock;
+}
+
+/** The text the agent reads; `error` is true when the tool refused or failed. */
+export interface PluginToolResponse {
+    text: string;
+    error?: boolean;
 }
 
 /** One poll round, after the pull requests of every session were read. */
@@ -298,6 +590,8 @@ export interface AgentSeamView {
     prompt_lines: string[];
     /** The triggers of the `bash` guards, by plugin id. */
     bash_triggers: { plugin: string; trigger: string }[];
+    /** The plugins' tools, for the roles each names; absent when there is none. */
+    tools?: PluginToolSpec[];
 }
 
 /** `POST /sessions/:dir/bash-guard`: one `bash` command of an agent, before it runs. */
@@ -382,18 +676,40 @@ export interface PluginHooks {
      * agent would get. The base applies `unset`, then `set`.
      */
     agent_env?(session: PluginSession, inherited: readonly string[]): PluginAgentEnv;
+    /**
+     * True when an agent must not start without what `agent_env` answers: the hook throws,
+     * or the base refuses its answer, and the start fails with one sentence that names the
+     * plugin and the reason. False or absent: such an agent starts with the base's
+     * environment, and the plugin's row says why.
+     */
+    agent_env_required?: boolean;
     /** Lines of the prompt of the session's agents; `PLUGIN_PROMPT_LINES_MAX`. */
     prompt_lines?(session: PluginSession): string[];
     bash_guard?: PluginBashGuard;
     project_routes?: PluginProjectRoute[];
+    /**
+     * The problems of the plugin's block `<id>` of a `spinner.yaml`, called by the loader
+     * for a file that has the block; empty when the block is fine. A file with a problem
+     * does not load while the plugin is on. At most `PLUGIN_BLOCK_PROBLEMS_MAX`.
+     */
+    check_project_block?(block: PluginJson, spec: PluginSpecFacts): PluginBlockProblem[];
+    /**
+     * The answer to an approval the plugin asked (`ctx.approvals.ask`): `approved`,
+     * `refused` or `expired`, with who answered and when. The base calls it once per
+     * approval; after a crash between the answer and this call, once more at the next
+     * start, so the plugin keys what it does by the approval's `key`.
+     */
+    approval_answered?(approval: ApprovalView): void | Promise<void>;
+    /** Tools for the session's agents; `PLUGIN_TOOLS_MAX`. */
+    tools?: PluginTool[];
 }
 
 /** The `plugin` export of a plugin's daemon entry. */
 export interface DaemonPlugin {
     /**
      * Lower-case letters, digits and dashes. Also the key the plugin owns: `<id>` at the top
-     * of `session.yaml`, `integrations.<id>` in `settings.yaml`, `pipeline.<id>` in a
-     * project's `spinner.yaml`.
+     * of `session.yaml`, `integrations.<id>` in `settings.yaml`, and `<id>` at the top of a
+     * project's `spinner.yaml` (with `pipeline.<id>`, the older place).
      */
     id: string;
     /** The name a person reads. */

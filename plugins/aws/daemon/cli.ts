@@ -4,7 +4,8 @@
 // So a key or an `AWS_PROFILE` in the daemon's environment never decides which account a
 // call of the plugin reaches. Nothing here creates or changes a cloud resource: the calls
 // are `--version`, `configure list-profiles`, `configure get`, `sts get-caller-identity`
-// and, as a fix the operator pressed, `sso login`.
+// and, as a fix the operator pressed, `sso login`. The CloudFormation calls of a plan and
+// an apply are in `cloudformation.ts`, through the same runner.
 import { execFile } from "node:child_process";
 import { PROFILE_PATTERN, PROFILES_MAX } from "../protocol/aws.js";
 
@@ -37,10 +38,15 @@ export interface CliResult {
 
 export type RunAws = (args: readonly string[], timeout_ms?: number) => Promise<CliResult>;
 
+/** The variables of `CLI_ENV` that `env` holds: what a child of the plugin is started with. */
+export function child_env(env: Readonly<Record<string, string>>): Record<string, string> {
+    return Object.fromEntries(Object.entries(env).filter(([name]) => CLI_ENV.includes(name)));
+}
+
 /** `aws` with the given environment. It never throws: a failure is a result. */
 export function aws_runner(env: Readonly<Record<string, string>>): RunAws {
     return (args, timeout_ms = QUESTION_MS) => new Promise((resolve) => {
-        const options = { env: { ...env }, timeout: timeout_ms, maxBuffer: OUTPUT_BYTES_MAX };
+        const options = { env: child_env(env), timeout: timeout_ms, maxBuffer: OUTPUT_BYTES_MAX };
         execFile("aws", [...args], options, (error, stdout, stderr) => {
             const code = error === null ? 0 : typeof error.code === "number" ? error.code : null;
             resolve({
@@ -102,9 +108,17 @@ export type Caller =
  */
 const EXPIRED = /expired|sso login|token has expired|refresh failed|session has expired/i;
 
-/** `aws sts get-caller-identity --profile <profile> --output json`. */
-export async function caller_identity(run: RunAws, profile: string): Promise<Caller> {
-    const args = ["sts", "get-caller-identity", "--profile", profile, "--output", "json"];
+/**
+ * `aws sts get-caller-identity --profile <profile> --output json`, with `--region` when the
+ * caller knows the project's: a bound project's calls all name both.
+ */
+export async function caller_identity(
+    run: RunAws,
+    profile: string,
+    region = "",
+): Promise<Caller> {
+    const args = ["sts", "get-caller-identity", "--profile", profile,
+        ...(region === "" ? [] : ["--region", region]), "--output", "json"];
     const result = await run(args);
     if (result.missing) {
         return { ok: false, why: "no-cli", detail: "the AWS CLI is not installed" };

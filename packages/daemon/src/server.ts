@@ -5,7 +5,7 @@
 // runs: Spinner's own page, a named dev origin, or a caller with no Origin that is not
 // cross-site. Route handlers parse, look up and answer; the work is in `actions.ts`.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { homedir } from "node:os";
@@ -142,6 +142,10 @@ import { parse_spend_limit, SpendGate } from "./costs/spend.js";
 import type { Discovered } from "./plugins/discover.js";
 import { PluginHost } from "./plugins/host.js";
 import { mount_plugin_routes } from "./plugins/routes.js";
+import { mount_approval_routes } from "./approvals/routes.js";
+import { ApprovalStore } from "./approvals/store.js";
+import { append_log_line } from "./pipeline/mission-sections.js";
+import { clock as clock_text } from "./pipeline/pr.js";
 import { list_themes, read_settings, write_settings } from "./settings.js";
 import { snapshot_ui } from "./ui-snapshot.js";
 import {
@@ -381,6 +385,8 @@ export interface AppDeps {
     files?: FileHooks | undefined;
     /** The started plugins. Absent in a route test: no plugin route, row or slice. */
     plugins?: PluginHost;
+    /** The approvals the plugins asked. Absent in a route test: no approval route. */
+    approvals?: ApprovalStore;
     /** The operator's shells. Absent in a route test that does not start them. */
     terminals?: TerminalHost;
     /** The port the server is bound to. 0 until it listens. */
@@ -1108,6 +1114,9 @@ export function create_app(deps: AppDeps): Hono {
     if (plugins !== undefined) {
         mount_plugin_routes(app, { ...deps, plugins });
     }
+    if (deps.approvals !== undefined) {
+        mount_approval_routes(app, deps.approvals);
+    }
     mount_subagent_routes(app, deps.home);
     if (deps.writer !== undefined && deps.deliverer !== undefined) {
         // ext: mission section, inbox, context
@@ -1440,13 +1449,13 @@ function start_job(
     session: string | null,
     work: JobWork,
 ): Response {
-    const refreshed: JobWork = async (log, set_session) => {
+    const refreshed: JobWork = async (log, set_session, add_secret) => {
         let dir = session;
         try {
             await work(log, (created) => {
                 dir = created;
                 set_session(created);
-            });
+            }, add_secret);
         } finally {
             if (dir !== null) {
                 await deps.refresh(dir);
@@ -1644,6 +1653,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         waiting_on_operator: (dir) => waits?.get(dir) ?? null,
         plugins: (summary) => plugins.session_slices(summary),
         agent_seam: (summary) => plugins.agent_seam(summary),
+        approvals: (dir) => approvals.waiting_of(dir),
     };
     const view: ViewBuilder = (summary) => build_session_view(view_ctx, summary);
     const publish_view = (dir: string): void => {
@@ -1653,6 +1663,27 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             bus.publish({ type: "session.updated", ts, session: dir, data: view(read.summary) });
         }
     };
+    const approvals = new ApprovalStore({
+        home,
+        bus,
+        log,
+        now: clock,
+        deliver: (approval) => plugins.deliver_approval(approval),
+        refresh: publish_view,
+    });
+    plugins.bind({
+        jobs,
+        approvals,
+        notify_agents: (dir, text) => agents.notify_all(dir, text),
+        log_line: (dir, text) => {
+            const read = read_session(home, dir);
+            const path = read.ok ? join(read.summary.path, "MISSION.md") : "";
+            if (path !== "" && existsSync(path)) {
+                const mission = readFileSync(path, "utf8");
+                writeFileSync(path, append_log_line(mission, clock_text(clock()), "spinner", text));
+            }
+        },
+    });
     const sessions_with_specs = (): { summary: SessionSummary; spec: StackSpec | null }[] =>
         list_sessions(home).sessions.map((summary) => ({
             summary,
@@ -1867,6 +1898,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             ? {}
             : { archive_walk_max: options.archive_walk_max }),
         plugins,
+        approvals,
         ui_origins,
         refusals,
         site_key,
@@ -1916,6 +1948,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     poller = start_github_poller(options, poll_options, log);
     syncer = start_worktree_syncer(options, options.writer?.git ?? git_runner, log);
     log(`spinnerd listening on http://${host}:${bound_port}, home ${home.root}`);
+    approvals.start();
     for (const resumed of await agents.adopt_all()) {
         log(`adopt: resumed agent ${resumed} on its transcript`);
     }
@@ -1938,6 +1971,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         app,
         close: async () => {
             setup_host.close();
+            approvals.stop();
             stop_notices();
             agents.close_watch();
             wakes?.close();

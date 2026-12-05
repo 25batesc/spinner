@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
     AgentSeamView,
+    ApprovalView,
     BoardView,
     AgentActivity,
     GoldfishView,
@@ -62,6 +63,8 @@ export interface ViewContext {
     plugins?: (summary: SessionSummary) => Record<string, PluginJson> | undefined;
     /** `SessionView.agent_seam` (`plugins/host.ts` `agent_seam`); none when not given. */
     agent_seam?: (summary: SessionSummary) => AgentSeamView | undefined;
+    /** The approvals that wait and that an agent of the session asked for. */
+    approvals?: (dir: string) => ApprovalView[];
     /** In-turn activity, plus a pending wake on an idle agent. */
     activity?: (dir: string) => Record<string, AgentActivity>;
     waiting_on_operator?: (dir: string) => WaitingOnOperator | null;
@@ -77,6 +80,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
     const cost = ctx.cost?.(summary.dir);
     const plugins = ctx.plugins?.(summary);
     const agent_seam = ctx.agent_seam?.(summary);
+    const approvals = ctx.approvals?.(summary.dir) ?? [];
     return {
         summary,
         board: build_board(ctx, summary),
@@ -104,6 +108,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         setup: setup_or_done(summary.session.setup, summary.session.created),
         ...(plugins === undefined ? {} : { plugins }),
         ...(agent_seam === undefined ? {} : { agent_seam }),
+        ...(approvals.length === 0 ? {} : { approvals }),
         ...(ctx.site_key === undefined
             ? {}
             : { files_site_token: site_token(ctx.site_key, summary.dir) }),

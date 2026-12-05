@@ -2,11 +2,14 @@
 // asks every plugin that is switched on and draws what it answers; without one it draws
 // nothing, so no gap and no heading is left. The settings reach a slot through a context,
 // so the panes between `App` and a slot carry nothing for the plugins.
-import { createContext, useContext, useEffect, useRef } from "react";
+import { Fragment, createContext, useContext, useEffect, useRef } from "react";
 
-import type { Job, ProjectSummary, SessionView, Settings } from "@spinner/protocol";
+import type {
+    ApprovalView, Job, ProjectSummary, SessionView, Settings,
+} from "@spinner/protocol";
 
 import { isOpen } from "./dock.ts";
+import { JobNotice } from "./JobNotice.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { pluginsOn, type UiChip, type UiPlugin } from "./plugins.ts";
 import type { DockApi } from "./useDock.ts";
@@ -83,15 +86,38 @@ export function ProjectFacts({ summary }: { summary: ProjectSummary }) {
     ));
 }
 
-/** The plugins' sections of a project's page. */
-export function ProjectSections({ name, summary, jobs }: {
+/**
+ * The plugins' sections of a project's page. Above a plugin's section the base draws the
+ * jobs of that plugin that run for the project, by the title the plugin gave each.
+ */
+export function ProjectSections({ name, summary, jobs, approvals }: {
     name: string;
     summary: ProjectSummary;
     jobs: Readonly<Record<string, Job>>;
+    /** The approvals that wait for the project; each section gets its plugin's. */
+    approvals: readonly ApprovalView[];
 }) {
-    return usePluginsOn().map(({ id, ProjectSection }) => (
-        ProjectSection === undefined
-            ? null
-            : <ProjectSection key={id} name={name} summary={summary} jobs={jobs} />
-    ));
+    return usePluginsOn().map(({ id, ProjectSection }) => {
+        if (ProjectSection === undefined) {
+            return null;
+        }
+        const running = Object.values(jobs).filter((job) =>
+            job.state === "running" && job.plugin?.id === id && job.plugin.project === name);
+        const own = approvals.filter((approval) => approval.plugin === id);
+        return (
+            <Fragment key={id}>
+                {running.length > 0 && (
+                    <div className="hub-plugin-jobs">
+                        {running.map((job) => (
+                            <JobNotice
+                                key={job.id} job={job} error={null}
+                                onDismiss={() => undefined}
+                            />
+                        ))}
+                    </div>
+                )}
+                <ProjectSection name={name} summary={summary} jobs={jobs} approvals={own} />
+            </Fragment>
+        );
+    });
 }

@@ -94,6 +94,13 @@
                     "$ref": "#/definitions/AgentSeamView",
                     "description": "What the plugins that are on add to this session's agents: prompt lines and `bash` guards. The pi extension reads it. Absent when no plugin adds any."
                 },
+                "approvals": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ApprovalView"
+                    },
+                    "description": "The approvals that wait for the operator and that an agent of this session asked for. Absent when none waits."
+                },
                 "files_site_token": {
                     "type": "string",
                     "description": "32 hex characters for `/files/site/<token>/`. The daemon always sets it. Absent on a fixture written before the token existed. It is not a secret from the session's own page: that page is who the token is for."
@@ -2153,6 +2160,13 @@
                         "additionalProperties": false
                     },
                     "description": "The triggers of the `bash` guards, by plugin id."
+                },
+                "tools": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/PluginToolSpec"
+                    },
+                    "description": "The plugins' tools, for the roles each names; absent when there is none."
                 }
             },
             "required": [
@@ -2161,6 +2175,209 @@
             ],
             "additionalProperties": false,
             "description": "`SessionView.agent_seam`: what the plugins that are on add to the session's agents."
+        },
+        "PluginToolSpec": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "parameters": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/ToolParameterSpec"
+                    }
+                },
+                "required": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "roles": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ExtensionRole"
+                    },
+                    "description": "The roles that get the tool."
+                }
+            },
+            "required": [
+                "name",
+                "description",
+                "parameters",
+                "required",
+                "roles"
+            ],
+            "additionalProperties": false,
+            "description": "A tool as the pi extension registers it: what the model reads of it."
+        },
+        "ToolParameterSpec": {
+            "type": "object",
+            "properties": {
+                "type": {
+                    "type": "string",
+                    "enum": [
+                        "string",
+                        "number"
+                    ]
+                },
+                "description": {
+                    "type": "string"
+                },
+                "enum": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "For a string that takes a fixed set of values."
+                }
+            },
+            "required": [
+                "type",
+                "description"
+            ],
+            "additionalProperties": false,
+            "description": "A tool's JSON-schema parameters, in the subset pi's `Type.Object` can express."
+        },
+        "ExtensionRole": {
+            "type": "string",
+            "enum": [
+                "worker",
+                "lead"
+            ]
+        },
+        "ApprovalView": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "Unique within the home, for example `a-12`."
+                },
+                "plugin": {
+                    "type": "string",
+                    "description": "The id and the label of the plugin that asked."
+                },
+                "plugin_label": {
+                    "type": "string"
+                },
+                "project": {
+                    "type": "string"
+                },
+                "session": {
+                    "type": "string",
+                    "description": "The session directory whose agent asked; absent when the operator did."
+                },
+                "key": {
+                    "type": "string",
+                    "description": "The plugin's own name for what waits."
+                },
+                "title": {
+                    "type": "string"
+                },
+                "summary": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/ApprovalItem"
+                    }
+                },
+                "commands": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "The exact commands that run after `approved`."
+                },
+                "act": {
+                    "type": "string",
+                    "description": "The word on the primary button."
+                },
+                "phrase": {
+                    "type": "string",
+                    "description": "When set, the operator types exactly this to approve."
+                },
+                "asked": {
+                    "type": "string",
+                    "description": "ISO 8601."
+                },
+                "expires": {
+                    "type": "string"
+                },
+                "state": {
+                    "$ref": "#/definitions/ApprovalState"
+                },
+                "answered": {
+                    "type": "string",
+                    "description": "When and by whom it was answered: the operator's request, or the timer at expiry."
+                },
+                "answered_by": {
+                    "type": "string",
+                    "enum": [
+                        "operator",
+                        "timer"
+                    ]
+                }
+            },
+            "required": [
+                "id",
+                "plugin",
+                "plugin_label",
+                "project",
+                "key",
+                "title",
+                "summary",
+                "items",
+                "commands",
+                "act",
+                "asked",
+                "expires",
+                "state"
+            ],
+            "additionalProperties": false,
+            "description": "One approval a plugin asked of the operator (`plugin.ts`, `PluginApprovalRequest`). The base draws it, keeps it across a daemon restart and takes one answer."
+        },
+        "ApprovalItem": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "$ref": "#/definitions/ApprovalItemKind"
+                },
+                "text": {
+                    "type": "string",
+                    "description": "One line."
+                }
+            },
+            "required": [
+                "kind",
+                "text"
+            ],
+            "additionalProperties": false
+        },
+        "ApprovalItemKind": {
+            "type": "string",
+            "enum": [
+                "add",
+                "change",
+                "replace",
+                "remove",
+                "note"
+            ],
+            "description": "The kind of one line of an approval: what happens to the thing the line names."
+        },
+        "ApprovalState": {
+            "type": "string",
+            "enum": [
+                "waiting",
+                "approved",
+                "refused",
+                "expired"
+            ]
         }
     },
     "$id": "https://spinner.dev/schema/session-view.json",

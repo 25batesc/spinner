@@ -7,6 +7,7 @@
 // for the state of a change, and the calls to the daemon.
 import type { IntegrationView, Job, PluginBlock, PluginJson } from "@spinner/protocol";
 
+import { approvalAnchor } from "./approval.ts";
 import { postAction, postAgent, sendJson } from "./events-client.ts";
 import { fetchIntegrations, pluginProjectCall } from "./remote.ts";
 
@@ -90,4 +91,19 @@ export function pluginProjectDelete(id: string, name: string, rest: string): Pro
  */
 export function startCheckFix(name: string, line: string): Promise<Job> {
     return postAction(`/projects/${encodeURIComponent(name)}/check/${line}/fix`);
+}
+
+/**
+ * Brings the operator to the base's card of an approval on the page he is on: the card is
+ * scrolled into view and takes the focus. A plugin draws no approval of its own; its
+ * `Review` button calls this. False when the page has no card for the id.
+ */
+export function reviewApproval(id: string): boolean {
+    const card = document.getElementById(approvalAnchor(id));
+    if (card === null) {
+        return false;
+    }
+    card.scrollIntoView({ block: "center" });
+    card.focus();
+    return true;
 }

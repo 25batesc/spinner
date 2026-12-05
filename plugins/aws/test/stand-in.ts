@@ -6,6 +6,9 @@
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { CloudScenario } from "./fake-cloudformation.ts";
+
+export type { CloudScenario } from "./fake-cloudformation.ts";
 
 const FAKE_AWS = resolve(dirname(fileURLToPath(import.meta.url)), "fake-aws.ts");
 
@@ -54,6 +57,13 @@ export function two_accounts(): StandInProfiles {
     };
 }
 
+/** The scenario file as the stand-in reads it. */
+interface Scenario {
+    version: string;
+    profiles: StandInProfiles;
+    cloudformation?: CloudScenario;
+}
+
 export interface StandIn {
     /** The directory to put first on `PATH`. */
     bin: string;
@@ -65,6 +75,10 @@ export interface StandIn {
     profiles(): StandInProfiles;
     /** Every call so far, oldest first. */
     calls(): StandInCall[];
+    /** Says what the template cannot of the cloud: replacements, failures, outputs. */
+    cloud(scenario: CloudScenario): void;
+    /** Removes every change set of every stack, as if someone deleted them in AWS. */
+    drop_change_sets(): void;
 }
 
 export function make_stand_in(dir: string, profiles: StandInProfiles = two_accounts()): StandIn {
@@ -76,13 +90,20 @@ export function make_stand_in(dir: string, profiles: StandInProfiles = two_accou
     chmodSync(join(bin, "aws"), 0o755);
     const scenario_file = join(dir, "scenario.json");
     const calls_file = join(dir, "calls.jsonl");
-    const set = (next: StandInProfiles): void => {
-        const scenario = { version: STAND_IN_VERSION, profiles: next };
+    const stacks_file = join(dir, "stacks.json");
+    const write = (scenario: Scenario): void => {
         writeFileSync(scenario_file, JSON.stringify(scenario, null, 4));
     };
-    // SAFETY: `set` wrote the file, and the stand-in writes the same shape.
-    const read = (): StandInProfiles =>
-        (JSON.parse(readFileSync(scenario_file, "utf8")) as { profiles: StandInProfiles }).profiles;
+    // SAFETY: `write` wrote the file, and the stand-in writes the same shape.
+    const scenario = (): Scenario => JSON.parse(readFileSync(scenario_file, "utf8")) as Scenario;
+    const set = (next: StandInProfiles): void => {
+        const cloud = existsSync(scenario_file) ? scenario().cloudformation : undefined;
+        write({
+            version: STAND_IN_VERSION, profiles: next,
+            ...(cloud === undefined ? {} : { cloudformation: cloud }),
+        });
+    };
+    const read = (): StandInProfiles => scenario().profiles;
     set(profiles);
     return {
         bin,
@@ -96,6 +117,19 @@ export function make_stand_in(dir: string, profiles: StandInProfiles = two_accou
             // SAFETY: the stand-in wrote each line as one `StandInCall`.
             return readFileSync(calls_file, "utf8").split("\n").filter((line) => line !== "")
                 .map((line) => JSON.parse(line) as StandInCall);
+        },
+        cloud: (cloud) => write({ ...scenario(), cloudformation: cloud }),
+        drop_change_sets: () => {
+            if (!existsSync(stacks_file)) {
+                return;
+            }
+            // SAFETY: the stand-in wrote the file: stacks by key, each with its change sets.
+            const stacks = JSON.parse(readFileSync(stacks_file, "utf8")) as
+                Record<string, { change_sets: unknown[] }>;
+            for (const stack of Object.values(stacks)) {
+                stack.change_sets = [];
+            }
+            writeFileSync(stacks_file, JSON.stringify(stacks, null, 4));
         },
     };
 }

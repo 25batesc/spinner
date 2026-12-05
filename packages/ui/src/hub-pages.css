@@ -49,6 +49,8 @@
 .hub-facts dd { margin: 0; }
 
 .hub-section { margin: 0 0 var(--space-5); }
+/* The jobs of a plugin that run for the project, above that plugin's section. */
+.hub-plugin-jobs { max-width: 820px; margin: 0 0 var(--space-3); }
 .hub-section h3 { margin: 0 0 var(--space-2); }
 .hub-path { font-family: var(--font-mono); font-size: var(--text-meta); }
 .hub-sessions { list-style: none; margin: 0; padding: 0; }

@@ -45,6 +45,10 @@
                         "null"
                     ],
                     "description": "The failure message when `state` is `failed`."
+                },
+                "plugin": {
+                    "$ref": "#/definitions/JobPlugin",
+                    "description": "Of a `plugin` job: whose it is, what the plugin called it, and its project."
                 }
             },
             "required": [
@@ -76,7 +80,8 @@
                 "setup",
                 "import",
                 "fix",
-                "skills"
+                "skills",
+                "plugin"
             ],
             "description": "The actions the daemon runs as jobs."
         },
@@ -87,6 +92,30 @@
                 "ok",
                 "failed"
             ]
+        },
+        "JobPlugin": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "The plugin's id."
+                },
+                "title": {
+                    "type": "string",
+                    "description": "The job's title, as the operator reads it."
+                },
+                "project": {
+                    "type": "string",
+                    "description": "The project the job works on."
+                }
+            },
+            "required": [
+                "id",
+                "title",
+                "project"
+            ],
+            "additionalProperties": false,
+            "description": "What a plugin's job says of itself, for where the base shows it."
         }
     },
     "$id": "https://spinner.dev/schema/job.json",

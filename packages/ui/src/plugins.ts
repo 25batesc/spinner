@@ -7,8 +7,8 @@
 import type { ComponentType } from "react";
 
 import type {
-    ChangePr, ChangeView, IntegrationAgents, Job, PluginBlock, ProjectSummary, ProjectView,
-    SessionView, Settings,
+    ApprovalView, ChangePr, ChangeView, IntegrationAgents, Job, PluginBlock, ProjectSummary,
+    ProjectView, SessionView, Settings,
 } from "@spinner/protocol";
 import { PLUGIN_SWITCH_KEY, plugin_enabled } from "@spinner/protocol";
 
@@ -89,6 +89,11 @@ export interface UiProjectSectionProps {
     summary: ProjectSummary;
     /** The jobs this window knows, by id, so a section can follow a fix it started. */
     jobs: Readonly<Record<string, Job>>;
+    /**
+     * The plugin's own approvals that wait for this project. The base draws each one on
+     * the page; a section points at one with `reviewApproval`.
+     */
+    approvals?: readonly ApprovalView[];
 }
 
 /** What a plugin adds to the UI. It states the points it uses; the base skips the others. */
@@ -242,6 +247,12 @@ export function agentsAdded(
         const noun = lines.length === 1 ? "line" : "lines";
         const text = `${lines.length} ${noun}, ${chars} characters (${session})`;
         facts.push({ label: "Agent prompt", text });
+    }
+    if (agents.tools !== undefined) {
+        const { names, chars } = agents.tools;
+        const noun = names.length === 1 ? "tool" : "tools";
+        const text = `${names.length} ${noun} (${names.join(", ")}), ${chars} characters`;
+        facts.push({ label: "Agent tools", text });
     }
     if (agents.bash_guard === true) {
         facts.push({ label: "Agent shell", text: "checks a command before it runs" });

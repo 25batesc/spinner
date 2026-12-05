@@ -5,6 +5,7 @@
 
 import type { PiEvent } from "./agent-event.js";
 import type {
+    ApprovalView,
     Job,
     MachineUsage,
     MissionView,
@@ -300,6 +301,17 @@ export interface PreviewLoginEvent extends EventBase {
 export const EVENTS_CLIENT_PARAM = "client";
 export const EVENTS_CLIENT_DESKTOP = "desktop";
 
+/**
+ * An approval was asked, answered or expired. `session` is the session whose agent asked;
+ * null when the operator did.
+ */
+export interface ApprovalChangedEvent {
+    type: "approval.changed";
+    ts: string;
+    session: string | null;
+    data: ApprovalView;
+}
+
 export type SpinnerEvent =
     | JobStartedEvent
     | JobLogEvent
@@ -327,6 +339,7 @@ export type SpinnerEvent =
     | CostsEvent
     | CommentUpdatedEvent
     | PreviewLoginEvent
+    | ApprovalChangedEvent
     | NotifyEvent;
 
 export type SpinnerEventType = SpinnerEvent["type"];
@@ -359,5 +372,6 @@ export const EVENT_TYPES: readonly SpinnerEventType[] = [
     "costs",
     "comment.updated",
     "preview.login",
+    "approval.changed",
     "notify",
 ];

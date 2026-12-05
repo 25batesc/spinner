@@ -418,9 +418,9 @@ export function parse_attach(input: unknown): AttachRequest | string {
 
 /** Starts the attach job and answers 202, or 409 when the session is busy. */
 function start_job(c: Context, deps: AgentRouteDeps, session: string, work: JobWork): Response {
-    const refreshed: JobWork = async (log, set_session) => {
+    const refreshed: JobWork = async (log, set_session, add_secret) => {
         try {
-            await work(log, set_session);
+            await work(log, set_session, add_secret);
         } finally {
             await deps.refresh(session);
         }

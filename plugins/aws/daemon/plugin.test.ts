@@ -15,6 +15,7 @@ import type {
     BashGuardResponse, IntegrationsResponse, JobResponse, PluginJson, ProjectCheckLine,
     ProjectCheckResponse, ProjectsResponse, SessionResponse,
 } from "@spinner/protocol";
+import { is_secret_name } from "@spinner/protocol";
 import { plugin_bed, type PluginBed } from "@spinner/daemon/plugin-testing";
 import { CHANGE_REFUSAL, UNBOUND_REFUSAL } from "../protocol/aws.js";
 import {
@@ -128,7 +129,7 @@ describe("binding a project", () => {
         // SAFETY: the base wrote the plugin's document as JSON.
         const stored = JSON.parse(readFileSync(file, "utf8")) as Record<string, PluginJson>;
         expect(stored).toMatchObject({
-            version: 1,
+            version: 2,
             bindings: { acme: {
                 profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1", sso: true,
                 arn: `arn:aws:sts::${PERSONAL_ACCOUNT}:assumed-role/admin/sam`,
@@ -392,7 +393,11 @@ describe("what an agent is told, and what its shell may run", () => {
                     "keys).",
                 CHANGE_REFUSAL,
             ]);
-            expect(bound?.prompt_lines.join("\n").length).toBe(397);
+            // Step 1 had 397 characters; the fourth line now names the tool.
+            expect(bound?.prompt_lines.join("\n").length).toBe(403);
+            expect(CHANGE_REFUSAL).toBe("A change to AWS is an edit of the project's " +
+                "infrastructure file, then the `aws_plan` tool. Nothing applies without the " +
+                "operator.");
             const other = await seam(await bed.start_lead("Unbound", "atlas"));
             expect(other?.prompt_lines).toEqual([]);
             expect(other?.bash_triggers.map((entry) => entry.plugin)).toEqual(["aws"]);
@@ -456,13 +461,69 @@ describe("a store of another shape", () => {
         await bed.restart();
         const dir = join(bed.home.root, "plugins", "aws");
         mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, "state.json"), JSON.stringify({ version: 2, bindings: {} }));
+        writeFileSync(join(dir, "state.json"), JSON.stringify({ version: 3, bindings: {} }));
         base = await bed.serve();
         const refused = await call("POST", "/projects/acme/aws/binding", {
             profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1",
         });
         expect(refused[0]).toBe(409);
         expect(refused[1]).toMatchObject({ error: expect.stringContaining("later Spinner") });
-        expect(readFileSync(join(dir, "state.json"), "utf8")).toContain('"version":2');
+        expect(readFileSync(join(dir, "state.json"), "utf8")).toContain('"version":3');
+    });
+
+    it("loads the store step 1 wrote (version 1), and writes version 2 at the next write",
+        async () => {
+            await serve();
+            await bind("acme", "personal", PERSONAL_ACCOUNT);
+            const file = join(bed.home.root, "plugins", "aws", "state.json");
+            // SAFETY: the base wrote the plugin's document as JSON.
+            const stored = JSON.parse(readFileSync(file, "utf8")) as {
+                bindings: Record<string, PluginJson>;
+            };
+            await bed.restart();
+            // The whole of a version 1 document: the bindings and nothing else.
+            writeFileSync(file, JSON.stringify({ version: 1, bindings: stored.bindings }));
+            base = await bed.serve();
+            expect((await call("GET", "/projects/acme/aws/binding"))[1])
+                .toMatchObject({ binding: { profile: "personal", account: PERSONAL_ACCOUNT } });
+            expect(readFileSync(file, "utf8")).toContain('"version":1');
+            await bind("atlas", "work", WORK_ACCOUNT);
+            // SAFETY: as above.
+            const after = JSON.parse(readFileSync(file, "utf8")) as Record<string, PluginJson>;
+            expect(after).toMatchObject({
+                version: 2, plans: [], reads: {}, next_plan: 1,
+                bindings: { acme: { profile: "personal" }, atlas: { profile: "work" } },
+            });
+        });
+});
+
+describe("a start whose variables could not be set", () => {
+    it("does not start the agent, and says so in the job and on the plugin's row", async () => {
+        await serve();
+        // The plugin's directory cannot be made: a file stands where it would be.
+        mkdirSync(join(bed.home.root, "plugins"), { recursive: true });
+        writeFileSync(join(bed.home.root, "plugins", "aws"), "");
+        const started = await fetch(`${base}/sessions`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ title: "Blocked", text: "go", project: "acme" }),
+        });
+        // SAFETY: `POST /sessions` answers the job that makes the session.
+        const { job } = (await started.json()) as JobResponse;
+        const error = async (): Promise<string> =>
+            (await call<JobResponse>("GET", `/jobs/${job.id}`))[1].job.error ?? "";
+        await expect.poll(error)
+            .toMatch(/^The AWS plugin could not set the variables of lead \(.*\), so the /);
+        expect(await error()).toMatch(/so the agent was not started\.$/);
+        expect(bed.agent_starts()).toEqual([]);
+        const [, body] = await call<IntegrationsResponse>("GET", "/integrations");
+        expect(body.integrations[0]?.agents?.problem).toContain("the agent was not started");
+    });
+
+    it("names its secret variables as secrets to the base, by the base's own rule", () => {
+        expect(is_secret_name("AWS_SECRET_ACCESS_KEY")).toBe(true);
+        expect(is_secret_name("AWS_SESSION_TOKEN")).toBe(true);
+        // The key's id is not a secret: it names the key and appears in AWS's own logs.
+        expect(is_secret_name("AWS_ACCESS_KEY_ID")).toBe(false);
     });
 });

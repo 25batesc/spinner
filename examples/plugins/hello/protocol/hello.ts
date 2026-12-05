@@ -6,7 +6,7 @@
 // can edit `session.yaml` by hand, so every reader below takes what is there and falls
 // back to a default for what is missing or of another type. It never throws: a block the
 // plugin cannot read must not take a session's view down with it.
-import type { PluginBlock, PluginJson, SessionView } from "@spinner/protocol";
+import type { PluginBlock, PluginJson, PluginToolSpec, SessionView } from "@spinner/protocol";
 
 /**
  * The plugin's id. It is also the key the plugin owns in three files (docs/PLUGINS.md,
@@ -96,3 +96,51 @@ export const HELLO_COMMAND_REFUSED = "hello-shout";
 
 /** A note in an agent's prompt is cut to this: a prompt line has 160 characters. */
 export const NOTE_PROMPT_CHARS_MAX = 120;
+
+/**
+ * The plugin's block of a project's `spinner.yaml`, the top-level key `hello`: the
+ * project's own greeting. The base carries the block and checks nothing inside it.
+ */
+export type HelloBlock = {
+    /** The word this project is greeted with; the setting's when absent. */
+    greeting?: string;
+};
+
+/** The block as the plugin reads it. A block of another shape reads as an empty one. */
+export function hello_block(block: PluginJson | undefined): HelloBlock {
+    const greeting = is_block(block) ? block["greeting"] : undefined;
+    return typeof greeting === "string" ? { greeting } : {};
+}
+
+/** The problem of the block's one key, in the loader's style; null when it is fine. */
+export function hello_block_problem(block: PluginJson): string | null {
+    if (!is_block(block)) {
+        return "`hello` must be a mapping";
+    }
+    const stranger = Object.keys(block).find((key) => key !== "greeting");
+    if (stranger !== undefined) {
+        return `\`hello.${stranger}\` is not a key of the Hello example (known: greeting)`;
+    }
+    const { greeting } = block;
+    const fits = greeting === undefined ||
+        (typeof greeting === "string" && greeting !== "" && greeting.length <= GREETING_CHARS_MAX);
+    return fits ? null : `\`hello.greeting\` must be 1 to ${GREETING_CHARS_MAX} characters`;
+}
+
+/**
+ * The plugin's one tool for agents, as the model reads it. A tool's name starts with the
+ * plugin's id and `_`. The description is prompt text the operator pays for: the base
+ * bounds it and shows its size on the plugin's row. The daemon half adds what the tool
+ * does; the fixture part reads the size from the same words.
+ */
+export const HELLO_TOOL: PluginToolSpec = {
+    name: "hello_wave",
+    description: "Ask the operator to say hello to this session's project. It starts a " +
+        "job and answers at once; the operator approves or refuses.",
+    parameters: { reason: { type: "string", description: "Why, in a few words." } },
+    required: [],
+    roles: ["lead", "worker"],
+};
+
+/** An approval of a wave waits this long for the operator, in seconds. */
+export const WAVE_APPROVAL_LIFE_S = 600;

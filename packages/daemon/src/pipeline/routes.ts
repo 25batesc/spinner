@@ -385,9 +385,9 @@ function start_job(
     work: JobWork,
     options: { exclusive?: boolean } = {},
 ): Response {
-    const refreshed: JobWork = async (log, set_session) => {
+    const refreshed: JobWork = async (log, set_session, add_secret) => {
         try {
-            await work(log, set_session);
+            await work(log, set_session, add_secret);
         } finally {
             await deps.refresh(session);
         }

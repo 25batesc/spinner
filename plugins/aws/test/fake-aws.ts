@@ -9,10 +9,12 @@
 //   configure get <key> --profile <name>
 //   sts get-caller-identity --profile <name> --output json
 //   sso login --profile <name>      (makes an expired profile live again)
+//   cloudformation <operation>      (`fake-cloudformation.ts`: stacks and change sets)
 // The error texts are written after the AWS CLI's as remembered, not recorded from one.
 // Plain TypeScript that Node 24 runs directly, like the daemon's fake pi.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { cloudformation, type CloudScenario } from "./fake-cloudformation.ts";
 
 interface Profile {
     account?: string;
@@ -27,6 +29,7 @@ interface Profile {
 interface Scenario {
     version: string;
     profiles: Record<string, Profile>;
+    cloudformation?: CloudScenario;
 }
 
 const dir = process.env["FAKE_AWS_DIR"] ?? "";
@@ -94,6 +97,16 @@ if (args.includes("--version")) {
     scenario.profiles[name] = { ...profile, state: "live" };
     writeFileSync(scenario_file, JSON.stringify(scenario, null, 4));
     process.stdout.write("Successfully logged into Start URL: https://example.awsapps.com/start\n");
+} else if (service === "cloudformation" && operation !== undefined) {
+    const [, profile] = profile_of();
+    if (profile.state === "expired") {
+        fail(255, "Error when retrieving token from sso: Token has expired and refresh failed");
+    }
+    const region = option("--region") ?? process.env["AWS_REGION"] ?? profile.region ?? "";
+    process.stdout.write(cloudformation({
+        dir, operation, account: profile.account ?? "", region,
+        scenario: scenario.cloudformation ?? {}, option, fail,
+    }));
 } else {
     fail(252, `the stand-in aws does not know: aws ${args.join(" ")}`);
 }
