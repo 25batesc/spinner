@@ -14,8 +14,10 @@ import {
 import { createPortal } from "react-dom";
 
 import { DOCK_LAYOUT_EVENT, type DragSession } from "./dock-drag.ts";
-import { DockTabs } from "./DockTabs.tsx";
-import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
+import { DockTabs, minimizeLabel } from "./DockTabs.tsx";
+import {
+    adjacentGroup, dropTarget, fit, hitToTarget, minimizeTo, type MinimizeTo,
+} from "./dock-geom.ts";
 import {
     dockPanels,
     panelLabel,
@@ -152,8 +154,10 @@ export function DockArea(props: DockAreaProps) {
     const dragRef = useRef<DragSession | null>(null);
     const minimized = props.minimized ?? [];
     const frames = fit(tree, box.width, box.height, new Set(minimized));
-    // The last open group of what is drawn stays open: strips alone show nothing.
-    const openGroups = frames.groups.filter((frame) => frame.minimized === undefined).length;
+    // Null for the last open group of what is drawn: strips alone show nothing.
+    const minimizesTo = (groupId: string) => (
+        minimizeTo(tree, box.width, box.height, new Set(minimized), groupId)
+    );
     const toggleMin = (groupId: string) => {
         onFocus(groupId);
         props.onToggleMin?.(groupId);
@@ -285,7 +289,7 @@ export function DockArea(props: DockAreaProps) {
                                     focused={props.focused === group.id}
                                     maximized={maximized === group.id}
                                     minimized={frame.minimized}
-                                    canMinimize={openGroups > 1}
+                                    minimizeTo={minimizesTo(group.id)}
                                     showPopOut={group.active === "previews"}
                                     marks={props.marks}
                                     labels={props.labels}
@@ -358,7 +362,7 @@ export function DockArea(props: DockAreaProps) {
                         menu={menu}
                         maximized={maximized}
                         minimized={minimized.includes(groupOfPanel(tree, menu.panel) ?? "")}
-                        canMinimize={openGroups > 1}
+                        minimizeTo={minimizesTo(groupOfPanel(tree, menu.panel) ?? "")}
                         onToggleMin={() => {
                             const id = groupOfPanel(tree, menu.panel);
                             if (id !== undefined) {
@@ -559,7 +563,7 @@ function TabMenu(props: {
     menu: MenuState;
     maximized: string | null;
     minimized: boolean;
-    canMinimize: boolean;
+    minimizeTo: MinimizeTo | null;
     onClose: () => void;
     onMove: (target: MoveTarget) => void;
     onToggleMax: () => void;
@@ -616,9 +620,14 @@ function TabMenu(props: {
             <button type="button" role="menuitem" onClick={props.onToggleMax}>
                 {props.maximized === groupId ? "Restore" : "Maximize"}
             </button>
-            {(props.minimized || props.canMinimize) && (
+            {props.minimized && (
                 <button type="button" role="menuitem" onClick={props.onToggleMin}>
-                    {props.minimized ? "Open panels" : "Minimize to tabs"}
+                    Open panels
+                </button>
+            )}
+            {!props.minimized && props.minimizeTo !== null && (
+                <button type="button" role="menuitem" onClick={props.onToggleMin}>
+                    {minimizeLabel(props.minimizeTo)}
                 </button>
             )}
             <button type="button" role="menuitem" onClick={props.onClosePanel}>

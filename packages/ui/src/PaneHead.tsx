@@ -20,6 +20,8 @@ export type IconName =
     | "close"
     | "plus"
     | "minimize"
+    | "collapse-left"
+    | "collapse-right"
     | "gear"
     | "pull-request"
     | "pr-merged"
@@ -80,6 +82,9 @@ const GLYPHS: Record<IconName, string> = {
     close: "M4 4l8 8M12 4l-8 8",
     plus: "M8 3.5v9M3.5 8h9",
     minimize: "M3 11h10",
+    // An arrow that runs into the side the group folds to.
+    "collapse-left": "M2.5 3v10M13 8H6.5M9 5.5L6.5 8L9 10.5",
+    "collapse-right": "M13.5 3v10M3 8h6.5M7 5.5L9.5 8L7 10.5",
     gear:
         "M8 5.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2" +
         "M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M3.4 12.6l1.4-1.4M11.2 4.8l1.4-1.4",

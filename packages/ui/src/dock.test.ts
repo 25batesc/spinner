@@ -53,7 +53,7 @@ import {
     type HitRects,
     type StoredDock,
 } from "./dock.ts";
-import { adjacentGroup, dropTarget, fit, hitToTarget } from "./dock-geom.ts";
+import { adjacentGroup, dropTarget, fit, hitToTarget, minimizeTo } from "./dock-geom.ts";
 import { EMPTY_PLUGIN } from "./plugin-stub.ts";
 import { setUiPlugins } from "./plugins.ts";
 
@@ -619,6 +619,18 @@ function walkDepth(tree: DockTree): number {
 
 describe("minimize", () => {
     const base = (): StoredDock => ({ ...defaultState(), tree: WORKING_TREE });
+
+    it("says where a group goes before it is minimized", () => {
+        const none = new Set<string>();
+        // Three columns: the outer ones fold to their sides.
+        expect(minimizeTo(WORKING_TREE, 1200, 800, none, "g-side")).toBe("right");
+        expect(minimizeTo(WORKING_TREE, 1200, 800, none, "g-library")).toBe("left");
+        // A group of a column becomes its tab row.
+        expect(minimizeTo(BUILD_TREE, 1200, 800, none, "g-build-agents")).toBe("row");
+        // The last open group stays open.
+        const others = new Set(["g-library", "g-side"]);
+        expect(minimizeTo(WORKING_TREE, 1200, 800, others, "g-work")).toBeNull();
+    });
 
     it("turns the right group of a row into a 36 px strip and gives the rest its room", () => {
         const frames = fit(WORKING_TREE, 1200, 800, new Set(["g-side"]));

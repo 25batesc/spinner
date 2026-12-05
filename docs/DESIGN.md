@@ -708,6 +708,15 @@ another tab stays maximized on that tab. A minimized group that held the panel a
 no strip. A move or a divider drag made without the panel is written to the stored layout
 (`moveShown`, `resizeShown`), and the panel keeps its place and its share.
 
+**The control that minimizes a group** is the last of the group's controls, at its far end,
+and it says where the group goes. A group in a row folds to an upright strip at the side it
+is nearer to: the control is an arrow that runs into that side, named `Collapse to the
+side`. A group in a column becomes its tab row: the control is the line, named `Minimize to
+tabs`. For the group at the window's right edge the control is then at the window's edge,
+where the strip appears (the operator, 2026-12-05: "i really miss the collapse to side on
+the right panel", and "i know we have minimize but its not on the far right"). The rule is
+`minimizeTo` in `dock-geom.ts`. The last open group has no such control.
+
 The panel stays for a session with no project that already holds what the panel shows, so
 nothing he has is hidden (`hasPrsPanel` in `session-panels.ts`):
 

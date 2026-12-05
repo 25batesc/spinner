@@ -39,6 +39,10 @@
 
 - A new session starts with `No project`. `+ New session`, `Cmd+N`, the strip's `+`, a launch and the box after a start no longer take the project of the session on screen or the project started last. The `+` of a project's header still chooses that project, and a default project set in Settings still applies.
 
+**The dock**
+
+- The control that folds a group away is now the last one in the group's tab row, at its far end. For a group beside another it is an arrow into the side, `Collapse to the side`, and the group becomes a strip at that side; for a group above or below another it stays `Minimize to tabs`.
+
 **Fixes**
 
 - An open window loads the page again by itself when the daemon comes back on a new build, at the same address. It waits while you are typing: with text in a chat box, the start box, a comment, a rename, a search field or a form, or with a dialog open, the status strip shows `New build · reload` instead. The page then reloads once your text is sent or cleared, or when you press the control.

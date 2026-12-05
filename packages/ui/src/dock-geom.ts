@@ -391,3 +391,26 @@ export function hitToTarget(hit: DropHit): MoveTarget {
     return { edge: hit.edge };
 }
 
+/** Where a group goes when it is minimized: a strip at a side of the dock, or a tab row. */
+export type MinimizeTo = "left" | "right" | "row";
+
+/**
+ * What minimizing `groupId` would give in a dock of this size. A group in a row becomes an
+ * upright strip at the side it is nearer to, and a group in a column becomes its tab row.
+ * Null when it cannot be minimized: the last open group stays open. The control reads this,
+ * so it can say and show which of the two it does before he presses it.
+ */
+export function minimizeTo(
+    tree: DockTree, widthPx: number, heightPx: number, minimizedIds: ReadonlySet<string>,
+    groupId: string,
+): MinimizeTo | null {
+    const frame = fit(tree, widthPx, heightPx, new Set([...minimizedIds, groupId])).groups
+        .find((entry) => entry.id === groupId);
+    if (frame === undefined || frame.minimized === undefined) {
+        return null;
+    }
+    if (frame.minimized === "row") {
+        return "row";
+    }
+    return frame.x + frame.width / 2 < Math.max(0, widthPx) / 2 ? "left" : "right";
+}

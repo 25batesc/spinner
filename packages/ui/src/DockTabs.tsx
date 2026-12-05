@@ -4,8 +4,18 @@ import { useRef, type KeyboardEvent, type PointerEvent } from "react";
 
 import { startDrag, updateDrag, type DragSession } from "./dock-drag.ts";
 import { panelLabel, type DockGroup, type PanelId } from "./dock.ts";
-import { Icon, IconButton } from "./PaneHead.tsx";
+import type { MinimizeTo } from "./dock-geom.ts";
+import { Icon, IconButton, type IconName } from "./PaneHead.tsx";
 import { StateMark } from "./StateMark.tsx";
+
+const MINIMIZE_ICONS: Record<MinimizeTo, IconName> = {
+    left: "collapse-left", right: "collapse-right", row: "minimize",
+};
+
+/** The words of the control that minimizes a group: they say where the group goes. */
+export function minimizeLabel(to: MinimizeTo): string {
+    return to === "row" ? "Minimize to tabs" : "Collapse to the side";
+}
 
 export interface DockTabsProps {
     group: DockGroup;
@@ -13,8 +23,8 @@ export interface DockTabsProps {
     maximized: boolean;
     /** Set while the group is minimized: its tabs stand upright in a strip, or lie in a row. */
     minimized?: "strip" | "row" | undefined;
-    /** False for the last open group, which cannot be minimized. */
-    canMinimize: boolean;
+    /** What minimizing would give; null for the last open group, which cannot be minimized. */
+    minimizeTo: MinimizeTo | null;
     showPopOut: boolean;
     /** A quiet dot, for a panel that has something waiting while it is not the active tab. */
     marks?: Partial<Record<PanelId, boolean>> | undefined;
@@ -171,13 +181,6 @@ export function DockTabs(props: DockTabsProps) {
                 </span>
             ) : (
                 <span className="pane-controls">
-                    {props.canMinimize && !props.maximized && (
-                        <IconButton
-                            icon="minimize"
-                            label="Minimize to tabs"
-                            onClick={props.onToggleMin}
-                        />
-                    )}
                     <IconButton
                         icon={props.maximized ? "shrink" : "expand"}
                         label={props.maximized ? "Restore" : "Maximize"}
@@ -187,6 +190,17 @@ export function DockTabs(props: DockTabsProps) {
                     {props.showPopOut && props.onPopOut !== undefined && (
                         <IconButton
                             icon="pop-out" label="Pop out previews" onClick={props.onPopOut}
+                        />
+                    )}
+                    {/* Last, at the group's far end: for the group at the window's edge that
+                        is where the side it folds to is (the operator, 2026-12-05: "i really
+                        miss the collapse to side on the right panel […] its not on the far
+                        right"). */}
+                    {props.minimizeTo !== null && !props.maximized && (
+                        <IconButton
+                            icon={MINIMIZE_ICONS[props.minimizeTo]}
+                            label={minimizeLabel(props.minimizeTo)}
+                            onClick={props.onToggleMin}
                         />
                     )}
                 </span>
