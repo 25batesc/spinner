@@ -6,21 +6,23 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type {
-    InstalledSkill, Job, SkillDetailResponse, SkillsResponse, SkillState,
+    InstalledSkill, Job, SkillDetailResponse, SkillsResponse, SkillState, SkillUpdate,
 } from "@spinner/protocol";
 
 import { Markdown } from "./Markdown.tsx";
 import { IconButton } from "./PaneHead.tsx";
 import { daemonSentence } from "./session-cards.ts";
+import { SkillFiles } from "./SkillFiles.tsx";
 import {
-    fetchSkill, fetchSkills, removeSkill, revealSkill, switchSkill,
+    fetchSkill, fetchSkillFile, fetchSkills, removeSkill, revealSkill, switchSkill,
 } from "./skills-client.ts";
 import {
-    costWords, fileKindWords, filesLine, fileSize, firstLine, groupLine, groupName, groupRows,
-    headLine, NO_FILTER, originLine, promptWords, removeWords, SCOPE_SENTENCE, shownLine,
-    skillTotals, STATE_FILTERS, stateWords, switchNotice, type SkillFilter, type StateFilter,
+    addedNotice, agentCostWords, costSentence, costWords, filesLine, firstLine, groupLine,
+    groupName, groupRows, headLine, NO_FILTER, originLine, promptWords, removeWords,
+    rowStateWords, SCOPE_SENTENCE, shownLine, skillTotals, STATE_FILTERS, stateWords,
+    switchNotice, type SkillFilter, type StateFilter,
 } from "./skills.ts";
-import { SkillsBrowse } from "./SkillsBrowse.tsx";
+import { SkillsBrowse, type UpdateAsk } from "./SkillsBrowse.tsx";
 import { StateMark } from "./StateMark.tsx";
 import "./hub-pages.css";
 import "./project-share.css";
@@ -53,6 +55,7 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
     const [filter, setFilter] = useState<SkillFilter>(NO_FILTER);
     const [selected, setSelected] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
+    const [ask, setAsk] = useState<UpdateAsk | undefined>(undefined);
 
     const jobsDone = Object.values(jobs)
         .filter((job) => job.action === "skills" && job.state !== "running").length;
@@ -71,7 +74,7 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
         }
     }, [shown, jobsDone, reload]);
 
-    const totals = skillTotals(list?.skills ?? []);
+    const totals = skillTotals(list?.skills ?? [], list?.cost_frame ?? 0);
     const chosen = list?.skills.find((skill) => skill.id === selected) ?? null;
     return (
         <section className="hub-page sk-page" aria-label="Skills">
@@ -101,6 +104,11 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
                 <div className="sk-body" data-detail={chosen === null ? undefined : ""}>
                     <div className="sk-list">
                         <p className="muted sk-scope">{SCOPE_SENTENCE}</p>
+                        {list !== null && list.skills.length > 0 && (
+                            <p className="muted sk-scope" data-cost-line="">
+                                {costSentence(list.cost_frame)}
+                            </p>
+                        )}
                         {error !== null && <p className="ps-fail" role="alert">{error}</p>}
                         {list?.settings_error != null && (
                             <p className="ui-notice ui-notice-warn" role="alert">
@@ -137,6 +145,13 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
                             onClose={() => setSelected(null)}
                             onList={setList}
                             onNotice={setNotice}
+                            onUpdate={(update) => {
+                                setAsk({
+                                    turn: (ask?.turn ?? 0) + 1, source: update.source,
+                                    path: chosen.origin?.path ?? "", skill: chosen.id,
+                                });
+                                setView("browse");
+                            }}
                         />
                     )}
                 </div>
@@ -144,9 +159,12 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
             {view === "browse" && (
                 <SkillsBrowse
                     jobs={jobs}
+                    removedDir={list?.removed_dir ?? ""}
+                    ask={ask}
                     onInstalled={(answer, name) => {
-                        setList(answer);
-                        setNotice(`${name} is in your skills. pi loads it at its next start.`);
+                        setList(answer.skills);
+                        setAsk(undefined);
+                        setNotice(addedNotice(name, answer.replaced));
                     }}
                 />
             )}
@@ -230,7 +248,7 @@ function SkillGroups(props: {
                     <span>Skill</span>
                     <span>What it does</span>
                     <span>State</span>
-                    <span>Characters</span>
+                    <span>In the prompt</span>
                 </div>
             )}
             {groups.map(({ group, skills, totals }) => (
@@ -275,15 +293,19 @@ function SkillRow(props: { skill: InstalledSkill; selected: boolean; onSelect: (
             data-selected={props.selected ? "" : undefined}
             data-skill={skill.name}
             data-state={skill.state}
+            data-update={skill.update === null ? undefined : ""}
+            title={skill.update === null
+                ? undefined
+                : `${skill.update.label} has a newer version of this skill`}
             onClick={props.onSelect}
         >
             <span className="sk-row-name">{skill.name}</span>
             <span className="sk-row-text">{firstLine(skill.description)}</span>
             <span className="sk-row-state">
                 <SkillStateMark state={skill.state} />
-                {stateWords(skill.state)}
+                {rowStateWords(skill)}
             </span>
-            <span className="sk-row-cost" title="Characters of the name and the description">
+            <span className="sk-row-cost" title="Characters pi adds to its system prompt">
                 {costWords(skill)}
             </span>
         </button>
@@ -296,6 +318,8 @@ function SkillDetail(props: {
     onClose: () => void;
     onList: (list: SkillsResponse) => void;
     onNotice: (text: string | null) => void;
+    /** Opens the review of the skill in its source, to update it. */
+    onUpdate: (update: SkillUpdate) => void;
 }) {
     const { skill, list } = props;
     const [detail, setDetail] = useState<SkillDetailResponse | null>(null);
@@ -332,6 +356,8 @@ function SkillDetail(props: {
         props.onClose();
     });
     const words = removeWords(skill, list.removed_dir);
+    const agentCost = agentCostWords(skill, list.agent_config);
+    const { update } = skill;
     const content = detail?.content;
     return (
         <aside className="sk-detail" aria-label={`Skill ${skill.name}`}>
@@ -354,7 +380,13 @@ function SkillDetail(props: {
             {skill.reason !== null && <p className="sk-note">{skill.reason}</p>}
             <p className="sk-description">{skill.description}</p>
             <dl className="hub-facts sk-facts">
-                <div><dt>In the prompt</dt><dd>{promptWords(skill)}</dd></div>
+                <div data-cost-detail="">
+                    <dt>In the prompt</dt>
+                    <dd>
+                        {promptWords(skill)}
+                        {agentCost !== null && <span className="sk-agent-cost">{agentCost}</span>}
+                    </dd>
+                </div>
                 <div><dt>Where</dt><dd className="sk-path">{skill.path}</dd></div>
                 {skill.link_target !== null && (
                     <div><dt>Link to</dt><dd className="sk-path">{skill.link_target}</dd></div>
@@ -380,6 +412,17 @@ function SkillDetail(props: {
                         data-skill-switch=""
                     >
                         {on ? "Switch off" : "Switch on"}
+                    </button>
+                )}
+                {update !== null && (
+                    <button
+                        type="button"
+                        className="ui-btn"
+                        disabled={busy}
+                        onClick={() => props.onUpdate(update)}
+                        data-skill-update=""
+                    >
+                        Update from {update.label}
                     </button>
                 )}
                 <button
@@ -426,8 +469,14 @@ function SkillDetail(props: {
                     </section>
                     <section className="sk-section">
                         <h3 className="ui-label">Files</h3>
-                        <p className="muted sk-small">{filesLine(content.files, content.bytes)}</p>
-                        <SkillFiles files={content.files} truncated={content.files_truncated} />
+                        <p className="muted sk-small">
+                            {filesLine(content.files, content.bytes)}. Click a file to read it.
+                        </p>
+                        <SkillFiles
+                            files={content.files}
+                            truncated={content.files_truncated}
+                            read={(path) => fetchSkillFile(skill.id, path)}
+                        />
                     </section>
                 </>
             )}
@@ -460,43 +509,5 @@ function SkillDetail(props: {
                 </div>
             )}
         </aside>
-    );
-}
-
-/** A skill's files with sizes; a script and a link say what they are. */
-export function SkillFiles(props: {
-    files: SkillDetailResponse["content"]["files"];
-    truncated: boolean;
-}) {
-    return (
-        <>
-            <table className="ui-table sk-files">
-                <thead><tr><th>File</th><th>Kind</th><th>Size</th></tr></thead>
-                <tbody>
-                    {props.files.map((file) => (
-                        <tr key={file.path} data-kind={file.kind}>
-                            <td className="sk-path">{file.path}</td>
-                            <td>
-                                {file.kind !== "file" && (
-                                    <span className="sk-row-state">
-                                        <StateMark
-                                            state={file.kind === "link_outside" ? "failed" : "seen"}
-                                            title={fileKindWords(file)}
-                                        />
-                                        {fileKindWords(file)}
-                                    </span>
-                                )}
-                            </td>
-                            <td>{file.kind === "link" || file.kind === "link_outside"
-                                ? ""
-                                : fileSize(file.bytes)}</td>
-                        </tr>
-                    ))}
-                </tbody>
-            </table>
-            {props.truncated && (
-                <p className="sk-note">The skill has more files than the page lists.</p>
-            )}
-        </>
     );
 }

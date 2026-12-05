@@ -11,8 +11,9 @@ import { fileURLToPath } from "node:url";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
-    Job, PiPackagesResponse, SkillDetailResponse, SkillRemoveResponse, SkillReviewResponse,
-    SkillsChangedResponse, SkillSourcesResponse, SkillsResponse, SourceSkillsResponse,
+    Job, PiPackagesResponse, SkillAddResponse, SkillDetailResponse, SkillFileTextResponse,
+    SkillRemoveResponse, SkillReviewResponse, SkillsChangedResponse, SkillSourcesResponse,
+    SkillsResponse, SourceSkillsResponse,
 } from "@spinner/protocol";
 import { SKILL_ORIGIN_FILE, SKILL_SOURCES_DEFAULT } from "@spinner/protocol";
 import { pi_idle_overlay } from "../agents/harness.js";
@@ -21,7 +22,7 @@ import { JobRunner } from "../jobs/jobs.js";
 import { discover_skills } from "./discover.js";
 import { read_pi_settings, splice_key, write_pi_key } from "./pi-settings.js";
 import { mount_skill_routes } from "./routes.js";
-import type { CloneBounds } from "./sources.js";
+import { rename_in_frontmatter, type CloneBounds } from "./sources.js";
 import { temp_machine, write_settings_json, write_skill, type TempMachine } from "./testing.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -104,6 +105,16 @@ function states_of(reply: { body: unknown }, group: string): string[][] {
         .filter((skill) => skill.group === group).map((skill) => [skill.name, skill.state]);
 }
 
+/** The text pi writes around the list of skills, typed out from pi's format. */
+const FRAME = [
+    "", "", "<skills>",
+    "The following skills provide specialized instructions for specific tasks.",
+    "Use the read tool to load a skill's file when the task matches its description.",
+    "Resolve relative paths against the skill's directory (parent of SKILL.md). "
+        + "Use absolute paths in tool calls.",
+    "", "<available_skills>", "</available_skills>", "</skills>",
+].join("\n");
+
 function skill_named(list: SkillsResponse, name: string): SkillsResponse["skills"][number] {
     const skill = list.skills.find((entry) => entry.name === name);
     if (skill === undefined) {
@@ -156,10 +167,30 @@ describe("the installed list", () => {
         expect(list.settings_error).toBeNull();
         const pdf = skill_named(list, "pdf-tools");
         expect(pdf).toMatchObject({ state: "on", removal: "move", group: "user" });
-        expect(pdf.cost).toBe("pdf-tools".length + "Extract text from PDFs.".length);
+        // What pi writes for one skill, typed out here: five lines, each after a line break.
+        const entry = [
+            "", "  <skill>", "    <name>pdf-tools</name>",
+            "    <description>Extract text from PDFs.</description>",
+            `    <location>${pdf.file}</location>`, "  </skill>",
+        ].join("\n");
+        expect(pdf.cost).toBe(entry.length);
+        expect(pdf.cost_parts).toEqual({
+            name: 9, description: 23, path: pdf.file.length,
+            markup: entry.length - 9 - 23 - pdf.file.length,
+        });
+        expect(pdf.cost_differs_in_agent).toBe(true);
+        expect(skill_named(list, "notes").cost_differs_in_agent).toBe(false);
+        expect(list.cost_frame).toBe(FRAME.length);
+        const { home, config_dir } = machine.places;
+        expect(list.agent_config).toEqual({
+            pattern: join(home.sessions, "<session>", "agents", "<agent>", "pi", "idle-config"),
+            extra: join(home.sessions, "s", "agents", "a", "pi", "idle-config").length - 2
+                - config_dir.length,
+        });
         // A skill with `disable-model-invocation` is not in the prompt and costs nothing.
         expect(skill_named(list, "release-notes")).toMatchObject({
-            cost: 0, disable_model_invocation: true,
+            cost: 0, disable_model_invocation: true, cost_differs_in_agent: false,
+            cost_parts: { name: 0, description: 0, path: 0, markup: 0 },
         });
         expect(skill_named(list, "sql-review")).toMatchObject({
             removal: "none", group: "listed:0",
@@ -531,8 +562,10 @@ describe("the sources", { timeout: 60_000 }, () => {
         const skill = skill_named((added.body as SkillsChangedResponse).skills, "csv-clean");
         expect(skill).toMatchObject({ state: "on", removal: "move" });
         expect(skill.origin).toMatchObject({
-            source: url, path: "skills/csv-clean", commit: review.commit,
+            source: url, path: "skills/csv-clean", commit: review.commit, name: "csv-clean",
         });
+        expect(skill.origin?.tree).toMatch(/^[0-9a-f]{64}$/);
+        expect(skill.update).toBeNull();
         expect(JSON.parse(readFileSync(join(review.target, SKILL_ORIGIN_FILE), "utf8")))
             .toMatchObject({ commit: review.commit });
         expect(lstatSync(join(review.target, "run.sh")).mode & 0o111).not.toBe(0);
@@ -542,10 +575,12 @@ describe("the sources", { timeout: 60_000 }, () => {
         const detail = await get<SkillDetailResponse>(`/skills/installed/${skill.id}`);
         expect(detail.origin_differs).toBe(false);
 
-        // A name that is installed, and a link that leaves the skill, are refused.
+        // A second add of the same skill conflicts; a link that leaves the skill is refused.
         const twice = await post(`/skills/sources/${id}/add`, { ...add, read: true });
         expect(twice.status).toBe(409);
-        expect(error_of(twice)).toContain("installed already");
+        expect(error_of(twice)).toBe(
+            `It conflicts. A skill named csv-clean is in your skills already (${review.target}).`,
+        );
         const leaky = await get<SkillReviewResponse>(
             `/skills/sources/${id}/review?path=skills%2Fleaky`,
         );
@@ -567,6 +602,7 @@ describe("the sources", { timeout: 60_000 }, () => {
         expect(moved.skills.find((entry) => entry.name === "csv-clean")?.status).toBe("different");
         const after = await get<SkillDetailResponse>(`/skills/installed/${skill.id}`);
         expect(after.origin_differs).toBe(true);
+        expect(after.skill.update).toMatchObject({ source: id, label: url });
         const stale = await post(
             `/skills/sources/${id}/add`, { path: "skills/leaky", commit: leaky.commit, read: true },
         );
@@ -650,5 +686,312 @@ describe("pi's packages", { timeout: 60_000 }, () => {
         );
         expect(removed.state).toBe("ok");
         expect((await get<PiPackagesResponse>("/skills/packages")).packages).toHaveLength(1);
+    });
+});
+
+describe("a file's text", { timeout: 60_000 }, () => {
+    const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+
+    function fill_files(dir: string): void {
+        write_skill(dir, "pdf-tools", "Extract text.");
+        mkdirSync(join(dir, "scripts"));
+        writeFileSync(join(dir, "scripts", "extract.sh"), "#!/bin/sh\npdftotext \"$1\" -\n");
+        writeFileSync(join(dir, "logo.png"), PNG);
+        // 300 KiB of two-byte characters: the cut at 256 KiB may fall inside one.
+        writeFileSync(join(dir, "long.txt"), `a${"é".repeat(150 * 1024)}`);
+        symlinkSync("/etc/hosts", join(dir, "outside"));
+        symlinkSync("scripts", join(dir, "linked-dir"));
+    }
+
+    async function file(base: string, path: string): Promise<{ status: number; body: unknown }> {
+        const reply = await app.request(`${base}path=${encodeURIComponent(path)}`);
+        return { status: reply.status, body: await reply.json() };
+    }
+
+    async function check(base: string): Promise<void> {
+        const script = await file(base, "scripts/extract.sh");
+        expect(script.body).toEqual({
+            path: "scripts/extract.sh", kind: "script", bytes: 27,
+            text: "#!/bin/sh\npdftotext \"$1\" -\n", truncated: false, note: null,
+        });
+        const image = (await file(base, "logo.png")).body as SkillFileTextResponse;
+        expect(image).toMatchObject({ text: null, truncated: false });
+        expect(image.note).toBe(
+            "logo.png is not text: 12 B, a PNG image. The page does not show it.",
+        );
+        const long = (await file(base, "long.txt")).body as SkillFileTextResponse;
+        expect(long.truncated).toBe(true);
+        expect(Buffer.byteLength(long.text ?? "")).toBe(256 * 1024 - 1);
+        expect(long.text?.endsWith("é")).toBe(true);
+        expect(long.note).toContain("long.txt has 300.0 KB. The page shows its first 256.0 KB");
+        const link = await file(base, "outside");
+        expect(link.status).toBe(400);
+        expect(error_of(link)).toContain("The page does not follow a link");
+        // A path through a linked directory, a path that climbs out, and no path: no file.
+        for (const path of ["linked-dir/extract.sh", "../pdf-tools/SKILL.md", "/etc/hosts", ""]) {
+            expect((await file(base, path)).status, path).toBe(404);
+        }
+    }
+
+    it("shows a file of an installed skill, and refuses a link and a path outside", async () => {
+        fill_files(join(machine.places.config_dir, "skills", "pdf-tools"));
+        const list = await get<SkillsResponse>("/skills");
+        await check(`/skills/installed/${skill_named(list, "pdf-tools").id}/file?`);
+        expect((await app.request("/skills/installed/nope/file?path=SKILL.md")).status).toBe(404);
+    });
+
+    it("shows a file of a source's skill before it is added", async () => {
+        const { url } = source_repo((dir) => fill_files(join(dir, "skills", "pdf-tools")));
+        const id = await add_source(url);
+        expect((await finished(await post(`/skills/sources/${id}/refresh`))).state).toBe("ok");
+        await check(`/skills/sources/${id}/file?skill=${encodeURIComponent("skills/pdf-tools")}&`);
+        const other = await app.request(`/skills/sources/${id}/file?skill=..&path=SKILL.md`);
+        expect(other.status).toBe(404);
+    });
+});
+
+describe("an add that conflicts", { timeout: 60_000 }, () => {
+    /** A `SKILL.md` with a quoted name, a comment and Windows line ends, as bytes. */
+    const ODD = Buffer.from(
+        "---\r\n# kept\r\nname:  \"pdf-tools\"\r\ndescription: Extract text, v2. Caf\u00e9.\r\n"
+        + "---\r\n\r\n# pdf-tools\r\n\r\nname: not this line\r\n",
+    );
+
+    /** Every kind of place on the machine, and a source with a skill of each name. */
+    async function conflicted(): Promise<{ id: string; tree: string }> {
+        const { config_dir } = machine.places;
+        fill();
+        write_skill(join(config_dir, "skills", "other-dir"), "csv-clean", "An older csv-clean.");
+        mkdirSync(join(config_dir, "skills", "shell-lint", "nested"), { recursive: true });
+        const { url, tree } = source_repo((dir) => {
+            mkdirSync(join(dir, "skills", "pdf-tools", "scripts"), { recursive: true });
+            writeFileSync(join(dir, "skills", "pdf-tools", "SKILL.md"), ODD);
+            writeFileSync(join(dir, "skills", "pdf-tools", "scripts", "ocr.sh"), "#!/bin/sh\n");
+            for (const name of ["csv-clean", "sql-review", "notes", "atlas-map", "shell-lint"]) {
+                write_skill(join(dir, "skills", name), name, `The source's ${name}.`);
+            }
+            write_skill(join(dir, "skills", "invoice-reader"), "invoice-reader", "Read invoices.");
+        });
+        const id = await add_source(url);
+        expect((await finished(await post(`/skills/sources/${id}/refresh`))).state).toBe("ok");
+        return { id, tree };
+    }
+
+    function review(id: string, name: string): Promise<SkillReviewResponse> {
+        return get<SkillReviewResponse>(
+            `/skills/sources/${id}/review?path=${encodeURIComponent(`skills/${name}`)}`,
+        );
+    }
+
+    async function add(
+        id: string, name: string, more: Record<string, unknown> = {},
+    ): Promise<{ status: number; body: unknown }> {
+        const { commit } = await review(id, name);
+        return post(
+            `/skills/sources/${id}/add`, { path: `skills/${name}`, commit, read: true, ...more },
+        );
+    }
+
+    it("finds each kind of conflict and says which skill pi would keep", async () => {
+        const { id } = await conflicted();
+        const { config_dir, user_home } = machine.places;
+        const of = async (name: string): Promise<unknown[]> =>
+            (await review(id, name)).conflicts.map(
+                ({ effect, replaceable, place, reason }) => [effect, replaceable, place, reason],
+            );
+        const mine = join(config_dir, "skills");
+        expect(await of("invoice-reader")).toEqual([]);
+        expect(await of("pdf-tools")).toEqual([[
+            "replace", true, "user",
+            `A skill named pdf-tools is in your skills already (${join(mine, "pdf-tools")}).`,
+        ]]);
+        expect(await of("csv-clean")).toEqual([[
+            "replace", true, "user",
+            "A skill named csv-clean is in your skills already, in another directory "
+            + `(${join(mine, "other-dir")}). pi keeps one skill of a name.`,
+        ]]);
+        expect(await of("shell-lint")).toEqual([[
+            "replace", false, "user",
+            `${join(mine, "shell-lint")} exists already and is not a skill of the list.`,
+        ]]);
+        expect(await of("sql-review")).toEqual([[
+            "shadowed", false, "listed",
+            `A skill named sql-review is in shared (${join(config_dir, "shared", "sql-review")}), `
+            + "a directory that pi's settings list. pi reads that directory before your "
+            + "skills, so pi would keep that one and the added skill would not load.",
+        ]]);
+        expect(await of("notes")).toEqual([[
+            "shadows", false, "agents",
+            "A skill named notes is in ~/.agents/skills "
+            + `(${join(user_home, ".agents", "skills", "notes")}). pi reads your skills before `
+            + "it, so pi would keep the added skill and that one would not load.",
+        ]]);
+        const package_reason = (await review(id, "atlas-map")).conflicts[0]?.reason ?? "";
+        expect(package_reason).toContain("is in the package npm:@acme/pi-tools (");
+        expect(package_reason).toContain("pi would keep the added skill");
+
+        // An add as it is, and an override of a skill that is not his, are refused.
+        for (const name of ["pdf-tools", "csv-clean", "shell-lint", "sql-review", "atlas-map"]) {
+            const plain = await add(id, name);
+            expect(plain.status, name).toBe(409);
+            expect(error_of(plain), name).toContain("It conflicts. ");
+        }
+        const list = await get<SkillsResponse>("/skills");
+        const theirs = skill_named(list, "atlas-map");
+        const forced = await add(id, "atlas-map", { replace: [theirs.id] });
+        expect(forced.status).toBe(409);
+        expect(error_of(forced)).toContain("is not in your skills directory");
+        expect(existsSync(theirs.file)).toBe(true);
+        const stranger = await add(id, "invoice-reader", { replace: [theirs.id] });
+        expect(error_of(stranger)).toContain("not in the way of this one");
+
+        // The other one switched off: the conflict is gone and the add goes through.
+        await flip(list, "atlas-map", false);
+        expect((await review(id, "atlas-map")).conflicts).toEqual([]);
+        const added = await add(id, "atlas-map");
+        expect(added.status).toBe(200);
+        const states = (added.body as SkillAddResponse).skills.skills
+            .filter((skill) => skill.name === "atlas-map")
+            .map((skill) => [skill.group, skill.state]);
+        expect(states).toEqual([["user", "on"], ["package:0", "off"]]);
+    });
+
+    it("overrides: the installed one moves to removed-skills, then the new one is in", async () => {
+        const { id } = await conflicted();
+        const { config_dir, home } = machine.places;
+        const list = await get<SkillsResponse>("/skills");
+        const old = skill_named(list, "pdf-tools");
+        const old_text = readFileSync(old.file, "utf8");
+        const done = await add(id, "pdf-tools", { replace: [old.id] });
+        expect(done.status).toBe(200);
+        const answer = done.body as SkillAddResponse;
+        expect(answer.added).toBe(join(config_dir, "skills", "pdf-tools"));
+        expect(answer.replaced).toHaveLength(1);
+        expect(answer.replaced[0]).toMatch(/removed-skills\/pdf-tools-\d{8}T\d{6}Z$/);
+        expect(readFileSync(join(answer.replaced[0] ?? "", "SKILL.md"), "utf8")).toBe(old_text);
+        expect(readdirSync(join(home.root, "removed-skills"))).toHaveLength(1);
+        expect(readFileSync(join(answer.added, "SKILL.md"))).toEqual(ODD);
+        expect(existsSync(join(answer.added, "scripts", "ocr.sh"))).toBe(true);
+        const now = skill_named(answer.skills, "pdf-tools");
+        expect(now).toMatchObject({ state: "on", description: "Extract text, v2. Café." });
+        expect(now.origin).toMatchObject({ path: "skills/pdf-tools", name: "pdf-tools" });
+
+        // A skill of the same name in another directory is replaced the same way.
+        const other = skill_named(answer.skills, "csv-clean");
+        const again = await add(id, "csv-clean", { replace: [other.id] });
+        const second = again.body as SkillAddResponse;
+        expect(second.replaced[0]).toMatch(/removed-skills\/other-dir-/);
+        expect(existsSync(join(config_dir, "skills", "other-dir"))).toBe(false);
+        expect(skill_named(second.skills, "csv-clean").path)
+            .toBe(join(config_dir, "skills", "csv-clean"));
+    });
+
+    it("renames to add: only the name line of the copy changes, and both are on", async () => {
+        const { id } = await conflicted();
+        const { config_dir } = machine.places;
+        const done = await add(id, "pdf-tools", { name: "pdf-tools-2" });
+        expect(done.status).toBe(200);
+        const answer = done.body as SkillAddResponse;
+        expect(answer.added).toBe(join(config_dir, "skills", "pdf-tools-2"));
+        expect(answer.replaced).toEqual([]);
+        const copy = readFileSync(join(answer.added, "SKILL.md"));
+        const wanted = Buffer.from(
+            ODD.toString("latin1").replace("name:  \"pdf-tools\"", "name:  pdf-tools-2"), "latin1",
+        );
+        expect(copy.equals(wanted)).toBe(true);
+        expect(copy.length).toBe(ODD.length);
+        const both = answer.skills.skills
+            .filter((skill) => skill.name.startsWith("pdf-tools"))
+            .map((skill) => [skill.name, skill.state, skill.origin?.name ?? null]);
+        expect(both).toEqual([["pdf-tools", "on", null], ["pdf-tools-2", "on", "pdf-tools"]]);
+        // The copy is known as this source's skill, and it differs in nothing.
+        const again = await review(id, "pdf-tools");
+        expect(again.copies).toEqual([{
+            id: skill_named(answer.skills, "pdf-tools-2").id, name: "pdf-tools-2",
+            path: answer.added, commit: again.commit,
+            diff: { added: [], removed: [], changed: [] },
+        }]);
+
+        const refusals: [string, number, string][] = [
+            ["Bad_Name", 400, "lowercase letters, digits and hyphens"],
+            ["-lead", 400, "must not start or end with a hyphen"],
+            ["a--b", 400, "two hyphens in a row"],
+            ["x".repeat(65), 400, "the limit is 64"],
+            ["", 400, "The name is empty"],
+            ["pdf-tools-2", 409, "The name pdf-tools-2 is taken. A skill named pdf-tools-2"],
+            ["sql-review", 409, "is taken. A skill named sql-review is in shared"],
+            ["other-dir", 409, "is taken. Your skills already have the directory"],
+            ["shell-lint", 409, "The name shell-lint is taken."],
+        ];
+        for (const [name, status, reason] of refusals) {
+            const refused = await add(id, "pdf-tools", { name });
+            expect(refused.status, name).toBe(status);
+            expect(error_of(refused), name).toContain(reason);
+        }
+    });
+
+    it("changes the name in a frontmatter and nothing else, or refuses", () => {
+        const renamed = (text: string): string =>
+            rename_in_frontmatter(Buffer.from(text), "new-name").toString();
+        expect(renamed("---\nname: old\ndescription: D\n---\nname: old\n"))
+            .toBe("---\nname: new-name\ndescription: D\n---\nname: old\n");
+        expect(renamed("\uFEFF---\ndescription: D\nname : 'old' # why\n---\n"))
+            .toBe("\uFEFF---\ndescription: D\nname : new-name\n---\n");
+        // Without a name pi takes the directory's, so the file stays as it is.
+        expect(renamed("---\ndescription: D\nmetadata:\n  name: inner\n---\n"))
+            .toBe("---\ndescription: D\nmetadata:\n  name: inner\n---\n");
+        expect(() => renamed("---\nname: >\n  old\ndescription: D\n---\n"))
+            .toThrow(/could not change the name/);
+    });
+
+    it("updates a skill whose source moved on, and keeps the name of a renamed copy", async () => {
+        const { id, tree } = await conflicted();
+        const { config_dir, home } = machine.places;
+        const first = (await add(id, "invoice-reader")).body as SkillAddResponse;
+        const second = (
+            await add(id, "invoice-reader", { name: "invoice-reader-eu" })
+        ).body as SkillAddResponse;
+        expect(second.skills.skills.filter((skill) => skill.update !== null)).toEqual([]);
+        const before = await get<SourceSkillsResponse>(`/skills/sources/${id}/skills`);
+        expect(before.skills.find((skill) => skill.name === "invoice-reader")?.status)
+            .toBe("installed");
+
+        write_skill(join(tree, "skills", "invoice-reader"), "invoice-reader", "Read invoices, v2.");
+        writeFileSync(join(tree, "skills", "invoice-reader", "fields.md"), "# Fields\n");
+        push(tree);
+        expect((await finished(await post(`/skills/sources/${id}/refresh`))).state).toBe("ok");
+        const list = await get<SkillsResponse>("/skills");
+        const newer = list.skills.filter((skill) => skill.update !== null);
+        expect(newer.map((skill) => skill.name)).toEqual(["invoice-reader", "invoice-reader-eu"]);
+        const shown = await review(id, "invoice-reader");
+        const { label } = shown.source;
+        expect(newer[0]?.update).toEqual({ source: id, label, commit: shown.commit });
+        const differs = { added: ["fields.md"], removed: [], changed: ["SKILL.md"] };
+        expect(shown.copies.map((copy) => [copy.name, copy.commit === shown.commit, copy.diff]))
+            .toEqual([["invoice-reader", false, differs], ["invoice-reader-eu", false, differs]]);
+
+        const plain = skill_named(list, "invoice-reader");
+        const updated = (
+            await add(id, "invoice-reader", { replace: [plain.id] })
+        ).body as SkillAddResponse;
+        expect(updated.added).toBe(first.added);
+        expect(updated.replaced[0]).toMatch(/removed-skills\/invoice-reader-\d{8}T/);
+        expect(skill_named(updated.skills, "invoice-reader")).toMatchObject({
+            description: "Read invoices, v2.", update: null,
+        });
+        const renamed = skill_named(list, "invoice-reader-eu");
+        const kept = (
+            await add(id, "invoice-reader", { replace: [renamed.id], name: renamed.name })
+        ).body as SkillAddResponse;
+        expect(kept.added).toBe(join(config_dir, "skills", "invoice-reader-eu"));
+        expect(skill_named(kept.skills, "invoice-reader-eu")).toMatchObject({
+            description: "Read invoices, v2.", update: null, state: "on",
+        });
+        expect(existsSync(join(kept.added, "fields.md"))).toBe(true);
+        expect(readdirSync(join(home.root, "removed-skills"))).toHaveLength(2);
+        const after = await review(id, "invoice-reader");
+        expect(after.copies.map((copy) => copy.diff)).toEqual([
+            { added: [], removed: [], changed: [] }, { added: [], removed: [], changed: [] },
+        ]);
     });
 });

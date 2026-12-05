@@ -12,14 +12,14 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type {
-    InstalledSkill, SkillGroup, SkillOrigin, SkillRemoval, SkillsResponse,
+    InstalledSkill, SkillCostParts, SkillGroup, SkillOrigin, SkillRemoval, SkillsResponse,
 } from "@spinner/protocol";
 import { SKILL_ORIGIN_FILE, SKILL_PACKAGES_MAX, SKILLS_MAX } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import {
     add_path_entries, collect_skill_entries, is_enabled, is_pattern, package_skill_files,
-    package_source, read_skill_file, resolve_entry, type PackageForm, type SkillEntries,
-    type SkillFileRead,
+    package_source, read_skill_file, resolve_entry, skill_prompt_cost,
+    SKILLS_PROMPT_FRAME_CHARS, type PackageForm, type SkillEntries, type SkillFileRead,
 } from "./pi-rules.js";
 import { read_pi_settings, type PackageEntry, type PiSettings } from "./pi-settings.js";
 
@@ -242,10 +242,14 @@ function read_origin(dir: string): SkillOrigin | null {
     try {
         const parsed: unknown = JSON.parse(readFileSync(join(dir, SKILL_ORIGIN_FILE), "utf8"));
         const record = parsed as Record<string, unknown>;
-        const { source, path, commit, added } = record;
+        const { source, path, commit, added, name, tree } = record;
         if (typeof source === "string" && typeof path === "string"
             && typeof commit === "string" && typeof added === "string") {
-            return { source, path, commit, added };
+            return {
+                source, path, commit, added,
+                ...(typeof name === "string" ? { name } : {}),
+                ...(typeof tree === "string" ? { tree } : {}),
+            };
         }
     } catch {
         return null;
@@ -298,6 +302,36 @@ function removal_of(candidate: Candidate, path: string, places: SkillPlaces): Re
     return { removal: "move", note: null, link_target };
 }
 
+const NO_COST: SkillCostParts = { name: 0, description: 0, path: 0, markup: 0 };
+
+/** What pi adds to the prompt for a skill at `file`; nothing with `disable-model-invocation`. */
+export function installed_cost(read: SkillFileRead, file: string): SkillCostParts {
+    if (read.disable_model_invocation) {
+        return NO_COST;
+    }
+    return skill_prompt_cost({ name: read.name, description: read.description, file });
+}
+
+/** True for an entry of `settings.skills` that is the same path in an agent's copy. */
+function is_fixed_entry(entry: string): boolean {
+    const text = entry.trim();
+    return isAbsolute(text) || text.startsWith("~");
+}
+
+/**
+ * Where a Spinner agent's copy of pi's config directory is (`agents/harness.ts`,
+ * `pi_idle_overlay` under `<session>/agents/<agent>/pi`), and how much longer that path is
+ * than pi's own before the two names are counted.
+ */
+function agent_config_of(places: SkillPlaces): SkillsResponse["agent_config"] {
+    const fixed = join(places.home.sessions, "agents", "pi", "idle-config");
+    return {
+        pattern: join(places.home.sessions, "<session>", "agents", "<agent>", "pi", "idle-config"),
+        // Two more separators stand around the two names.
+        extra: fixed.length + 2 - places.config_dir.length,
+    };
+}
+
 function skill_of(
     candidate: Candidate, read: SkillFileRead, state: InstalledSkill["state"],
     reason: string | null, places: SkillPlaces,
@@ -306,6 +340,8 @@ function skill_of(
     const declared = basename(file) === "SKILL.md";
     const path = declared ? dirname(file) : file;
     const removal = removal_of(candidate, path, places);
+    const cost = installed_cost(read, file);
+    const fixed_entry = group.kind === "listed" && is_fixed_entry(group.label);
     return {
         id: skill_id(file),
         group: group.id,
@@ -315,7 +351,12 @@ function skill_of(
         file,
         state,
         reason,
-        cost: read.disable_model_invocation ? 0 : read.name.length + read.description.length,
+        cost: cost.name + cost.description + cost.path + cost.markup,
+        cost_parts: cost,
+        // pi joins every path of its own directories from the config directory it was given.
+        cost_differs_in_agent: !read.disable_model_invocation
+            && is_within(places.config_dir, file) && !fixed_entry,
+        update: null,
         disable_model_invocation: read.disable_model_invocation,
         link_target: removal.link_target,
         removal: removal.removal,
@@ -383,6 +424,8 @@ export function discover_skills(places: SkillPlaces): Discovery {
         skills: found.map((entry) => entry.skill),
         truncated,
         removed_dir: removed_dir(places.home),
+        cost_frame: SKILLS_PROMPT_FRAME_CHARS,
+        agent_config: agent_config_of(places),
     };
     return { places, settings, found, response };
 }

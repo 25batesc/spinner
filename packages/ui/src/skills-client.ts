@@ -1,9 +1,9 @@
 // The Skills page's calls to the daemon (docs/DAEMON_API.md "Skills"). A refusal is thrown
 // as the daemon's own sentence, which the page shows as it is.
 import type {
-    Job, JobResponse, PiPackagesResponse, SkillDetailResponse, SkillRemoveResponse,
-    SkillReviewResponse, SkillsChangedResponse, SkillSourcesResponse, SkillsResponse,
-    SourceSkillsResponse,
+    Job, JobResponse, PiPackagesResponse, SkillAddResponse, SkillDetailResponse,
+    SkillFileTextResponse, SkillRemoveResponse, SkillReviewResponse, SkillsChangedResponse,
+    SkillSourcesResponse, SkillsResponse, SourceSkillsResponse,
 } from "@spinner/protocol";
 
 import { postFailure } from "./events-client.ts";
@@ -77,11 +77,29 @@ export function fetchReview(
     return call("GET", `/skills/sources/${id(source)}/review?path=${id(path)}`, undefined, signal);
 }
 
-/** `read` is true: the page calls this only from the button that says he read the files. */
+/**
+ * `read` is true: the page calls this only from a button that says he read the files.
+ * `how` names what the add replaces, or the new name of a `rename to add`.
+ */
 export function addSkill(
     source: string, path: string, commit: string,
-): Promise<SkillsChangedResponse> {
-    return call("POST", `/skills/sources/${id(source)}/add`, { path, commit, read: true });
+    how: { replace?: string[]; name?: string } = {},
+): Promise<SkillAddResponse> {
+    const body = { path, commit, read: true, ...how };
+    return call("POST", `/skills/sources/${id(source)}/add`, body);
+}
+
+/** One file of an installed skill as text. */
+export function fetchSkillFile(skill: string, path: string): Promise<SkillFileTextResponse> {
+    return call("GET", `/skills/installed/${id(skill)}/file?path=${id(path)}`);
+}
+
+/** One file of a source's skill as text, before an add. */
+export function fetchSourceFile(
+    source: string, skill: string, path: string,
+): Promise<SkillFileTextResponse> {
+    const query = `skill=${id(skill)}&path=${id(path)}`;
+    return call("GET", `/skills/sources/${id(source)}/file?${query}`);
 }
 
 export function fetchPackages(signal?: AbortSignal): Promise<PiPackagesResponse> {

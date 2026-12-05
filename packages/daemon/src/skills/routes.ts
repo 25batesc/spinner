@@ -6,7 +6,8 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import type { Context, Hono } from "hono";
 import type {
-    ErrorResponse, JobResponse, SkillAddRequest, SkillsChangedResponse, SkillSourcesResponse,
+    ErrorResponse, JobResponse, SkillAddRequest, SkillAddResponse, SkillRemoveResponse,
+    SkillsChangedResponse, SkillSourcesResponse, SkillsResponse,
 } from "@spinner/protocol";
 import { SKILL_SOURCES_DEFAULT, SKILL_SOURCES_MAX } from "@spinner/protocol";
 import type { EventBus } from "../event-bus.js";
@@ -14,7 +15,9 @@ import { reveal_in_file_manager, type FileHooks } from "../files/routes.js";
 import type { SpinnerHome } from "../home.js";
 import type { JobRunner, JobWork } from "../jobs/jobs.js";
 import { read_settings, write_settings, type SettingsPlugin } from "../settings.js";
-import { find_skill, remove_skill, skill_detail, switch_skill } from "./actions.js";
+import {
+    find_skill, read_skill_file_text, remove_skill, skill_detail, switch_skill,
+} from "./actions.js";
 import { discover_skills, skill_places, type SkillPlaces } from "./discover.js";
 import {
     checked_package_source, configured_package_source, list_packages, run_pi_package,
@@ -22,7 +25,8 @@ import {
 import { backup_path, SkillRefusal } from "./pi-settings.js";
 import {
     add_source_skill, CLONE_BOUNDS, find_source, forget_source, list_source_skills,
-    normalize_source, origin_hash, refresh_source, review_source_skill, source_id, source_of,
+    normalize_source, origin_differs, refresh_source, review_source_skill, source_file_text,
+    source_id, source_of, with_updates,
     type CloneBounds,
 } from "./sources.js";
 
@@ -99,20 +103,36 @@ export function mount_skill_routes(app: Hono, deps: SkillRouteDeps): void {
             return c.json(error_body(sentence(error)), 409);
         }
     };
+    // The list as every route answers it: with what each skill's source has new.
+    const listed = (): SkillsResponse => {
+        const here = places();
+        return with_updates(here, source_urls(), discover_skills(here));
+    };
     const changed = (backup: string | null): SkillsChangedResponse => ({
-        skills: discover_skills(places()).response,
+        skills: listed(),
         backup,
     });
 
-    app.get("/skills", (c) => answered(c, () => c.json(discover_skills(places()).response)));
+    app.get("/skills", (c) => answered(c, () => c.json(listed())));
 
     app.get("/skills/installed/:id", (c) =>
         answered(c, () => {
             const here = places();
+            const urls = source_urls();
+            const discovery = discover_skills(here);
             const detail = skill_detail(
-                discover_skills(here), c.req.param("id"), (found) => origin_hash(here, found),
+                discovery, c.req.param("id"), (found) => origin_differs(here, urls, found),
             );
-            return c.json(detail);
+            const skill = with_updates(here, urls, discovery).skills
+                .find((entry) => entry.id === detail.skill.id);
+            return c.json({ ...detail, skill: skill ?? detail.skill });
+        }),
+    );
+
+    app.get("/skills/installed/:id/file", (c) =>
+        answered(c, () => {
+            const { skill } = find_skill(discover_skills(places()), c.req.param("id"));
+            return c.json(read_skill_file_text(skill.path, c.req.query("path") ?? ""));
         }),
     );
 
@@ -130,7 +150,11 @@ export function mount_skill_routes(app: Hono, deps: SkillRouteDeps): void {
     );
 
     app.post("/skills/installed/:id/remove", (c) =>
-        answered(c, () => c.json(remove_skill(places(), c.req.param("id")))),
+        answered(c, () => {
+            const { moved_to } = remove_skill(places(), c.req.param("id"));
+            const answer: SkillRemoveResponse = { skills: listed(), moved_to };
+            return c.json(answer);
+        }),
     );
 
     app.post("/skills/installed/:id/reveal", (c) =>
@@ -196,6 +220,15 @@ export function mount_skill_routes(app: Hono, deps: SkillRouteDeps): void {
         }),
     );
 
+    app.get("/skills/sources/:id/file", (c) =>
+        answered(c, () => {
+            const here = places();
+            const source = find_source(here, source_urls(), c.req.param("id"));
+            const skill = c.req.query("skill") ?? "";
+            return c.json(source_file_text(here, source, skill, c.req.query("path") ?? ""));
+        }),
+    );
+
     app.post("/skills/sources/:id/add", (c) =>
         answered(c, async () => {
             const here = places();
@@ -205,9 +238,21 @@ export function mount_skill_routes(app: Hono, deps: SkillRouteDeps): void {
             if (typeof path !== "string" || typeof commit !== "string") {
                 throw new SkillRefusal("`path` and `commit` are required.", 400);
             }
-            const request: SkillAddRequest = { path, commit, read: read === true };
-            add_source_skill(here, source, request);
-            return c.json(changed(null));
+            const { replace, name } = body;
+            const ids = replace === undefined ? [] : replace;
+            if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string")) {
+                throw new SkillRefusal("`replace` must be a list of skill ids.", 400);
+            }
+            if (name !== undefined && typeof name !== "string") {
+                throw new SkillRefusal("`name` must be a string.", 400);
+            }
+            const request: SkillAddRequest = {
+                path, commit, read: read === true, replace: ids,
+                ...(name === undefined ? {} : { name }),
+            };
+            const done = add_source_skill(here, source, request);
+            const answer: SkillAddResponse = { ...changed(null), ...done };
+            return c.json(answer);
         }),
     );
 

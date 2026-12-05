@@ -3,8 +3,9 @@
 import type { AddressInfo } from "node:net";
 
 import type {
-    JobResponse, SkillRemoveResponse, SkillReviewResponse, SkillsChangedResponse,
-    SkillSourcesResponse, SkillsResponse, SourceSkillsResponse,
+    JobResponse, SkillAddResponse, SkillFileTextResponse, SkillRemoveResponse,
+    SkillReviewResponse, SkillsChangedResponse, SkillSourcesResponse, SkillsResponse,
+    SourceSkillsResponse,
 } from "@spinner/protocol";
 import { afterEach, expect, it } from "vitest";
 
@@ -85,16 +86,73 @@ it("reads a source with a job, reviews a skill and adds it", async () => {
         base, "GET", `/skills/sources/${first}/skills`,
     );
     expect(listing.skills.map((skill) => [skill.name, skill.status])).toEqual([
-        ["csv-clean", "installed"], ["invoice-reader", "new"], ["pdf-tools", "different"],
-        ["shell-lint", "new"],
+        ["atlas-map", "different"], ["changelog", "different"], ["csv-clean", "installed"],
+        ["invoice-reader", "new"], ["pdf-tools", "different"], ["shell-lint", "new"],
+        ["sql-review", "different"],
     ]);
     const review = await call<SkillReviewResponse>(
         base, "GET", `/skills/sources/${first}/review?path=skills%2Fshell-lint`,
     );
     expect(review.content.files.filter((file) => file.kind === "script")).toHaveLength(2);
-    const added = await call<SkillsChangedResponse>(
+    const added = await call<SkillAddResponse>(
         base, "POST", `/skills/sources/${first}/add`,
         { path: "skills/shell-lint", commit: review.commit, read: true },
     );
     expect(added.skills.skills.at(-1)).toMatchObject({ name: "shell-lint", group: "user" });
+    expect(added.replaced).toEqual([]);
+});
+
+it("shows a file's text: a script, a file that is too long and one that is not text", async () => {
+    const base = await start();
+    const file = (path: string): Promise<SkillFileTextResponse> => call(
+        base, "GET", `/skills/installed/user-pdf-tools/file?path=${encodeURIComponent(path)}`,
+    );
+    expect((await file("scripts/extract.sh")).text).toContain("#!/bin/sh");
+    expect(await file("assets/sample.pdf")).toMatchObject({ text: null, truncated: false });
+    expect((await file("assets/sample.pdf")).note).toContain("is not text: 47.1 KB, a PDF");
+    expect(await file("references/all-formats.md")).toMatchObject({ truncated: true });
+    const source = await call<SkillFileTextResponse>(
+        base, "GET",
+        "/skills/sources/cccccccccccc/file?skill=skills%2Fpdf-tools&path=scripts%2Ftables.py",
+    );
+    expect(source.text).toContain("#!/usr/bin/env python3");
+});
+
+it("has each conflict, an override, a rename to add and an update", async () => {
+    const base = await start();
+    const source = "cccccccccccc";
+    const review = (name: string): Promise<SkillReviewResponse> =>
+        call(base, "GET", `/skills/sources/${source}/review?path=skills%2F${name}`);
+    const add = (name: string, more: Record<string, unknown>): Promise<SkillAddResponse> => call(
+        base, "POST", `/skills/sources/${source}/add`,
+        { path: `skills/${name}`, commit: "x", read: true, ...more },
+    );
+    const effects = async (name: string): Promise<string[]> =>
+        (await review(name)).conflicts.map((conflict) => conflict.effect);
+    expect(await effects("invoice-reader")).toEqual([]);
+    expect(await effects("changelog")).toEqual(["replace"]);
+    expect(await effects("sql-review")).toEqual(["shadowed"]);
+    expect(await effects("atlas-map")).toEqual(["shadows"]);
+    const refused = await add("changelog", {}) as unknown as { error: string };
+    expect(refused.error).toContain("It conflicts. A skill named changelog is in your skills");
+
+    // The installed pdf-tools came from this source at an older commit: its row says so.
+    const list = await call<SkillsResponse>(base, "GET", "/skills");
+    const old = list.skills.find((skill) => skill.name === "pdf-tools");
+    expect(old?.update).toMatchObject({ source, label: "acme/webshop-skills" });
+    const shown = await review("pdf-tools");
+    expect(shown.copies[0]?.diff.changed).toEqual(["SKILL.md", "scripts/extract.sh"]);
+    const updated = await add("pdf-tools", { replace: [old?.id ?? ""] });
+    expect(updated.replaced)
+        .toEqual(["/home/fixture/.spinner/removed-skills/pdf-tools-20261204T101500Z"]);
+    expect(updated.skills.skills.find((skill) => skill.name === "pdf-tools")?.update).toBeNull();
+
+    const renamed = await add("changelog", { name: "changelog-2" });
+    const names = renamed.skills.skills.filter((skill) => skill.name.startsWith("changelog"))
+        .map((skill) => [skill.name, skill.origin?.name ?? null]);
+    expect(names).toEqual([["changelog", null], ["changelog-2", "changelog"]]);
+    const taken = await add("changelog", { name: "csv-clean" }) as unknown as { error: string };
+    expect(taken.error).toContain("The name csv-clean is taken.");
+    const bad = await add("changelog", { name: "Bad_Name" }) as unknown as { error: string };
+    expect(bad.error).toContain("lowercase letters");
 });

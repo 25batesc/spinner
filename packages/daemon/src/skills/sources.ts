@@ -11,9 +11,11 @@ import {
     realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import type {
-    SkillAddRequest, SkillOrigin, SkillReviewResponse, SkillSource, SkillSourceCache,
-    SourceSkill, SourceSkillsResponse,
+    InstalledSkill, SkillAddRequest, SkillConflict, SkillCopy, SkillDiff,
+    SkillFileTextResponse, SkillGroup, SkillOrigin, SkillReviewResponse, SkillSource,
+    SkillSourceCache, SkillsResponse, SourceSkill, SourceSkillsResponse,
 } from "@spinner/protocol";
 import {
     SKILL_BYTES_MAX, SKILL_CLONE_BYTES_MAX, SKILL_CLONE_SECONDS_MAX, SKILL_FILES_MAX,
@@ -21,11 +23,16 @@ import {
     SKILLS_MAX,
 } from "@spinner/protocol";
 import type { JobLog } from "../jobs/jobs.js";
-import { read_skill_tree, skill_content } from "./actions.js";
 import {
-    discover_skills, is_within, type Discovery, type FoundSkill, type SkillPlaces,
+    move_to_removed, read_skill_file_text, read_skill_tree, skill_content,
+} from "./actions.js";
+import {
+    discover_skills, installed_cost, is_within, type Discovery, type FoundSkill,
+    type SkillPlaces,
 } from "./discover.js";
-import { collect_skill_entries, read_skill_file, type SkillFileRead } from "./pi-rules.js";
+import {
+    collect_skill_entries, name_notes, parse_frontmatter, read_skill_file, type SkillFileRead,
+} from "./pi-rules.js";
 import { is_one_word, SkillRefusal } from "./pi-settings.js";
 
 /** The bounds of one clone; a test passes small ones. */
@@ -288,18 +295,71 @@ function read_declared(dir: string): SkillFileRead {
     return read;
 }
 
-function source_skill(repo: string, path: string, discovery: Discovery): SourceSkill {
+/** Hashes of source skills kept between requests, by source, commit and path. */
+const TREE_HASHES_MAX = 500;
+const tree_hashes = new Map<string, string>();
+
+/** The hash of one skill of a cached clone. A commit's files do not change, so it is kept. */
+function source_tree_hash(source: SkillSource, commit: string, path: string, dir: string): string {
+    const key = `${source.id}:${commit}:${path}`;
+    const kept = tree_hashes.get(key);
+    if (kept !== undefined) {
+        return kept;
+    }
+    if (tree_hashes.size >= TREE_HASHES_MAX) {
+        tree_hashes.clear();
+    }
+    const hash = read_skill_tree(dir).hash;
+    tree_hashes.set(key, hash);
+    return hash;
+}
+
+/** The installed skills that an add copied from this skill of this source. */
+function copies_of(discovery: Discovery, source: SkillSource, path: string): FoundSkill[] {
+    return discovery.found.filter(({ skill }) =>
+        skill.origin !== null && skill.origin.source === source.url
+        && skill.origin.path === path);
+}
+
+/**
+ * True when the source still has the files the copy was made from. An origin file from
+ * before `tree` was recorded has none: the copy's own files are compared then.
+ */
+function copy_is_current(copy: FoundSkill, source_hash: string): boolean {
+    const recorded = copy.skill.origin?.tree;
+    return recorded !== undefined
+        ? recorded === source_hash
+        : read_skill_tree(copy.skill.path).hash === source_hash;
+}
+
+/** The directory name an add gives a source's skill: its directory's, or its name at the root. */
+function dir_name_of(path: string, name: string): string {
+    return path === "" ? name : basename(path);
+}
+
+function source_skill(
+    places: SkillPlaces, source: SkillSource, commit: string, path: string,
+    discovery: Discovery,
+): SourceSkill {
+    const repo = repo_dir(places, source.id);
     const dir = path === "" ? repo : join(repo, path);
     const read = read_declared(dir);
-    const installed = discovery.found.find((entry) => entry.skill.name === read.name);
-    const same = installed !== undefined
-        && read_skill_tree(installed.skill.path).hash === read_skill_tree(dir).hash;
+    const hash = source_tree_hash(source, commit, path, dir);
+    const copy = copies_of(discovery, source, path)[0];
+    const named = discovery.found.find((entry) => entry.skill.name === read.name);
+    const same = copy !== undefined
+        ? copy_is_current(copy, hash)
+        : named !== undefined && read_skill_tree(named.skill.path).hash === hash;
+    const file = join(places.config_dir, "skills", dir_name_of(path, read.name), "SKILL.md");
+    const cost = installed_cost(read, file);
     return {
         path,
         name: read.name,
         description: read.description,
-        cost: read.disable_model_invocation ? 0 : read.name.length + read.description.length,
-        status: installed === undefined ? "new" : same ? "installed" : "different",
+        cost: cost.name + cost.description + cost.path + cost.markup,
+        status: copy === undefined && named === undefined
+            ? "new"
+            : same ? "installed" : "different",
         problem: read.problem,
     };
 }
@@ -308,34 +368,210 @@ function source_skill(repo: string, path: string, discovery: Discovery): SourceS
 export function list_source_skills(
     places: SkillPlaces, source: SkillSource,
 ): SourceSkillsResponse {
-    const { repo } = cached(places, source);
+    const { repo, commit } = cached(places, source);
     const discovery = discover_skills(places);
     const { dirs, truncated } = source_skill_dirs(repo);
     return {
         source,
-        skills: dirs.map((path) => source_skill(repo, path, discovery)),
+        skills: dirs.map((path) => source_skill(places, source, commit, path, discovery)),
         truncated,
     };
 }
 
-/** The hash of the cached copy an installed skill came from, or null when there is none. */
-export function origin_hash(places: SkillPlaces, found: FoundSkill): string | null {
-    const origin = found.skill.origin;
-    if (origin === null) {
+/** The source's cached copy of the skill an installed one came from, or null. */
+function origin_copy(
+    places: SkillPlaces, urls: readonly string[], skill: InstalledSkill,
+): { source: SkillSource; commit: string; hash: string } | null {
+    const origin = skill.origin;
+    if (origin === null || !urls.includes(origin.source)) {
         return null;
     }
-    const repo = repo_dir(places, source_id(origin.source));
+    const source = source_of(places, origin.source);
+    const repo = repo_dir(places, source.id);
     const dir = join(repo, origin.path);
-    if (!existsSync(join(dir, "SKILL.md")) || !is_within(repo, dir)) {
+    if (source.cache === null || !is_within(repo, dir) || !existsSync(join(dir, "SKILL.md"))) {
         return null;
     }
-    return read_skill_tree(dir).hash;
+    const { commit } = source.cache;
+    return { source, commit, hash: source_tree_hash(source, commit, origin.path, dir) };
+}
+
+/**
+ * The list with `update` set on each skill whose source, as it is cached now, has other
+ * files for it. A skill without an origin, or from a source that is not in the list or not
+ * read yet, has none.
+ */
+export function with_updates(
+    places: SkillPlaces, urls: readonly string[], discovery: Discovery,
+): SkillsResponse {
+    const skills = discovery.found.map((found) => {
+        const copy = origin_copy(places, urls, found.skill);
+        if (copy === null || copy_is_current(found, copy.hash)) {
+            return found.skill;
+        }
+        const { source, commit } = copy;
+        return { ...found.skill, update: { source: source.id, label: source.label, commit } };
+    });
+    return { ...discovery.response, skills };
+}
+
+/** True when the source has other files now, false when the same, null when unknown. */
+export function origin_differs(
+    places: SkillPlaces, urls: readonly string[], found: FoundSkill,
+): boolean | null {
+    const copy = origin_copy(places, urls, found.skill);
+    return copy === null ? null : !copy_is_current(found, copy.hash);
+}
+
+/** One file of a source's skill as text. The skill's path must be one the listing gave. */
+export function source_file_text(
+    places: SkillPlaces, source: SkillSource, skill: string, path: string,
+): SkillFileTextResponse {
+    const { repo } = cached(places, source);
+    if (!source_skill_dirs(repo).dirs.includes(skill)) {
+        throw new SkillRefusal("This source has no skill at that path. Refresh it.", 404);
+    }
+    return read_skill_file_text(skill === "" ? repo : join(repo, skill), path);
+}
+
+function exists_at(path: string): boolean {
+    try {
+        lstatSync(path);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+function conflict_reason(
+    skill: InstalledSkill, group: SkillGroup, name: string, same_dir: boolean,
+): string {
+    const { path } = skill;
+    if (group.kind === "user") {
+        if (skill.name !== name || skill.state === "not_loaded") {
+            return `Your skills already have the directory ${path}, a skill named ${skill.name}.`;
+        }
+        return same_dir
+            ? `A skill named ${name} is in your skills already (${path}).`
+            : `A skill named ${name} is in your skills already, in another directory (${path}). `
+                + "pi keeps one skill of a name.";
+    }
+    if (group.kind === "listed") {
+        return `A skill named ${name} is in ${group.label} (${path}), a directory that pi's `
+            + "settings list. pi reads that directory before your skills, so pi would keep "
+            + "that one and the added skill would not load.";
+    }
+    const where = group.kind === "package" ? `the package ${group.label}` : "~/.agents/skills";
+    return `A skill named ${name} is in ${where} (${path}). pi reads your skills before it, `
+        + "so pi would keep the added skill and that one would not load.";
+}
+
+/**
+ * The installed skills an add of `name` into `skills/<dir_name>` collides with, by pi's
+ * rules (`pi-rules.ts`): pi keeps the first skill of a name among the skills that are on,
+ * and reads the listed directories, then `<config>/skills`, then `~/.agents/skills`, then
+ * the packages. A skill of his `skills/` is in the way by its name or by its directory,
+ * whatever its state: that is where the added one goes. A skill elsewhere is in the way
+ * only while it is on. `skip` holds the skills the add replaces.
+ */
+function conflicts_for(
+    discovery: Discovery, name: string, dir_name: string, skip: readonly string[],
+): SkillConflict[] {
+    const target = join(discovery.places.config_dir, "skills", dir_name);
+    const conflicts: SkillConflict[] = [];
+    for (const { skill } of discovery.found) {
+        const group = discovery.response.groups.find((entry) => entry.id === skill.group);
+        assert.ok(group !== undefined, `skill ${skill.id} has a group`);
+        const same_dir = skill.path === target;
+        const same_name = skill.name === name && skill.state !== "not_loaded";
+        const user = group.kind === "user";
+        const in_the_way = user
+            ? same_dir || same_name
+            : same_name && (skill.state === "on" || skill.state === "shadowed");
+        if (skip.includes(skill.id) || !in_the_way) {
+            continue;
+        }
+        conflicts.push({
+            skill: skill.id,
+            name: skill.name,
+            path: skill.path,
+            place: group.kind,
+            effect: user ? "replace" : group.kind === "listed" ? "shadowed" : "shadows",
+            replaceable: user && skill.removal !== "none",
+            reason: conflict_reason(skill, group, name, same_dir),
+        });
+    }
+    const taken = discovery.found.some(({ skill }) => skill.path === target);
+    if (!taken && exists_at(target)) {
+        conflicts.push({
+            skill: null, name: dir_name, path: target, place: "user", effect: "replace",
+            replaceable: false,
+            reason: `${target} exists already and is not a skill of the list.`,
+        });
+    }
+    return conflicts;
+}
+
+/**
+ * The `SKILL.md` bytes with the frontmatter's `name` set to `name`. Only the value on the
+ * `name` line changes; every other byte stays. A frontmatter without a `name` is returned
+ * as it is: pi then takes the directory's name, which is the new name. Throws when the name
+ * is written in a way one line does not hold, so nothing else is ever rewritten.
+ */
+export function rename_in_frontmatter(bytes: Buffer, name: string): Buffer {
+    // latin1 maps each byte to one character and back, so no other byte can change.
+    const text = bytes.toString("latin1");
+    const start = text.startsWith("\u00ef\u00bb\u00bf") ? 3 : 0;
+    const end = text.startsWith("---", start) ? text.indexOf("\n---", start + 3) : -1;
+    const region = end === -1 ? "" : text.slice(start, end);
+    const line = /^(name[ \t]*:[ \t]*)[^\r\n]*/m.exec(region);
+    if (line === null) {
+        return bytes;
+    }
+    const at = start + line.index;
+    const renamed = Buffer.from(
+        text.slice(0, at) + (line[1] ?? "name: ") + name + text.slice(at + line[0].length),
+        "latin1",
+    );
+    const before = parse_frontmatter(bytes.toString("utf8")).fields;
+    const after = parse_frontmatter(renamed.toString("utf8")).fields;
+    if (!isDeepStrictEqual(after, { ...before, name })) {
+        throw new SkillRefusal(
+            "The page could not change the name in this SKILL.md and leave the rest as it "
+            + "is. Add the skill under its own name, or rename it by hand.",
+        );
+    }
+    return renamed;
+}
+
+function sha256(bytes: Buffer): string {
+    return createHash("sha256").update(bytes).digest("hex");
+}
+
+/** The source's files against an installed copy's. A copy under a new name differs by it. */
+function copy_diff(source_dir: string, source_name: string, copy: InstalledSkill): SkillDiff {
+    const theirs = read_skill_tree(source_dir).digests;
+    const ours = read_skill_tree(copy.path).digests;
+    if (copy.name !== source_name && theirs.has("SKILL.md")) {
+        const bytes = readFileSync(join(source_dir, "SKILL.md"));
+        theirs.set("SKILL.md", sha256(rename_in_frontmatter(bytes, copy.name)));
+    }
+    return {
+        added: [...theirs.keys()].filter((path) => !ours.has(path)),
+        removed: [...ours.keys()].filter((path) => !theirs.has(path)),
+        changed: [...theirs.keys()].filter(
+            (path) => ours.has(path) && ours.get(path) !== theirs.get(path),
+        ),
+    };
 }
 
 interface Reviewed {
     response: SkillReviewResponse;
     /** The skill's directory in the clone. */
     dir: string;
+    discovery: Discovery;
+    /** The hash of the skill's files in the clone. */
+    hash: string;
 }
 
 /**
@@ -351,11 +587,10 @@ export function review_source_skill(
     }
     const dir = path === "" ? repo : join(repo, path);
     const discovery = discover_skills(places);
-    const skill = source_skill(repo, path, discovery);
+    const skill = source_skill(places, source, commit, path, discovery);
     const tree = read_skill_tree(dir);
     const bytes = readFileSync(join(dir, "SKILL.md"));
-    const dir_name = path === "" ? skill.name : basename(path);
-    const target = join(places.config_dir, "skills", dir_name);
+    const dir_name = dir_name_of(path, skill.name);
     const blockers: string[] = [];
     if (skill.problem !== null) {
         blockers.push(skill.problem);
@@ -375,17 +610,17 @@ export function review_source_skill(
             + `${SKILL_BYTES_MAX / (1024 * 1024)} MiB, which is more than the page adds.`,
         );
     }
-    const installed = discovery.found.find((entry) => entry.skill.name === skill.name);
-    if (installed !== undefined) {
-        blockers.push(
-            `A skill named ${skill.name} is installed already (${installed.skill.path}). `
-            + "Remove that one first: the page does not replace a skill.",
-        );
-    } else if (existsSync(target)) {
-        blockers.push(`${target} exists already.`);
-    }
+    const copies: SkillCopy[] = copies_of(discovery, source, path).map(({ skill: copy }) => ({
+        id: copy.id,
+        name: copy.name,
+        path: copy.path,
+        commit: copy.origin?.commit ?? "",
+        diff: copy_diff(dir, skill.name, copy),
+    }));
     return {
         dir,
+        discovery,
+        hash: tree.hash,
         response: {
             source,
             skill,
@@ -393,24 +628,68 @@ export function review_source_skill(
             text: bytes.subarray(0, SKILL_MD_BYTES_MAX).toString("utf8"),
             text_truncated: bytes.length > SKILL_MD_BYTES_MAX,
             content: skill_content(read_declared(dir), tree),
-            target,
+            target: join(places.config_dir, "skills", dir_name),
             blockers,
+            conflicts: conflicts_for(discovery, skill.name, dir_name, []),
+            copies,
         },
     };
+}
+
+/** Skills one add may replace. An override names the one or two that are in the way. */
+const ADD_REPLACE_MAX = 8;
+
+/** The installed skills an add may move away: in the way of it, or copies of the same skill. */
+function replaced_skills(reviewed: Reviewed, ids: readonly string[]): InstalledSkill[] {
+    const { response, discovery } = reviewed;
+    if (ids.length > ADD_REPLACE_MAX) {
+        throw new SkillRefusal(`An add replaces at most ${ADD_REPLACE_MAX} skills.`, 400);
+    }
+    return ids.map((id) => {
+        const found = discovery.found.find((entry) => entry.skill.id === id);
+        const known = response.conflicts.some((entry) => entry.skill === id)
+            || response.copies.some((entry) => entry.id === id);
+        if (found === undefined || !known) {
+            throw new SkillRefusal(
+                "The skill to replace is not in the way of this one any more. Read it again.",
+            );
+        }
+        const group = discovery.response.groups.find((entry) => entry.id === found.skill.group);
+        if (group?.kind !== "user" || found.skill.removal === "none") {
+            throw new SkillRefusal(
+                `${found.skill.path} is not in your skills directory, so the page does not `
+                + "replace it. Switch it off, or add this skill under another name.",
+            );
+        }
+        return found.skill;
+    });
+}
+
+/** The new name of a `rename to add`, checked against the specification's rules. */
+function checked_new_name(name: string): string {
+    const problem = name === "" ? "The name is empty." : name_notes(name)[0];
+    if (problem !== undefined) {
+        throw new SkillRefusal(problem, 400);
+    }
+    return name;
 }
 
 /**
  * `POST /skills/sources/:id/add`: copies the reviewed directory to `<config>/skills`, links
  * that stay inside as links, and writes the origin file. The copy is made beside the target
- * under a dot name, which pi skips, and renamed, so pi never sees half a skill.
+ * under a dot name, which pi skips, and renamed, so pi never sees half a skill. What the add
+ * replaces moves to `removed-skills` after the copy is whole and before it takes its place.
+ * With a new name, the copy's `SKILL.md` has that name and no other change. A conflict that
+ * the request does not resolve is refused with its reason.
  */
 export function add_source_skill(
     places: SkillPlaces, source: SkillSource, request: SkillAddRequest, now: Date = new Date(),
-): string {
+): { added: string; replaced: string[] } {
     if (request.read !== true) {
         throw new SkillRefusal("Read the skill's files first, then say so.", 400);
     }
-    const { response, dir } = review_source_skill(places, source, request.path);
+    const reviewed = review_source_skill(places, source, request.path);
+    const { response, dir, discovery } = reviewed;
     if (response.commit !== request.commit) {
         throw new SkillRefusal(
             "The source was refreshed after you read this skill. Read it again, then add it.",
@@ -419,6 +698,22 @@ export function add_source_skill(
     const blocker = response.blockers[0];
     if (blocker !== undefined) {
         throw new SkillRefusal(blocker);
+    }
+    const new_name = request.name === undefined ? null : checked_new_name(request.name);
+    const name = new_name ?? response.skill.name;
+    const target = new_name === null
+        ? response.target
+        : join(places.config_dir, "skills", new_name);
+    const replaced = replaced_skills(reviewed, request.replace ?? []);
+    const open = conflicts_for(
+        discovery, name, basename(target), replaced.map((skill) => skill.id),
+    )[0];
+    if (open !== undefined) {
+        throw new SkillRefusal(
+            new_name === null
+                ? `It conflicts. ${open.reason}`
+                : `The name ${new_name} is taken. ${open.reason}`,
+        );
     }
     const real = realpathSync(dir);
     if (!is_within(realpathSync(repo_dir(places, source.id)), real)) {
@@ -439,14 +734,19 @@ export function add_source_skill(
                 copyFileSync(from, to);
             }
         }
+        if (new_name !== null) {
+            const skill_md = join(temp, "SKILL.md");
+            writeFileSync(skill_md, rename_in_frontmatter(readFileSync(skill_md), new_name));
+        }
         const origin: SkillOrigin = {
             source: source.url, path: request.path, commit: response.commit,
-            added: now.toISOString(),
+            added: now.toISOString(), name: response.skill.name, tree: reviewed.hash,
         };
         writeFileSync(join(temp, SKILL_ORIGIN_FILE), `${JSON.stringify(origin, null, 2)}\n`);
-        renameSync(temp, response.target);
+        const moved = replaced.map((skill) => move_to_removed(places, skill, now));
+        renameSync(temp, target);
+        return { added: target, replaced: moved };
     } finally {
         rmSync(temp, { recursive: true, force: true });
     }
-    return response.target;
 }

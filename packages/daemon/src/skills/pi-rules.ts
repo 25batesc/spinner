@@ -522,3 +522,90 @@ export function add_path_entries(path: string, found: SkillEntries): void {
         found.truncated ||= walked.truncated;
     }
 }
+
+/** `core/skills.js`, `escapeXml`: how pi writes a value between two tags. */
+function escape_xml(text: string): string {
+    return text
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&apos;");
+}
+
+/**
+ * The text around the list of skills in pi's system prompt. `core/skills.js`,
+ * `formatSkillsForPrompt` writes the three sentences, an empty line and the two
+ * `available_skills` tags. `core/system-prompt.js`, `buildSystemPromptSections` trims that
+ * and puts it between `<skills>` and `</skills>`, each on its own line, and pi-ai's
+ * `getSystemMessageText` (`utils/text.js`) joins the sections with an empty line. pi names
+ * the `read` tool in the second sentence when the agent has it, which is pi's default and
+ * what a Spinner agent has; an agent with `bash` and no `read` gets a shorter sentence.
+ */
+const PROMPT_HEAD = [
+    "",
+    "",
+    "<skills>",
+    "The following skills provide specialized instructions for specific tasks.",
+    "Use the read tool to load a skill's file when the task matches its description.",
+    "Resolve relative paths against the skill's directory (parent of SKILL.md). "
+        + "Use absolute paths in tool calls.",
+    "",
+    "<available_skills>",
+].join("\n");
+const PROMPT_TAIL = "\n</available_skills>\n</skills>";
+
+/** Characters of the text around the list: counted once while any skill is in the prompt. */
+export const SKILLS_PROMPT_FRAME_CHARS = PROMPT_HEAD.length + PROMPT_TAIL.length;
+
+export interface PromptSkill {
+    name: string;
+    description: string;
+    /** The skill's file as pi names it: `Skill.filePath`. */
+    file: string;
+}
+
+/** What one skill adds to the prompt, by part, in characters. */
+export interface PromptCost {
+    name: number;
+    description: number;
+    path: number;
+    markup: number;
+}
+
+/**
+ * `core/skills.js`, `formatSkillsForPrompt`, the five lines of one skill, each after a line
+ * break: the `skill` tag, then the name, the description and the file's path between their
+ * tags, escaped, then the closing tag.
+ */
+export function skill_prompt_entry(skill: PromptSkill): string {
+    return [
+        "",
+        "  <skill>",
+        `    <name>${escape_xml(skill.name)}</name>`,
+        `    <description>${escape_xml(skill.description)}</description>`,
+        `    <location>${escape_xml(skill.file)}</location>`,
+        "  </skill>",
+    ].join("\n");
+}
+
+/** The parts of `skill_prompt_entry` in characters; they add up to its length. */
+export function skill_prompt_cost(skill: PromptSkill): PromptCost {
+    const name = escape_xml(skill.name).length;
+    const description = escape_xml(skill.description).length;
+    const path = escape_xml(skill.file).length;
+    const markup = skill_prompt_entry(skill).length - name - description - path;
+    return { name, description, path, markup };
+}
+
+/**
+ * Everything pi adds to its system prompt for these skills, in pi's order: the empty line
+ * before the section, the frame and one entry per skill. Empty for no skill, as pi writes
+ * no section then. The caller leaves out a skill with `disable-model-invocation`.
+ */
+export function skills_prompt_text(skills: readonly PromptSkill[]): string {
+    if (skills.length === 0) {
+        return "";
+    }
+    return PROMPT_HEAD + skills.map(skill_prompt_entry).join("") + PROMPT_TAIL;
+}

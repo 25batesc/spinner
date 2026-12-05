@@ -11,6 +11,8 @@ export const SKILL_FILES_MAX = 400;
 export const SKILL_FILE_DEPTH_MAX = 4;
 /** Bytes of one `SKILL.md` that are read. The specification asks for far less. */
 export const SKILL_MD_BYTES_MAX = 256 * 1024;
+/** Bytes of one file of a skill that the page shows as text. A longer file is cut there. */
+export const SKILL_FILE_TEXT_BYTES_MAX = 256 * 1024;
 /** Bytes of all files of one skill that an add copies. */
 export const SKILL_BYTES_MAX = 20 * 1024 * 1024;
 /** Directory entries one walk of a skills location or a source reads. */
@@ -78,6 +80,30 @@ export interface SkillOrigin {
     commit: string;
     /** ISO 8601. */
     added: string;
+    /** The name the skill had in the source. A copy added under a new name differs from it. */
+    name?: string;
+    /** A hash of the source's files at that commit: the source moved on when its is another. */
+    tree?: string;
+}
+
+/**
+ * What pi adds to the system prompt for one skill, in characters, by part. `markup` is the
+ * tags and the line breaks around the three values.
+ */
+export interface SkillCostParts {
+    name: number;
+    description: number;
+    path: number;
+    markup: number;
+}
+
+/** A newer version of an installed skill in the source it came from. */
+export interface SkillUpdate {
+    /** The source's id, for the review and the add. */
+    source: string;
+    label: string;
+    /** The commit the source is at now. */
+    commit: string;
 }
 
 /**
@@ -101,10 +127,21 @@ export interface InstalledSkill {
     /** Why it is `shadowed` or `not_loaded`, as a sentence; null otherwise. */
     reason: string | null;
     /**
-     * Characters of the name and the description: what the skill adds to every prompt
-     * while it is on. 0 for a skill with `disable-model-invocation`, which pi leaves out.
+     * Characters pi adds to the system prompt for this skill while it is on: its name, its
+     * description, the path of its file and the markup around them, as pi in a terminal
+     * writes them. 0 for a skill with `disable-model-invocation`, which pi leaves out.
      */
     cost: number;
+    /** The same number by part. All 0 with `disable-model-invocation`. */
+    cost_parts: SkillCostParts;
+    /**
+     * True when a Spinner agent reads this skill through its own copy of pi's config
+     * directory, so its path is longer there by `SkillsResponse.agent_config.extra` and the
+     * lengths of the two names.
+     */
+    cost_differs_in_agent: boolean;
+    /** Set when the source this skill came from has other files for it now. */
+    update: SkillUpdate | null;
     disable_model_invocation: boolean;
     /** Where the directory points when it is a symlink; null otherwise. */
     link_target: string | null;
@@ -129,6 +166,17 @@ export interface SkillsResponse {
     truncated: boolean;
     /** Where a removed skill goes. */
     removed_dir: string;
+    /**
+     * Characters of the text pi writes around the list of skills, once, while at least one
+     * skill is in the prompt. The total is this plus the cost of each skill that is on.
+     */
+    cost_frame: number;
+    /**
+     * A Spinner agent's copy of pi's config directory: its path with `<session>` and
+     * `<agent>` for the two names, and how many characters the path without the two names
+     * is longer than pi's own config directory. Negative when it is shorter.
+     */
+    agent_config: { pattern: string; extra: number };
 }
 
 /** What a file of a skill is. A `script` can run: it is executable or has a script's name. */
@@ -157,6 +205,21 @@ export interface SkillContent {
     files_truncated: boolean;
     /** Bytes of the listed files. */
     bytes: number;
+}
+
+/**
+ * `GET /skills/installed/:id/file?path=` and `GET /skills/sources/:id/file?skill=&path=`:
+ * one file of a skill as text. `text` is null for a file that is not text; `note` then says
+ * its size and kind. `truncated` with a `note` for a file longer than
+ * `SKILL_FILE_TEXT_BYTES_MAX`.
+ */
+export interface SkillFileTextResponse {
+    path: string;
+    kind: SkillFileKind;
+    bytes: number;
+    text: string | null;
+    truncated: boolean;
+    note: string | null;
 }
 
 /** `GET /skills/installed/:id`. */
@@ -237,6 +300,43 @@ export interface SourceSkillsResponse {
     truncated: boolean;
 }
 
+/**
+ * What an installed skill does to an add of the same name or directory. `replace`: it is in
+ * his `skills/`, where the added one goes. `shadowed`: pi reads it before his `skills/`, so
+ * the added skill would not load. `shadows`: pi reads it after, so it would not load.
+ */
+export type SkillConflictEffect = "replace" | "shadowed" | "shadows";
+
+export interface SkillConflict {
+    /** The installed skill's id; null when a directory that is no skill is in the way. */
+    skill: string | null;
+    name: string;
+    path: string;
+    place: SkillGroupKind;
+    effect: SkillConflictEffect;
+    /** True when an override can move it to `removed-skills`. */
+    replaceable: boolean;
+    /** The exact reason, as a sentence. */
+    reason: string;
+}
+
+/** The files of the source's skill against an installed copy, as relative paths. */
+export interface SkillDiff {
+    added: string[];
+    removed: string[];
+    changed: string[];
+}
+
+/** An installed skill that was added from this skill of this source. */
+export interface SkillCopy {
+    id: string;
+    name: string;
+    path: string;
+    /** The commit it was copied from. */
+    commit: string;
+    diff: SkillDiff;
+}
+
 /** `GET /skills/sources/:id/review?path=`: what he reads before an add. */
 export interface SkillReviewResponse {
     source: SkillSource;
@@ -249,15 +349,34 @@ export interface SkillReviewResponse {
     content: SkillContent;
     /** Where the add puts it. */
     target: string;
-    /** Why this skill cannot be added, one sentence each. Empty: it can. */
+    /** Why this skill cannot be added at all, one sentence each. Empty: it can. */
     blockers: string[];
+    /**
+     * The installed skills an add as it is would collide with. Empty: a plain add works.
+     * Otherwise the add names what it replaces, or a new name.
+     */
+    conflicts: SkillConflict[];
+    /** The installed skills that were added from this skill, each with what differs. */
+    copies: SkillCopy[];
 }
 
-/** `POST /skills/sources/:id/add`. `read` must be true: he pressed the button that says so. */
+/**
+ * `POST /skills/sources/:id/add`. `read` must be true: he pressed the button that says so.
+ * `replace` names installed skills of his `skills/` that move to `removed-skills` first (an
+ * override, or an update). `name` adds the copy under a new name, in `skills/<name>/`.
+ */
 export interface SkillAddRequest {
     path: string;
     commit: string;
     read: boolean;
+    replace?: string[];
+    name?: string;
+}
+
+/** The answer of an add: the list after it, where the copy is and where what it replaced is. */
+export interface SkillAddResponse extends SkillsChangedResponse {
+    added: string;
+    replaced: string[];
 }
 
 export type PiPackageKind = "npm" | "git" | "local";

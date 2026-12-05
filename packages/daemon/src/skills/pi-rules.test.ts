@@ -1,13 +1,14 @@
 // pi's rules, as cases derived from pi's source (each `describe` names the function), and
 // one comparison with the real pi on a temporary config directory, without a model call.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { discover_skills } from "./discover.js";
 import {
     collect_skill_entries, is_enabled, name_notes, package_skill_files, package_source,
-    parse_frontmatter, read_skill_file,
+    parse_frontmatter, read_skill_file, skill_prompt_cost, skill_prompt_entry,
+    SKILLS_PROMPT_FRAME_CHARS, skills_prompt_text,
 } from "./pi-rules.js";
 import { temp_machine, write_settings_json, write_skill, type TempMachine } from "./testing.js";
 
@@ -147,12 +148,76 @@ describe("a package's skills", () => {
     });
 });
 
+describe("formatSkillsForPrompt", () => {
+    // A part of pi 1.5.2's system prompt in pi's format: the lines around the list and the
+    // first skill's shape and escapes are copied from a run of the real pi on a temporary
+    // config directory; the paths and the second skill are invented. The test at the end of
+    // this file makes that run again when `pi` is on PATH.
+    const PI_PROMPT_PART = [
+        "</docs>",
+        "",
+        "<skills>",
+        "The following skills provide specialized instructions for specific tasks.",
+        "Use the read tool to load a skill's file when the task matches its description.",
+        "Resolve relative paths against the skill's directory (parent of SKILL.md). "
+            + "Use absolute paths in tool calls.",
+        "",
+        "<available_skills>",
+        "  <skill>",
+        "    <name>pdf-tools</name>",
+        "    <description>Extract &quot;text&quot; &amp; &lt;tables&gt; from PDFs.</description>",
+        "    <location>/cfg/skills/pdf-tools/SKILL.md</location>",
+        "  </skill>",
+        "  <skill>",
+        "    <name>notes</name>",
+        "    <description>Keep a writer&apos;s notes.</description>",
+        "    <location>/home/op/.agents/skills/notes/SKILL.md</location>",
+        "  </skill>",
+        "</available_skills>",
+        "</skills>",
+        "",
+        "<cwd>",
+    ].join("\n");
+    const skills = [
+        {
+            name: "pdf-tools", description: "Extract \"text\" & <tables> from PDFs.",
+            file: "/cfg/skills/pdf-tools/SKILL.md",
+        },
+        {
+            name: "notes", description: "Keep a writer's notes.",
+            file: "/home/op/.agents/skills/notes/SKILL.md",
+        },
+    ];
+
+    it("writes what pi writes, and the parts add up to its length", () => {
+        const text = skills_prompt_text(skills);
+        expect(`</docs>${text}\n\n<cwd>`).toBe(PI_PROMPT_PART);
+        const costs = skills.map(skill_prompt_cost);
+        expect(costs[0]).toEqual({
+            name: 9, description: "Extract &quot;text&quot; &amp; &lt;tables&gt; from PDFs.".length,
+            path: 30, markup: "\n  <skill>\n    <name></name>\n    <description></description>"
+                .length + "\n    <location></location>\n  </skill>".length,
+        });
+        const sum = costs.reduce(
+            (total, cost) => total + cost.name + cost.description + cost.path + cost.markup, 0,
+        );
+        expect(SKILLS_PROMPT_FRAME_CHARS + sum).toBe(text.length);
+        // pi writes no section at all when no skill is in the prompt.
+        expect(skills_prompt_text([])).toBe("");
+    });
+});
+
 /** Every kind of location at once, with a collision, exclusions and a malformed file. */
 function fill(machine: TempMachine): void {
     const { config_dir, user_home } = machine.places;
     write_skill(join(config_dir, "skills", "pdf-tools"), "pdf-tools", "Extract text from PDFs.");
     write_skill(join(config_dir, "skills", "release-notes"), "release-notes", "Write notes.");
     write_skill(join(config_dir, "skills", "off-one"), "off-one", "Switched off.");
+    write_skill(join(config_dir, "skills", "marks"), "marks", "Compare a < b & \"c\" > 'd'.");
+    write_skill(
+        join(config_dir, "skills", "quiet"), "quiet", "Only by its command.",
+        "disable-model-invocation: true\n",
+    );
     write_skill(join(config_dir, "skills", "nested", "deep-skill"), "deep-skill", "Nested.");
     mkdirSync(join(config_dir, "skills", "broken"), { recursive: true });
     writeFileSync(join(config_dir, "skills", "broken", "SKILL.md"), "---\nname: broken\n---\n");
@@ -191,6 +256,8 @@ describe("discovery", () => {
             "user/pdf-tools": "shadowed",
             "user/release-notes": "on",
             "user/off-one": "off",
+            "user/marks": "on",
+            "user/quiet": "on",
             "user/deep-skill": "on",
             "user/broken": "not_loaded",
             "agents/notes": "on",
@@ -225,15 +292,40 @@ function usable_pi(home: string): string | null {
 }
 
 /** The skills the real pi loaded, from `get_commands` of its RPC mode. No model is called. */
-function pi_skills(pi: string, config_dir: string, home: string, cwd: string): Promise<string[]> {
+/**
+ * An extension for the real pi that writes pi's own system prompt to a file when the session
+ * starts (`ctx.getSystemPrompt()`, pi's docs/extensions.md). Nothing is sent to a model.
+ */
+const PROMPT_EXTENSION = [
+    "import { writeFileSync } from \"node:fs\";",
+    "export default function (pi) {",
+    "    pi.on(\"session_start\", async (_event, ctx) => {",
+    "        writeFileSync(process.env.SPINNER_TEST_PROMPT_OUT, ctx.getSystemPrompt());",
+    "    });",
+    "}",
+    "",
+].join("\n");
+
+interface PiLoaded {
+    /** The files of the skills pi loaded, in pi's order. */
+    files: string[];
+    /** pi's system prompt. */
+    prompt: string;
+}
+
+function pi_loaded(pi: string, config_dir: string, home: string, cwd: string): Promise<PiLoaded> {
+    const extension = join(cwd, "prompt-out.mjs");
+    const prompt_out = join(cwd, "prompt.txt");
+    writeFileSync(extension, PROMPT_EXTENSION);
     return new Promise((done, reject) => {
         const child = spawn(
-            pi, ["--mode", "rpc", "--offline", "--no-extensions", "--no-session"],
+            pi,
+            ["--mode", "rpc", "--offline", "--no-extensions", "-e", extension, "--no-session"],
             {
                 cwd,
                 env: {
                     PATH: process.env["PATH"] ?? "", HOME: home, PI_OFFLINE: "1",
-                    PI_CODING_AGENT_DIR: config_dir,
+                    PI_CODING_AGENT_DIR: config_dir, SPINNER_TEST_PROMPT_OUT: prompt_out,
                 },
                 stdio: ["pipe", "pipe", "ignore"],
             },
@@ -257,16 +349,17 @@ function pi_skills(pi: string, config_dir: string, home: string, cwd: string): P
             const reply = JSON.parse(line) as {
                 data: { commands: { source: string; sourceInfo: { path: string } }[] };
             };
-            done(reply.data.commands
+            const files = reply.data.commands
                 .filter((command) => command.source === "skill")
-                .map((command) => command.sourceInfo.path));
+                .map((command) => command.sourceInfo.path);
+            done({ files, prompt: readFileSync(prompt_out, "utf8") });
         });
         child.stdin.write("{\"id\":\"1\",\"type\":\"get_commands\"}\n");
     });
 }
 
 describe("against the real pi", { timeout: 60_000 }, () => {
-    it("lists as `on` exactly the skills pi loads, in pi's order", async (context) => {
+    it("lists as `on` the skills pi loads, and counts the text pi writes", async (context) => {
         const pi = usable_pi(machine.places.user_home);
         if (pi === null) {
             context.skip();
@@ -275,12 +368,21 @@ describe("against the real pi", { timeout: 60_000 }, () => {
         fill(machine);
         const cwd = join(machine.root, "work");
         mkdirSync(cwd);
-        const loaded = await pi_skills(
+        const { files, prompt } = await pi_loaded(
             pi, machine.places.config_dir, machine.places.user_home, cwd,
         );
-        const ours = discover_skills(machine.places).response.skills
-            .filter((skill) => skill.state === "on")
-            .map((skill) => skill.file);
-        expect(ours).toEqual(loaded);
+        const { skills, cost_frame } = discover_skills(machine.places).response;
+        const on = skills.filter((skill) => skill.state === "on");
+        expect(on.map((skill) => skill.file)).toEqual(files);
+        // The prompt holds, once, exactly the text this module says pi writes for the
+        // skills that are on, and the page's total is that text's length.
+        const shown = on.filter((skill) => !skill.disable_model_invocation);
+        const text = skills_prompt_text(shown);
+        expect(prompt.split(text)).toHaveLength(2);
+        expect(prompt).not.toContain("<name>quiet</name>");
+        expect(cost_frame + on.reduce((sum, skill) => sum + skill.cost, 0)).toBe(text.length);
+        for (const skill of shown) {
+            expect(prompt, skill.name).toContain(skill_prompt_entry(skill));
+        }
     });
 });

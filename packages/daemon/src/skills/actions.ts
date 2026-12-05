@@ -4,15 +4,17 @@
 // path outside the skill's own directory: a link is listed with its target and not followed.
 import { createHash } from "node:crypto";
 import {
-    closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-    readlinkSync, readSync, realpathSync, renameSync, rmSync, unlinkSync,
+    closeSync, constants, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync,
+    readFileSync, readlinkSync, readSync, realpathSync, renameSync, rmSync, unlinkSync,
 } from "node:fs";
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import type {
-    SkillContent, SkillDetailResponse, SkillFile, SkillRemoveResponse,
+    InstalledSkill, SkillContent, SkillDetailResponse, SkillFile, SkillFileTextResponse,
+    SkillRemoveResponse,
 } from "@spinner/protocol";
 import {
-    SKILL_BYTES_MAX, SKILL_FILE_DEPTH_MAX, SKILL_FILES_MAX, SKILL_ORIGIN_FILE,
+    SKILL_BYTES_MAX, SKILL_FILE_DEPTH_MAX, SKILL_FILE_TEXT_BYTES_MAX, SKILL_FILES_MAX,
+    SKILL_ORIGIN_FILE,
 } from "@spinner/protocol";
 import {
     discover_skills, is_within, package_enabled, removed_dir, type Discovery, type FoundSkill,
@@ -35,6 +37,8 @@ export interface SkillTree {
     bytes: number;
     /** A hash of every listed path and file content, to tell two copies apart. */
     hash: string;
+    /** A hash of each file's content, and of each link's target, by path. */
+    digests: Map<string, string>;
 }
 
 function starts_with_shebang(path: string): boolean {
@@ -59,7 +63,9 @@ function starts_with_shebang(path: string): boolean {
  * `link_outside`. For a loose Markdown skill the tree is that one file.
  */
 export function read_skill_tree(path: string): SkillTree {
-    const tree: SkillTree = { files: [], truncated: false, bytes: 0, hash: "" };
+    const tree: SkillTree = {
+        files: [], truncated: false, bytes: 0, hash: "", digests: new Map(),
+    };
     const hash = createHash("sha256");
     let root_real: string;
     try {
@@ -68,7 +74,9 @@ export function read_skill_tree(path: string): SkillTree {
             const bytes = lstatSync(root_real).size;
             tree.files.push({ path: basename(path), kind: "file", bytes, target: null });
             tree.bytes = bytes;
-            tree.hash = hash.update(readFileSync(root_real)).digest("hex");
+            const content = readFileSync(root_real);
+            tree.digests.set(basename(path), createHash("sha256").update(content).digest("hex"));
+            tree.hash = hash.update(content).digest("hex");
             return tree;
         }
     } catch {
@@ -104,6 +112,7 @@ function walk_tree(
             const target = readlinkSync(absolute);
             const inside = is_within(root, resolve(dir, target)) && link_stays(root, absolute);
             tree.files.push({ path, kind: inside ? "link" : "link_outside", bytes: 0, target });
+            tree.digests.set(path, `->${target}`);
             hash.update(`${path}\0->${target}\0`);
         } else if (stats.isDirectory()) {
             if (depth + 1 > SKILL_FILE_DEPTH_MAX) {
@@ -123,7 +132,9 @@ function walk_tree(
                 tree.truncated = true;
                 return;
             }
-            hash.update(`${path}\0`).update(readFileSync(absolute)).update("\0");
+            const content = readFileSync(absolute);
+            tree.digests.set(path, createHash("sha256").update(content).digest("hex"));
+            hash.update(`${path}\0`).update(content).update("\0");
         }
     }
 }
@@ -135,6 +146,95 @@ function link_stays(root: string, link: string): boolean {
     } catch {
         return false;
     }
+}
+
+/** What a file that is not text is, from its first bytes; a page needs no more kinds. */
+const MAGIC: readonly { bytes: number[]; kind: string }[] = [
+    { bytes: [0x89, 0x50, 0x4e, 0x47], kind: "a PNG image" },
+    { bytes: [0xff, 0xd8, 0xff], kind: "a JPEG image" },
+    { bytes: [0x47, 0x49, 0x46, 0x38], kind: "a GIF image" },
+    { bytes: [0x25, 0x50, 0x44, 0x46], kind: "a PDF document" },
+    { bytes: [0x50, 0x4b, 0x03, 0x04], kind: "a ZIP archive" },
+    { bytes: [0x1f, 0x8b], kind: "a gzip archive" },
+    { bytes: [0x7f, 0x45, 0x4c, 0x46], kind: "a program (ELF)" },
+    { bytes: [0xcf, 0xfa, 0xed, 0xfe], kind: "a program (Mach-O)" },
+    { bytes: [0xca, 0xfe, 0xba, 0xbe], kind: "a program (Mach-O)" },
+];
+
+function binary_kind(head: Buffer): string {
+    const known = MAGIC.find((entry) => entry.bytes.every((byte, at) => head[at] === byte));
+    return known?.kind ?? "binary data";
+}
+
+function size_words(bytes: number): string {
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+    return bytes < 1024 * 1024
+        ? `${(bytes / 1024).toFixed(1)} KB`
+        : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/** Bytes at the end of a cut that can be half of one UTF-8 character. */
+const UTF8_TAIL_MAX = 3;
+
+/** The bytes as text, or null when they are not UTF-8 text. `cut` forgives a split end. */
+function decode_text(bytes: Buffer, cut: boolean): string | null {
+    if (bytes.includes(0)) {
+        return null;
+    }
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    for (let drop = 0; drop <= (cut ? UTF8_TAIL_MAX : 0); drop += 1) {
+        try {
+            return decoder.decode(bytes.subarray(0, bytes.length - drop));
+        } catch {
+            continue;
+        }
+    }
+    return null;
+}
+
+/**
+ * One file of the skill at `skill_path` as text, at most `SKILL_FILE_TEXT_BYTES_MAX`. The
+ * path must be one the skill's own file list has, so it is inside the skill and no part of
+ * it is a link; a link is refused, not followed. A file that is not text has no text and a
+ * sentence with its size and kind.
+ */
+export function read_skill_file_text(skill_path: string, path: string): SkillFileTextResponse {
+    const tree = read_skill_tree(skill_path);
+    const file = tree.files.find((entry) => entry.path === path);
+    if (file === undefined) {
+        throw new SkillRefusal("This skill has no such file.", 404);
+    }
+    if (file.kind === "link" || file.kind === "link_outside") {
+        throw new SkillRefusal(
+            `${path} is a link to ${file.target ?? "?"}. The page does not follow a link.`, 400,
+        );
+    }
+    const root = realpathSync(skill_path);
+    const absolute = lstatSync(root).isDirectory() ? join(root, ...path.split("/")) : root;
+    const buffer = Buffer.alloc(Math.min(file.bytes, SKILL_FILE_TEXT_BYTES_MAX));
+    const fd = openSync(absolute, constants.O_RDONLY | constants.O_NOFOLLOW);
+    let read = 0;
+    try {
+        read = readSync(fd, buffer, 0, buffer.length, 0);
+    } finally {
+        closeSync(fd);
+    }
+    const bytes = buffer.subarray(0, read);
+    const truncated = file.bytes > SKILL_FILE_TEXT_BYTES_MAX;
+    const text = decode_text(bytes, truncated);
+    const base = { path, kind: file.kind, bytes: file.bytes };
+    if (text === null) {
+        const note = `${path} is not text: ${size_words(file.bytes)}, ${binary_kind(bytes)}. `
+            + "The page does not show it.";
+        return { ...base, text: null, truncated: false, note };
+    }
+    const note = truncated
+        ? `${path} has ${size_words(file.bytes)}. The page shows its first `
+            + `${size_words(SKILL_FILE_TEXT_BYTES_MAX)}; read the rest in the file itself.`
+        : null;
+    return { ...base, text, truncated, note };
 }
 
 function text_field(value: unknown): string | null {
@@ -169,18 +269,15 @@ export function find_skill(discovery: Discovery, id: string): FoundSkill {
     return found;
 }
 
-/** `GET /skills/installed/:id`. `origin_hash` gives the hash of the source's cached copy. */
+/** `GET /skills/installed/:id`. `differs` says if the skill's source has other files now. */
 export function skill_detail(
-    discovery: Discovery, id: string,
-    origin_hash: (found: FoundSkill) => string | null,
+    discovery: Discovery, id: string, differs: (found: FoundSkill) => boolean | null,
 ): SkillDetailResponse {
     const found = find_skill(discovery, id);
-    const tree = read_skill_tree(found.skill.path);
-    const other = origin_hash(found);
     return {
         skill: found.skill,
-        content: skill_content(found.read, tree),
-        origin_differs: other === null ? null : other !== tree.hash,
+        content: skill_content(found.read, read_skill_tree(found.skill.path)),
+        origin_differs: differs(found),
     };
 }
 
@@ -329,8 +426,16 @@ const REMOVED_NAME_TRIES_MAX = 20;
 export function remove_skill(
     places: SkillPlaces, id: string, now: Date = new Date(),
 ): SkillRemoveResponse {
-    const discovery = discover_skills(places);
-    const { skill } = find_skill(discovery, id);
+    const { skill } = find_skill(discover_skills(places), id);
+    const moved_to = move_to_removed(places, skill, now);
+    return { skills: discover_skills(places).response, moved_to };
+}
+
+/**
+ * Moves one skill of `<config>/skills` to `removed-skills` and returns where it is now. A
+ * remove and the override of an add both go through here, so neither deletes.
+ */
+export function move_to_removed(places: SkillPlaces, skill: InstalledSkill, now: Date): string {
     if (skill.removal === "none") {
         throw new SkillRefusal(skill.removal_note ?? "This skill cannot be removed alone.");
     }
@@ -363,5 +468,5 @@ export function remove_skill(
             rmSync(skill.path, { recursive: true });
         }
     }
-    return { skills: discover_skills(places).response, moved_to };
+    return moved_to;
 }

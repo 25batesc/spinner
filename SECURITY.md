@@ -50,7 +50,9 @@ A report about one of these is a security report:
   moves or copies skill directories. A request that makes the daemon read, move or write a
   path outside pi's config directory, `~/.agents/skills`, a package's directory or
   Spinner's home is a bug. So is an add that runs a file of the skill, or follows a link
-  that leaves the skill.
+  that leaves the skill. So is a file's text from outside the skill, or through a link.
+  An override that deletes the skill it replaces is a bug: that skill moves to
+  `removed-skills`.
 
 ## Pictures an agent takes
 
@@ -64,8 +66,9 @@ Spinner does not protect against these, and a report about one is not a vulnerab
 
 - **A skill from the internet is instructions and scripts for an agent.** The Skills page
   shows a skill's `SKILL.md` and every file with its size before an add, marks the scripts,
-  and pins the copy to one commit. It does not read the scripts for you, and it does not
-  judge the instructions. A skill can tell an agent to run its scripts, to read your files
+  shows the text of each file you click, and pins the copy to one commit. It counts the
+  scripts you opened and does not make you open them. It does not judge the scripts or the
+  instructions, and it shows no file that is not text and only the first 256 KiB of a file. A skill can tell an agent to run its scripts, to read your files
   or to send them somewhere, and the agent has your rights. Read a skill as you read code,
   and add it only from an author you trust. A pi package can also carry extensions, which
   are code that runs inside pi: the page installs one only after you say you know that.

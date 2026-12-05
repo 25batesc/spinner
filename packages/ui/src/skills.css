@@ -110,6 +110,35 @@ p.sk-path { margin: 0 0 var(--space-2); color: var(--text-3); }
 }
 .sk-files td:last-child, .sk-files th:last-child { text-align: right; white-space: nowrap; }
 
+/* A file's name opens its text under its row. The text is a well, as code is. */
+.sk-file-open {
+    padding: 0; border: 0; font: inherit; color: var(--text); text-align: left;
+    overflow-wrap: anywhere;
+}
+.sk-file-text > td { padding: 0 0 var(--space-2); }
+.ui-table tbody tr.sk-file-text:hover td { background: none; }
+.sk-file-text .sk-note, .sk-file-text .muted, .sk-file-text .ps-fail {
+    margin: var(--space-2) var(--space-2) 0;
+}
+.sk-file-pre {
+    max-height: 360px; margin-top: var(--space-2); white-space: pre; overflow: auto;
+    text-align: left;
+}
+.sk-agent-cost { display: block; margin-top: 2px; color: var(--text-3); }
+.sk-opened { margin: 0; font-size: var(--text-dense); font-variant-numeric: tabular-nums; }
+
+/* A conflict: the reason, then the two ways, each a group of its own under a hairline. */
+.sk-conflict { display: flex; flex-direction: column; gap: var(--space-2); align-self: stretch; }
+.sk-conflict-head { margin: 0; font-weight: 600; }
+.sk-diff .muted { margin: 0 0 var(--space-1); font-size: var(--text-dense); }
+.sk-choice {
+    display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
+    padding-top: var(--space-3); box-shadow: inset 0 1px 0 var(--line-soft);
+}
+.sk-choice h4 { margin: 0; font-size: var(--text-body); font-weight: 600; }
+.sk-choice p { margin: 0; }
+.sk-choice .sk-add { margin-top: 0; }
+
 .sk-browse { flex: 1 1 auto; }
 .sk-browse > .ps { max-width: 880px; }
 .sk-browse .ui-group, .sk-browse .ui-table { align-self: stretch; }

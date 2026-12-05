@@ -1,8 +1,8 @@
 // The Skills page's words and lists, as pure functions: rows, states, costs and filters.
 // `SkillsPage.tsx` and `SkillsBrowse.tsx` draw what these return; no React, no DOM.
 import type {
-    InstalledSkill, SkillFile, SkillGroup, SkillOrigin, SkillSource, SkillsResponse, SkillState,
-    SourceSkillStatus,
+    InstalledSkill, SkillConflict, SkillDiff, SkillFile, SkillGroup, SkillOrigin, SkillSource,
+    SkillsResponse, SkillState, SourceSkillStatus,
 } from "@spinner/protocol";
 
 /** Characters of a description a row shows. The whole text is on the skill's own page. */
@@ -28,6 +28,12 @@ export function firstLine(description: string): string {
     const cut = line.slice(0, SUMMARY_CHARS_MAX);
     const space = cut.lastIndexOf(" ");
     return `${cut.slice(0, space > 0 ? space : SUMMARY_CHARS_MAX)}…`;
+}
+
+/** A row's state words: the state, and that its source has a newer version. */
+export function rowStateWords(skill: InstalledSkill): string {
+    const words = stateWords(skill.state);
+    return skill.update === null ? words : `${words} · newer`;
 }
 
 /** The plain words beside a state's mark. */
@@ -64,17 +70,30 @@ export interface SkillTotals {
     /** Skills pi loads. */
     on: number;
     all: number;
-    /** Characters of the names and descriptions of the skills that are on. */
+    /** Characters the skills that are on add to pi's system prompt. */
     cost: number;
 }
 
-export function skillTotals(skills: readonly InstalledSkill[]): SkillTotals {
+/**
+ * The counts of a list. `frame` is the text pi writes around its list of skills
+ * (`SkillsResponse.cost_frame`): it counts once while a skill is in the prompt. A group's
+ * own line passes 0, since the frame belongs to no group.
+ */
+export function skillTotals(skills: readonly InstalledSkill[], frame = 0): SkillTotals {
     const on = skills.filter((skill) => skill.state === "on");
+    const shown = on.some((skill) => !skill.disable_model_invocation);
     return {
         on: on.length,
         all: skills.length,
-        cost: on.reduce((sum, skill) => sum + skill.cost, 0),
+        cost: on.reduce((sum, skill) => sum + skill.cost, shown ? frame : 0),
     };
+}
+
+/** One short line under the head: what a skill's number counts. */
+export function costSentence(frame: number): string {
+    return "A number is the characters pi adds to its system prompt for that skill: the name, "
+        + "the description, the file's path and the markup. The text around the list "
+        + `(${frame.toLocaleString("en-US")}) counts once in the total.`;
 }
 
 /** The page's head line: the count that is on and what it costs in every prompt. */
@@ -249,12 +268,111 @@ export function removeWords(skill: InstalledSkill, removedDir: string): RemoveWo
     };
 }
 
-/** What the skill's page says of its place in the prompt. */
+/** What the skill's page says of its place in the prompt: the number, by part. */
 export function promptWords(skill: InstalledSkill): string {
     if (skill.disable_model_invocation) {
-        return "Not in the prompt: disable-model-invocation is set, so only /skill:name runs it.";
+        return "Nothing: disable-model-invocation is set, so pi leaves it out of the prompt "
+            + "and only /skill:name runs it.";
     }
-    return `${characters(skill.cost)} (name and description)`;
+    const { name, description, path, markup } = skill.cost_parts;
+    return `${characters(skill.cost)}: name ${name}, description ${description}, `
+        + `path ${path}, markup ${markup}`;
+}
+
+/**
+ * What the number is in a Spinner agent. The page shows pi's number in a terminal; an agent
+ * reads the same skill through its own copy of pi's config directory, so only the path's
+ * length changes. Null for a skill that costs nothing.
+ */
+export function agentCostWords(
+    skill: InstalledSkill, agent: SkillsResponse["agent_config"],
+): string | null {
+    if (skill.disable_model_invocation) {
+        return null;
+    }
+    if (!skill.cost_differs_in_agent) {
+        return "The same in a Spinner agent.";
+    }
+    const by = agent.extra >= 0 ? `${agent.extra} more` : `${-agent.extra} fewer`;
+    return `In a Spinner agent the path starts at the agent's copy of pi's config directory `
+        + `(${agent.pattern}): ${by} characters, plus the lengths of the two names.`;
+}
+
+/** `2 scripts, 1 opened`: how many scripts the skill has and how many he opened here. */
+export function scriptsLine(files: readonly SkillFile[], opened: ReadonlySet<string>): string {
+    const scripts = files.filter((file) => file.kind === "script");
+    if (scripts.length === 0) {
+        return "no scripts";
+    }
+    const read = scripts.filter((file) => opened.has(file.path)).length;
+    return `${scripts.length} ${scripts.length === 1 ? "script" : "scripts"}, ${read} opened`;
+}
+
+/** What differs between the source's files and an installed copy's, one line per kind. */
+export function diffLines(diff: SkillDiff): string[] {
+    const line = (label: string, paths: readonly string[]): string | null =>
+        paths.length === 0 ? null : `${label}: ${paths.join(", ")}`;
+    const lines = [
+        line("Changed in the source", diff.changed),
+        line("New in the source", diff.added),
+        line("Not in the source any more", diff.removed),
+    ].filter((text) => text !== null);
+    return lines.length === 0 ? ["Its files are the same as the source's."] : lines;
+}
+
+/** How a review's conflicts can be resolved. */
+export interface ConflictChoices {
+    /** The skills an override moves away; empty when an override is not possible. */
+    replace: SkillConflict[];
+    /** Why there is no override, as a sentence; null when there is one. */
+    noOverride: string | null;
+    /** The skills outside his `skills/` that a switch off takes out of the way. */
+    switchOff: SkillConflict[];
+}
+
+export function conflictChoices(conflicts: readonly SkillConflict[]): ConflictChoices {
+    const mine = conflicts.filter((conflict) => conflict.effect === "replace");
+    const switchOff = conflicts.filter((conflict) => conflict.effect !== "replace");
+    const fixed = mine.find((conflict) => !conflict.replaceable);
+    if (switchOff.length > 0) {
+        return {
+            replace: [], switchOff,
+            noOverride: "The other skill is not in your skills directory, so the page does not "
+                + "replace it. Switch it off, or add this one under another name.",
+        };
+    }
+    if (fixed !== undefined) {
+        return {
+            replace: [], switchOff,
+            noOverride: `${fixed.path} is not the page's to move. Add under another name.`,
+        };
+    }
+    return { replace: mine, noOverride: null, switchOff };
+}
+
+/**
+ * The confirm of an override or an update: both paths by name. What is replaced moves to
+ * `removed-skills`, as a remove does, and the source's copy takes `target`.
+ */
+export function replaceWords(
+    name: string, replaced: readonly string[], target: string, removedDir: string,
+    update: boolean,
+): RemoveWords {
+    return {
+        title: update ? `Update ${name}?` : `Replace ${name}?`,
+        body: [
+            ...replaced.map((path) => `${path} moves to ${removedDir}.`),
+            `The source's copy goes to ${target}.`,
+            "Nothing is deleted: the directory that moves holds the skill as it is now.",
+        ],
+        button: update ? "Update" : "Replace",
+    };
+}
+
+/** What the page says after an add, an override or an update. */
+export function addedNotice(name: string, replaced: readonly string[]): string {
+    const done = `${name} is in your skills. pi loads it at its next start.`;
+    return replaced.length === 0 ? done : `${done} What it replaced is in ${replaced.join(", ")}`;
 }
 
 /** What the page says after a switch: when it counts, and where the backup is. */

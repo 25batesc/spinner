@@ -540,8 +540,9 @@ read.
 
 | Route | Body | Answer | What it does |
 |---|---|---|---|
-| `GET /skills` | none | `SkillsResponse` | Every skill pi finds for the operator, in pi's order: the entries of `settings.skills`, `<config>/skills`, `~/.agents/skills`, each package. Each has a state (`on`, `off`, `shadowed`, `not_loaded` with the reason) and a cost: the characters of its name and description. At most 500 skills. |
+| `GET /skills` | none | `SkillsResponse` | Every skill pi finds for the operator, in pi's order: the entries of `settings.skills`, `<config>/skills`, `~/.agents/skills`, each package. Each has a state (`on`, `off`, `shadowed`, `not_loaded` with the reason), a `cost` with its parts, and `update` when its source has other files now. `cost_frame` is the text around the list. At most 500 skills. |
 | `GET /skills/installed/:id` | none | `SkillDetailResponse` | The skill, its `SKILL.md` body (256 KiB at most), license, files with sizes (400 files, 4 levels), and `origin_differs`. A link is listed and not followed. |
+| `GET /skills/installed/:id/file?path=` | none | `SkillFileTextResponse` | One file of the skill as text, 256 KiB at most (`truncated` and a `note` when longer). `text` is null and `note` says the size and kind for a file that is not text. The path must be one of the skill's listed files: 404 otherwise, 400 for a link. |
 | `POST /skills/installed/:id/switch` | `{on}` | `SkillsChangedResponse` | Writes pi's own rule: `-<path>` in `skills`, or the object form of the package's entry. On removes the rule, and adds `+<path>` only against a glob. 409 when `settings.json` does not parse or changed during the write. |
 | `POST /skills/installed/:id/remove` | none | `SkillRemoveResponse` | A direct move, not a job: the directory goes to `<home>/removed-skills/<name>-<UTC stamp>`. A linked skill moves as a link. 409 for a skill of a package, of a listed directory or of `~/.agents/skills`. |
 | `POST /skills/installed/:id/reveal` | none | `{ok}` | Shows the skill's file in the file manager. |
@@ -550,8 +551,9 @@ read.
 | `DELETE /skills/sources/:id` | none | `SkillSourcesResponse` | Removes the source and its clone. |
 | `POST /skills/sources/:id/refresh` | none | 202 `JobResponse` | A `skills` job: one shallow `git clone` into `<home>/skill-sources/<id>/`, at most 120 s and 200 MiB, without a token. A failed clone keeps the cache before it. |
 | `GET /skills/sources/:id/skills` | none | `SourceSkillsResponse` | The clone's skills, each `new`, `installed` or `different` against the machine. 409 before the first refresh. |
-| `GET /skills/sources/:id/review?path=` | none | `SkillReviewResponse` | What he reads before an add: the whole `SKILL.md`, every file with its size and kind (`script`, `link`, `link_outside`), the commit, the target and `blockers[]`. |
-| `POST /skills/sources/:id/add` | `{path, commit, read}` | `SkillsChangedResponse` | Copies the one directory to `<config>/skills/<dir>` and writes `.spinner-origin.json` (`source`, `path`, `commit`, `added`). Runs nothing. 400 without `read: true`; 409 for a blocker or a commit that is not the cache's. |
+| `GET /skills/sources/:id/review?path=` | none | `SkillReviewResponse` | What he reads before an add: the whole `SKILL.md`, every file with its size and kind (`script`, `link`, `link_outside`), the commit, the target, `blockers[]`, `conflicts[]` (each with `effect`, `replaceable` and the reason) and `copies[]` (the installed skills added from this one, each with a `diff` of files added, removed and changed). |
+| `GET /skills/sources/:id/file?skill=&path=` | none | `SkillFileTextResponse` | One file of a source's skill as text, with the same rules as an installed skill's file. `skill` must be a path of the listing. |
+| `POST /skills/sources/:id/add` | `{path, commit, read, replace?, name?}` | `SkillAddResponse` | Copies the one directory to `<config>/skills/<dir>` and writes `.spinner-origin.json` (`source`, `path`, `commit`, `added`, `name`, `tree`). Runs nothing. `replace` lists installed skills of `<config>/skills` that move to `removed-skills` first. `name` adds the copy as `<config>/skills/<name>` and sets `name` in its `SKILL.md`. 400 without `read: true` or for a name against the rules; 409 for a blocker, an open conflict, a taken name or a commit that is not the cache's. |
 | `GET /skills/packages` | none | `PiPackagesResponse` | The entries of `settings.packages` with the skills, extensions, prompts and themes each carries, and the gallery's address. |
 | `POST /skills/packages/install` | `{source, understood}` | 202 `JobResponse` | A `skills` job that runs `pi install <source>`, at most 10 minutes. 400 without `understood: true`. |
 | `POST /skills/packages/remove` | `{source}` | 202 `JobResponse` | A `skills` job that runs `pi remove <source>`. 404 for a source that is not in pi's settings. |
@@ -560,6 +562,23 @@ read.
 key of `settings.json` keeps its bytes and its place. It writes a temporary file and renames
 it, holds pi's own lock (`settings.json.lock`), and keeps the file as it was before its
 first write as `settings.json.spinner-backup`. A file that is a symlink keeps its link.
+
+**The prompt cost.** `cost` is the number of characters pi adds to its system prompt for
+one skill: five lines with the name, the description and the path of the skill's file
+between their tags, as `formatSkillsForPrompt` of pi's `core/skills.js` writes them.
+`cost_parts` has the four parts. `cost_frame` is the text around the list, which counts
+once while one skill is in the prompt. A skill with `disable-model-invocation` costs 0. The
+path is the one pi in a terminal writes. A Spinner agent reads its own copy of pi's config
+directory, so `agent_config` says how much longer the path is there.
+
+**An add that conflicts.** pi keeps the first skill of a name. A skill of `<config>/skills`
+with the same name or the same directory has the effect `replace`. A skill that is on in a
+listed directory has `shadowed`: pi reads it first and the added skill would not load. A
+skill that is on in `~/.agents/skills` or in a package has `shadows`: the added skill would
+load and that one would not. An add with an open conflict is refused. `replace` resolves
+the first kind and moves nothing but skills of `<config>/skills`. A switch off resolves the
+other two. `name` resolves each kind when the name is free. An update of an installed
+skill is an add with `replace` set to that skill.
 
 **When a change counts.** pi reads skills at its start and on `/reload`. A Spinner agent
 gets a new copy of `settings.json` at each start (`pi_idle_overlay`), so a change reaches

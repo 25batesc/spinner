@@ -6,8 +6,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import type {
-    Job, PiPackage, PiPackagesResponse, SkillReviewResponse, SkillSource, SkillsResponse,
-    SourceSkillsResponse,
+    Job, PiPackage, PiPackagesResponse, SkillAddResponse, SkillSource, SourceSkillsResponse,
 } from "@spinner/protocol";
 
 import { PI_PACKAGE_GALLERY_URL } from "@spinner/protocol";
@@ -15,19 +14,32 @@ import { PI_PACKAGE_GALLERY_URL } from "@spinner/protocol";
 import { Icon } from "./PaneHead.tsx";
 import { daemonSentence } from "./session-cards.ts";
 import {
-    addSkill, addSource, deleteSource, fetchPackages, fetchReview, fetchSources,
-    fetchSourceSkills, installPackage, refreshSource, removePackage,
+    addSource, deleteSource, fetchPackages, fetchSources, fetchSourceSkills, installPackage,
+    refreshSource, removePackage,
 } from "./skills-client.ts";
-import {
-    cacheLine, carriesLine, characters, filesLine, firstLine, statusWords,
-} from "./skills.ts";
-import { SkillFiles } from "./SkillsPage.tsx";
+import { cacheLine, carriesLine, firstLine, statusWords } from "./skills.ts";
+import { SkillsReview } from "./SkillsReview.tsx";
 import { StateMark } from "./StateMark.tsx";
 
 export interface SkillsBrowseProps {
     jobs: Readonly<Record<string, Job>>;
-    /** After an add: the list as it is now, and the skill's name. */
-    onInstalled: (list: SkillsResponse, name: string) => void;
+    /** Where a removed skill goes, for the confirm of a replace. */
+    removedDir: string;
+    /**
+     * An update he asked for on an installed skill's page: the review of that skill in its
+     * source opens. `turn` tells one ask from the next.
+     */
+    ask: UpdateAsk | undefined;
+    /** After an add, a replace or an update: the daemon's answer and the skill's name. */
+    onInstalled: (answer: SkillAddResponse, name: string) => void;
+}
+
+export interface UpdateAsk {
+    turn: number;
+    source: string;
+    path: string;
+    /** The installed skill to update. */
+    skill: string;
 }
 
 /** The job the page started last, and what it was for. */
@@ -36,14 +48,25 @@ interface Started {
     title: string;
 }
 
-export function SkillsBrowse({ jobs, onInstalled }: SkillsBrowseProps) {
+export function SkillsBrowse({ jobs, removedDir, ask, onInstalled }: SkillsBrowseProps) {
     const [sources, setSources] = useState<SkillSource[] | null>(null);
     const [packages, setPackages] = useState<PiPackagesResponse | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [open, setOpen] = useState<string | null>(null);
     const [listing, setListing] = useState<SourceSkillsResponse | null>(null);
     const [reviewing, setReviewing] = useState<string | null>(null);
+    const [updating, setUpdating] = useState<string | undefined>(undefined);
     const [started, setStarted] = useState<Started | null>(null);
+
+    const turn = ask?.turn;
+    useEffect(() => {
+        if (ask !== undefined) {
+            setOpen(ask.source);
+            setReviewing(ask.path);
+            setUpdating(ask.skill);
+        }
+        // `turn` names the ask; the object is new on every render of the page.
+    }, [turn]);
 
     const job = started === null ? undefined : jobs[started.id];
     const jobState = job?.state;
@@ -79,6 +102,7 @@ export function SkillsBrowse({ jobs, onInstalled }: SkillsBrowseProps) {
     const show = (source: SkillSource) => {
         setOpen(source.id);
         setReviewing(null);
+        setUpdating(undefined);
         if (source.cache === null) {
             refresh(source);
         }
@@ -87,15 +111,23 @@ export function SkillsBrowse({ jobs, onInstalled }: SkillsBrowseProps) {
     if (openSource !== null && reviewing !== null) {
         return (
             <div className="sk-browse">
-                <SkillReview
+                <SkillsReview
+                    // A review per skill: what he opened in one is not the next one's.
+                    key={`${openSource.id}:${reviewing}:${updating ?? ""}`}
                     source={openSource}
                     path={reviewing}
-                    onBack={() => setReviewing(null)}
-                    onAdded={(list, name) => {
+                    update={updating}
+                    removedDir={removedDir}
+                    onBack={() => {
                         setReviewing(null);
+                        setUpdating(undefined);
+                    }}
+                    onAdded={(answer, name) => {
+                        setReviewing(null);
+                        setUpdating(undefined);
                         setListing(null);
                         fetchSourceSkills(openSource.id).then(setListing, fail);
-                        onInstalled(list, name);
+                        onInstalled(answer, name);
                     }}
                 />
             </div>
@@ -146,7 +178,10 @@ export function SkillsBrowse({ jobs, onInstalled }: SkillsBrowseProps) {
                         busy={jobState === "running"}
                         onBack={() => setOpen(null)}
                         onRefresh={() => refresh(openSource)}
-                        onReview={setReviewing}
+                        onReview={(path) => {
+                            setUpdating(undefined);
+                            setReviewing(path);
+                        }}
                     />
                 )}
             </div>
@@ -347,110 +382,6 @@ function SourceSkills(props: {
                 <p className="sk-note">The repository has more skills than the page lists.</p>
             )}
         </section>
-    );
-}
-
-function SkillReview(props: {
-    source: SkillSource;
-    path: string;
-    onBack: () => void;
-    onAdded: (list: SkillsResponse, name: string) => void;
-}) {
-    const { source, path } = props;
-    const [review, setReview] = useState<SkillReviewResponse | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    useEffect(() => {
-        const abort = new AbortController();
-        fetchReview(source.id, path, abort.signal).then(setReview, (failure: unknown) => {
-            if (!abort.signal.aborted) {
-                setError(daemonSentence(failure));
-            }
-        });
-        return () => abort.abort();
-    }, [source.id, path]);
-    const add = () => {
-        if (review === null) {
-            return;
-        }
-        setBusy(true);
-        addSkill(source.id, path, review.commit).then(
-            (answer) => props.onAdded(answer.skills, review.skill.name),
-            (failure: unknown) => {
-                setError(daemonSentence(failure));
-                setBusy(false);
-            },
-        );
-    };
-    return (
-        <div className="ps" data-review={review?.skill.name}>
-            <section className="ps-step">
-                <div className="ps-actions">
-                    <button type="button" className="ui-btn" onClick={props.onBack}>
-                        Back to the source
-                    </button>
-                </div>
-                {review === null && error === null && <p className="muted">Reading the skill…</p>}
-            </section>
-            {review !== null && (
-                <>
-                    <section className="ps-step" aria-labelledby="sk-r-a">
-                        <h3 id="sk-r-a" className="ui-label">The skill</h3>
-                        <p className="ps-name">{review.skill.name}</p>
-                        <p>{review.skill.description}</p>
-                        <p className="muted">
-                            From {source.label}, {path === "" ? "its root" : path}, commit{" "}
-                            {review.commit.slice(0, 7)}. It adds {characters(review.skill.cost)} to
-                            every prompt. It goes to {review.target}.
-                        </p>
-                    </section>
-                    <section className="ps-step" aria-labelledby="sk-r-b">
-                        <h3 id="sk-r-b" className="ui-label">Its files</h3>
-                        <p className="muted">
-                            {filesLine(review.content.files, review.content.bytes)}. An agent that
-                            loads this skill can run its scripts with your rights.
-                        </p>
-                        <SkillFiles
-                            files={review.content.files}
-                            truncated={review.content.files_truncated}
-                        />
-                    </section>
-                    <section className="ps-step" aria-labelledby="sk-r-c">
-                        <h3 id="sk-r-c" className="ui-label">SKILL.md, as the agent reads it</h3>
-                        <pre className="ps-mono sk-review-text" tabIndex={0}>{review.text}</pre>
-                        {review.text_truncated && (
-                            <p className="sk-note">The file is longer than the page reads.</p>
-                        )}
-                    </section>
-                    <section className="ps-step" aria-labelledby="sk-r-d">
-                        <h3 id="sk-r-d" className="ui-label">Add</h3>
-                        {review.blockers.map((blocker) => (
-                            <p key={blocker} className="ps-fail" role="alert">{blocker}</p>
-                        ))}
-                        {review.blockers.length === 0 && (
-                            <>
-                                <p className="muted">
-                                    The add copies these files and runs none of them. The page
-                                    shows the scripts' names and sizes, not what they do: open
-                                    them before you trust the skill.
-                                </p>
-                                <div className="ps-actions">
-                                    <button
-                                        type="button"
-                                        className="ui-btn ui-btn-primary"
-                                        disabled={busy}
-                                        onClick={add}
-                                    >
-                                        I read it. Add {review.skill.name}
-                                    </button>
-                                </div>
-                            </>
-                        )}
-                    </section>
-                </>
-            )}
-            {error !== null && <p className="ps-fail" role="alert">{error}</p>}
-        </div>
     );
 }
 
