@@ -43,6 +43,11 @@ export interface SessionFiles {
     }[];
     /** One line while installs still run; null when setup is done or unknown. */
     setup_line: string | null;
+    /**
+     * The lines the plugins that are on add (`SessionView.agent_seam`), which the daemon
+     * bounded; empty when the daemon did not answer.
+     */
+    plugin_lines: string[];
 }
 
 /** The states of a change the prompt leaves out, unless the change is the current one. */
@@ -103,6 +108,7 @@ export function load_session_files(env: SpinnerEnv, view: SessionView | null): S
                 };
             }),
         setup_line: setup_line_of(view),
+        plugin_lines: view?.agent_seam?.prompt_lines ?? [],
     };
 }
 
@@ -184,6 +190,9 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
     const hosts = Object.entries(files.hosts);
     if (hosts.length > 0) {
         lines.push("", "Hosts:", ...hosts.map(([name, url]) => `- ${name}: ${url}`));
+    }
+    if (files.plugin_lines.length > 0) {
+        lines.push("", ...files.plugin_lines);
     }
     if (files.brief.length > 0) {
         lines.push("", `## Your brief (agents/${env.agent}/BRIEF.md)`, "", files.brief.trim());

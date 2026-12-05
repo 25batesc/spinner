@@ -70,6 +70,22 @@ export function refuse_process_sweep(command: string): string | null {
 }
 
 /**
+ * True when a plugin's trigger matches the command: the daemon is then asked before the
+ * command runs (`ask_bash_guard` in `index.ts`). The triggers come with the session's view.
+ * One that is not a regular expression matches: a command it might have caught is asked
+ * about, not let through.
+ */
+export function triggers_bash_guard(triggers: readonly string[], command: string): boolean {
+    return triggers.some((trigger) => {
+        try {
+            return new RegExp(trigger).test(command);
+        } catch {
+            return true;
+        }
+    });
+}
+
+/**
  * Refuses a bash command that makes a branch or moves the worktree to one (dogfood #54: a
  * lead that improvised a branch left the session's facts on the wrong one). A session's
  * branches are its changes; the lead's `change` tool starts and switches them, so the

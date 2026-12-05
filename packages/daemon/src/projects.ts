@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import type {
     PluginJson,
+    PluginProject,
     ProjectDetailResponse,
     ProjectHelpResponse,
     ProjectSummary,
@@ -49,7 +50,10 @@ function checkout_root(): string {
  * What the plugins say of a spec, by plugin id (`plugins/host.ts` `project_slices`);
  * undefined for none. The rows and the page carry it as `plugins`.
  */
-export type ProjectSlices = (spec: StackSpec) => Record<string, PluginJson> | undefined;
+export type ProjectSlices = (
+    spec: StackSpec,
+    project: PluginProject,
+) => Record<string, PluginJson> | undefined;
 
 export function list_projects(
     home: SpinnerHome,
@@ -75,7 +79,8 @@ export function list_projects(
                 }
                 seen.add(real);
                 const { spec } = load_spec(path);
-                projects.push(project_view(spec, path, source, slices?.(spec)));
+                const sliced = slices?.(spec, { name: spec.name, path });
+                projects.push(project_view(spec, path, source, sliced));
             } catch (error) {
                 log(`projects: skipped ${path}: ${describe(error)}`);
             }
@@ -292,7 +297,7 @@ export function project_detail(
         spec: text,
         writable: project.source !== "examples",
         linked,
-        summary: summarize(spec, written, slices?.(spec)),
+        summary: summarize(spec, written, slices?.(spec, { name, path: project.path })),
         sessions: sessions
             .filter((summary) => summary.session.project === project.name)
             .map((summary) => ({

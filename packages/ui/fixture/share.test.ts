@@ -14,6 +14,7 @@ import type {
 } from "@spinner/protocol";
 import { afterEach, expect, it } from "vitest";
 
+import type { FixturePlugin } from "./plugins.ts";
 import { startFixture } from "./server.ts";
 import { ACME_FILE, fileProblems, readFile } from "./share.ts";
 
@@ -25,8 +26,8 @@ afterEach(() => {
     }
 });
 
-async function start(): Promise<string> {
-    const server = startFixture(0);
+async function start(plugins: readonly FixturePlugin[] = []): Promise<string> {
+    const server = startFixture(0, plugins.map((plugin) => ({ plugin, default_enabled: true })));
     server.daemon.share.stepMs = 5;
     servers.push(server);
     const port = await new Promise<number>((resolve) => {
@@ -271,4 +272,44 @@ it("serves the file to try the import with", async () => {
     const base = await start();
     const response = await fetch(`${base}/fixture/acme.spinner.yaml`);
     expect(await response.text()).toBe(ACME_FILE);
+});
+
+it("serves a plugin's project route, its check line under its id, and its fix", async () => {
+    let ready = false;
+    const tracker: FixturePlugin = {
+        id: "tracker",
+        label: "Tracker",
+        sessions: {},
+        projects: {},
+        specs: {},
+        status: () => ({ state: "on", detail: "fine" }),
+        route: () => ({ status: 404, body: {} }),
+        projectRoute: (request) => (
+            { status: 200, body: { project: request.project, asked: request.rest } }
+        ),
+        checks: () => [ready
+            ? { id: "ready", name: "tracker", state: "ok", detail: "" }
+            : { id: "ready", name: "tracker", state: "missing", detail: "",
+                fix: { label: "Make it ready" } }],
+        fix: () => {
+            ready = true;
+            return ["made ready"];
+        },
+        agents: () => ({ bash_guard: true }),
+    };
+    const base = await start([tracker]);
+    const facts = await fetch(`${base}/projects/webshop/tracker/facts`);
+    expect(await facts.json()).toEqual({ project: "webshop", asked: "facts" });
+    expect((await fetch(`${base}/projects/nobody/tracker/facts`)).status).toBe(404);
+    expect((await check(base, "webshop")).at(-1)).toMatchObject({
+        id: "tracker.ready", state: "missing", fix: { label: "Make it ready" },
+    });
+    const fix = await post(`${base}/projects/webshop/check/tracker.ready/fix`);
+    const done = await finished(base, fix);
+    expect(done).toMatchObject({ action: "fix", state: "ok", log: ["made ready"] });
+    expect((await check(base, "webshop")).at(-1)?.state).toBe("ok");
+    const rows = (await (await fetch(`${base}/integrations`)).json()) as {
+        integrations: { id: string; agents?: object }[];
+    };
+    expect(rows.integrations).toMatchObject([{ id: "tracker", agents: { bash_guard: true } }]);
 });

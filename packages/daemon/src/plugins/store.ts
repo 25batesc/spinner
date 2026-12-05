@@ -57,7 +57,13 @@ export function plugin_store(
 ): PluginStore {
     const dir = plugin_store_dir(home, id);
     const path = join(dir, STORE_FILE);
+    const made_dir = (): string => {
+        mkdirSync(dir, { recursive: true, mode: STORE_DIR_MODE });
+        chmodSync(dir, STORE_DIR_MODE);
+        return dir;
+    };
     return {
+        dir: made_dir,
         read: () => {
             if (!existsSync(path)) {
                 return {};
@@ -80,8 +86,7 @@ export function plugin_store(
                     `its store would hold ${bytes} bytes, over ${PLUGIN_STORE_BYTES_MAX}`,
                 );
             }
-            mkdirSync(dir, { recursive: true, mode: STORE_DIR_MODE });
-            chmodSync(dir, STORE_DIR_MODE);
+            made_dir();
             // A crash between write and rename leaves a temp file, not half a document.
             const temp = join(dir, `.${STORE_FILE}.${randomBytes(4).toString("hex")}`);
             writeFileSync(temp, text, { mode: STORE_FILE_MODE });

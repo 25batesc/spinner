@@ -11,7 +11,8 @@ import type { Settings } from "@spinner/protocol";
 import { loadUiPlugins } from "./plugin-loader.ts";
 import { EMPTY_PLUGIN } from "./plugin-stub.ts";
 import {
-    mainTabsOn, panelsOff, pluginOn, pluginOwnBlock, pluginsOn, setUiPlugins, withPluginBlock,
+    agentsAdded, mainTabsOn, panelsOff, pluginOn, pluginOwnBlock, pluginsOn, setUiPlugins,
+    withPluginBlock,
     withPluginSwitch, type UiPlugin,
 } from "./plugins.ts";
 
@@ -74,6 +75,32 @@ describe("a plugin's switch", () => {
         // Without a stated switch the plugin's save states none.
         expect(withPluginBlock(settings(), "tracker", { team: "WEB" }).integrations)
             .toEqual({ tracker: { team: "WEB" } });
+    });
+});
+
+describe("what a plugin's row says it adds to an agent", () => {
+    it("names the variables, the size of the prompt lines and the shell check", () => {
+        expect(agentsAdded({
+            env: {
+                session: "s3-x", agent: "lead", set: ["TRACKER_TEAM"], unset: ["OLD_A", "OLD_B"],
+            },
+            prompt: { session: "s3-x", lines: ["One.", "Two."], chars: 9 },
+            bash_guard: true,
+        })).toEqual([
+            {
+                label: "Agent variables",
+                text: "sets TRACKER_TEAM; removes OLD_A, OLD_B (lead of s3-x)",
+            },
+            { label: "Agent prompt", text: "2 lines, 9 characters (s3-x)" },
+            { label: "Agent shell", text: "checks a command before it runs" },
+        ]);
+    });
+
+    it("says why nothing was applied, and nothing for a plugin that adds nothing", () => {
+        expect(agentsAdded({ problem: "the variables of lead in s3-x: boom" }))
+            .toEqual([{ label: "Not applied", text: "the variables of lead in s3-x: boom" }]);
+        expect(agentsAdded(undefined)).toEqual([]);
+        expect(agentsAdded({})).toEqual([]);
     });
 });
 

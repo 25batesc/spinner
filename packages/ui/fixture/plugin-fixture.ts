@@ -6,7 +6,9 @@ import type { SessionView } from "@spinner/protocol";
 
 import { session, stackView, view } from "./data.ts";
 
-export type { FixtureAnswer, FixturePlugin, FixtureRequest } from "./plugins.ts";
+export type {
+    FixtureAnswer, FixturePlugin, FixtureProjectRequest, FixtureRequest,
+} from "./plugins.ts";
 
 /**
  * The view of a session without a stack, a change or a plugin's slice. `dir` is the

@@ -859,9 +859,20 @@ queue`, `ready to merge`).
 ## Plugins
 
 An integration is a plugin: a package under `plugins/`, found at start, behind the seam in
-[PLUGINS.md](PLUGINS.md). A plugin adds its routes under `/sessions/:dir/<id>/`, its row to
-`GET /integrations`, and its slice to `SessionView.plugins`. Each plugin's README says what
-it serves. A daemon without plugins has none of these.
+[PLUGINS.md](PLUGINS.md). A plugin adds its routes under `/sessions/:dir/<id>/` and
+`/projects/:name/<id>/`, its row to `GET /integrations`, and its slice to
+`SessionView.plugins`. Each plugin's README says what it serves. A daemon without plugins
+has none of these.
+
+A row of `GET /integrations` has `agents` when the plugin adds to an agent. It holds the
+names of the variables of the last start, the prompt lines with their size, and
+`bash_guard: true` for a plugin that checks commands. It never holds a value.
+`SessionView.agent_seam` is `{ prompt_lines, bash_triggers }` of the plugins that are on.
+The pi extension reads it at the start of each run.
+
+`POST /sessions/:dir/bash-guard { command }` answers `{ refuse? }`. The pi extension calls
+it for a `bash` command that matches a trigger. `refuse` is the sentence the agent reads.
+An absent `refuse` lets the command run. Without a plugin the route answers `{}`.
 
 ## The chat
 

@@ -1,9 +1,18 @@
 // What the example plugin adds to the base's views, as pure functions. The components draw
 // what these answer and `index.ts` hands them to the base's slots. Keeping the rules here,
 // away from React, is what lets `hello.test.ts` check them without a browser.
-import type { PluginBlock, SessionView } from "@spinner/protocol";
+import type { PluginBlock, PluginJson, SessionView } from "@spinner/protocol";
 
 import { GREETING_CHARS_MAX, hello_of } from "../protocol/hello.ts";
+
+/** What the plugin's project route answers, as the section reads it; null for another shape. */
+export function greetingOf(body: PluginJson): { line: string; greeted: boolean } | null {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return null;
+    }
+    const { line, greeted } = body;
+    return typeof line === "string" ? { line, greeted: greeted === true } : null;
+}
 
 /** The session's note; empty when it has none, or while the plugin is off. */
 export function noteOf(view: SessionView): string {

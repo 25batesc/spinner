@@ -6,7 +6,7 @@ import type { SessionView } from "@spinner/protocol";
 import { fixtureView } from "@spinner/ui/plugin-fixture";
 
 import type { SessionHello } from "../protocol/hello.ts";
-import { countLine, noted, noteOf, searchTerms, withGreeting } from "./hello.ts";
+import { countLine, greetingOf, noted, noteOf, searchTerms, withGreeting } from "./hello.ts";
 import { plugin } from "./index.ts";
 
 function view_with(hello?: SessionHello): SessionView {
@@ -41,6 +41,21 @@ describe("the greeting setting", () => {
     it("is stored trimmed, and removed by an empty box", () => {
         expect(withGreeting({}, "  Hi ")).toEqual({ greeting: "Hi" });
         expect(withGreeting({ greeting: "Hi" }, "  ")).toEqual({});
+    });
+});
+
+describe("the project section", () => {
+    it("reads the line and the state its project route answers, and nothing else", () => {
+        expect(greetingOf({ line: "Hello, acme", greeted: true }))
+            .toEqual({ line: "Hello, acme", greeted: true });
+        expect(greetingOf({ line: "Hello, acme" }))
+            .toEqual({ line: "Hello, acme", greeted: false });
+        expect(greetingOf({ error: "no" })).toBeNull();
+        expect(greetingOf(null)).toBeNull();
+    });
+
+    it("is one of the slots the plugin fills", () => {
+        expect(plugin.ProjectSection).toBeDefined();
     });
 });
 

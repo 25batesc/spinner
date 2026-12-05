@@ -56,6 +56,11 @@ Spinner does not protect against these, and a report about one is not a vulnerab
   in the agent's tools, not a boundary.
 - **Plugins run with the daemon's rights.** A plugin is code in the daemon and in the page.
   Read a plugin before you add it.
+- **A project's AWS profile is not a wall between accounts.** The AWS plugin starts a
+  project's agents with that project's profile only and refuses the `aws` commands that
+  name another, but an agent runs as your macOS user and can reach any profile whose
+  sign-in is live. Sign out of the work profile while agents of a personal project run,
+  and the reverse ([plugins/aws/README.md](plugins/aws/README.md), "The limit").
 - **The gate is not a login.** A process on your machine can call the daemon's API.
 - **A stack runs what its `spinner.yaml` says.** A project's spec starts containers and
   host commands as you.

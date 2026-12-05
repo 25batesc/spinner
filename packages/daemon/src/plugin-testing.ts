@@ -7,7 +7,7 @@
 // the network, or a variable of the machine's environment that the test did not pass.
 import { execFileSync } from "node:child_process";
 import {
-    mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
+    existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import type {
     DaemonPlugin,
+    JobResponse,
     LoadedPlugin,
     PluginBlock,
     PluginContext,
@@ -71,7 +72,23 @@ export interface PluginBedOptions {
      * call to the fake. A plugin's round calls `gh` through this too.
      */
     gh?: (args: string[]) => Promise<string | null>;
+    /**
+     * Prefixes of variable names. Each agent the daemon starts reports the variables of
+     * its own process whose names start with one; `agent_starts` reads the reports.
+     */
+    report_env?: readonly string[];
 }
+
+/** What one agent reported when it started: the fake pi's own process wrote it. */
+export interface AgentStart {
+    agent: string;
+    session_dir: string;
+    /** The variables whose names start with a prefix of `report_env`. */
+    env: Record<string, string>;
+}
+
+/** How long a lead may take to start, as looks 50 ms apart. */
+const LEAD_START_TRIES_MAX = 200;
 
 /** A session made from the fake pull request. */
 export interface AdoptedSession {
@@ -92,6 +109,15 @@ export interface PluginBed {
     create_session(title: string): string;
     /** A project, a repository and a session that follows `FAKE_PR_URL`. */
     adopt_pull_request(): Promise<AdoptedSession>;
+    /** A project the daemon lists, without a repo or a service; answers its `spinner.yaml`. */
+    create_project(name: string): string;
+    /**
+     * A session with a running lead, started through `POST /sessions` as the UI starts
+     * one, in `project` when given. It serves the daemon first. Answers the directory.
+     */
+    start_lead(title: string, project?: string): Promise<string>;
+    /** What every agent started since `serve` reported, oldest first (`report_env`). */
+    agent_starts(): AgentStart[];
     /** Changes the base's fields of `session.yaml` through the base's own write. */
     edit_session(dir: string, change: (session: Session) => Session | void): void;
     /** `session.yaml` as the file holds it: the base's fields and every plugin's block. */
@@ -179,6 +205,28 @@ export function plugin_bed(options: PluginBedOptions): PluginBed {
         (await options.gh?.(args)) ?? fake_gh(args);
     const notify = async (): Promise<void> => undefined;
     let daemon: Daemon | null = null;
+    const starts_file = join(root, "agent-starts.jsonl");
+    // The fake pi inherits the test's own environment, so the file is named there.
+    const report = (on: boolean): void => {
+        if (on && options.report_env !== undefined) {
+            process.env["FAKE_PI_ENV_FILE"] = starts_file;
+            process.env["FAKE_PI_ENV_PREFIXES"] = options.report_env.join(",");
+        } else {
+            delete process.env["FAKE_PI_ENV_FILE"];
+            delete process.env["FAKE_PI_ENV_PREFIXES"];
+        }
+    };
+    const serve = async (): Promise<string> => {
+        report(true);
+        daemon ??= await start_daemon({
+            home, port: 0, log, cwd: root, gh, notify, pi: FAKE_PI,
+            poll_seconds: 0, sync_seconds: 0, ui_dir: null,
+            observe_interval_ms: 60_000, usage_interval_ms: 60_000,
+            plugins: { plugins: [...options.plugins], failures: [] },
+            plugin_env: env,
+        });
+        return `http://127.0.0.1:${daemon.port}`;
+    };
     return {
         root,
         home,
@@ -196,6 +244,40 @@ export function plugin_bed(options: PluginBedOptions): PluginBed {
                 spec_path: join(project, "spinner.yaml"),
                 session_spec_path: join(path, "stack", "spinner.yaml"),
             };
+        },
+        create_project: (name) => {
+            const dir = join(home.root, "projects", name);
+            mkdirSync(dir, { recursive: true });
+            const path = join(dir, "spinner.yaml");
+            writeFileSync(path, `name: ${name}\nbase: main\nrepos: {}\nservices: {}\n`);
+            return path;
+        },
+        start_lead: async (title, project) => {
+            const base = await serve();
+            const started = await fetch(`${base}/sessions`, {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ title, text: title, ...(project ? { project } : {}) }),
+            });
+            // SAFETY: `POST /sessions` answers the job that makes the session.
+            let { job } = (await started.json()) as JobResponse;
+            for (let tries = 0; job.state === "running" && tries < LEAD_START_TRIES_MAX; tries++) {
+                await new Promise((resolve) => setTimeout(resolve, 50));
+                // SAFETY: `GET /jobs/:id` answers the job.
+                ({ job } = (await (await fetch(`${base}/jobs/${job.id}`)).json()) as JobResponse);
+            }
+            if (job.state !== "ok" || job.session === null) {
+                throw new Error(`the lead of "${title}" did not start: ${job.error ?? job.state}`);
+            }
+            return job.session;
+        },
+        agent_starts: () => {
+            if (!existsSync(starts_file)) {
+                return [];
+            }
+            // SAFETY: the fake pi wrote each line as one `AgentStart`.
+            return readFileSync(starts_file, "utf8").split("\n").filter((line) => line !== "")
+                .map((line) => JSON.parse(line) as AgentStart);
         },
         edit_session: (dir, change) => {
             const summary = summary_of(home, dir);
@@ -218,17 +300,9 @@ export function plugin_bed(options: PluginBedOptions): PluginBed {
             daemon = null;
             host = start_host();
         },
-        serve: async () => {
-            daemon ??= await start_daemon({
-                home, port: 0, log, cwd: root, gh, notify, pi: FAKE_PI,
-                poll_seconds: 0, sync_seconds: 0, ui_dir: null,
-                observe_interval_ms: 60_000, usage_interval_ms: 60_000,
-                plugins: { plugins: [...options.plugins], failures: [] },
-                plugin_env: env,
-            });
-            return `http://127.0.0.1:${daemon.port}`;
-        },
+        serve,
         close: async () => {
+            report(false);
             await daemon?.close();
             daemon = null;
             rmSync(root, { recursive: true, force: true });

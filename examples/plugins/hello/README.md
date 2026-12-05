@@ -71,6 +71,16 @@ once and answers the hooks. The context is all the plugin has of the daemon.
 | `routes` | `POST /sessions/:dir/hello/note` sets the note |
 | `integration_status()` | answers the line of the row in Settings |
 | `session_view(session)` | answers the block, which reaches the UI as `view.plugins.hello` |
+| `project_summary(block, project)` | says if the project was greeted, for its row and page |
+| `project_routes` | `GET`, `POST`, `DELETE /projects/:name/hello/greeting`, which answer the plugin's own JSON |
+| `project_checks(project)` | adds one line, `hello.greeted`, to the project's check, with a fix |
+| `agent_env(session, inherited)` | sets `HELLO_GREETING` for each agent the daemon starts |
+| `prompt_lines(session)` | adds the session's note to its agents' prompt, as one line |
+| `bash_guard` | refuses the made-up command `hello-shout` in an agent's shell |
+
+The last three change what an agent has or can do, so the base bounds them and shows what
+they add under the plugin's row in Settings. A guard like this one stops a mistake. It is
+not a boundary: a script file runs the same command unseen.
 
 Three things to copy from it. It writes through `ctx.write_block` and never opens
 `session.yaml`. Its route answers an error sentence or names a session, and the base
@@ -85,16 +95,19 @@ answers 409, and its data stays in the files.
 `plugin_bed` of `@spinner/daemon/plugin-testing` makes a temporary home with the plugin.
 `serve` starts a real daemon on it. `adopt_pull_request` and `poll` run a poll round against
 a fake GitHub with one pull request. `session_file` reads the session file and `slices`
-the plugin's slice. The tests go through HTTP and the files, as a user would.
+the plugin's slice. `create_project` makes a project, `start_lead` starts a session's lead
+(a fake pi), and `agent_starts` reads what that agent reported of its own environment.
+The tests go through HTTP and the files, as a user would.
 
 ### 5. `ui/hello.ts` and `ui/hello.test.ts`: the pure rules of the UI
 
 What each slot shows is computed by plain functions from `view.plugins.hello`. They are
 tested without a browser, on a view from `@spinner/ui/plugin-fixture`.
 
-### 6. `ui/HelloPanel.tsx`, `ui/HelloNotes.tsx`, `ui/HelloPrs.tsx`, `ui/HelloSettings.tsx`, `ui/hello.css`
+### 6. `ui/HelloPanel.tsx`, `ui/HelloNotes.tsx`, `ui/HelloPrs.tsx`, `ui/HelloSettings.tsx`, `ui/HelloProject.tsx`, `ui/hello.css`
 
-The components. They call the plugin's route with `pluginPost` of `@spinner/ui/plugin-kit`.
+The components. They call the plugin's routes with `pluginPost` and `pluginProjectGet` of
+`@spinner/ui/plugin-kit`.
 They draw controls with the base's classes (`ui-input`, `ui-btn`, `ui-empty`) and its
 `SettingRow`. Every colour and space comes from the tokens of
 [docs/DESIGN.md](../../../docs/DESIGN.md). The stylesheet holds layout only.
@@ -102,12 +115,13 @@ They draw controls with the base's classes (`ui-input`, `ui-btn`, `ui-empty`) an
 ### 7. `ui/index.ts`: the UI half
 
 It exports `plugin`, a `UiPlugin`, with the slots this plugin fills: `panels` (a dock panel
-of a session), `mainTabs` (a page of the work area, listed at the foot of the sessions list), `PrsSection`, `searchTerms` and
-`SettingsSection`. The UI's build finds the file by its path.
+of a session), `mainTabs` (a page of the work area, listed at the foot of the sessions list), `PrsSection`, `searchTerms`,
+`SettingsSection` and `ProjectSection` (a section of a project's page). The UI's build finds the file by its path.
 
 ### 8. `fixture/index.ts`: the fixture part
 
-The slice of a seeded session, the status line and the route, in memory. With it you can
+The slice of a seeded session, the status line and the routes, in memory, with the line
+of the check and what the row shows of an agent. With it you can
 work on the UI half and take screenshots without a daemon.
 
 ## What this example leaves out
@@ -115,6 +129,6 @@ work on the UI half and take screenshots without a daemon.
 The seam has more points than a note needs. `plugins/linear` uses them:
 
 - badges on a pull-request row and a group headline (`prChips`, `groupChips`);
-- a chip and a line for a project (`projectChips`, `projectFacts`, `project_summary`);
+- a chip and a line for a project (`projectChips`, `projectFacts`);
 - a block in a project's `spinner.yaml` (`ctx.spec_block`);
 - an environment variable, and a `DELETE` route.

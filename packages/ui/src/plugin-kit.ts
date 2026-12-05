@@ -5,16 +5,19 @@
 // `PLUGIN_API_VERSION`; a name can be added at any time. Each one is here because a plugin
 // uses it: the types of the seam, the row a setting is drawn in, the words the base uses
 // for the state of a change, and the calls to the daemon.
-import type { IntegrationView, PluginBlock } from "@spinner/protocol";
+import type { IntegrationView, Job, PluginBlock, PluginJson } from "@spinner/protocol";
 
-import { postAgent, sendJson } from "./events-client.ts";
-import { fetchIntegrations } from "./remote.ts";
+import { postAction, postAgent, sendJson } from "./events-client.ts";
+import { fetchIntegrations, pluginProjectCall } from "./remote.ts";
 
 export { changeStatus, type ChangeStatus } from "./changes.ts";
+export { fetchProjects } from "./events-client.ts";
 export type {
-    UiChip, UiMainTab, UiMainTabProps, UiPanel, UiPanelProps, UiPlugin, UiSettingsProps,
+    UiChip, UiMainTab, UiMainTabProps, UiPanel, UiPanelProps, UiPlugin, UiProjectSectionProps,
+    UiSettingsProps,
 } from "./plugins.ts";
 export { SettingRow } from "./SettingRow.tsx";
+export { StateMark } from "./StateMark.tsx";
 
 function routePath(id: string, dir: string, rest: string): string {
     return `/sessions/${dir}/${id}/${rest}`;
@@ -50,4 +53,41 @@ export async function fetchIntegration(
     signal: AbortSignal,
 ): Promise<IntegrationView | undefined> {
     return (await fetchIntegrations(signal)).find((row) => row.id === id);
+}
+
+function projectRoutePath(id: string, name: string, rest: string): string {
+    return `/projects/${encodeURIComponent(name)}/${id}/${rest}`;
+}
+
+/** `GET /projects/:name/<id>/<rest>`: a project route of the plugin's own daemon half. */
+export function pluginProjectGet(
+    id: string,
+    name: string,
+    rest: string,
+    signal?: AbortSignal,
+): Promise<PluginJson> {
+    return pluginProjectCall("GET", projectRoutePath(id, name, rest), undefined, signal);
+}
+
+/** `POST /projects/:name/<id>/<rest>`. It answers the plugin's JSON or rejects with a sentence. */
+export function pluginProjectPost(
+    id: string,
+    name: string,
+    rest: string,
+    body: PluginBlock,
+): Promise<PluginJson> {
+    return pluginProjectCall("POST", projectRoutePath(id, name, rest), body);
+}
+
+/** `DELETE /projects/:name/<id>/<rest>`, as `pluginProjectPost`. */
+export function pluginProjectDelete(id: string, name: string, rest: string): Promise<PluginJson> {
+    return pluginProjectCall("DELETE", projectRoutePath(id, name, rest));
+}
+
+/**
+ * Starts the fix of a line of the project's check as the base's `fix` job, for example
+ * `<id>.<line>` of the plugin's own `project_checks`. The job arrives on the event stream.
+ */
+export function startCheckFix(name: string, line: string): Promise<Job> {
+    return postAction(`/projects/${encodeURIComponent(name)}/check/${line}/fix`);
 }

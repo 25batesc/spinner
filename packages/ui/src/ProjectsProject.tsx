@@ -6,7 +6,7 @@ import { useState, type ReactNode } from "react";
 
 import type { Job, ProjectDetailResponse, ProjectServiceSummary } from "@spinner/protocol";
 
-import { ProjectFacts } from "./PluginSlots.tsx";
+import { ProjectFacts, ProjectSections } from "./PluginSlots.tsx";
 import { ProjectAccounts } from "./ProjectAccounts.tsx";
 import { ProjectCheck } from "./ProjectCheck.tsx";
 import { ProjectExport } from "./ProjectExport.tsx";
@@ -69,6 +69,11 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                                 onAsk={props.onAsk}
                             />
                         </section>
+                        <ProjectSections
+                            name={props.name}
+                            summary={detail.summary}
+                            jobs={props.jobs}
+                        />
                     </ProjectBody>
                 )}
             </div>

@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import type {
-    PluginBlock, PluginJson, PluginStatus, ProjectView,
+    IntegrationAgents, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine, ProjectView,
 } from "@spinner/protocol";
 import { plugin_manifest } from "@spinner/protocol";
 
@@ -30,6 +30,16 @@ export interface FixtureAnswer {
     stored?: { slice: PluginJson | undefined };
 }
 
+/** A request under `/projects/:name/<id>/` of a project the fixture has. */
+export interface FixtureProjectRequest {
+    method: string;
+    /** The project's name. */
+    project: string;
+    /** The path after `/projects/:name/<id>/`. */
+    rest: string;
+    body: PluginBlock;
+}
+
 export interface FixturePlugin {
     id: string;
     /** `SessionView.plugins.<id>` of the seeded sessions, by session id. */
@@ -47,6 +57,14 @@ export interface FixturePlugin {
     status(projects: readonly ProjectView[], settings: PluginBlock): PluginStatus;
     /** A request under `/sessions/:dir/<id>/` of a session the fixture has. */
     route(request: FixtureRequest): FixtureAnswer;
+    /** A project route, as the daemon half's `project_routes` answer; its body is the JSON. */
+    projectRoute?(request: FixtureProjectRequest): { status: number; body: PluginJson };
+    /** The plugin's lines of a project's check, each id without the plugin's prefix. */
+    checks?(project: string): ProjectCheckLine[];
+    /** The fix of one of those lines ran: the lines of its log. The plugin moves its state. */
+    fix?(project: string, id: string): string[];
+    /** `IntegrationView.agents` of the plugin's row: what it adds to an agent. */
+    agents?(): IntegrationAgents;
 }
 
 /** A fixture part with the default of its plugin's manifest. */

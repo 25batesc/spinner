@@ -40,7 +40,7 @@ export { inspect_import, plan_import, run_import } from "./projects-import.js";
 export { machine_probes, ProjectChecker } from "./projects-check.js";
 export { start_daemon, type Daemon, type DaemonOptions } from "./server.js";
 export { PluginHost, type PluginFailure, type PluginHostDeps } from "./plugins/host.js";
-export { discover_plugins, type Discovered } from "./plugins/discover.js";
+export { default_plugins_dir, discover_plugins, type Discovered } from "./plugins/discover.js";
 export { build_session_view, build_stack, service_url } from "./views/session-view.js";
 export { PiRpcHarness, type AgentHandle, type AgentHarness } from "./agents/harness.js";
 export { AgentManager } from "./agents/manager.js";

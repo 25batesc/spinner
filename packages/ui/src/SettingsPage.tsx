@@ -16,7 +16,9 @@ import {
 import { THINKING_LEVELS } from "./chat.ts";
 import { fetchProjects } from "./events-client.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
-import { pluginOwnBlock, uiPlugins, withPluginBlock, withPluginSwitch } from "./plugins.ts";
+import {
+    agentsAdded, pluginOwnBlock, uiPlugins, withPluginBlock, withPluginSwitch,
+} from "./plugins.ts";
 import { fetchHealth, fetchIntegrations, useLoaded } from "./remote.ts";
 import { SettingRow } from "./SettingRow.tsx";
 import {
@@ -411,6 +413,7 @@ function IntegrationRow({ row, settings, save }: {
                     <span>{row.enabled ? "On" : "Off"}</span>
                 </span>
             </SettingRow>
+            {row.enabled && <AgentsAdded row={row} />}
             {Own !== undefined && (
                 <Own
                     block={pluginOwnBlock(settings, row.id)}
@@ -418,6 +421,36 @@ function IntegrationRow({ row, settings, save }: {
                 />
             )}
         </>
+    );
+}
+
+/**
+ * What the plugin adds to an agent, under its row: the operator pays for prompt text, and
+ * a variable changes what an agent can reach, so both are shown and neither is a setting.
+ */
+function AgentsAdded({ row }: { row: IntegrationView }) {
+    const facts = agentsAdded(row.agents);
+    if (facts.length === 0) {
+        return null;
+    }
+    const lines = row.agents?.prompt?.lines ?? [];
+    return (
+        <div className="set-agents" aria-label={`What ${row.name} adds to an agent`}>
+            <dl className="hub-facts">
+                {facts.map((fact) => (
+                    <div key={fact.label}>
+                        <dt>{fact.label}</dt>
+                        <dd>{fact.text}</dd>
+                    </div>
+                ))}
+            </dl>
+            {lines.length > 0 && (
+                <details>
+                    <summary>Show the prompt lines</summary>
+                    <pre className="hub-spec">{lines.join("\n")}</pre>
+                </details>
+            )}
+        </div>
     );
 }
 

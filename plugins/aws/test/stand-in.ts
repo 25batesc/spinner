@@ -1,0 +1,101 @@
+// Puts the stand-in `aws` (`fake-aws.ts`) in a directory of a test's own: `<dir>/bin/aws`
+// is a two-line script that runs it with Node and tells it where its scenario is. A test
+// puts `<dir>/bin` first on the PATH the plugin sees, so the real `aws`, if the machine has
+// one, is never reached. The names are neutral: the profiles `personal` and `work`, the
+// accounts 111122223333 and 444455556666.
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const FAKE_AWS = resolve(dirname(fileURLToPath(import.meta.url)), "fake-aws.ts");
+
+/** What the stand-in prints for `aws --version`. */
+export const STAND_IN_VERSION = "aws-cli/2.31.0 Python/3.13.7 Darwin/25.0.0 stand-in";
+export const PERSONAL_ACCOUNT = "111122223333";
+export const WORK_ACCOUNT = "444455556666";
+
+export interface StandInProfile {
+    account?: string;
+    arn?: string;
+    region?: string;
+    sso_session?: string;
+    sso_start_url?: string;
+    state?: "live" | "expired" | "denied";
+}
+
+export type StandInProfiles = Record<string, StandInProfile>;
+
+/** One call the stand-in recorded. */
+export interface StandInCall {
+    args: string[];
+    /** Every `AWS_*` variable the stand-in was started with. */
+    aws_env: Record<string, string>;
+}
+
+/** Two accounts: a personal one with a second, read-only profile, and a work one. */
+export function two_accounts(): StandInProfiles {
+    return {
+        personal: {
+            account: PERSONAL_ACCOUNT, region: "us-east-1", sso_session: "me",
+            arn: `arn:aws:sts::${PERSONAL_ACCOUNT}:assumed-role/admin/sam`,
+        },
+        "personal-read": {
+            account: PERSONAL_ACCOUNT, region: "us-east-1", sso_session: "me",
+            arn: `arn:aws:sts::${PERSONAL_ACCOUNT}:assumed-role/read/sam`,
+        },
+        work: {
+            account: WORK_ACCOUNT, region: "eu-west-1",
+            arn: `arn:aws:iam::${WORK_ACCOUNT}:user/sam`,
+        },
+        "work-read": {
+            account: WORK_ACCOUNT, region: "eu-west-1",
+            arn: `arn:aws:iam::${WORK_ACCOUNT}:user/sam-read`,
+        },
+    };
+}
+
+export interface StandIn {
+    /** The directory to put first on `PATH`. */
+    bin: string;
+    /** Replaces the profiles the stand-in answers from. */
+    set(profiles: StandInProfiles): void;
+    /** Changes one profile and keeps the others. */
+    change(name: string, profile: StandInProfile): void;
+    /** The profiles as the scenario file holds them now (a sign-in fix writes it). */
+    profiles(): StandInProfiles;
+    /** Every call so far, oldest first. */
+    calls(): StandInCall[];
+}
+
+export function make_stand_in(dir: string, profiles: StandInProfiles = two_accounts()): StandIn {
+    const bin = join(dir, "bin");
+    mkdirSync(bin, { recursive: true });
+    const run = `exec '${process.execPath}' '${FAKE_AWS}' "$@"`;
+    const script = `#!/bin/sh\nFAKE_AWS_DIR='${dir}' ${run}\n`;
+    writeFileSync(join(bin, "aws"), script);
+    chmodSync(join(bin, "aws"), 0o755);
+    const scenario_file = join(dir, "scenario.json");
+    const calls_file = join(dir, "calls.jsonl");
+    const set = (next: StandInProfiles): void => {
+        const scenario = { version: STAND_IN_VERSION, profiles: next };
+        writeFileSync(scenario_file, JSON.stringify(scenario, null, 4));
+    };
+    // SAFETY: `set` wrote the file, and the stand-in writes the same shape.
+    const read = (): StandInProfiles =>
+        (JSON.parse(readFileSync(scenario_file, "utf8")) as { profiles: StandInProfiles }).profiles;
+    set(profiles);
+    return {
+        bin,
+        set,
+        change: (name, profile) => set({ ...read(), [name]: profile }),
+        profiles: read,
+        calls: () => {
+            if (!existsSync(calls_file)) {
+                return [];
+            }
+            // SAFETY: the stand-in wrote each line as one `StandInCall`.
+            return readFileSync(calls_file, "utf8").split("\n").filter((line) => line !== "")
+                .map((line) => JSON.parse(line) as StandInCall);
+        },
+    };
+}

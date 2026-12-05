@@ -2,13 +2,16 @@
 // The built-in lines come from the spec with no work by its author, in a fixed order: the
 // repos, the files a worktree copies from them, the `pass_env` names, the accounts a
 // service signs in with, Docker, the proxy's port, the database and its template, the
-// images. The author's `requires` lines follow.
+// images. The author's `requires` lines follow, and then the lines of the plugins that are
+// on, each under the id `<plugin>.<id>`.
 // A built-in line only reads; a `requires` check is the author's command. A line that has a
 // fix says so, and `fix` runs it as a job.
 import { existsSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import type {
+    PluginCheck,
+    PluginProject,
     ProjectCheckLine,
     ProjectCheckState,
     StackDatabase,
@@ -138,6 +141,8 @@ export class ProjectChecker {
         private readonly home: SpinnerHome,
         private readonly probes: MachineProbes,
         private readonly log: Log,
+        /** The plugins' lines of a project (`plugins/host.ts`); none when not given. */
+        private readonly plugin_checks?: (project: PluginProject) => PluginCheck[],
     ) {}
 
     /** The lines of the project, each looked at in order. 404 for an unknown project. */
@@ -168,7 +173,9 @@ export class ProjectChecker {
     }
 
     private items(name: string): CheckItem[] {
-        const loaded = load_spec(find_project(this.home, name, this.log).path);
+        const project = find_project(this.home, name, this.log);
+        const loaded = load_spec(project.path);
+        const plugin_checks = this.plugin_checks?.({ name: project.name, path: project.path });
         // One answer from Docker serves the Docker line and every image line of this run.
         let docker: ReturnType<MachineProbes["docker"]> | null = null;
         const docker_once = (): ReturnType<MachineProbes["docker"]> => {
@@ -185,6 +192,7 @@ export class ProjectChecker {
             ...database_items(loaded, this.probes),
             ...image_items(loaded.spec, this.probes, docker_once),
             ...require_items(loaded, this.probes),
+            ...(plugin_checks ?? []).map(plugin_item),
         ];
     }
 }
@@ -418,6 +426,21 @@ function require_items(loaded: LoadedSpec, probes: MachineProbes): CheckItem[] {
         }
         return item;
     });
+}
+
+/** A plugin's line: a look that throws is a line that could not be checked. */
+function plugin_item(check: PluginCheck): CheckItem {
+    return {
+        ...check,
+        look: async () => {
+            try {
+                const found = await check.look();
+                return { state: found.state, detail: found.detail.slice(-CHECK_DETAIL_CHARS_MAX) };
+            } catch (error) {
+                return unknown(describe(error));
+            }
+        },
+    };
 }
 
 function require_cwd(loaded: LoadedSpec, line: StackRequirement): string {

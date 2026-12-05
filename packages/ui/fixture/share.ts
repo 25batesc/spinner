@@ -33,6 +33,10 @@ export interface ShareHost {
     takeFailure(): boolean;
     /** The `account.<name>` lines of a project's check (`login.ts`). */
     login: { checkLines(project: string): ProjectCheckLine[] };
+    /** The lines of the plugins that are on, after every line of the base. */
+    pluginChecks(project: string): ProjectCheckLine[];
+    /** The log of the fix of a plugin's line; null when no plugin has the line. */
+    pluginFix(project: string, line: string): string[] | null;
 }
 
 const HOME = "/home/fixture";
@@ -520,6 +524,7 @@ export class ShareFixture {
         for (const [index, item] of (this.requires.get(name) ?? []).entries()) {
             lines.push(this.requireLine(name, index, item.fields));
         }
+        lines.push(...this.host.pluginChecks(name));
         return lines;
     }
 
@@ -556,6 +561,13 @@ export class ShareFixture {
         const line = this.check(project).find((entry) => entry.id === id);
         if (line === undefined) {
             return { refused: `the check of ${name} has no line "${id}"`, status: 404 };
+        }
+        const plugin_log = this.host.pluginFix(name, id);
+        if (plugin_log !== null) {
+            return this.host.start("fix", null, async (log) => {
+                plugin_log.forEach(log);
+                return null;
+            });
         }
         const index = Number(id.replace(/^requires\./, ""));
         const fix = this.requires.get(name)?.[index]?.fields["fix"];

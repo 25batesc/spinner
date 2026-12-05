@@ -1255,7 +1255,9 @@ function running_agent(deps: AppDeps, dir: string, name: string): AgentHandle | 
 function mount_project_sharing(app: Hono, deps: AppDeps): void {
     const user_home = deps.user_home ?? homedir();
     const probes = deps.probes ?? machine_probes(deps.home, process.env);
-    const checker = new ProjectChecker(deps.home, probes, deps.log);
+    const { plugins } = deps;
+    const plugin_checks = plugins === undefined ? undefined : plugins.project_checks.bind(plugins);
+    const checker = new ProjectChecker(deps.home, probes, deps.log, plugin_checks);
     const import_deps: ImportDeps = {
         home: deps.home,
         user_home,
@@ -1491,6 +1493,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         on_stderr: (agent: string, line: string) => log(`pi ${agent}: ${line}`),
         daemon_url: () => `http://${host}:${bound_port}`,
         github_access: () => github_access_of(home),
+        plugin_env: plugins.agent_env.bind(plugins),
         ...(options.extension === undefined ? {} : { extension: options.extension }),
         ...(options.default_model === undefined ? {} : { default_model: options.default_model }),
     };
@@ -1568,6 +1571,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         activity: (dir) => session_activity(agents, wakes, dir),
         waiting_on_operator: (dir) => waits?.get(dir) ?? null,
         plugins: (summary) => plugins.session_slices(summary),
+        agent_seam: (summary) => plugins.agent_seam(summary),
     };
     const view: ViewBuilder = (summary) => build_session_view(view_ctx, summary);
     const publish_view = (dir: string): void => {

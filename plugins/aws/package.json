@@ -1,0 +1,34 @@
+{
+    "name": "@spinner/plugin-aws",
+    "version": "1.0.0",
+    "private": true,
+    "description": "The AWS plugin of Spinner: a project is bound to one AWS CLI profile.",
+    "license": "MIT",
+    "type": "module",
+    "spinner": {
+        "plugin": {
+            "api": 1,
+            "daemon": "./dist/daemon/index.js",
+            "fixture": "./fixture/index.ts",
+            "default_enabled": false
+        }
+    },
+    "scripts": {
+        "build": "tsc -p tsconfig.json",
+        "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.ui.json",
+        "test": "vitest run"
+    },
+    "dependencies": {
+        "@spinner/protocol": "workspace:*",
+        "@spinner/ui": "workspace:*",
+        "react": "^19.3.1"
+    },
+    "devDependencies": {
+        "@spinner/daemon": "workspace:*",
+        "@types/node": "^24.0.0",
+        "@types/react": "^19.3.0",
+        "typescript": "^5.9.0",
+        "vite": "^8.3.5",
+        "vitest": "^3.2.0"
+    }
+}

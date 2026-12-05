@@ -4,11 +4,16 @@
 // This file is that part: the slice of one seeded session, the status line, and the note
 // route over the in-memory sessions. Without it the plugin's UI would have nothing to draw
 // on the fixture. It makes no call to anything.
-import type { PluginBlock, PluginStatus, ProjectView } from "@spinner/protocol";
-import type { FixtureAnswer, FixturePlugin, FixtureRequest } from "@spinner/ui/plugin-fixture";
+import type {
+    PluginBlock, PluginJson, PluginStatus, ProjectCheckLine, ProjectView,
+} from "@spinner/protocol";
+import type {
+    FixtureAnswer, FixturePlugin, FixtureProjectRequest, FixtureRequest,
+} from "@spinner/ui/plugin-fixture";
 
 import {
-    HELLO_ID, NOTE_CHARS_MAX, hello_settings, session_hello, type SessionHello,
+    HELLO_GREETING_ENV, HELLO_ID, NOTE_CHARS_MAX, hello_settings, session_hello,
+    type SessionHello,
 } from "../protocol/hello.ts";
 
 /** The block of the fixture's `Refund flow` session, by the session's id. */
@@ -35,6 +40,35 @@ function route(request: FixtureRequest): FixtureAnswer {
     return { status: 200, body: { ok: true }, stored: { slice } };
 }
 
+/** The projects the fixture's operator said hello to: the daemon half keeps them in its store. */
+const greeted = new Set<string>();
+
+/** The project route over that set: `GET` reads, `POST` says hello, `DELETE` takes it back. */
+function projectRoute(request: FixtureProjectRequest): { status: number; body: PluginJson } {
+    if (request.rest !== "greeting") {
+        return { status: 404, body: { error: `the fixture has no ${request.rest}` } };
+    }
+    if (request.method === "POST") {
+        greeted.add(request.project);
+    } else if (request.method === "DELETE") {
+        greeted.delete(request.project);
+    }
+    const body = { line: `Hello, ${request.project}`, greeted: greeted.has(request.project) };
+    return { status: 200, body };
+}
+
+/** The plugin's line of a project's check; the fixture adds the plugin's id to the line's. */
+function checks(project: string): ProjectCheckLine[] {
+    const name = `Hello to ${project}`;
+    return greeted.has(project)
+        ? [{ id: "greeted", name, state: "ok", detail: "said" }]
+        : [{
+            id: "greeted", name, state: "missing", detail: "not said yet",
+            help: "Press the fix, or `Say hello` in the Hello section of this page.",
+            fix: { label: "Say hello" },
+        }];
+}
+
 export const plugin: FixturePlugin = {
     id: HELLO_ID,
     label: "Hello",
@@ -44,4 +78,20 @@ export const plugin: FixturePlugin = {
     specs: {},
     status,
     route,
+    projectRoute,
+    checks,
+    fix: (project) => {
+        greeted.add(project);
+        return [`Hello, ${project}`];
+    },
+    // What the row in Settings shows of an agent: names and prompt text, never a value.
+    agents: () => ({
+        env: { session: "s17-refund", agent: "lead", set: [HELLO_GREETING_ENV], unset: [] },
+        prompt: {
+            session: "s17-refund",
+            lines: ["Hello note: Ask Sam before the copy change ships."],
+            chars: 49,
+        },
+        bash_guard: true,
+    }),
 };

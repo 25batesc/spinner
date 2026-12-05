@@ -26,6 +26,7 @@ import type {
     AgentPrompt,
     GithubAccess,
     PiEvent,
+    PluginAgentEnv,
     SessionSummary,
     ThinkingLevel,
 } from "@spinner/protocol";
@@ -142,6 +143,15 @@ export interface PiHarnessOptions {
     extension?: string | null;
     /** `provider/model` for an agent that names none (`config.yaml` `default_model`). */
     default_model?: string;
+    /**
+     * What the plugins change of an agent's environment (`plugins/host.ts` `agent_env`),
+     * asked at each spawn with the names of the variables the agent would inherit.
+     */
+    plugin_env?: (
+        session: SessionSummary,
+        agent: string,
+        inherited: readonly string[],
+    ) => PluginAgentEnv;
 }
 
 export type PiRpcHarnessOptions = PiHarnessOptions;
@@ -198,7 +208,7 @@ export function pi_spawn_options(
     options: PiHarnessOptions,
 ): PiSpawnOptions {
     const role: ExtensionRole = agent.role ?? role_of_agent(agent.name);
-    return pi_spawn_plan(
+    return with_plugin_env(session, agent.name, options, pi_spawn_plan(
         {
             name: agent.name,
             cwd: agent.cwd,
@@ -212,7 +222,32 @@ export function pi_spawn_options(
             ...(agent.subagent_runs === undefined ? {} : { subagent_runs: agent.subagent_runs }),
         },
         options,
+    ));
+}
+
+/**
+ * The plan with the plugins' variables: their `unset` joins the names the agent does not
+ * inherit, then their `set` is added. A variable the plan sets itself stays the plan's.
+ */
+function with_plugin_env(
+    session: SessionSummary,
+    agent: string,
+    options: PiHarnessOptions,
+    plan: PiSpawnOptions,
+): PiSpawnOptions {
+    if (options.plugin_env === undefined) {
+        return plan;
+    }
+    const base_unset = plan.env_unset ?? [];
+    const inherited = Object.keys(process.env).filter(
+        (name) => process.env[name] !== undefined && !base_unset.includes(name),
     );
+    const change = options.plugin_env(session, agent, inherited);
+    return {
+        ...plan,
+        env_unset: [...base_unset, ...change.unset],
+        env: { ...change.set, ...plan.env },
+    };
 }
 
 /** What one pi spawn needs, independent of where the files live. The operator host builds one. */

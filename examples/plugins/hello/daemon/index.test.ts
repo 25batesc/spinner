@@ -2,10 +2,13 @@
 // counts the session's pull requests into its block, its row says its line, its setting is
 // checked, and while it is switched off the base asks it for nothing. Method: the daemon's
 // test kit, `@spinner/daemon/plugin-testing`: a bed on a temporary home with a fake GitHub
-// that serves one pull request. No test reaches the network or the operator's home.
+// that serves one pull request. No test reaches the network or the operator's home. The
+// last group is the plugin on a project and on an agent: its project routes, its line of
+// the check, and what a started agent (the kit's fake pi) has of it.
 import { afterEach, describe, expect, it } from "vitest";
 import type {
-    IntegrationsResponse, PluginBlock, SessionResponse, SettingsResponse,
+    BashGuardResponse, IntegrationsResponse, JobResponse, PluginBlock, ProjectCheckResponse,
+    ProjectsResponse, SessionResponse, SettingsResponse,
 } from "@spinner/protocol";
 import { plugin_bed, type PluginBed } from "@spinner/daemon/plugin-testing";
 import { plugin } from "./index.js";
@@ -18,8 +21,15 @@ afterEach(async () => {
 
 /** A bed with the plugin, on or off as a manifest's `default_enabled` would leave it. */
 function bed_with(default_enabled: boolean): PluginBed {
-    bed = plugin_bed({ plugins: [{ plugin, default_enabled }] });
+    // Each agent the bed starts reports its variables that start with `HELLO_`.
+    bed = plugin_bed({ plugins: [{ plugin, default_enabled }], report_env: ["HELLO_"] });
     return bed;
+}
+
+/** The JSON of a `GET`. */
+async function get<T>(url: string): Promise<T> {
+    // SAFETY: each caller names the response type of the route it reads.
+    return (await (await fetch(url)).json()) as T;
 }
 
 function send(url: string, method: "POST" | "PUT", body: PluginBlock): Promise<Response> {
@@ -96,6 +106,8 @@ describe("the row in Settings and the plugin's own setting", () => {
         expect(await rows(base)).toEqual([{
             id: "hello", name: "Hello", enabled: true, state: "on",
             detail: "Hello: 1 session has a note",
+            // The plugin adds to an agent, so its row says what; nothing was started yet.
+            agents: { bash_guard: true },
         }]);
         const saved = await send(`${base}/settings`, "PUT", {
             theme: "system", integrations: { hello: { greeting: "Hi" } },
@@ -140,5 +152,107 @@ describe("the plugin while it is switched off", () => {
                 theme: "system", integrations: { hello: { enabled: true } },
             });
             expect(bed.slices(dir)).toEqual({ hello: { note: "kept", pull_requests: 0 } });
+        });
+});
+
+describe("the plugin on a project", () => {
+    it("answers its project routes with its own JSON, and its slice follows", async () => {
+        const base = await bed_with(true).serve();
+        bed.create_project("acme");
+        const route = `${base}/projects/acme/hello/greeting`;
+        expect(await get(route)).toEqual({ line: "Hello, acme", greeted: false });
+        const said = await send(route, "POST", {});
+        expect([said.status, await said.json()])
+            .toEqual([200, { line: "Hello, acme", greeted: true }]);
+        const { projects } = await get<ProjectsResponse>(`${base}/projects`);
+        expect(projects.find((project) => project.name === "acme")?.plugins)
+            .toEqual({ hello: { greeted: true } });
+        const taken = await fetch(route, { method: "DELETE" });
+        expect(await taken.json()).toEqual({ line: "Hello, acme", greeted: false });
+        // The base answers for a project it does not list; the plugin is not asked.
+        expect((await fetch(`${base}/projects/none/hello/greeting`)).status).toBe(404);
+    });
+
+    it("adds its line to the check under its own id, and its fix runs as a job", async () => {
+        const base = await bed_with(true).serve();
+        bed.create_project("acme");
+        const line = async () => (await get<ProjectCheckResponse>(`${base}/projects/acme/check`))
+            .lines.find((entry) => entry.id === "hello.greeted");
+        expect(await line()).toEqual({
+            id: "hello.greeted", name: "Hello to acme", state: "missing",
+            detail: "not said yet",
+            help: "Press the fix, or `Say hello` in the Hello section of this page.",
+            fix: { label: "Say hello" },
+        });
+        const fix = await send(`${base}/projects/acme/check/hello.greeted/fix`, "POST", {});
+        // SAFETY: a fix answers the job that runs it.
+        const { job } = (await fix.json()) as JobResponse;
+        expect(job.action).toBe("fix");
+        await expect.poll(async () => (await line())?.state).toBe("ok");
+        expect((await get<JobResponse>(`${base}/jobs/${job.id}`)).job.log)
+            .toContain("Hello, acme");
+    });
+});
+
+describe("the plugin on an agent", () => {
+    it("hands a started agent its variable, and the row names it without its value",
+        async () => {
+            const base = await bed_with(true).serve();
+            const dir = await bed.start_lead("Refund flow");
+            expect(bed.agent_starts().map((start) => [start.agent, start.env]))
+                .toEqual([["lead", { HELLO_GREETING: "Hello" }]]);
+            expect((await rows(base))[0]?.agents?.env)
+                .toEqual({ session: dir, agent: "lead", set: ["HELLO_GREETING"], unset: [] });
+        });
+
+    it("adds the note to the prompt lines of the session's view, and the row shows them",
+        async () => {
+            const base = await bed_with(true).serve();
+            const dir = bed.create_session("Refund flow");
+            const view = async () =>
+                (await get<SessionResponse>(`${base}/sessions/${dir}`)).session.agent_seam;
+            // Without a note the plugin adds no line; its guard's trigger is there.
+            expect(await view()).toEqual({
+                prompt_lines: [],
+                bash_triggers: [{ plugin: "hello", trigger: "\\bhello-[a-z]+" }],
+            });
+            await send(`${base}/sessions/${dir}/hello/note`, "POST", { note: "ship on Friday" });
+            const line = "Hello note: ship on Friday";
+            expect((await view())?.prompt_lines).toEqual([line]);
+            // The row shows the lines and their size: the operator pays per character.
+            expect((await rows(base))[0]?.agents?.prompt)
+                .toEqual({ session: dir, lines: [line], chars: line.length });
+        });
+
+    it("refuses the one command of its guard, through the route the extension asks",
+        async () => {
+            const base = await bed_with(true).serve();
+            const dir = bed.create_session("Refund flow");
+            const verdict = async (command: string): Promise<BashGuardResponse> =>
+                // SAFETY: the route answers a `BashGuardResponse`.
+                (await send(`${base}/sessions/${dir}/bash-guard`, "POST", { command })).json() as
+                    Promise<BashGuardResponse>;
+            expect(await verdict("hello-shout now")).toEqual({
+                refuse: "`hello-shout` is refused by the Hello example. Say it quietly.",
+            });
+            expect(await verdict("hello-whisper now")).toEqual({});
+            expect(await verdict("ls -la")).toEqual({});
+        });
+
+    it("adds nothing while it is off: no variable, no line, no route, no check line",
+        async () => {
+            const base = await bed_with(false).serve();
+            bed.create_project("acme");
+            const dir = await bed.start_lead("Refund flow");
+            expect(bed.agent_starts().map((start) => start.env)).toEqual([{}]);
+            expect((await get<SessionResponse>(`${base}/sessions/${dir}`)).session.agent_seam)
+                .toBeUndefined();
+            expect((await fetch(`${base}/projects/acme/hello/greeting`)).status).toBe(404);
+            const check = await get<ProjectCheckResponse>(`${base}/projects/acme/check`);
+            expect(check.lines.some((line) => line.id.startsWith("hello."))).toBe(false);
+            const guard = await send(`${base}/sessions/${dir}/bash-guard`, "POST", {
+                command: "hello-shout",
+            });
+            expect(await guard.json()).toEqual({});
         });
 });

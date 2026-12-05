@@ -4,7 +4,7 @@
 // so the panes between `App` and a slot carry nothing for the plugins.
 import { createContext, useContext, useEffect, useRef } from "react";
 
-import type { ProjectSummary, SessionView, Settings } from "@spinner/protocol";
+import type { Job, ProjectSummary, SessionView, Settings } from "@spinner/protocol";
 
 import { isOpen } from "./dock.ts";
 import { Icon } from "./PaneHead.tsx";
@@ -80,5 +80,18 @@ export function ProjectFacts({ summary }: { summary: ProjectSummary }) {
             <dt>{fact.label}</dt>
             <dd>{fact.text}</dd>
         </div>
+    ));
+}
+
+/** The plugins' sections of a project's page. */
+export function ProjectSections({ name, summary, jobs }: {
+    name: string;
+    summary: ProjectSummary;
+    jobs: Readonly<Record<string, Job>>;
+}) {
+    return usePluginsOn().map(({ id, ProjectSection }) => (
+        ProjectSection === undefined
+            ? null
+            : <ProjectSection key={id} name={name} summary={summary} jobs={jobs} />
     ));
 }

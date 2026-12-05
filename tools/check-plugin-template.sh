@@ -3,7 +3,8 @@
 # "The 10-minute path"). It copies this checkout to a temporary directory, makes
 # plugins/greeter there with tools/new-plugin.sh, installs and builds the plugin and what
 # it is built on, runs the plugin's own checks, and starts a daemon on an empty temporary
-# home. Then it reads GET /integrations, switches the plugin on, and calls its route.
+# home. Then it reads GET /integrations, switches the plugin on, and calls its routes, its
+# line of a project's check, and its guard.
 # Usage: tools/check-plugin-template.sh        (KEEP=1 leaves the temporary directory)
 # It never touches this checkout, the operator's home or the operator's daemon, and it
 # calls no service: the poller is off and the home has no session of another machine.
@@ -47,13 +48,20 @@ quiet pnpm --filter "{./plugins/*}..." build
 
 echo "4. the plugin's own typecheck and tests"
 quiet pnpm --filter @spinner/plugin-greeter typecheck
-pnpm --filter @spinner/plugin-greeter test 2>&1 | grep -E "Test Files|Tests " | sed 's/^ */   /'
+# A failed test stops the check: a pipe into grep would answer grep's exit code.
+if ! pnpm --filter @spinner/plugin-greeter test > "$work/test.log" 2>&1; then
+    cat "$work/test.log" >&2
+    exit 1
+fi
+grep -E "Test Files|Tests " "$work/test.log" | sed 's/^ */   /'
 
 echo "5. the UI build has the plugin's chunk"
 chunk="$(grep -l "Greeter notes" packages/ui/dist/assets/*.js | head -1)"
 echo "   ${chunk:?the UI build has no chunk of the plugin}"
 
-echo "6. a daemon on an empty home"
+echo "6. a daemon on an empty home, with one project"
+mkdir -p "$work/home/projects/demo"
+printf 'name: demo\nbase: main\nrepos: {}\nservices: {}\n' > "$work/home/projects/demo/spinner.yaml"
 port="$(node -e '
 const server = require("node:net").createServer();
 server.listen(0, "127.0.0.1", () => { console.log(server.address().port); server.close(); });
@@ -122,5 +130,17 @@ console.log(`   POST /sessions/${dir}/greeter/note: ${set.status} ` +
     JSON.stringify(set.body.session?.plugins));
 check("its route sets the note and answers the session with its slice",
     set.status === 200 && set.body.session.plugins.greeter.note === "copied", set);
+const greeting = await call("GET", "/projects/demo/greeter/greeting");
+check("its project route answers its own JSON",
+    greeting.status === 200 && greeting.body.line === "Greeter, demo", greeting);
+const lines = (await call("GET", "/projects/demo/check")).body.lines;
+check("the project check has its line, under its id",
+    lines.some((line) => line.id === "greeter.greeted" && line.fix !== undefined), lines);
+const seam = (await call("GET", `/sessions/${dir}`)).body.session.agent_seam;
+check("the note is a prompt line of the session, and its guard has a trigger",
+    seam?.prompt_lines[0] === "Greeter note: copied" && seam.bash_triggers.length === 1, seam);
+const guard = await call("POST", `/sessions/${dir}/bash-guard`, { command: "greeter-shout" });
+check("its guard refuses its one command, through the route the pi extension asks",
+    typeof guard.body.refuse === "string", guard);
 '
 echo "the example copies into a working plugin"

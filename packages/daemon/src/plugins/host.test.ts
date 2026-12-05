@@ -12,12 +12,15 @@ import { join } from "node:path";
 import { parse } from "yaml";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
+    BashGuardResponse,
     DaemonPlugin,
     IntegrationsResponse,
     LoadedPlugin,
     PluginBlock,
+    PluginCheck,
     PluginContext,
     PluginHooks,
+    ProjectCheckResponse,
     ProjectsResponse,
     SessionResponse,
     SessionsResponse,
@@ -635,5 +638,240 @@ describe("a daemon with plugins", { timeout: 20_000 }, () => {
         expect(acme?.plugins).toEqual({ tracker: { team: "ENG" } });
         expect(listed.projects.filter((project) => project !== acme)
             .every((project) => project.plugins === undefined)).toBe(true);
+    });
+});
+
+describe("what a plugin adds to a project's check", () => {
+    const line = (id: string): PluginCheck => ({
+        id, name: `line ${id}`, look: () => Promise.resolve({ state: "ok", detail: "" }),
+    });
+    const project = { name: "acme", path: "/nowhere/spinner.yaml" };
+
+    it("puts each line under the plugin's id, and cuts its texts to their bounds", () => {
+        const long: PluginCheck = { ...line("b"), name: "n".repeat(200), help: "h".repeat(900) };
+        const host = host_of(loaded([
+            tracker("tracker", { project_checks: () => [line("a"), long] }).plugin,
+        ]));
+        const checks = host.project_checks(project);
+        expect(checks.map((check) => check.id)).toEqual(["tracker.a", "tracker.b"]);
+        expect([checks[1]?.name.length, checks[1]?.help?.length]).toEqual([80, 400]);
+    });
+
+    it("takes no line of a plugin that answers too many, a bad id, or throws", () => {
+        const many = Array.from({ length: 9 }, (_unused, index) => line(`l${index}`));
+        const host = host_of(loaded([
+            tracker("many", { project_checks: () => many }).plugin,
+            tracker("bad", { project_checks: () => [line("Not An Id")] }).plugin,
+            tracker("throws", { project_checks: () => {
+                throw new Error("boom");
+            } }).plugin,
+            tracker("fine", { project_checks: () => [line("a")] }).plugin,
+        ]));
+        expect(host.project_checks(project).map((check) => check.id)).toEqual(["fine.a"]);
+        expect(logged).toEqual([
+            "plugin many: check of acme: it answered 9 lines; at most 8",
+            'plugin bad: check of acme: "Not An Id" is not a check id, or is there twice',
+            "plugin throws: check of acme: boom",
+        ]);
+    });
+});
+
+describe("what a plugin adds to an agent", () => {
+    const summary = () => create_session(home, { title: "Agents" });
+
+    it("merges the variables of the plugins that are on, and records their names", () => {
+        const seen: (readonly string[])[] = [];
+        const host = host_of(loaded([
+            tracker("tracker", { agent_env: (_session, inherited) => {
+                seen.push(inherited);
+                return { set: { TRACKER_TEAM: "ENG" }, unset: ["OLD_ONE"] };
+            } }).plugin,
+            tracker("off", { agent_env: () => ({ set: { OFF_ONE: "x" }, unset: [] }) }).plugin,
+        ], ["off"]));
+        const session = summary();
+        expect(host.agent_env(session, "lead", ["PATH", "OLD_ONE"]))
+            .toEqual({ set: { TRACKER_TEAM: "ENG" }, unset: ["OLD_ONE"] });
+        expect(seen).toEqual([["PATH", "OLD_ONE"]]);
+        expect(host.integration_rows()[0]?.agents).toEqual({
+            env: { session: session.dir, agent: "lead", set: ["TRACKER_TEAM"], unset: ["OLD_ONE"] },
+        });
+    });
+
+    it.each([
+        [{ set: { SPINNER_AGENT: "x" }, unset: [] }, "SPINNER_AGENT is the base's (SPINNER_*)"],
+        [{ set: {}, unset: ["PI_CODING_AGENT_DIR"] }, "PI_CODING_AGENT_DIR is the base's (PI_*)"],
+        [{ set: { TRACKER_TOKEN: "x" }, unset: [] },
+            "TRACKER_TOKEN names a secret, and a plugin hands an agent none"],
+        [{ set: { "NOT A NAME": "x" }, unset: [] },
+            '"NOT A NAME" is not a variable name of at most 64 characters'],
+        [{ set: { BIG: "x".repeat(1025) }, unset: [] },
+            "the value of BIG is not a string of at most 1024 characters"],
+        [{ set: {}, unset: Array.from({ length: 65 }, (_unused, index) => `N${index}`) },
+            "it sets 0 variables and unsets 65; at most 16 and 64"],
+    ])("applies nothing of an answer it refuses: %#", (change, why) => {
+        const host = host_of(loaded([tracker("tracker", { agent_env: () => change }).plugin]));
+        const session = summary();
+        expect(host.agent_env(session, "lead", [])).toEqual({ set: {}, unset: [] });
+        const problem = `the variables of lead in ${session.dir}: ${why}; the agent ` +
+            "started without them";
+        expect(host.integration_rows()[0]?.agents).toEqual({ problem });
+        expect(logged).toEqual([`plugin tracker: ${problem}`]);
+    });
+
+    it("starts the agent with the base's environment when the hook throws", () => {
+        const host = host_of(loaded([
+            tracker("throws", { agent_env: () => {
+                throw new Error("boom");
+            } }).plugin,
+            tracker("fine", { agent_env: () => ({ set: { FINE: "1" }, unset: [] }) }).plugin,
+        ]));
+        expect(host.agent_env(summary(), "lead", [])).toEqual({ set: { FINE: "1" }, unset: [] });
+        expect(logged[0]).toContain("plugin throws: the variables of lead");
+    });
+
+    it("carries bounded prompt lines and the guards' triggers in the session's view", () => {
+        const host = host_of(loaded([
+            tracker("tracker", {
+                prompt_lines: () => ["Tracker: one line."],
+                bash_guard: { trigger: "\\btracker\\b", check: () => null },
+            }).plugin,
+            tracker("wordy", { prompt_lines: () => Array.from({ length: 7 }, () => "x") }).plugin,
+            tracker("long", { prompt_lines: () => ["y".repeat(161)] }).plugin,
+            tracker("quiet").plugin,
+        ]));
+        const session = summary();
+        expect(host.agent_seam(session)).toEqual({
+            prompt_lines: ["Tracker: one line."],
+            bash_triggers: [{ plugin: "tracker", trigger: "\\btracker\\b" }],
+        });
+        const rows = host.integration_rows();
+        expect(rows[0]?.agents).toEqual({
+            bash_guard: true,
+            prompt: { session: session.dir, lines: ["Tracker: one line."], chars: 18 },
+        });
+        expect(rows[1]?.agents?.problem).toBe(
+            `the prompt lines of ${session.dir}: it answered 7 prompt lines; at most 6`,
+        );
+        expect(rows[2]?.agents?.problem).toContain("one line of at most 160 characters");
+        // A plugin without such a hook has nothing to show of agents.
+        expect(rows[3]?.agents).toBeUndefined();
+        // The refusal is logged once, however often the view is built.
+        host.agent_seam(session);
+        expect(logged.filter((entry) => entry.startsWith("plugin wordy:"))).toHaveLength(1);
+    });
+
+    it("asks a guard only about a command its trigger matches, and refuses when it throws",
+        () => {
+            const asked: string[] = [];
+            const host = host_of(loaded([
+                tracker("tracker", { bash_guard: {
+                    trigger: "\\btracker\\b",
+                    check: (_session, command) => {
+                        asked.push(command);
+                        if (command.includes("explode")) {
+                            throw new Error("boom");
+                        }
+                        return command.includes("drop") ? "No drop." : null;
+                    },
+                } }).plugin,
+            ]));
+            const session = summary();
+            expect(host.bash_guard(session, "ls -la")).toBeNull();
+            expect(host.bash_guard(session, "tracker list")).toBeNull();
+            expect(host.bash_guard(session, "tracker drop all")).toBe("No drop.");
+            expect(host.bash_guard(session, "tracker explode")).toBe(
+                "The tracker plugin could not check this command (boom), so it is refused. " +
+                    "Tell the operator.",
+            );
+            expect(asked).toEqual(["tracker list", "tracker drop all", "tracker explode"]);
+            expect(host.bash_guard(session, `tracker ${"x".repeat(40_000)}`))
+                .toContain("cannot be checked");
+            set_switch("tracker", false);
+            expect(host.bash_guard(session, "tracker drop all")).toBeNull();
+            expect(host.agent_seam(session)).toBeUndefined();
+        });
+});
+
+describe("a daemon with a plugin's project routes", { timeout: 20_000 }, () => {
+    function make_project(name: string): void {
+        const dir = join(home.root, "projects", name);
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, "spinner.yaml"), [
+            `name: ${name}`, "base: main", "repos: {}", "services: {}", "",
+        ].join("\n"));
+    }
+    const routed = (id: string, path = `/projects/:name/${id}/facts`): DaemonPlugin => tracker(id, {
+        project_routes: [{
+            method: "GET",
+            path,
+            handle: (request) => Promise.resolve(
+                request.project.name === "atlas"
+                    ? { status: 409, error: "Not atlas." }
+                    : { status: 200, body: { project: request.project.name, n: [1, 2] } },
+            ),
+        }],
+        project_summary: (_block, project) => ({ named: project.name }),
+        project_checks: (project) => [{
+            id: "ready", name: `tracker of ${project.name}`,
+            look: () => Promise.reject(new Error("the look failed")),
+        }],
+        bash_guard: { trigger: "tracker", check: () => "No." },
+    }).plugin;
+
+    it("answers the plugin's own JSON for a project, and 404 while the plugin is off",
+        async () => {
+            const base = await serve(loaded([routed("tracker")]));
+            make_project("acme");
+            make_project("atlas");
+            const facts = await fetch(`${base}/projects/acme/tracker/facts`);
+            expect([facts.status, await facts.json()])
+                .toEqual([200, { project: "acme", n: [1, 2] }]);
+            const refused = await fetch(`${base}/projects/atlas/tracker/facts`);
+            expect([refused.status, await refused.json()]).toEqual([409, { error: "Not atlas." }]);
+            expect((await fetch(`${base}/projects/none/tracker/facts`)).status).toBe(404);
+            // The hook is handed the project, so its slice can be about that project.
+            const listed = (await (await fetch(`${base}/projects`)).json()) as ProjectsResponse;
+            expect(listed.projects.find((project) => project.name === "acme")?.plugins)
+                .toEqual({ tracker: { named: "acme" } });
+            // A look that throws is a line that could not be checked, not a failed check.
+            const check = (await (await fetch(`${base}/projects/acme/check`)).json()) as
+                ProjectCheckResponse;
+            expect(check.lines.at(-1)).toEqual({
+                id: "tracker.ready", name: "tracker of acme", state: "unknown",
+                detail: "the look failed",
+            });
+            const dir = create_session(home, { title: "Guarded" }).dir;
+            const guard = await send(`${base}/sessions/${dir}/bash-guard`, "POST", {
+                command: "tracker now",
+            });
+            expect((await guard.json()) as BashGuardResponse).toEqual({ refuse: "No." });
+            expect((await send(`${base}/sessions/${dir}/bash-guard`, "POST", {})).status).toBe(400);
+            set_switch("tracker", false);
+            expect((await fetch(`${base}/projects/acme/tracker/facts`)).status).toBe(404);
+        });
+
+    it("lists as failed a plugin whose project route or guard the base cannot take",
+        async () => {
+            const broken = tracker("broken", { bash_guard: { trigger: "(", check: () => null } });
+            const base = await serve(loaded([
+                routed("stray", "/projects/:name/check/now"), routed("check"), broken.plugin,
+            ]));
+            expect((await rows_of(base)).map((row) => [row.id, row.detail])).toEqual([
+                ["stray", "did not load: its route /projects/:name/check/now is not under " +
+                    "/projects/:name/stray/"],
+                ["check", 'did not load: "check" is a route of the base under /projects/:name/'],
+                ["broken", expect.stringContaining("is not a regular expression")],
+            ]);
+        });
+});
+
+describe("a plugin's directory", () => {
+    it("is made for the plugin alone when it asks, beside its document", () => {
+        const plugin = tracker();
+        host_of(loaded([plugin.plugin]));
+        expect(existsSync(plugin_store_dir(home, "tracker"))).toBe(false);
+        const dir = plugin.ctx().store.dir();
+        expect(dir).toBe(plugin_store_dir(home, "tracker"));
+        expect(statSync(dir).mode & 0o777).toBe(0o700);
     });
 });

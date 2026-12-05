@@ -4,8 +4,9 @@ A plugin adds an integration to Spinner without a change to the base app. The ba
 the packages under `packages/`. A plugin is one package under `plugins/<id>/`. This is the
 guide for a person who writes one.
 
-One plugin ships with Spinner: `plugins/linear/` (`@spinner/plugin-linear`), whose own
-README says what it does. `examples/plugins/hello/` is a small plugin to copy.
+Two plugins ship with Spinner: `plugins/linear/` (`@spinner/plugin-linear`) and
+`plugins/aws/` (`@spinner/plugin-aws`). Each one's own README says what it does.
+`examples/plugins/hello/` is a small plugin to copy.
 
 ## What a plugin is in 1.0
 
@@ -99,7 +100,11 @@ and the switch. A plugin draws no switch and has no rule of its own for on and o
 While a plugin is off, the base calls none of its hooks and draws none of its slots:
 
 - no poll work, no slice on a session or a project, and so no badge and no search word;
-- its routes answer 409 and `<Label> is off. Turn it on in Settings › Integrations.`;
+- no line of a project's check, no variable and no prompt line for an agent, and no check
+  of an agent's `bash` commands;
+- its session routes answer 409 and `<Label> is off. Turn it on in Settings › Integrations.`,
+  and its project routes answer 404;
+- its section leaves each project's page;
 - its dock panel closes and leaves the New tab and the Layout menu, and its page leaves the
   foot of the sessions list;
 - its row in Settings shows the label and the switch, and no status line.
@@ -124,6 +129,10 @@ A plugin also has one file of its own, outside the sessions:
 | File | What it is |
 |---|---|
 | `<home>/plugins/<id>/state.json` | the plugin's store: one JSON document, read and written with `ctx.store` |
+
+`ctx.store.dir()` answers the directory of that file, `<home>/plugins/<id>`, made with mode
+0700 when the plugin asks. It is for a file that a program outside the daemon reads by its
+path. The plugin bounds what it puts there and keeps its own data in the document.
 
 The store is for what must outlive a session, for example work that waits after its session
 was archived. It is one document of at most 1 MiB (`PLUGIN_STORE_BYTES_MAX`), and the plugin
@@ -174,7 +183,12 @@ A plugin exports one `DaemonPlugin` (`packages/protocol/src/plugin.ts`). The bas
 | `routes` | `create_app` mounts them under `/sessions/:dir/<id>/`; a request calls `handle` |
 | `integration_status()` | `GET /integrations`, which Settings reads on each visit |
 | `session_view(session)` | `build_session_view`, for each session's view and each event that carries one |
-| `project_summary(block)` | `projects.ts`, for each project's row and page |
+| `project_summary(block, project)` | `projects.ts`, for each project's row and page. `project` is its name and the path of its file |
+| `project_routes` | `create_app` mounts them under `/projects/:name/<id>/`; a request calls `handle` |
+| `project_checks(project)` | the project's check of the machine, each time it runs: the plugin's lines |
+| `agent_env(session, inherited)` | the harness, at each start of an agent: the variables to set and to unset |
+| `prompt_lines(session)` | `build_session_view`: lines of the prompt of the session's agents |
+| `bash_guard` | the host, for a `bash` command of an agent that matches the guard's trigger |
 
 The context is what a plugin has of the daemon. Every member is bound to the plugin's key:
 `env`, `log(line)`, `settings()`, `sessions()`, `session(dir)`, `write_block(dir, block)`,
@@ -183,6 +197,62 @@ each answers.
 
 A route answers an error sentence, or names a session. The base then answers that
 session's view and tells the open windows, as its own routes do.
+
+### A project: routes and check lines
+
+- **`project_routes`.** `GET`, `POST` and `DELETE` under `/projects/:name/<id>/`. The base
+  finds the project first and answers 404 for an unknown one. The route gets
+  `request.project`: the name and the path of its file. It answers an error sentence or
+  `{ status: 200, body }`. `body` is the plugin's own JSON. The routes pass the same
+  gate as every route of the daemon. A plugin whose id is a segment the base has under
+  `/projects/:name/` (`spec`, `export`, `check`, `accounts`, `inspect`) cannot have one.
+- **`project_checks(project)`.** At most 8 lines (`PLUGIN_CHECKS_MAX`), each
+  `{ id, name, help?, look, fix? }`. The base appends them after its own lines and the
+  `requires` lines, under the id `<plugin>.<id>`. It shows them in `This machine` on the
+  project's page and in `spinner project check`. `look` runs when the check runs and can
+  start a command; a `look` that throws is a line that is `unknown`. A fix runs as the
+  base's `fix` job, with the job's 30 minutes, and writes to the job's log. The id is 1 to
+  40 lower-case letters, digits and dashes. The base cuts a name and a fix label to 80
+  characters, a help to 400 and a detail to 4096. A plugin that answers more lines, an id
+  that is not one, or the same id twice adds no line, and the log says why.
+
+### An agent: variables, prompt lines and a `bash` guard
+
+These three points change what an agent has or can do. The base bounds each one hard.
+The plugin's row in Settings shows what it added. It names the variables and never shows
+a value. It shows the prompt lines with their size, and it says that the plugin checks
+commands.
+
+- **`agent_env(session, inherited)`.** Called at each start of an agent of a session: the
+  lead and each worker, a resume and a restore too. `inherited` is the names of the
+  daemon's variables the agent would get, without the values. The plugin answers
+  `{ set, unset }`. The base removes `unset` from what the agent inherits and then adds
+  `set`. It refuses a name that starts with `SPINNER_` or `PI_` in either list. In `set` it
+  also refuses any name that `is_secret_name` accepts: a plugin hands an agent no secret. At most
+  16 names in `set` and 64 in `unset`; a name has at most 64 characters and a value 1024.
+  An answer the base refuses is applied in no part. A hook that throws, or a refused
+  answer, does not stop the start. The agent starts with the base's environment. The log
+  says so, and the plugin's row shows the reason. A plugin for which that is unsafe must
+  not rely on this point alone.
+- **`prompt_lines(session)`.** At most 6 lines of 160 characters, each one line
+  (`PLUGIN_PROMPT_LINES_MAX`, `PLUGIN_PROMPT_LINE_CHARS_MAX`). The operator pays for every
+  token on every turn. The pi extension puts the lines in the session's prompt section,
+  before the agent's brief. One line too many or too long, and the base adds none of the
+  plugin's lines and shows the reason on its row.
+- **`bash_guard: { trigger, check(session, command) }`.** `trigger` is the source of a
+  regular expression of at most 200 characters. The pi extension gets the triggers with
+  the session's view at the start of each run. It tests every `bash` command of the agent
+  against them. A command that matches none runs with no round trip. For one that
+  matches, the extension calls `POST /sessions/:dir/bash-guard { command }`. The daemon
+  asks `check` of each plugin that is on and whose trigger matches. `check` answers the
+  sentence the agent reads, or null. The daemon has 3 seconds (`PLUGIN_GUARD_WAIT_MS`).
+  When it does not answer, the command is refused with a sentence that says so. A `check`
+  that throws refuses the command too. A command over 32 768 characters is refused, and a
+  refusal is cut to 600. A pair of regular expressions cannot say "this program is
+  allowed only in these forms" safely across quotes and `;`. So the plugin answers in code. **A guard is not a boundary.** It reads the command line of the `bash` tool and
+  nothing else. A script file, an interpreter, an alias and a command put together at run
+  time pass it. An agent that never got a session's view has no trigger at all. A plugin's
+  README must say what passes its guard.
 
 ### When a plugin fails
 
@@ -213,6 +283,7 @@ A plugin exports one `UiPlugin`. It states the slots it fills. The base draws ea
 | `SettingsSection` | under the plugin's row in Settings | the plugin's own settings |
 | `projectChips(project)` | a project card | chips on the card |
 | `projectFacts(summary)` | a project page | lines of its Integrations list |
+| `ProjectSection` | a project page, after `This machine` | a section of the plugin's own: it gets the project's name, its summary and the window's jobs |
 
 A plugin's data reaches its UI as `view.plugins.<id>`, which is what `session_view`
 answered.
@@ -239,7 +310,7 @@ A plugin imports these four entries of the base and nothing else of it:
 | Entry | What it exports |
 |---|---|
 | `@spinner/protocol` | the seam's types and constants, and the types of every view |
-| `@spinner/ui/plugin-kit` | the UI seam's types, `SettingRow`, `changeStatus`, `pluginPost`, `pluginDelete`, `fetchIntegration` |
+| `@spinner/ui/plugin-kit` | the UI seam's types, `SettingRow`, `StateMark`, `changeStatus`, the calls to a plugin's routes, `startCheckFix`, `fetchIntegration`, `fetchProjects` |
 | `@spinner/ui/plugin-fixture` | the types of a fixture part, and `fixtureView` for UI tests |
 | `@spinner/daemon/plugin-testing` | `plugin_bed`, the test kit of the daemon half |
 
@@ -266,6 +337,9 @@ default its manifest states. Close it after each test.
 | `archive_session(dir)` | moves a session to the archive, as closing it does |
 | `restart()` | the daemon stopped and started on the same home: each plugin's `start` is called again |
 | `adopt_pull_request()` | a project, a repository and a session that follows `FAKE_PR_URL` |
+| `create_project(name)` | a project the daemon lists, without a repo or a service |
+| `start_lead(title, project?)` | a session whose lead runs, started through `POST /sessions` |
+| `agent_starts()` | what each started agent reported of its own environment: the variables whose names start with a prefix of the bed's `report_env` |
 | `create_session(title)`, `edit_session(dir, change)` | a session, and a change to the base's fields of it |
 | `session_file(dir)`, `slices(dir)` | `session.yaml` as it is, and `SessionView.plugins` |
 | `context(plugin)` | the context the daemon hands the plugin |
@@ -292,22 +366,27 @@ A plugin's UI follows [DESIGN.md](DESIGN.md), as the base's does.
 ## What a plugin must not do
 
 - **Open `session.yaml`, `settings.yaml` or a `spinner.yaml`.** Use the context.
-- **Add text to an agent's prompt, or a tool to the pi extension.** The seam has no such
-  point. The operator pays for prompt tokens. A point that adds prompt text must be asked
-  for and must show what it adds.
+- **Add a tool to the pi extension, or prompt text past `prompt_lines`.** The operator
+  pays for prompt tokens. The one point that adds prompt text is bounded and shows what it
+  adds. The seam has no point for a tool.
+- **Hand an agent a secret.** `agent_env` sets names and plain values. A credential stays
+  where its own tool keeps it.
+- **Call its guard a boundary.** A `bash_guard` stops a mistake. What limits an agent is
+  what its credentials may do.
 - **Write to GitHub with `round.gh`**, unless that write is the plugin's purpose and the
   operator turned it on.
 - **Call a service from `session_view`, `project_summary` or `integration_status`.** The
   base calls them often and waits for them. Call a service from `after_pr_sync` or a
   route, and keep what the views need in the plugin's block.
-- **Add a route outside `/sessions/:dir/<id>/`.** The host refuses the plugin.
+- **Add a route outside `/sessions/:dir/<id>/` and `/projects/:name/<id>/`.** The host
+  refuses the plugin.
 - **Name itself in the base.** No file under `packages/` and no other document under
   `docs/` names a plugin. `base-names.test.ts` checks it for the bundled one.
 - **Log a secret, or write one to a session.**
 
 ## Proposing a new extension point
 
-The seam has the points that the two plugins in this repository use. A plugin that needs
+The seam has the points that the plugins in this repository and the example use. A plugin that needs
 another asks for it:
 
 1. Open an issue. Say what the plugin must do and which point is missing.
@@ -348,6 +427,7 @@ plugin that is present, and on the example.
 | `spec_block(session)` | `pipeline.<id>` of the session's project, from the project's spec as it is now. The session's own copy when that spec is gone or does not load |
 | `project_summaries()` | what `project_summary` answered for each listed project |
 | `store.read()`, `store.write(document)` | the plugin's one JSON document at `<home>/plugins/<id>/state.json`; a write over 1 MiB throws |
+| `store.dir()` | `<home>/plugins/<id>`, made with mode 0700 when absent |
 
 ### The round
 
@@ -360,11 +440,15 @@ plugin that is present, and on the example.
 
 | Export | What it is |
 |---|---|
-| `UiPlugin`, `UiPanel`, `UiPanelProps`, `UiMainTab`, `UiMainTabProps`, `UiChip`, `UiSettingsProps` | the types of the UI seam |
+| `UiPlugin`, `UiPanel`, `UiPanelProps`, `UiMainTab`, `UiMainTabProps`, `UiChip`, `UiSettingsProps`, `UiProjectSectionProps` | the types of the UI seam |
 | `SettingRow` | one row of a Settings section: title, hint, control |
+| `StateMark` | the base's small mark for a state, beside plain words |
 | `changeStatus(change)` | the base's word and tone for where a change stands |
 | `pluginPost(id, dir, rest, body)`, `pluginDelete(id, dir, rest)` | a call to the plugin's own route, made as the base makes its own |
+| `pluginProjectGet(id, name, rest, signal?)`, `pluginProjectPost(id, name, rest, body)`, `pluginProjectDelete(id, name, rest)` | a call to the plugin's own project route; it answers the plugin's JSON or rejects with the daemon's sentence |
+| `startCheckFix(name, line)` | starts the fix of a line of the project's check as the base's `fix` job |
 | `fetchIntegration(id, signal)` | the plugin's row of `GET /integrations` |
+| `fetchProjects(signal)` | every project the daemon lists, each with the plugin's slice as `plugins.<id>` |
 
 ### The manifest
 
@@ -376,6 +460,8 @@ plugin that is present, and on the example.
 | `default_enabled` | the switch while the settings do not state it; `false` when absent |
 
 ## Decisions
+
+- 2026-12-04 Six additions to the seam for a plugin that reaches a cloud account, which keep `api: 1`. The operator asked for a project tied to one command-line profile of the machine: "since people use aws for work on the same computer, we will need to be very careful and clear with how aws is being access and make sure we are only accessing the account authorized in the spinner app." Asked if this is a plugin or core, he answered: plugin. The base stays ignorant of it and gains what any such plugin needs. The points are project routes, lines of a project's check, variables for an agent, bounded prompt lines, a `bash` guard, and a section of a project's page. `project_summary` is also handed the project, and `ctx.store.dir()` answers the plugin's own directory. The rule of 2026-12-01, "must not add text to an agent's prompt", becomes a bound: 6 lines of 160 characters, shown with their size on the plugin's row. Each point has a user in `plugins/aws` and in the example.
 
 - 2026-12-01 Linear leaves the base app and becomes a plugin. The operator: "Can we have a bot encapsulate the Linear functionality into a separate plugin, so that the base Spinner app has no Linear in the main code, and we can release a 0.1 version of Spinner without the half baked Linear support." The rule: an integration is a package under `plugins/<id>/`; the base defines the seam above, finds the plugins that are present and names none; a plugin owns the key named by its id, and the base carries that key untouched. Slack and Godot are to use the same seam; nothing is built for them yet.
 - 2026-12-01 The seam becomes a base for contributors, for the 1.0 release. The operator: "We should ship with the plugin present, with a nice base and instructions for how to add more plugins for other open source contributors." A plugin imports four public entries and nothing else of the base, and states the plugin API it was built for (`api: 1`). The switch is the base's: `integrations.<id>.enabled`, else the manifest's `default_enabled`. A plugin that is off is asked for nothing and shows nothing but its row in Settings. `examples/plugins/hello` is the plugin to copy; it is built and tested with the repository and never loaded.

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**A project and its AWS profile**
+
+- A new plugin, AWS, ships switched off. Switched on in Settings › Integrations, a project's page has a section `AWS`: choose one of the AWS CLI profiles of this Mac, see which account and which identity it is, and confirm with a button that names the account. Spinner keeps the profile's name and the account id in its own home and stores no credential. Nothing in this step creates or changes a cloud resource.
+- The agents of a bound project start with that project's profile and region, and with none of the `AWS_*` variables the daemon itself has. The agents of any other session find no profile at all. A project can name a second, read-only profile for its agents, in the same account.
+- Before the profile is used, Spinner asks AWS which account it is. A profile that now answers with another account is refused, with both ids shown, and the project's agents get no AWS until you bind it again.
+- `This machine` and `spinner project check` have the plugin's lines: the CLI, the profile, the sign-in, the account. An ended sign-in of an IAM Identity Center profile has `aws sso login --profile <name>` as its fix.
+- An agent's `aws` command runs when it reads (`describe-*`, `list-*`, `get-*`, and a few more). A command that changes something is refused with a sentence, and so are another profile, a secret's value and a changed `AWS_*` variable. This is a guard against a mistake, not a boundary: [plugins/aws/README.md](plugins/aws/README.md) says what passes it.
+- For plugin authors: six additions to the seam, which keep `api: 1`. A plugin can have routes about a project, lines of a project's check with a fix, variables for an agent, up to 6 prompt lines, a guard for an agent's `bash` commands, and a section of a project's page. A plugin's row in Settings shows what it adds to an agent. [docs/PLUGINS.md](docs/PLUGINS.md) has the bounds.
+
 **The loud Home**
 
 - Home has one cutter far larger than the window behind the start box, one step off the window's tone, cut by the right edge. When Home appears it turns one tooth and rests. It does not turn with Motion off or under the system's reduced motion.

@@ -37,6 +37,7 @@ import {
     type SpinnerEvent,
     type ThemesResponse,
     type UsageResponse,
+    type ProjectCheckLine,
 } from "@spinner/protocol";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -504,7 +505,11 @@ class FixtureDaemon {
             const own = { ...this.settings.integrations?.[id] };
             delete own[PLUGIN_SWITCH_KEY];
             const { state, detail } = loaded.plugin.status(projects, own);
-            return { id, name: label, enabled: true, state, detail };
+            const agents = loaded.plugin.agents?.();
+            return {
+                id, name: label, enabled: true, state, detail,
+                ...(agents === undefined ? {} : { agents }),
+            };
         });
     }
 
@@ -1025,6 +1030,48 @@ class FixtureDaemon {
         return this.pipeline.handle(method, path, body, response);
     }
 
+    /** The check lines of the plugins that are on, each under `<plugin>.<id>`. */
+    pluginChecks(project: string): ProjectCheckLine[] {
+        return this.plugins.filter((loaded) => this.pluginOn(loaded)).flatMap(({ plugin }) =>
+            (plugin.checks?.(project) ?? []).map((line) => (
+                { ...line, id: `${plugin.id}.${line.id}` }
+            )));
+    }
+
+    /** The log of the fix of a plugin's check line; null when no plugin has the line. */
+    pluginFix(project: string, line: string): string[] | null {
+        for (const loaded of this.plugins) {
+            const { plugin } = loaded;
+            const prefix = `${plugin.id}.`;
+            if (line.startsWith(prefix) && plugin.fix !== undefined && this.pluginOn(loaded)) {
+                return plugin.fix(project, line.slice(prefix.length));
+            }
+        }
+        return null;
+    }
+
+    /** A request under `/projects/:name/<id>/` of a plugin of the build that is on. */
+    async pluginProjectRoute(
+        request: IncomingMessage, response: ServerResponse, method: string, path: string,
+    ): Promise<boolean> {
+        const match = /^\/projects\/([^/]+)\/([a-z][a-z0-9-]*)\/(.+)$/.exec(path);
+        const loaded = this.plugins.find((entry) => entry.plugin.id === match?.[2]);
+        const route = loaded?.plugin.projectRoute;
+        if (match === null || loaded === undefined || route === undefined) {
+            return false;
+        }
+        const project = decodeURIComponent(match[1] ?? "");
+        if (!this.pluginOn(loaded) || !this.projects.has(project)) {
+            sendJson(response, { error: `no route ${path}` }, 404);
+            return true;
+        }
+        const body = method === "POST" ? await readBody(request) : {};
+        // SAFETY: `readBody` answers the parsed JSON object of the request.
+        const answer = route({ method, project, rest: match[3] ?? "", body: body as PluginBlock });
+        sendJson(response, answer.body, answer.status);
+        return true;
+    }
+
     /** A request under `/sessions/:dir/<id>/` of a plugin of the build, on the stored view. */
     async pluginRoute(
         request: IncomingMessage, response: ServerResponse, method: string, path: string,
@@ -1076,6 +1123,9 @@ class FixtureDaemon {
             }
         }
         if (await this.pluginRoute(request, response, method, path)) {
+            return;
+        }
+        if (await this.pluginProjectRoute(request, response, method, path)) {
             return;
         }
         if (FILES_ROUTE.test(path)) {

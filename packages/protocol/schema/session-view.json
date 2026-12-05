@@ -90,6 +90,10 @@
                     },
                     "description": "What each enabled plugin says of the session, by plugin id (`plugin.ts`). The base carries a slice and reads nothing inside. Absent when no plugin has one."
                 },
+                "agent_seam": {
+                    "$ref": "#/definitions/AgentSeamView",
+                    "description": "What the plugins that are on add to this session's agents: prompt lines and `bash` guards. The pi extension reads it. Absent when no plugin adds any."
+                },
                 "files_site_token": {
                     "type": "string",
                     "description": "32 hex characters for `/files/site/<token>/`. The daemon always sets it. Absent on a fixture written before the token existed. It is not a secret from the session's own page: that page is who the token is for."
@@ -2119,6 +2123,44 @@
                 "$ref": "#/definitions/PluginJson"
             },
             "description": "A mapping the base carries and does not read: a plugin's block of a file or of a view."
+        },
+        "AgentSeamView": {
+            "type": "object",
+            "properties": {
+                "prompt_lines": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "The prompt lines, in plugin order."
+                },
+                "bash_triggers": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "plugin": {
+                                "type": "string"
+                            },
+                            "trigger": {
+                                "type": "string"
+                            }
+                        },
+                        "required": [
+                            "plugin",
+                            "trigger"
+                        ],
+                        "additionalProperties": false
+                    },
+                    "description": "The triggers of the `bash` guards, by plugin id."
+                }
+            },
+            "required": [
+                "prompt_lines",
+                "bash_triggers"
+            ],
+            "additionalProperties": false,
+            "description": "`SessionView.agent_seam`: what the plugins that are on add to the session's agents."
         }
     },
     "$id": "https://spinner.dev/schema/session-view.json",

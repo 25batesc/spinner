@@ -7,7 +7,8 @@
 import type { ComponentType } from "react";
 
 import type {
-    ChangePr, ChangeView, PluginBlock, ProjectSummary, ProjectView, SessionView, Settings,
+    ChangePr, ChangeView, IntegrationAgents, Job, PluginBlock, ProjectSummary, ProjectView,
+    SessionView, Settings,
 } from "@spinner/protocol";
 import { PLUGIN_SWITCH_KEY, plugin_enabled } from "@spinner/protocol";
 
@@ -80,6 +81,16 @@ export interface UiSettingsProps {
     save: (next: PluginBlock) => void;
 }
 
+/** What a plugin's section of a project's page is drawn with. */
+export interface UiProjectSectionProps {
+    /** The project's name, as `:name` of the plugin's project routes. */
+    name: string;
+    /** What the project's page shows of the spec; `summary.plugins.<id>` is the plugin's. */
+    summary: ProjectSummary;
+    /** The jobs this window knows, by id, so a section can follow a fix it started. */
+    jobs: Readonly<Record<string, Job>>;
+}
+
 /** What a plugin adds to the UI. It states the points it uses; the base skips the others. */
 export interface UiPlugin {
     /** The plugin's id, as its daemon half states it. */
@@ -107,6 +118,11 @@ export interface UiPlugin {
     projectChips?(project: ProjectView): string[];
     /** Lines of the Integrations list on a project's page. */
     projectFacts?(summary: ProjectSummary): { label: string; text: string }[];
+    /**
+     * A section of a project's page, after `This machine`. The plugin draws its own
+     * heading (`ui-label`) inside a `hub-section`; a section with nothing to say draws none.
+     */
+    ProjectSection?: ComponentType<UiProjectSectionProps>;
 }
 
 let registered: readonly UiPlugin[] = [];
@@ -195,4 +211,40 @@ export function pluginSearchTerms(view: SessionView): string[] {
 /** A project's chips from the plugins; as with the search, none from a plugin that is off. */
 export function pluginProjectChips(project: ProjectView): string[] {
     return registered.flatMap((plugin) => plugin.projectChips?.(project) ?? []);
+}
+
+/**
+ * What a plugin's row of Settings says it adds to an agent, one fact per line: the names of
+ * the variables of the last start (never a value), the size of the prompt lines, the check
+ * of `bash` commands, and why the base took nothing of its last answer.
+ */
+export function agentsAdded(
+    agents: IntegrationAgents | undefined,
+): { label: string; text: string }[] {
+    const facts: { label: string; text: string }[] = [];
+    if (agents === undefined) {
+        return facts;
+    }
+    if (agents.problem !== undefined) {
+        facts.push({ label: "Not applied", text: agents.problem });
+    }
+    if (agents.env !== undefined) {
+        const { set, unset, agent, session } = agents.env;
+        const parts = [
+            set.length === 0 ? "" : `sets ${set.join(", ")}`,
+            unset.length === 0 ? "" : `removes ${unset.join(", ")}`,
+        ].filter((part) => part !== "");
+        const text = parts.length === 0 ? "changes none" : parts.join("; ");
+        facts.push({ label: "Agent variables", text: `${text} (${agent} of ${session})` });
+    }
+    if (agents.prompt !== undefined) {
+        const { lines, chars, session } = agents.prompt;
+        const noun = lines.length === 1 ? "line" : "lines";
+        const text = `${lines.length} ${noun}, ${chars} characters (${session})`;
+        facts.push({ label: "Agent prompt", text });
+    }
+    if (agents.bash_guard === true) {
+        facts.push({ label: "Agent shell", text: "checks a command before it runs" });
+    }
+    return facts;
 }

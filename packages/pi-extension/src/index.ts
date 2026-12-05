@@ -10,8 +10,10 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
     EXTENSION_MANIFEST,
+    PLUGIN_GUARD_WAIT_MS,
     redact_values,
     secret_values,
+    type BashGuardResponse,
     type SecretValue,
     type SessionView,
 } from "@spinner/protocol";
@@ -21,9 +23,12 @@ import {
     refuse_branch_change,
     refuse_operator_bash,
     refuse_process_sweep,
+    triggers_bash_guard,
 } from "./guard.js";
 import type {
     ExtensionAPI,
+    ExtensionContext,
+    ToolCallResult,
     ToolDefinition,
     ToolResultEvent,
     ToolResultPatch,
@@ -55,8 +60,32 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
         return client;
     };
 
+    // The triggers of the plugins' `bash` guards, as the last view that arrived had them.
+    // A run whose view did not arrive keeps the triggers of the run before it.
+    let triggers: string[] = [];
+    const blocked = (ctx: ExtensionContext, reason: string): ToolCallResult => {
+        if (ctx.hasUI) {
+            ctx.ui.notify(reason, "warning");
+        }
+        return { block: true, reason };
+    };
+    /** The plugins' verdict on a command the base allows; the daemon is asked on a match. */
+    const plugin_guard = (
+        command: string,
+        ctx: ExtensionContext,
+    ): undefined | Promise<ToolCallResult | undefined> => {
+        if (!triggers_bash_guard(triggers, command)) {
+            return undefined;
+        }
+        return ask_bash_guard(env, fetch_, command).then((refusal) =>
+            refusal === null ? undefined : blocked(ctx, refusal));
+    };
+
     pi.on("before_agent_start", async (event) => {
         const view = await session_view(env, fetch_);
+        if (view !== null) {
+            triggers = (view.agent_seam?.bash_triggers ?? []).map((entry) => entry.trigger);
+        }
         const files = load_session_files(env, view);
         event.systemPromptOptions.sections["spinner_session"] = render_prompt_section(env, files);
     });
@@ -95,29 +124,19 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
             const command = String(event.input["command"] ?? "");
             const sweep = refuse_process_sweep(command) ?? refuse_branch_change(command);
             if (sweep !== null) {
-                if (ctx.hasUI) {
-                    ctx.ui.notify(sweep, "warning");
+                return blocked(ctx, sweep);
+            }
+            if (env.role === "lead") {
+                // The lead never posts to Slack, approves, lands or closes (MISSION.md
+                // s014, Contracts); the operator does, in the UI or with `spinner`. GitHub
+                // writes are refused too, unless the operator's settings give the lead full
+                // GitHub access (`agents.github: full`).
+                const reason = refuse_operator_bash(command, env.github);
+                if (reason !== null) {
+                    return blocked(ctx, reason);
                 }
-                return { block: true, reason: sweep };
             }
-        }
-        if (env.role === "lead" && event.toolName === "bash") {
-            // The lead never posts to Slack, approves, lands or closes (MISSION.md
-            // s014, Contracts); the operator does, in the UI or with `spinner`. GitHub
-            // writes are refused too, unless the operator's settings give the lead full
-            // GitHub access (`agents.github: full`).
-            const command = event.input["command"];
-            const reason = refuse_operator_bash(
-                typeof command === "string" ? command : "",
-                env.github,
-            );
-            if (reason === null) {
-                return undefined;
-            }
-            if (ctx.hasUI) {
-                ctx.ui.notify(reason, "warning");
-            }
-            return { block: true, reason };
+            return plugin_guard(command, ctx);
         }
         if (event.toolName !== "edit" && event.toolName !== "write") {
             return undefined;
@@ -167,6 +186,39 @@ async function session_view(env: SpinnerEnv, fetch_: Fetch): Promise<SessionView
         return body.session;
     } catch {
         return null;
+    }
+}
+
+/**
+ * `POST /sessions/:dir/bash-guard` for a command a plugin's trigger matched: the refusal,
+ * or null when the command may run. The daemon has `PLUGIN_GUARD_WAIT_MS` to answer. A
+ * daemon that does not answer refuses the command: a plugin asked to judge it, and a
+ * command nobody judged does not pass as allowed.
+ */
+async function ask_bash_guard(
+    env: SpinnerEnv,
+    fetch_: Fetch,
+    command: string,
+): Promise<string | null> {
+    const unanswered =
+        "Spinner's daemon did not answer the check of this command, so it is refused. " +
+        "Run it again; if it is refused again, tell the operator.";
+    try {
+        const url = `${env.daemon_url}/sessions/${encodeURIComponent(env.dir)}/bash-guard`;
+        const response = await fetch_(url, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ command }),
+            signal: AbortSignal.timeout(PLUGIN_GUARD_WAIT_MS),
+        });
+        if (!response.ok) {
+            return unanswered;
+        }
+        // SAFETY: the route answers a `BashGuardResponse`.
+        const body = (await response.json()) as BashGuardResponse;
+        return body.refuse ?? null;
+    } catch {
+        return unanswered;
     }
 }
 

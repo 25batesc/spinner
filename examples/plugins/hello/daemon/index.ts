@@ -9,22 +9,40 @@
 //   routes              `POST /sessions/:dir/hello/note` sets the note
 //   integration_status  its line of the row in Settings, Integrations
 //   session_view        its block, for the UI half
+//   project_summary     whether a project was greeted, for its row and page
+//   project_routes      `GET`, `POST` and `DELETE` under `/projects/:name/hello/`
+//   project_checks      one line of a project's check of the machine, with a fix
+//   agent_env           one variable for each agent of a session
+//   prompt_lines        the session's note, as one line of its agents' prompt
+//   bash_guard          a made-up command its agents may not run
 import type {
     DaemonPlugin,
     PluginBlock,
+    PluginCheck,
     PluginContext,
     PluginHooks,
+    PluginProject,
+    PluginProjectRequest,
+    PluginProjectResponse,
     PluginRequest,
     PluginResponse,
     PluginRound,
+    PluginSession,
     PluginStatus,
 } from "@spinner/protocol";
 import {
+    GREETED_PROJECTS_MAX,
     GREETING_CHARS_MAX,
+    HELLO_COMMAND_REFUSED,
+    HELLO_COMMAND_TRIGGER,
+    HELLO_GREETING_ENV,
     HELLO_ID,
     NOTE_CHARS_MAX,
+    NOTE_PROMPT_CHARS_MAX,
+    greeted_projects,
     hello_settings,
     session_hello,
+    type ProjectHello,
     type SessionHello,
 } from "../protocol/hello.js";
 
@@ -130,8 +148,79 @@ function status(ctx: PluginContext): PluginStatus {
     return { state: "on", detail: `${greeting}: ${notes} ${noun} a note` };
 }
 
+/** True when the plugin's store names the project: the operator said hello to it. */
+function greeted(ctx: PluginContext, name: string): boolean {
+    return greeted_projects(ctx.store.read()).includes(name);
+}
+
+/** Writes the store with the project greeted or not. The store is the plugin's one file. */
+function set_greeted(ctx: PluginContext, name: string, on: boolean): void {
+    const others = greeted_projects(ctx.store.read()).filter((entry) => entry !== name);
+    const names = on ? [...others, name] : others;
+    ctx.store.write({ greeted: names.slice(-GREETED_PROJECTS_MAX) });
+}
+
+/**
+ * The project routes. The base has found the project and hands it over; a route answers
+ * the plugin's own JSON, which the UI half reads with `pluginProjectGet`.
+ */
+function greeting_of(ctx: PluginContext, request: PluginProjectRequest): PluginProjectResponse {
+    const { greeting } = hello_settings(ctx.settings());
+    const { name } = request.project;
+    return { status: 200, body: { line: `${greeting}, ${name}`, greeted: greeted(ctx, name) } };
+}
+
+/**
+ * The plugin's line of a project's check of the machine. `look` runs when the check does;
+ * the fix runs as the base's `fix` job and writes to that job's log.
+ */
+function project_checks(ctx: PluginContext, project: PluginProject): PluginCheck[] {
+    return [{
+        id: "greeted",
+        name: `Hello to ${project.name}`,
+        help: "Press the fix, or `Say hello` in the Hello section of this page.",
+        look: () => Promise.resolve(greeted(ctx, project.name)
+            ? { state: "ok", detail: "said" }
+            : { state: "missing", detail: "not said yet" }),
+        fix: {
+            label: "Say hello",
+            run: (log) => {
+                set_greeted(ctx, project.name, true);
+                log(`${hello_settings(ctx.settings()).greeting}, ${project.name}`);
+                return Promise.resolve();
+            },
+        },
+    }];
+}
+
+/**
+ * The session's note as one line of its agents' prompt; none without a note. The operator
+ * pays for prompt text on every turn, so the base takes at most 6 lines of 160 characters
+ * from a plugin, and shows them under the plugin's row in Settings.
+ */
+function prompt_lines(session: PluginSession): string[] {
+    const note = session_hello(session.block)?.note ?? "";
+    return note === "" ? [] : [`Hello note: ${note.slice(0, NOTE_PROMPT_CHARS_MAX)}`];
+}
+
+/**
+ * The guard's verdict on a command its trigger matched. The pi extension asks the daemon
+ * only for such a command. A guard stops a mistake; it is not a boundary, because a shell
+ * can run the same thing from a script the trigger never sees.
+ */
+function check_command(command: string): string | null {
+    return command.includes(HELLO_COMMAND_REFUSED)
+        ? `\`${HELLO_COMMAND_REFUSED}\` is refused by the Hello example. Say it quietly.`
+        : null;
+}
+
 /** Called once when the daemon starts. The base calls no hook while the plugin is off. */
 function start(ctx: PluginContext): PluginHooks {
+    const project_route = `/projects/:name/${HELLO_ID}/greeting`;
+    const greet = (on: boolean) => (request: PluginProjectRequest) => {
+        set_greeted(ctx, request.project.name, on);
+        return Promise.resolve(greeting_of(ctx, request));
+    };
     return {
         after_pr_sync: (round) => count_pull_requests(ctx, round),
         routes: [{
@@ -142,6 +231,27 @@ function start(ctx: PluginContext): PluginHooks {
         integration_status: () => status(ctx),
         // The block as it is read: the UI half gets the same `SessionHello` the file holds.
         session_view: (session) => session_hello(session.block),
+        project_summary: (_block, project): ProjectHello => (
+            { greeted: greeted(ctx, project.name) }
+        ),
+        project_routes: [
+            {
+                method: "GET",
+                path: project_route,
+                handle: (request) => Promise.resolve(greeting_of(ctx, request)),
+            },
+            { method: "POST", path: project_route, handle: greet(true) },
+            { method: "DELETE", path: project_route, handle: greet(false) },
+        ],
+        project_checks: (project) => project_checks(ctx, project),
+        // The names are shown on the plugin's row in Settings; a value never is. The base
+        // refuses a name that starts with `SPINNER_` or `PI_`, and the name of a secret.
+        agent_env: () => (
+            { set: { [HELLO_GREETING_ENV]: hello_settings(ctx.settings()).greeting }, unset: [] }
+        ),
+        prompt_lines,
+        bash_guard: { trigger: HELLO_COMMAND_TRIGGER, check: (_session, command) =>
+            check_command(command) },
     };
 }
 

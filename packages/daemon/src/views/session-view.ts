@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
+    AgentSeamView,
     BoardView,
     AgentActivity,
     GoldfishView,
@@ -59,6 +60,8 @@ export interface ViewContext {
     log: (line: string) => void;
     /** `SessionView.plugins` (`plugins/host.ts` `session_slices`); none when not given. */
     plugins?: (summary: SessionSummary) => Record<string, PluginJson> | undefined;
+    /** `SessionView.agent_seam` (`plugins/host.ts` `agent_seam`); none when not given. */
+    agent_seam?: (summary: SessionSummary) => AgentSeamView | undefined;
     /** In-turn activity, plus a pending wake on an idle agent. */
     activity?: (dir: string) => Record<string, AgentActivity>;
     waiting_on_operator?: (dir: string) => WaitingOnOperator | null;
@@ -73,6 +76,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
     const spec = session_spec_or_null(summary);
     const cost = ctx.cost?.(summary.dir);
     const plugins = ctx.plugins?.(summary);
+    const agent_seam = ctx.agent_seam?.(summary);
     return {
         summary,
         board: build_board(ctx, summary),
@@ -99,6 +103,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ...(summary.session.groups === undefined ? {} : { groups: summary.session.groups }),
         setup: setup_or_done(summary.session.setup, summary.session.created),
         ...(plugins === undefined ? {} : { plugins }),
+        ...(agent_seam === undefined ? {} : { agent_seam }),
         ...(ctx.site_key === undefined
             ? {}
             : { files_site_token: site_token(ctx.site_key, summary.dir) }),

@@ -9,13 +9,19 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type {
+    AgentSeamView,
     DaemonPlugin,
+    IntegrationAgents,
     IntegrationView,
     LoadedPlugin,
+    PluginAgentEnv,
     PluginBlock,
+    PluginCheck,
     PluginContext,
     PluginHooks,
     PluginJson,
+    PluginProject,
+    PluginProjectRoute,
     PluginRound,
     PluginRoute,
     PluginSession,
@@ -23,11 +29,20 @@ import type {
     StackSpec,
 } from "@spinner/protocol";
 import {
+    PLUGIN_CHECK_HELP_MAX,
+    PLUGIN_CHECK_ID_PATTERN,
+    PLUGIN_CHECK_NAME_MAX,
+    PLUGIN_CHECKS_MAX,
+    PLUGIN_GUARD_COMMAND_CHARS_MAX,
+    PLUGIN_GUARD_MESSAGE_CHARS_MAX,
+    PLUGIN_GUARD_TRIGGER_CHARS_MAX,
     PLUGIN_ID_PATTERN,
     PLUGIN_STATE_FAILED,
     PLUGIN_STATE_OFF,
     PLUGIN_SWITCH_KEY,
+    agent_env_problem,
     plugin_enabled,
+    prompt_lines_problem,
 } from "@spinner/protocol";
 import type { SpinnerHome } from "../home.js";
 import { changes_view } from "../pipeline/changes.js";
@@ -55,6 +70,14 @@ export const PLUGIN_ROUND_BUDGET_MS = 120_000;
  */
 const SPEC_FALLBACK_NOTES_MAX = 10_000;
 
+/**
+ * The segments the base has under `/projects/:name/` and `/projects/import/`. A plugin
+ * with one of them as its id cannot have project routes: the base's would answer first.
+ */
+const PROJECT_ROUTE_SEGMENTS: readonly string[] = [
+    "spec", "export", "check", "accounts", "inspect",
+];
+
 /** One spec file as the host read it: its `pipeline`, or why it did not load. */
 type SpecRead =
     | { ok: true; spec: Pick<StackSpec, "pipeline"> }
@@ -81,6 +104,33 @@ interface Started extends LoadedPlugin {
     hooks: PluginHooks;
     /** True while `after_pr_sync` of an earlier round has not ended. */
     busy: boolean;
+    /** The `bash_guard` trigger, compiled once at start; null without a guard. */
+    trigger: RegExp | null;
+    /** What the plugin last added to an agent, for its row of the integrations list. */
+    agents: IntegrationAgents;
+}
+
+/** True for a plugin with a hook that adds to an agent: its row then says what. */
+function adds_to_agents(hooks: PluginHooks): boolean {
+    return hooks.agent_env !== undefined || hooks.prompt_lines !== undefined ||
+        hooks.bash_guard !== undefined;
+}
+
+/** The compiled trigger of a guard. Throws for one the extension could not run. */
+function compiled_trigger(hooks: PluginHooks): RegExp | null {
+    const trigger = hooks.bash_guard?.trigger;
+    if (trigger === undefined) {
+        return null;
+    }
+    if (trigger === "" || trigger.length > PLUGIN_GUARD_TRIGGER_CHARS_MAX) {
+        throw new Error(`its bash_guard trigger must be 1 to ${PLUGIN_GUARD_TRIGGER_CHARS_MAX} ` +
+            "characters");
+    }
+    try {
+        return new RegExp(trigger);
+    } catch (error) {
+        throw new Error(`its bash_guard trigger is not a regular expression: ${message_of(error)}`);
+    }
 }
 
 function message_of(error: unknown): string {
@@ -106,7 +156,11 @@ export class PluginHost {
         }
         for (const loaded of plugins) {
             try {
-                this.started.push({ ...loaded, hooks: this.start(loaded), busy: false });
+                const hooks = this.start(loaded);
+                const trigger = compiled_trigger(hooks);
+                const agents: IntegrationAgents =
+                    hooks.bash_guard === undefined ? {} : { bash_guard: true };
+                this.started.push({ ...loaded, hooks, busy: false, trigger, agents });
             } catch (error) {
                 this.fail(loaded.plugin.id, message_of(error));
             }
@@ -136,6 +190,15 @@ export class PluginHost {
         for (const route of hooks.routes ?? []) {
             if (!route.path.startsWith(`/sessions/:dir/${id}/`)) {
                 throw new Error(`its route ${route.path} is not under /sessions/:dir/${id}/`);
+            }
+        }
+        const project_routes = hooks.project_routes ?? [];
+        if (project_routes.length > 0 && PROJECT_ROUTE_SEGMENTS.includes(id)) {
+            throw new Error(`"${id}" is a route of the base under /projects/:name/`);
+        }
+        for (const route of project_routes) {
+            if (!route.path.startsWith(`/projects/:name/${id}/`)) {
+                throw new Error(`its route ${route.path} is not under /projects/:name/${id}/`);
             }
         }
         return hooks;
@@ -252,7 +315,8 @@ export class PluginHost {
 
     private project_summaries(id: string): PluginJson[] {
         const summaries: PluginJson[] = [];
-        const slices = (spec: StackSpec) => this.project_slices(spec);
+        const slices = (spec: StackSpec, project: PluginProject) =>
+            this.project_slices(spec, project);
         for (const project of list_projects(this.deps.home, this.deps.log, slices)) {
             const summary = project.plugins?.[id];
             if (summary !== undefined) {
@@ -359,7 +423,8 @@ export class PluginHost {
             try {
                 const { state, detail } = entry.hooks.integration_status?.() ??
                     { state: "on", detail: "" };
-                rows.push({ id, name: label, enabled: true, state, detail });
+                const agents = adds_to_agents(entry.hooks) ? { agents: entry.agents } : {};
+                rows.push({ id, name: label, enabled: true, state, detail, ...agents });
             } catch (error) {
                 // Not `failed`: the plugin runs, and its row keeps the switch.
                 const detail = `could not say its state: ${message_of(error)}`;
@@ -404,9 +469,12 @@ export class PluginHost {
 
     /**
      * `plugins` of a project's row and page: what each enabled plugin says of
-     * `pipeline.<id>`. Undefined when no plugin has a slice.
+     * `pipeline.<id>` and of the project. Undefined when no plugin has a slice.
      */
-    project_slices(spec: Pick<StackSpec, "pipeline">): Record<string, PluginJson> | undefined {
+    project_slices(
+        spec: Pick<StackSpec, "pipeline">,
+        project: PluginProject,
+    ): Record<string, PluginJson> | undefined {
         const slices: Record<string, PluginJson> = {};
         for (const entry of this.started) {
             const { id } = entry.plugin;
@@ -414,7 +482,7 @@ export class PluginHost {
                 continue;
             }
             try {
-                const slice = entry.hooks.project_summary(pipeline_block(spec, id));
+                const slice = entry.hooks.project_summary(pipeline_block(spec, id), project);
                 if (slice !== undefined) {
                     slices[id] = slice;
                 }
@@ -424,6 +492,188 @@ export class PluginHost {
         }
         return Object.keys(slices).length === 0 ? undefined : slices;
     }
+
+    /** Every project route of every started plugin, with the plugin it belongs to. */
+    project_routes(): { id: string; route: PluginProjectRoute }[] {
+        return this.started.flatMap((entry) =>
+            (entry.hooks.project_routes ?? []).map((route) => ({ id: entry.plugin.id, route })));
+    }
+
+    /**
+     * The lines the plugins that are on add to a project's check, each under the id
+     * `<plugin>.<id>`. A plugin whose hook throws, or that answers a line the base cannot
+     * show, adds none; the log says why.
+     */
+    project_checks(project: PluginProject): PluginCheck[] {
+        const checks: PluginCheck[] = [];
+        for (const entry of this.started) {
+            const { id } = entry.plugin;
+            if (entry.hooks.project_checks === undefined || !this.enabled(entry)) {
+                continue;
+            }
+            try {
+                checks.push(...shown_checks(id, entry.hooks.project_checks(project)));
+            } catch (error) {
+                this.deps.log(`plugin ${id}: check of ${project.name}: ${message_of(error)}`);
+            }
+        }
+        return checks;
+    }
+
+    /**
+     * What the plugins that are on change of the environment of an agent that starts now.
+     * `inherited` is the names of the daemon's variables the agent would get. A plugin that
+     * throws, or whose answer the base refuses, changes nothing: the agent starts with the
+     * base's environment, and the plugin's row says why.
+     */
+    agent_env(
+        summary: SessionSummary,
+        agent: string,
+        inherited: readonly string[],
+    ): PluginAgentEnv {
+        const merged: PluginAgentEnv = { set: {}, unset: [] };
+        for (const entry of this.started) {
+            const { id } = entry.plugin;
+            if (entry.hooks.agent_env === undefined || !this.enabled(entry)) {
+                continue;
+            }
+            try {
+                const session = plugin_session(read_session_at(summary.dir, summary.path), id);
+                if (session === null) {
+                    throw new Error("its session file does not load");
+                }
+                const change = entry.hooks.agent_env(session, inherited);
+                const problem = agent_env_problem(change);
+                if (problem !== null) {
+                    throw new Error(problem);
+                }
+                Object.assign(merged.set, change.set);
+                merged.unset.push(...change.unset);
+                delete entry.agents.problem;
+                entry.agents.env = {
+                    session: summary.dir,
+                    agent,
+                    set: Object.keys(change.set).sort(),
+                    unset: [...change.unset].sort(),
+                };
+            } catch (error) {
+                entry.agents.problem = `the variables of ${agent} in ${summary.dir}: ` +
+                    `${message_of(error)}; the agent started without them`;
+                this.deps.log(`plugin ${id}: ${entry.agents.problem}`);
+            }
+        }
+        return merged;
+    }
+
+    /**
+     * `SessionView.agent_seam`: the prompt lines and the `bash` triggers of the plugins that
+     * are on. Undefined when none adds any. Lines the base refuses are left out whole.
+     */
+    agent_seam(summary: SessionSummary): AgentSeamView | undefined {
+        const seam: AgentSeamView = { prompt_lines: [], bash_triggers: [] };
+        for (const entry of this.started) {
+            const { id } = entry.plugin;
+            const { prompt_lines, bash_guard } = entry.hooks;
+            if ((prompt_lines === undefined && bash_guard === undefined) || !this.enabled(entry)) {
+                continue;
+            }
+            if (bash_guard !== undefined) {
+                seam.bash_triggers.push({ plugin: id, trigger: bash_guard.trigger });
+            }
+            if (prompt_lines === undefined) {
+                continue;
+            }
+            try {
+                const session = plugin_session(read_session_at(summary.dir, summary.path), id);
+                const lines = session === null ? [] : prompt_lines(session);
+                const problem = prompt_lines_problem(lines);
+                if (problem !== null) {
+                    throw new Error(problem);
+                }
+                seam.prompt_lines.push(...lines);
+                if (lines.length > 0) {
+                    const chars = lines.join("\n").length;
+                    entry.agents.prompt = { session: summary.dir, lines, chars };
+                }
+            } catch (error) {
+                const problem = `the prompt lines of ${summary.dir}: ${message_of(error)}`;
+                if (entry.agents.problem !== problem) {
+                    this.deps.log(`plugin ${id}: ${problem}`);
+                }
+                entry.agents.problem = problem;
+            }
+        }
+        const empty = seam.prompt_lines.length === 0 && seam.bash_triggers.length === 0;
+        return empty ? undefined : seam;
+    }
+
+    /**
+     * The refusal of a `bash` command of an agent of the session, from the first plugin that
+     * is on, whose trigger matches and that refuses; null when the command may run. A guard
+     * that throws refuses: a command it could not judge does not pass as judged.
+     */
+    bash_guard(summary: SessionSummary, command: string): string | null {
+        if (command.length > PLUGIN_GUARD_COMMAND_CHARS_MAX) {
+            return `A command of more than ${PLUGIN_GUARD_COMMAND_CHARS_MAX} characters ` +
+                "cannot be checked. Put it in a shorter form.";
+        }
+        for (const entry of this.started) {
+            const { id } = entry.plugin;
+            const guard = entry.hooks.bash_guard;
+            if (guard === undefined || entry.trigger?.test(command) !== true ||
+                !this.enabled(entry)) {
+                continue;
+            }
+            try {
+                const session = plugin_session(read_session_at(summary.dir, summary.path), id);
+                if (session === null) {
+                    throw new Error("its session file does not load");
+                }
+                const refusal = guard.check(session, command);
+                if (refusal !== null) {
+                    return refusal.slice(0, PLUGIN_GUARD_MESSAGE_CHARS_MAX);
+                }
+            } catch (error) {
+                this.deps.log(`plugin ${id}: bash guard of ${summary.dir}: ${message_of(error)}`);
+                return `The ${id} plugin could not check this command (${message_of(error)}), ` +
+                    "so it is refused. Tell the operator.";
+            }
+        }
+        return null;
+    }
+}
+
+/**
+ * A plugin's check lines as the base shows them: at most `PLUGIN_CHECKS_MAX`, the id under
+ * the plugin's, the texts cut to their bounds. Throws for an id that is not one, or twice.
+ */
+function shown_checks(plugin: string, checks: readonly PluginCheck[]): PluginCheck[] {
+    if (checks.length > PLUGIN_CHECKS_MAX) {
+        throw new Error(`it answered ${checks.length} lines; at most ${PLUGIN_CHECKS_MAX}`);
+    }
+    const ids = new Set<string>();
+    return checks.map((check) => {
+        if (!PLUGIN_CHECK_ID_PATTERN.test(check.id) || ids.has(check.id)) {
+            throw new Error(`"${check.id}" is not a check id, or is there twice`);
+        }
+        ids.add(check.id);
+        const shown: PluginCheck = {
+            id: `${plugin}.${check.id}`,
+            name: check.name.slice(0, PLUGIN_CHECK_NAME_MAX),
+            look: () => check.look(),
+        };
+        if (check.help !== undefined) {
+            shown.help = check.help.slice(0, PLUGIN_CHECK_HELP_MAX);
+        }
+        const { fix } = check;
+        if (fix !== undefined) {
+            shown.fix = {
+                label: fix.label.slice(0, PLUGIN_CHECK_NAME_MAX),
+                run: (log) => fix.run(log),
+            };
+        }
+        return shown;
+    });
 }
 
 /** The session as a plugin reads it; null for a file that is gone or does not load. */

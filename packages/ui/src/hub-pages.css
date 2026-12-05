@@ -107,6 +107,13 @@
     font: inherit; font-size: var(--text-dense); color: var(--text);
 }
 .set-more { margin: var(--space-3) 0 0; color: var(--text-2); }
+/* What a plugin adds to an agent, under its row: facts, not controls. */
+.set-agents {
+    padding: var(--space-2) var(--space-4) var(--space-3); font-size: var(--text-dense);
+}
+.set-agents .hub-facts { grid-template-columns: 120px minmax(0, 1fr); }
+.set-agents details { margin-top: var(--space-2); }
+.set-agents .hub-spec { margin-top: var(--space-2); white-space: pre-wrap; }
 .set-page { container-type: inline-size; }
 .set-narrow { display: none; margin: 0 0 var(--space-2); }
 @container (max-width: 559px) {

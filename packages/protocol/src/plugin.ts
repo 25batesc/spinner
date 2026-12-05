@@ -2,7 +2,8 @@
 // `plugins/<id>/` that the daemon finds at start; the base never names one. This file holds
 // the daemon half of the seam and the data the base carries for a plugin. It names no
 // plugin and uses no `node:` module. The UI half names React, so it lives in the UI package.
-import type { ChangeView } from "./api.js";
+import type { ChangeView, ProjectCheckState } from "./api.js";
+import { is_secret_name } from "./redact.js";
 import type { SessionSummary } from "./session.js";
 
 /**
@@ -104,6 +105,12 @@ export interface PluginStore {
     read(): PluginBlock;
     /** Replaces the document. Throws for one larger than `PLUGIN_STORE_BYTES_MAX`. */
     write(document: PluginBlock): void;
+    /**
+     * `<home>/plugins/<id>`, made when absent, the operator's alone (mode 0700). For a
+     * file a program outside the daemon reads by its path; the plugin bounds what it puts
+     * there, and keeps its own data in the document.
+     */
+    dir(): string;
 }
 
 /** What a plugin has of the daemon. Every member is bound to the plugin's own key. */
@@ -155,6 +162,176 @@ export interface PluginRequest {
     body: PluginJson | undefined;
 }
 
+/** A project the daemon lists, as a plugin reads it. */
+export interface PluginProject {
+    /** The project's name, as `:name` of its routes. */
+    name: string;
+    /** Its `spinner.yaml`. A plugin does not open it. */
+    path: string;
+}
+
+/** A plugin adds at most this many lines to a project's check. */
+export const PLUGIN_CHECKS_MAX = 8;
+/** Characters of a check line's name, and of the label of its fix. */
+export const PLUGIN_CHECK_NAME_MAX = 80;
+/** Characters of a check line's help. */
+export const PLUGIN_CHECK_HELP_MAX = 400;
+/** The id of a plugin's check line; the base shows it as `<plugin>.<id>`. */
+export const PLUGIN_CHECK_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
+
+/**
+ * One line a plugin adds to a project's check of the machine. The base appends it after its
+ * own lines, looks at it when the check runs, and runs its fix as the `fix` job.
+ */
+export interface PluginCheck {
+    /** Stable for the project; `PLUGIN_CHECK_ID_PATTERN`. */
+    id: string;
+    name: string;
+    /** One sentence on what to do, shown for a line that is not `ok`. */
+    help?: string;
+    /** What the machine has now. It may run a command; the base cuts a long detail. */
+    look(): Promise<{ state: ProjectCheckState; detail: string }>;
+    /** The repair of a `missing` line. `run` writes to the job's log and throws on failure. */
+    fix?: { label: string; run(log: (line: string) => void): Promise<void> };
+}
+
+/** A plugin sets at most this many variables for an agent, and unsets at most that many. */
+export const PLUGIN_ENV_SET_MAX = 16;
+export const PLUGIN_ENV_UNSET_MAX = 64;
+/** Characters of a variable's name and of its value. */
+export const PLUGIN_ENV_NAME_MAX = 64;
+export const PLUGIN_ENV_VALUE_MAX = 1024;
+
+/** What a plugin changes of the environment an agent is started with. */
+export interface PluginAgentEnv {
+    /** Variables the agent gets. Never a secret: the base refuses a secret's name. */
+    set: Record<string, string>;
+    /** Variables of the daemon's environment the agent does not inherit. */
+    unset: string[];
+}
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** The agent's own variables: the extension's and pi's. No plugin sets or unsets one. */
+const ENV_PREFIXES_OWN: readonly string[] = ["SPINNER_", "PI_"];
+
+function env_name_problem(name: string): string | null {
+    if (!ENV_NAME.test(name) || name.length > PLUGIN_ENV_NAME_MAX) {
+        return `"${name.slice(0, PLUGIN_ENV_NAME_MAX)}" is not a variable name of at most ` +
+            `${PLUGIN_ENV_NAME_MAX} characters`;
+    }
+    const own = ENV_PREFIXES_OWN.find((prefix) => name.startsWith(prefix));
+    return own === undefined ? null : `${name} is the base's (${own}*)`;
+}
+
+/**
+ * Why the base refuses what a plugin answered `agent_env`, in one sentence; null when it
+ * takes it. A refused answer is applied in no part: half of one could leave an agent with
+ * the variables removed and their replacements missing.
+ */
+export function agent_env_problem(change: PluginAgentEnv): string | null {
+    const set = Object.entries(change.set);
+    if (set.length > PLUGIN_ENV_SET_MAX || change.unset.length > PLUGIN_ENV_UNSET_MAX) {
+        return `it sets ${set.length} variables and unsets ${change.unset.length}; at most ` +
+            `${PLUGIN_ENV_SET_MAX} and ${PLUGIN_ENV_UNSET_MAX}`;
+    }
+    for (const [name, value] of set) {
+        if (is_secret_name(name)) {
+            return `${name} names a secret, and a plugin hands an agent none`;
+        }
+        if (typeof value !== "string" || value.length > PLUGIN_ENV_VALUE_MAX) {
+            return `the value of ${name} is not a string of at most ` +
+                `${PLUGIN_ENV_VALUE_MAX} characters`;
+        }
+    }
+    for (const name of [...Object.keys(change.set), ...change.unset]) {
+        const problem = env_name_problem(name);
+        if (problem !== null) {
+            return problem;
+        }
+    }
+    return null;
+}
+
+/** A plugin adds at most this many lines to an agent's prompt, each of so many characters. */
+export const PLUGIN_PROMPT_LINES_MAX = 6;
+export const PLUGIN_PROMPT_LINE_CHARS_MAX = 160;
+
+/**
+ * Why the base refuses a plugin's prompt lines; null when it takes them. The operator pays
+ * for each token on every turn, so a line too many or too long adds nothing at all.
+ */
+export function prompt_lines_problem(lines: readonly string[]): string | null {
+    if (lines.length > PLUGIN_PROMPT_LINES_MAX) {
+        return `it answered ${lines.length} prompt lines; at most ${PLUGIN_PROMPT_LINES_MAX}`;
+    }
+    const long = lines.find((line) => typeof line !== "string" ||
+        line.length > PLUGIN_PROMPT_LINE_CHARS_MAX || line.includes("\n"));
+    return long === undefined
+        ? null
+        : `a prompt line is not one line of at most ${PLUGIN_PROMPT_LINE_CHARS_MAX} characters`;
+}
+
+/** Characters of a `bash_guard` trigger, of a command it is asked, and of its refusal. */
+export const PLUGIN_GUARD_TRIGGER_CHARS_MAX = 200;
+export const PLUGIN_GUARD_COMMAND_CHARS_MAX = 32_768;
+export const PLUGIN_GUARD_MESSAGE_CHARS_MAX = 600;
+/** How long the extension waits for the daemon's answer on a command a trigger matched. */
+export const PLUGIN_GUARD_WAIT_MS = 3_000;
+
+/**
+ * A plugin's rule for the `bash` tool of a session's agents. The extension tests each
+ * command against `trigger`, a regular expression it has with the session's view, and asks
+ * the daemon only for a command that matches, so an ordinary command pays no round trip.
+ * It is a guard against a mistake, not a boundary: what a shell can do without the trigger
+ * passes it.
+ */
+export interface PluginBashGuard {
+    /** The source of a regular expression, without flags; cheap, as it runs on every command. */
+    trigger: string;
+    /** The refusal the agent reads, or null when the command may run. */
+    check(session: PluginSession, command: string): string | null;
+}
+
+/** `SessionView.agent_seam`: what the plugins that are on add to the session's agents. */
+export interface AgentSeamView {
+    /** The prompt lines, in plugin order. */
+    prompt_lines: string[];
+    /** The triggers of the `bash` guards, by plugin id. */
+    bash_triggers: { plugin: string; trigger: string }[];
+}
+
+/** `POST /sessions/:dir/bash-guard`: one `bash` command of an agent, before it runs. */
+export interface BashGuardRequest {
+    command: string;
+}
+
+/** The answer: `refuse` is the sentence the agent reads; absent when the command may run. */
+export interface BashGuardResponse {
+    refuse?: string;
+}
+
+export interface PluginProjectRequest {
+    /** The project `:name` names; the base answered 404 for an unknown one. */
+    project: PluginProject;
+    /** The path parameters, `name` among them. */
+    params: Readonly<Record<string, string>>;
+    /** The JSON body; undefined without one, null for a body that is not JSON. */
+    body: PluginJson | undefined;
+}
+
+/** An error sentence, or the plugin's own JSON. */
+export type PluginProjectResponse =
+    | { status: 400 | 404 | 409 | 502; error: string }
+    | { status: 200; body: PluginJson };
+
+/** A route about a project, not a session. It answers 404 while the plugin is off. */
+export interface PluginProjectRoute {
+    method: "GET" | "POST" | "DELETE";
+    /** Under `/projects/:name/<id>/`, parameters written as `:name`. */
+    path: string;
+    handle(request: PluginProjectRequest): Promise<PluginProjectResponse>;
+}
+
 /** An error sentence, or the session whose view the base answers. */
 export type PluginResponse =
     | { status: 400 | 404 | 409 | 502; error: string }
@@ -192,8 +369,23 @@ export interface PluginHooks {
     integration_status?(): PluginStatus;
     /** `SessionView.plugins.<id>`; undefined for none. */
     session_view?(session: PluginSession): PluginJson | undefined;
-    /** `plugins.<id>` of a project's row and page, from `pipeline.<id>`; undefined for none. */
-    project_summary?(block: PluginJson | undefined): PluginJson | undefined;
+    /**
+     * `plugins.<id>` of a project's row and page, from `pipeline.<id>` and the project it is
+     * of; undefined for none.
+     */
+    project_summary?(block: PluginJson | undefined, project: PluginProject): PluginJson | undefined;
+    /** Lines of the project's check of the machine, after the base's; `PLUGIN_CHECKS_MAX`. */
+    project_checks?(project: PluginProject): PluginCheck[];
+    /**
+     * Called at each start of an agent of the session: the lead and a worker, a resume and a
+     * restore. `inherited` is the names, never the values, of the daemon's variables the
+     * agent would get. The base applies `unset`, then `set`.
+     */
+    agent_env?(session: PluginSession, inherited: readonly string[]): PluginAgentEnv;
+    /** Lines of the prompt of the session's agents; `PLUGIN_PROMPT_LINES_MAX`. */
+    prompt_lines?(session: PluginSession): string[];
+    bash_guard?: PluginBashGuard;
+    project_routes?: PluginProjectRoute[];
 }
 
 /** The `plugin` export of a plugin's daemon entry. */

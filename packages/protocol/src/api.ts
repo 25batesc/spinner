@@ -28,7 +28,7 @@ import type {
 import type { GoldfishView } from "./subagents.js";
 import type { SessionCost } from "./costs.js";
 import type { DatabaseMode, DatabaseServer, PreviewMode } from "./stack-spec.js";
-import type { PluginJson } from "./plugin.js";
+import type { AgentSeamView, PluginJson } from "./plugin.js";
 import type { SpecCommand } from "./stack-share.js";
 import type { SpecAccount } from "./stack-login.js";
 import type { ThreadView, ThreadsView } from "./threads.js";
@@ -566,6 +566,23 @@ export interface IntegrationView {
     state: string;
     /** The line the settings row shows: the plugin's, or the failure. Empty while off. */
     detail: string;
+    /**
+     * What the plugin added to an agent since the daemon started. Present for a plugin
+     * that is on and has a hook for it, so the row shows what an agent gets from it.
+     */
+    agents?: IntegrationAgents;
+}
+
+/** What one plugin last added to an agent: names and prompt text, never a value. */
+export interface IntegrationAgents {
+    /** The session and the agent of the last start the plugin changed variables of. */
+    env?: { session: string; agent: string; set: string[]; unset: string[] };
+    /** The prompt lines of the last session asked, and their size in characters. */
+    prompt?: { session: string; lines: string[]; chars: number };
+    /** True when the plugin checks `bash` commands of agents. */
+    bash_guard?: boolean;
+    /** Why the base took nothing of the plugin's last answer; absent when it took it. */
+    problem?: string;
 }
 
 export interface IntegrationsResponse {
@@ -932,6 +949,11 @@ export interface SessionView {
      * carries a slice and reads nothing inside. Absent when no plugin has one.
      */
     plugins?: Record<string, PluginJson>;
+    /**
+     * What the plugins that are on add to this session's agents: prompt lines and `bash`
+     * guards. The pi extension reads it. Absent when no plugin adds any.
+     */
+    agent_seam?: AgentSeamView;
     /**
      * 32 hex characters for `/files/site/<token>/`. The daemon always sets it. Absent on
      * a fixture written before the token existed. It is not a secret from the session's

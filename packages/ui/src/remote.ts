@@ -41,6 +41,8 @@ import type {
     ApproveView,
     PostResponse,
     PostView,
+    PluginBlock,
+    PluginJson,
     ProjectCreateRequest,
     ProjectCreateResponse,
     PreviewLoginRequest,
@@ -60,6 +62,7 @@ import type {
 } from "@spinner/protocol";
 
 import { accountRoute, loginRoute } from "./preview-login.ts";
+import { postFailure } from "./events-client.ts";
 import { reportWrite } from "./session-writes.ts";
 
 async function failure(method: string, path: string, response: Response): Promise<Error> {
@@ -85,6 +88,30 @@ async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Pro
     }
     reportWrite(method, path);
     return (await response.json()) as T;
+}
+
+/**
+ * A call to a plugin's project route, `/projects/:name/<id>/<rest>`: the plugin's own JSON.
+ * It rejects with the daemon's sentence, as a refused action does.
+ */
+export async function pluginProjectCall(
+    method: "GET" | "POST" | "DELETE",
+    path: string,
+    body?: PluginBlock,
+    signal?: AbortSignal,
+): Promise<PluginJson> {
+    const response = await fetch(path, {
+        method,
+        ...(body === undefined
+            ? {}
+            : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+        ...(signal === undefined ? {} : { signal }),
+    });
+    if (!response.ok) {
+        throw new Error(postFailure(path, response.status, await response.text()));
+    }
+    // SAFETY: a plugin's project route answers JSON.
+    return (await response.json()) as PluginJson;
 }
 
 /**

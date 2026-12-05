@@ -7,7 +7,10 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
+    PluginHost,
     ProjectChecker,
+    default_plugins_dir,
+    discover_plugins,
     export_project,
     inspect_import,
     machine_probes,
@@ -62,8 +65,19 @@ function user_home(io: CliIo): string {
     return io.env["HOME"] ?? homedir();
 }
 
-function checker(home: SpinnerHome, io: CliIo): ProjectChecker {
-    return new ProjectChecker(home, machine_probes(home, io.env), () => undefined);
+/**
+ * The checker, with the lines of the checkout's plugins that are switched on, as the
+ * daemon's check has them. A plugin that does not load adds no line here; the daemon's
+ * Settings say why.
+ */
+async function checker(home: SpinnerHome, io: CliIo): Promise<ProjectChecker> {
+    const silent = (): void => undefined;
+    const found = await discover_plugins(default_plugins_dir());
+    const host = new PluginHost(
+        { home, cwd: process.cwd(), log: silent, env: io.env }, found.plugins, found.failures,
+    );
+    const probes = machine_probes(home, io.env);
+    return new ProjectChecker(home, probes, silent, host.project_checks.bind(host));
 }
 
 function run_export(args: string[], home: SpinnerHome, io: CliIo): number {
@@ -127,7 +141,7 @@ async function run_import_file(args: string[], home: SpinnerHome, io: CliIo): Pr
         user_home: user_home(io),
         log: () => undefined,
         now: () => new Date(),
-        check: (name: string) => checker(home, io).check(name),
+        check: async (name: string) => (await checker(home, io)).check(name),
     };
     const plan = plan_import(deps, { text, repos, replace: parsed.values.replace === true });
     const question = "This file runs the commands above on this machine. Import it? [y/N] ";
@@ -214,7 +228,7 @@ async function run_check(args: string[], home: SpinnerHome, io: CliIo): Promise<
         io.err("spinner project check: usage: spinner project check <name>");
         return 1;
     }
-    return print_check(name, await checker(home, io).check(name), io);
+    return print_check(name, await (await checker(home, io)).check(name), io);
 }
 
 /** One line per fact; exit 1 when a line is missing. */
@@ -244,6 +258,6 @@ async function run_fix(args: string[], home: SpinnerHome, io: CliIo): Promise<nu
         io.err("spinner project fix: usage: spinner project fix <name> <id>");
         return 1;
     }
-    await checker(home, io).fix(name, id)(io.out);
+    await (await checker(home, io)).fix(name, id)(io.out);
     return 0;
 }

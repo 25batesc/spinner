@@ -16,6 +16,9 @@
 // `compaction_end`, and a `prompt` in that time is refused as pi refuses it. It records its
 // argv in FAKE_PI_ARGS_FILE
 // when that is set, so a test can check the flags the daemon passed. Exits when stdin closes.
+// With FAKE_PI_ENV_FILE and FAKE_PI_ENV_PREFIXES (a comma-separated list) set, each start
+// appends one JSON line to the file: the agent, its session directory, and every variable
+// of its own environment whose name starts with one of the prefixes.
 // `update --help` and `update --models` stand in for pi's catalog refresh: FAKE_PI_CATALOG_FILE
 // names a JSON file (`Catalog` below) that says what `get_available_models` answers, what a
 // refresh makes it answer, and whether the refresh fails, hangs or is unknown to this pi.
@@ -47,6 +50,20 @@ if (args_file !== undefined && args_file !== "") {
         args_file,
         JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: spinner_env }),
     );
+}
+
+const env_file = process.env["FAKE_PI_ENV_FILE"] ?? "";
+const env_prefixes = (process.env["FAKE_PI_ENV_PREFIXES"] ?? "").split(",")
+    .filter((prefix) => prefix !== "");
+if (env_file !== "" && env_prefixes.length > 0) {
+    const reported = Object.fromEntries(
+        Object.entries(process.env).filter(
+            ([key]) => env_prefixes.some((prefix) => key.startsWith(prefix)),
+        ),
+    );
+    const agent = process.env["SPINNER_AGENT"] ?? "";
+    const session_dir = process.env["SPINNER_SESSION_DIR"] ?? "";
+    appendFileSync(env_file, `${JSON.stringify({ agent, session_dir, env: reported })}\n`);
 }
 
 interface CatalogModel {

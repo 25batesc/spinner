@@ -63,3 +63,36 @@ export function hello_settings(block: PluginBlock): HelloSettings {
     const { greeting } = block;
     return { greeting: typeof greeting === "string" ? greeting : GREETING_DEFAULT };
 }
+
+/** `plugins.hello` of a project's row and page: what `project_summary` answers. */
+export type ProjectHello = {
+    /** True once the operator pressed `Say hello` for the project. */
+    greeted: boolean;
+};
+
+/** The plugin's store names at most this many greeted projects; the oldest leave first. */
+export const GREETED_PROJECTS_MAX = 200;
+
+/** The greeted projects of the plugin's store document. A hand-edited file reads as none. */
+export function greeted_projects(document: PluginBlock): string[] {
+    const { greeted } = document;
+    if (!Array.isArray(greeted)) {
+        return [];
+    }
+    return greeted.filter((name) => typeof name === "string").slice(-GREETED_PROJECTS_MAX);
+}
+
+/** The plugin's slice of a project; not greeted when the slice is absent. */
+export function project_hello(slice: PluginJson | undefined): ProjectHello {
+    return { greeted: is_block(slice) && slice["greeted"] === true };
+}
+
+/** The variable an agent of a session gets: the greeting of the settings. */
+export const HELLO_GREETING_ENV = "HELLO_GREETING";
+
+/** The made-up shell commands the example's guard is asked about, and the one it refuses. */
+export const HELLO_COMMAND_TRIGGER = "\\bhello-[a-z]+";
+export const HELLO_COMMAND_REFUSED = "hello-shout";
+
+/** A note in an agent's prompt is cut to this: a prompt line has 160 characters. */
+export const NOTE_PROMPT_CHARS_MAX = 120;
