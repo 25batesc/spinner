@@ -164,6 +164,10 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
             `The operator calls you ${ASSISTANT_NAME}. Answer to that name and speak as`,
             `${ASSISTANT_NAME}, in the first person. In MISSION.md and in the tools your name`,
             "stays `lead`.",
+            // His word of 2026-12-04, at a lead that went straight into its tools: "the
+            // agent just got to work without acknowleding me".
+            "Begin your answer to a new ask from the operator with one or two sentences: what",
+            "you will do and what you will bring back. Then start the work.",
         );
         lines.push(
             "You are the lead (MISSION.md s014): you own the mission. `session_title` sets the",

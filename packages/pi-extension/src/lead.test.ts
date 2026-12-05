@@ -191,6 +191,8 @@ describe("the lead role", () => {
         await handler?.(event as never, {} as never);
         const section = event.systemPromptOptions.sections["spinner_session"] ?? "";
         expect(section).toContain("You are the lead");
+        // He must see that his ask was heard before the lead goes quiet into its tools.
+        expect(section).toContain("Begin your answer to a new ask");
         expect(section).toContain("`mission_plan`");
         expect(section).toContain("You own it.");
         expect(section).toContain("The operator pushes, posts, approves");
