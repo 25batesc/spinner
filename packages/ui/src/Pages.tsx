@@ -31,6 +31,8 @@ export interface PagesProps {
     /** The import of a project file. It stays mounted, so the file stays while he looks away. */
     importing: ReactNode;
     settings: ReactNode;
+    /** The Skills page. It stays mounted, so a search and an open skill stay. */
+    skills: ReactNode;
     plugins: readonly PluginPage[];
     /**
      * Leaves the page for the session he came from, as Escape does. Undefined when there is
@@ -48,6 +50,8 @@ function pageName(page: Page, plugins: readonly PluginPage[]): string {
             return "Projects";
         case "settings":
             return "Settings";
+        case "skills":
+            return "Skills";
         case "archive":
             return "Archived session";
         case "plugin":
@@ -80,6 +84,7 @@ export function Pages(props: PagesProps) {
                 {tab === "archive" && <div className="page">{props.archive}</div>}
                 <div className="page" hidden={tab !== "projects"}>{props.projects}</div>
                 <div className="page" hidden={tab !== "import"}>{props.importing}</div>
+                <div className="page" hidden={tab !== "skills"}>{props.skills}</div>
                 {props.plugins.map((plugin) => (
                     <div
                         key={plugin.id}

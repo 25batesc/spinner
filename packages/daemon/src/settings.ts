@@ -27,6 +27,8 @@ import {
     BUILTIN_THEMES,
     PLUGIN_SWITCH_KEY,
     SETTINGS_DEFAULT,
+    SKILL_SOURCE_URL_MAX,
+    SKILL_SOURCES_MAX,
     THEME_BUILTIN_NAMES,
     THEME_NAME_PATTERN,
     THEME_SYSTEM,
@@ -44,7 +46,7 @@ const THEME_FILE_BYTES_MAX = 256 * 1024;
 /** The top-level keys this build writes. A `PUT` replaces each one. */
 const OWNED_KEYS = [
     "theme", "motion", "default_model", "default_thinking", "default_project",
-    "agents", "integrations", "sessions", "layouts",
+    "agents", "integrations", "sessions", "layouts", "skill_sources",
 ];
 /**
  * `agents.harness`, `operator` and `review` are accepted and ignored: the terminal harness,
@@ -245,7 +247,35 @@ function check_document(
     if (layouts !== undefined) {
         settings.layouts = layouts;
     }
+    const sources = read_skill_sources(record["skill_sources"]);
+    if (typeof sources === "string") {
+        return sources;
+    }
+    if (sources !== undefined) {
+        settings.skill_sources = sources;
+    }
     return settings;
+}
+
+/** The Skills page's sources: a bounded list of distinct, bounded strings, or the reason. */
+function read_skill_sources(input: unknown): string[] | undefined | string {
+    if (input === undefined) {
+        return undefined;
+    }
+    if (!Array.isArray(input) || input.length > SKILL_SOURCES_MAX) {
+        return `\`skill_sources\` must be a list of at most ${SKILL_SOURCES_MAX} URLs`;
+    }
+    const kept: string[] = [];
+    for (const entry of input) {
+        if (typeof entry !== "string" || entry === "" || entry.length > SKILL_SOURCE_URL_MAX) {
+            return "`skill_sources`: each entry is a URL of 1 to "
+                + `${SKILL_SOURCE_URL_MAX} characters`;
+        }
+        if (!kept.includes(entry)) {
+            kept.push(entry);
+        }
+    }
+    return kept;
 }
 
 const LAYOUTS_MAX = 20;

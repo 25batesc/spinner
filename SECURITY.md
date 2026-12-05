@@ -46,6 +46,12 @@ A report about one of these is a security report:
   host, is a bug ([docs/DAEMON_API.md](docs/DAEMON_API.md), "Signing in to a session's
   previews").
 
+- **The Skills page's writes.** The page changes two keys of pi's `settings.json` and
+  moves or copies skill directories. A request that makes the daemon read, move or write a
+  path outside pi's config directory, `~/.agents/skills`, a package's directory or
+  Spinner's home is a bug. So is an add that runs a file of the skill, or follows a link
+  that leaves the skill.
+
 ## Pictures an agent takes
 
 A picture that an agent takes with `screenshot` can show personal data of a signed-in dev
@@ -56,6 +62,13 @@ agent's model provider receives it, as it receives everything an agent reads.
 
 Spinner does not protect against these, and a report about one is not a vulnerability:
 
+- **A skill from the internet is instructions and scripts for an agent.** The Skills page
+  shows a skill's `SKILL.md` and every file with its size before an add, marks the scripts,
+  and pins the copy to one commit. It does not read the scripts for you, and it does not
+  judge the instructions. A skill can tell an agent to run its scripts, to read your files
+  or to send them somewhere, and the agent has your rights. Read a skill as you read code,
+  and add it only from an author you trust. A pi package can also carry extensions, which
+  are code that runs inside pi: the page installs one only after you say you know that.
 - **Agents run with your rights.** An agent is a `pi` process started by the daemon. It
   can read and change any file that you can, and run any command. The worktree is where
   it works, not a sandbox. The rules that stop a lead from a push or a merge are a guard

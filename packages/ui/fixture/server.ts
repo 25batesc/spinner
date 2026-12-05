@@ -55,6 +55,7 @@ import { previewPage } from "./preview-page.ts";
 import { LoginFixture } from "./login.ts";
 import { ModelsFixture } from "./models.ts";
 import { ShareFixture } from "./share.ts";
+import { SkillsFixture } from "./skills.ts";
 import { loadFixturePlugins, type LoadedFixturePlugin } from "./plugins.ts";
 import {
     chromeSessions, FIXTURE_PORT, initialWorkSessions, setupDemoSessions,
@@ -186,6 +187,8 @@ class FixtureDaemon {
     failNextNew = false;
     /** Export, import and the check of the machine (`share.ts`). */
     share = new ShareFixture(this);
+    /** The Skills page's machine (`skills.ts`). */
+    skills = new SkillsFixture(this);
     /** A project's accounts and a preview's sign-in (`login.ts`). */
     login = new LoginFixture(this);
     /** pi's model list and its refresh (`models.ts`). */
@@ -1161,6 +1164,12 @@ class FixtureDaemon {
         if (path.includes("/terminals") && !path.endsWith("/socket")) {
             const body = method === "POST" ? await readBody(request) : {};
             if (fixtureTerminals.handle(method, path, this.sessions, response, body)) {
+                return;
+            }
+        }
+        if (path.startsWith("/skills") || path === "/fixture/skills") {
+            const body = method === "POST" ? await readBody(request) : {};
+            if (this.skills.handle(method, path, new URLSearchParams(search), body, response)) {
                 return;
             }
         }

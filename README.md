@@ -28,6 +28,9 @@ change, and follows the feature's pull requests until they merge.
   panel, one of the session's pull requests or one of its files. A search finds them.
 - The list of sessions is pinned at the window's left edge in every layout: a narrow strip
   that marks the sessions that need you or are working, and pulls out into the list.
+- The **Skills** page shows the pi skills of your machine: which ones pi loads, what each
+  does and what it costs in every prompt. You switch a skill off, remove it, and add one
+  from a repository after you read its files.
 - A plugin adds an integration. One ships with the app, switched off: Linear tickets for a
   session's pull requests.
 
@@ -171,8 +174,10 @@ Keys: `Cmd+K` opens the session switcher, `Cmd+J` goes to the next session that 
 session from anywhere. Pressed in a session, `Cmd+N` chooses that session's project. In
 the list, Up and Down walk the headers and the rows, and Left and Right fold and unfold a
 header. In a session, `Cmd+T` opens a New tab in the panel group you are in.
-A browser tab keeps `Cmd+N` and `Cmd+T` for itself; the desktop app has both. Projects and
-the pages of plugins are at the foot of the list. The gear in the bottom-left corner opens
+A browser tab keeps `Cmd+N` and `Cmd+T` for itself; the desktop app has both. Projects,
+Skills and the pages of plugins are at the foot of the list. The Skills page changes pi's
+own configuration, so a change holds for pi in a terminal too. It reaches the agents that
+start after it. The gear in the bottom-left corner opens
 Settings from every screen.
 
 ## How it works

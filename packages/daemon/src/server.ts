@@ -166,6 +166,8 @@ import { mount_preview_login_routes } from "./preview-login/routes.js";
 import { BROWSER_IDLE_MS_DEFAULT, BrowserShots } from "./shots/browser.js";
 import type { ShotEngine } from "./shots/engine.js";
 import { mount_shot_routes } from "./shots/routes.js";
+import type { SkillPlaces } from "./skills/discover.js";
+import { mount_skill_routes } from "./skills/routes.js";
 import { machine_login_proxy, type LoginProxy } from "./preview-login/route.js";
 import { LoginTokens } from "./preview-login/tokens.js";
 import { load_spec } from "./stack/spec.js";
@@ -399,6 +401,10 @@ export interface AppDeps {
     login_proxy?: LoginProxy | undefined;
     /** What takes an agent's pictures, and the clock of their names. No route when absent. */
     shots?: { engine: ShotEngine; now: () => Date };
+    /** The pi executable of the Skills page's package jobs; `resolve_pi_binary` when absent. */
+    pi?: (() => string) | undefined;
+    /** pi's config directory for the Skills page; the daemon's environment when absent. */
+    skill_places?: SkillPlaces | undefined;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -1145,6 +1151,16 @@ export function create_app(deps: AppDeps): Hono {
         }
     });
 
+    mount_skill_routes(app, {
+        home: deps.home,
+        jobs: deps.jobs,
+        bus: deps.bus,
+        pi: deps.pi ?? (() => resolve_pi_binary()),
+        places: deps.skill_places,
+        user_home: deps.user_home,
+        files: deps.files,
+        settings_plugins: plugins?.settings_plugins,
+    });
     mount_terminal_routes(app, deps.terminals);
     mount_ui(app, deps.ui_dir);
     return app;
@@ -1859,6 +1875,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         login_tokens: new LoginTokens(() => clock().getTime()),
         login_proxy: options.login_proxy,
         shots: { engine: shot_engine, now: clock },
+        pi,
         on_settings: () => {
             // A new default can put a running session over the limit. Idle ones wait.
             // Refold only notices transcripts that changed, so a limit saved after the

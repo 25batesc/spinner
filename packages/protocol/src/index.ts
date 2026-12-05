@@ -26,3 +26,4 @@ export * from "./comments.js";
 export * from "./files.js";
 export * from "./shots.js";
 export * from "./plugin.js";
+export * from "./skills.js";

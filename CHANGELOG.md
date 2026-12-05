@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Skills**
+
+- A new page, Skills, is at the foot of the sessions list beside Projects. It lists every pi skill of this machine as pi finds it: your skills, the directories that pi's settings list, `~/.agents/skills` and each package. A row says if the skill is on, off, shadowed by another of the same name, or not loaded and why, and how many characters its name and description add to every prompt. The head line has the count that is on and the total.
+- You switch a skill off and on. The page writes pi's own exclusion into pi's `settings.json`, changes no other byte of the file, and keeps the file as it was before its first change as `settings.json.spinner-backup`. A change holds for pi in a terminal and for Spinner's agents, and reaches the agents that start after it.
+- Remove moves one of your skills to `removed-skills` in Spinner's home and deletes nothing. A skill of a package, of a listed directory or of `~/.agents/skills` is switched off instead, or the whole package is removed with `pi remove`.
+- Browse lists repositories of skills: the two collections pi's documentation names, and the ones you add. Before an add you see the skill's `SKILL.md` and every file with its size, with the scripts marked, and you press `I read it. Add`. The add copies one directory, records the commit it came from, and runs nothing.
+- pi packages are listed with what each carries. A package is installed by `pi install` after you tick the sentence that a package can carry code. The package gallery is a link.
+
 **Agents look at what they build**
 
 - Every agent has a new tool, `screenshot`. It takes a picture of a page of the session's stack, of an HTML file of the session or of a worktree, or of an `http` or `https` URL such as a dev server. The agent sees the picture in the tool's answer, with the page's title, its address and its console errors.

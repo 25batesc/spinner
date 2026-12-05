@@ -1,0 +1,153 @@
+/* The Skills page. One fill, hairlines between rows, a state as one small mark beside plain
+   words. The list and one skill stand side by side; in a narrow page the skill takes the
+   list's place and `All skills` goes back. Tokens only. */
+
+.sk-page { container-type: inline-size; min-height: 100%; }
+.sk-tabs { height: 28px; flex: none; }
+.sk-headline {
+    color: var(--text-2); font-size: var(--text-dense); font-variant-numeric: tabular-nums;
+}
+.sk-filters {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-left: auto;
+}
+.sk-filters .ui-select { max-width: 200px; }
+.sk-filters .hub-search { margin-left: 0; }
+
+.sk-body {
+    flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr);
+}
+.sk-body[data-detail] { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.sk-list, .sk-detail, .sk-browse {
+    min-width: 0; min-height: 0; overflow: auto; padding: var(--space-4);
+}
+.sk-detail { box-shadow: inset 1px 0 0 var(--line-soft); }
+.ui-btn.sk-back { display: none; }
+@container (max-width: 759px) {
+    .sk-body[data-detail] { grid-template-columns: minmax(0, 1fr); }
+    .sk-body[data-detail] .sk-list { display: none; }
+    .sk-detail { box-shadow: none; }
+    .ui-btn.sk-back { display: inline-flex; }
+    .sk-detail-head .sk-close { display: none; }
+}
+.sk-scope { margin: 0 0 var(--space-3); max-width: 720px; font-size: var(--text-dense); }
+.sk-notice { justify-content: space-between; margin: 0 0 var(--space-3); }
+.sk-notice span { min-width: 0; overflow-wrap: anywhere; }
+.sk-first {
+    display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
+    max-width: 560px;
+}
+.sk-first p { margin: 0; }
+
+.sk-group { margin: 0 0 var(--space-5); }
+.sk-group-head {
+    display: flex; align-items: baseline; gap: var(--space-3); margin: 0 0 var(--space-1);
+    font-size: var(--text-body); font-weight: 600;
+}
+.sk-group-head .muted {
+    font-weight: 400; font-size: var(--text-dense); font-variant-numeric: tabular-nums;
+}
+.sk-group-name { color: var(--text-strong); min-width: 0; overflow-wrap: anywhere; }
+.sk-path { font-family: var(--font-mono); font-size: var(--text-meta); overflow-wrap: anywhere; }
+p.sk-path { margin: 0 0 var(--space-2); color: var(--text-3); }
+.sk-note {
+    margin: 0 0 var(--space-2); color: var(--text-2); font-size: var(--text-dense);
+    max-width: 720px;
+}
+.sk-small { margin: var(--space-2) 0 0; font-size: var(--text-dense); }
+.sk-foot { margin: 0; font-size: var(--text-dense); }
+
+.sk-rows { margin-top: var(--space-2); }
+/* `.ui-row` is a flex row; a skill's row is four columns that line up down the list. */
+.ui-row.sk-row, .sk-cols {
+    display: grid; grid-template-columns: 180px minmax(0, 1fr) 96px 112px;
+    column-gap: var(--space-3); align-items: center;
+}
+.ui-row.sk-row { min-height: 32px; }
+.sk-cols {
+    /* One pixel more than a row's own padding: the rows stand inside a group's hairline. */
+    margin: 0 0 var(--space-3); padding: 0 calc(var(--space-3) + 1px); box-sizing: border-box;
+    color: var(--text-3); font-size: var(--text-meta);
+}
+.sk-cols > :last-child { text-align: right; }
+.sk-row-name {
+    font-family: var(--font-mono); font-size: var(--text-dense); color: var(--text-strong);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sk-row-text {
+    color: var(--text-2); font-size: var(--text-dense);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.sk-row-state {
+    display: inline-flex; align-items: center; gap: var(--space-2);
+    font-size: var(--text-dense); color: var(--text);
+}
+.sk-row-cost {
+    text-align: right; color: var(--text-2); font-size: var(--text-dense);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.sk-row[data-state="off"] .sk-row-name, .sk-row[data-state="off"] .sk-row-text {
+    color: var(--text-3);
+}
+
+.sk-detail-head {
+    display: flex; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-2);
+}
+.sk-detail-head .sk-close { margin-left: auto; }
+.sk-detail-head h2 {
+    margin: 0; font-size: var(--text-heading); font-weight: 600; color: var(--text-strong);
+    font-family: var(--font-mono); min-width: 0; overflow-wrap: anywhere;
+}
+.sk-description {
+    margin: 0 0 var(--space-3); max-width: 640px; line-height: 20px; white-space: pre-wrap;
+}
+.sk-facts { grid-template-columns: 104px minmax(0, 1fr); margin-bottom: var(--space-3); }
+.sk-facts dd { overflow-wrap: anywhere; }
+.sk-actions { flex-wrap: wrap; }
+.sk-section { margin-top: var(--space-4); }
+.sk-section > .ui-label { margin-bottom: var(--space-2); }
+.sk-notes {
+    margin: 0; padding-left: var(--space-4); font-size: var(--text-dense); color: var(--text);
+}
+.sk-files td:last-child, .sk-files th:last-child { text-align: right; white-space: nowrap; }
+
+.sk-browse { flex: 1 1 auto; }
+.sk-browse > .ps { max-width: 880px; }
+.sk-browse .ui-group, .sk-browse .ui-table { align-self: stretch; }
+.sk-source {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+    gap: var(--space-1) var(--space-3); padding: var(--space-2) var(--space-3);
+}
+.sk-source-name { font-weight: 600; color: var(--text-strong); overflow-wrap: anywhere; }
+.sk-source-line { grid-column: 1; margin: 0; color: var(--text-2); font-size: var(--text-dense); }
+.sk-source-actions {
+    grid-column: 2; grid-row: 1 / span 2; display: flex; gap: var(--space-2);
+}
+.sk-add {
+    display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2);
+    align-self: stretch;
+}
+.sk-add .ui-input { flex: 1 1 280px; min-width: 0; }
+.sk-check { display: flex; align-items: flex-start; gap: var(--space-2); max-width: 720px; }
+.sk-check .ui-check { margin-top: 2px; flex: none; }
+.sk-carries {
+    margin: 0; padding: 0; list-style: none; font-family: var(--font-mono);
+    font-size: var(--text-meta); color: var(--text-2);
+}
+.sk-review-text { max-height: 420px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sk-source-table td:first-child { white-space: nowrap; }
+.sk-source-table .sk-row-name { display: block; }
+.sk-source-table .sk-row-state { white-space: nowrap; }
+
+/* Beside an open skill the list is half as wide: a row keeps its name, state and cost. */
+@container (max-width: 1199px) {
+    .sk-body[data-detail] .ui-row.sk-row, .sk-body[data-detail] .sk-cols {
+        grid-template-columns: minmax(0, 1fr) 96px 112px;
+    }
+    .sk-body[data-detail] .sk-row-text, .sk-body[data-detail] .sk-cols > :nth-child(2) {
+        display: none;
+    }
+}
+@container (max-width: 639px) {
+    .ui-row.sk-row, .sk-cols { grid-template-columns: minmax(0, 1fr) 96px 112px; }
+    .sk-row-text, .sk-cols > :nth-child(2) { display: none; }
+}

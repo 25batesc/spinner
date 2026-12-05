@@ -22,8 +22,15 @@
 // `update --help` and `update --models` stand in for pi's catalog refresh: FAKE_PI_CATALOG_FILE
 // names a JSON file (`Catalog` below) that says what `get_available_models` answers, what a
 // refresh makes it answer, and whether the refresh fails, hangs or is unknown to this pi.
+// `install <source>`, `remove <source>` and `list` stand in for pi's package commands on the
+// `settings.json` of PI_CODING_AGENT_DIR, which must be set: an `npm:<name>` source gets a
+// directory under `npm/node_modules` with one skill and one extension, a source with `fail`
+// in it fails as npm does, and `list` prints what pi prints.
 // Plain TypeScript that Node 24 runs directly, like the UI's fixture server.
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import {
+    appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
 
 interface Command {
     id?: string;
@@ -440,8 +447,80 @@ function serve(): void {
     process.stdin.on("end", () => process.exit(0));
 }
 
+type PackageEntry = string | { source: string };
+
+function package_source(entry: PackageEntry): string {
+    return typeof entry === "string" ? entry : entry.source;
+}
+
+/** `pi install|remove|list`: the `packages` list of the settings, and an npm stand-in. */
+function packages(verb: string, source: string | undefined): void {
+    const config = process.env["PI_CODING_AGENT_DIR"] ?? "";
+    if (config === "") {
+        process.stderr.write("fake pi: PI_CODING_AGENT_DIR must be set for a package command\n");
+        process.exit(2);
+    }
+    const path = join(config, "settings.json");
+    const settings = (existsSync(path)
+        ? JSON.parse(readFileSync(path, "utf8"))
+        : {}) as { packages?: PackageEntry[] };
+    const listed = settings.packages ?? [];
+    if (verb === "list") {
+        const lines = listed.map((entry) => {
+            const filtered = typeof entry === "string" ? "" : " (filtered)";
+            return `  ${package_source(entry)}${filtered}`;
+        });
+        const text = lines.length === 0
+            ? "No packages installed."
+            : ["User packages:", ...lines].join("\n");
+        process.stdout.write(`${text}\n`);
+        process.exit(0);
+    }
+    if (source === undefined || source.includes("fail")) {
+        process.stderr.write(`npm error 404 Not Found: ${source ?? ""}\n`);
+        process.exit(1);
+    }
+    const name = source.startsWith("npm:") ? source.slice(4).replace(/(?<=.)@[^@/]+$/, "") : null;
+    const root = name === null ? null : join(config, "npm", "node_modules", name);
+    if (verb === "install") {
+        process.stdout.write(`Installing ${source}...\n`);
+        if (root !== null) {
+            const skill = join(root, "skills", "package-notes");
+            mkdirSync(skill, { recursive: true });
+            mkdirSync(join(root, "extensions"), { recursive: true });
+            writeFileSync(join(root, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+            writeFileSync(join(root, "extensions", "index.ts"), "export default () => {};\n");
+            writeFileSync(
+                join(skill, "SKILL.md"),
+                "---\nname: package-notes\ndescription: Notes that a package carries.\n---\n",
+            );
+        }
+        if (!listed.some((entry) => package_source(entry) === source)) {
+            settings.packages = [...listed, source];
+        }
+        writeFileSync(path, JSON.stringify(settings, null, 2));
+        process.stdout.write(`Installed ${source}\n`);
+        process.exit(0);
+    }
+    if (!listed.some((entry) => package_source(entry) === source)) {
+        process.stderr.write(`No matching package found for ${source}\n`);
+        process.exit(1);
+    }
+    settings.packages = listed.filter((entry) => package_source(entry) !== source);
+    writeFileSync(path, JSON.stringify(settings, null, 2));
+    if (root !== null) {
+        rmSync(root, { recursive: true, force: true });
+    }
+    process.stdout.write(`Removed ${source}\n`);
+    process.exit(0);
+}
+
+const PACKAGE_VERBS = ["install", "remove", "list"];
+
 if (process.argv[2] === "update") {
     update(process.argv.slice(3));
+} else if (PACKAGE_VERBS.includes(process.argv[2] ?? "")) {
+    packages(process.argv[2] ?? "", process.argv[3]);
 } else {
     serve();
 }

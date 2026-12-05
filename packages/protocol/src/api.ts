@@ -1127,7 +1127,8 @@ export type JobAction =
     | "change"
     | "setup"
     | "import"
-    | "fix";
+    | "fix"
+    | "skills";
 
 export const JOB_ACTIONS: readonly JobAction[] = [
     "new",
@@ -1144,6 +1145,7 @@ export const JOB_ACTIONS: readonly JobAction[] = [
     "setup",
     "import",
     "fix",
+    "skills",
 ];
 
 export type JobState = "running" | "ok" | "failed";

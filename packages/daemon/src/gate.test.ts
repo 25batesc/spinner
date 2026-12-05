@@ -38,6 +38,10 @@ import { start_daemon, type Daemon } from "./server.js";
 import { create_session } from "./store/session-store.js";
 
 const FAMILIES = [
+    "GET /skills",
+    "POST /skills/installed/:id/switch",
+    "POST /skills/sources/:id/refresh",
+    "POST /skills/packages/install",
     "GET /health",
     "GET /sessions",
     "GET /sessions/:dir",
@@ -121,6 +125,8 @@ describe("the API gate", { timeout: 60_000 }, () => {
             notify: async () => undefined,
             gh: () => Promise.reject(new Error("no gh")),
             observe_interval_ms: 60_000,
+            // The Skills routes read `~/.agents/skills` of this home, never the operator's.
+            user_home: home.root,
             plugins: {
                 plugins: [{ plugin: gate_plugin(), default_enabled: true }],
                 failures: [],

@@ -509,6 +509,7 @@ Slack) stays in `config.yaml`. The document is `Settings`:
 | `integrations.<id>` | Optional. One block per plugin, by plugin id. `enabled` is the plugin's switch, which the daemon reads; absent, the plugin's manifest decides. The plugin checks the other keys and says what they mean. The block of a plugin that is not loaded is not answered and not accepted; it stays in the file ([PLUGINS.md](PLUGINS.md), "The data rule"). |
 | `motion` | Optional boolean. `false`: the machine marks of the UI stand still, as under the system's reduced motion. Absent or `true`: they move. |
 | `layouts` | Optional. Up to 20 named dock layouts, `{ name, tree }`. `name` is at most 40 characters and unique case-insensitively. `tree` is the dock state (`version: 4`, the tree, `maximized`, `minimized`, `lastPlaces`; versions 2 and 3 also carry `sideHidden`, which is not read) or, from revision 1, a serialized tree `{ root }`. The daemon checks only that it is a JSON object of bounded depth and size. A malformed entry is dropped and the rest are kept. Absent is fine. The UI's `parseState` upgrades an old tree and is the real check when a layout is applied. |
+| `skill_sources` | Optional. Up to 20 repository URLs that the Skills page browses. Absent: the two collections pi's documentation names. The Skills routes write it. |
 | `agents.harness`, `operator`, `review` | Accepted and ignored: the terminal harness, the operator agent and the review swarm are gone, and an old file must load. A key this build does not know is left out of the answer, so an old file still loads, and a write carries it. `PUT` still refuses an unknown key. |
 
 `GET /settings` answers `SettingsResponse { settings, path }`; without a file, `settings` is
@@ -527,6 +528,42 @@ the plugin's own and `detail` the line Settings shows. A plugin that is off has
 `state: off` and an empty `detail`. A plugin that did not load has `state: failed` and the
 reason. No hook of a plugin that is off is called: the poller skips it, it adds nothing to
 a session's or a project's view, and its routes answer 409. Its data stays in the files.
+
+## Skills
+
+The Skills page (`#/skills`) reads and changes pi's own configuration: the config directory
+(`PI_CODING_AGENT_DIR`, else `~/.pi/agent`) and `~/.agents/skills`. The types and every bound
+are in `packages/protocol/src/skills.ts`. The reading of pi's rules is one module,
+`packages/daemon/src/skills/pi-rules.ts`, which names the pi source file of each rule. A
+refusal is a 4xx with one sentence. Project-scope skills (`.pi/skills` of a worktree) are not
+read.
+
+| Route | Body | Answer | What it does |
+|---|---|---|---|
+| `GET /skills` | none | `SkillsResponse` | Every skill pi finds for the operator, in pi's order: the entries of `settings.skills`, `<config>/skills`, `~/.agents/skills`, each package. Each has a state (`on`, `off`, `shadowed`, `not_loaded` with the reason) and a cost: the characters of its name and description. At most 500 skills. |
+| `GET /skills/installed/:id` | none | `SkillDetailResponse` | The skill, its `SKILL.md` body (256 KiB at most), license, files with sizes (400 files, 4 levels), and `origin_differs`. A link is listed and not followed. |
+| `POST /skills/installed/:id/switch` | `{on}` | `SkillsChangedResponse` | Writes pi's own rule: `-<path>` in `skills`, or the object form of the package's entry. On removes the rule, and adds `+<path>` only against a glob. 409 when `settings.json` does not parse or changed during the write. |
+| `POST /skills/installed/:id/remove` | none | `SkillRemoveResponse` | A direct move, not a job: the directory goes to `<home>/removed-skills/<name>-<UTC stamp>`. A linked skill moves as a link. 409 for a skill of a package, of a listed directory or of `~/.agents/skills`. |
+| `POST /skills/installed/:id/reveal` | none | `{ok}` | Shows the skill's file in the file manager. |
+| `GET /skills/sources` | none | `SkillSourcesResponse` | The sources of `settings.yaml` `skill_sources`, each with its cache (`commit`, `fetched`, `skills`) or null. |
+| `POST /skills/sources` | `{url}` | `SkillSourcesResponse` | Adds `owner/repo`, an `https`, `ssh` or `file` URL, or an absolute path. 400 for `http`, `git://`, a leading `-` or a transport helper. At most 20. |
+| `DELETE /skills/sources/:id` | none | `SkillSourcesResponse` | Removes the source and its clone. |
+| `POST /skills/sources/:id/refresh` | none | 202 `JobResponse` | A `skills` job: one shallow `git clone` into `<home>/skill-sources/<id>/`, at most 120 s and 200 MiB, without a token. A failed clone keeps the cache before it. |
+| `GET /skills/sources/:id/skills` | none | `SourceSkillsResponse` | The clone's skills, each `new`, `installed` or `different` against the machine. 409 before the first refresh. |
+| `GET /skills/sources/:id/review?path=` | none | `SkillReviewResponse` | What he reads before an add: the whole `SKILL.md`, every file with its size and kind (`script`, `link`, `link_outside`), the commit, the target and `blockers[]`. |
+| `POST /skills/sources/:id/add` | `{path, commit, read}` | `SkillsChangedResponse` | Copies the one directory to `<config>/skills/<dir>` and writes `.spinner-origin.json` (`source`, `path`, `commit`, `added`). Runs nothing. 400 without `read: true`; 409 for a blocker or a commit that is not the cache's. |
+| `GET /skills/packages` | none | `PiPackagesResponse` | The entries of `settings.packages` with the skills, extensions, prompts and themes each carries, and the gallery's address. |
+| `POST /skills/packages/install` | `{source, understood}` | 202 `JobResponse` | A `skills` job that runs `pi install <source>`, at most 10 minutes. 400 without `understood: true`. |
+| `POST /skills/packages/remove` | `{source}` | 202 `JobResponse` | A `skills` job that runs `pi remove <source>`. 404 for a source that is not in pi's settings. |
+
+**The settings write.** The daemon changes only the text of the key it sets, so every other
+key of `settings.json` keeps its bytes and its place. It writes a temporary file and renames
+it, holds pi's own lock (`settings.json.lock`), and keeps the file as it was before its
+first write as `settings.json.spinner-backup`. A file that is a symlink keeps its link.
+
+**When a change counts.** pi reads skills at its start and on `/reload`. A Spinner agent
+gets a new copy of `settings.json` at each start (`pi_idle_overlay`), so a change reaches
+the agents that start after it. A running agent keeps the skills it started with.
 
 ## Chat first: a session from a paste
 

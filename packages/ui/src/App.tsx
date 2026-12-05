@@ -43,6 +43,7 @@ import { useLoaded } from "./remote.ts";
 import { useOpenChange } from "./ChangesRail.tsx";
 import { ProjectImport } from "./ProjectImport.tsx";
 import { ProjectsHub } from "./ProjectsHub.tsx";
+import { SkillsPage } from "./SkillsPage.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
@@ -752,6 +753,11 @@ export function App() {
             current: page?.tab === "projects" || page?.tab === "import",
             onOpen: () => toPage({ tab: "projects", project: undefined }),
         },
+        {
+            id: "skills", label: "Skills", count: undefined,
+            current: page?.tab === "skills",
+            onOpen: () => toPage({ tab: "skills" }),
+        },
         ...pluginPages.map((plugin) => ({
             id: plugin.id, label: plugin.label, count: plugin.count,
             current: page?.tab === "plugin" && page.id === plugin.id,
@@ -853,6 +859,7 @@ export function App() {
                     projects={hub}
                     importing={importPage}
                     settings={settingsPage}
+                    skills={<SkillsPage shown={page?.tab === "skills"} jobs={state.jobs} />}
                     plugins={pluginPages}
                     onClose={closePage}
                 />

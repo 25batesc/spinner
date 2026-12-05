@@ -411,6 +411,11 @@ export interface Settings {
      * reads a version-2 dock state or upgrades a revision-1 tree.
      */
     layouts?: LayoutSetting[];
+    /**
+     * The repositories the Skills page browses, as URLs. Absent: the two collections pi's
+     * documentation names (`SKILL_SOURCES_DEFAULT`). An empty list is a list with no source.
+     */
+    skill_sources?: string[];
 }
 
 /** One saved dock layout. `tree` is the dock state, or a revision-1 tree. */

@@ -11,6 +11,7 @@
 //   #/projects/<name>       one project's page
 //   #/projects/import       the import of a project file (a project cannot have this page
 //                           under the name `import`; its card would open the import)
+//   #/skills                Skills
 //   #/settings              Settings
 //   #/settings/<section>    one section of Settings
 //   #/archive/<dir>         the read-only page of an archived session
@@ -27,6 +28,7 @@ export type Page =
     | { tab: "home" }
     | { tab: "projects"; project: string | undefined }
     | { tab: "import" }
+    | { tab: "skills" }
     | { tab: "settings"; section: string | undefined }
     | { tab: "archive"; dir: string }
     | { tab: "plugin"; id: string };
@@ -91,6 +93,9 @@ export function parseRoute(hash: string): Route {
     if (head === "settings") {
         return { show: "page", page: { tab: "settings", section: second } };
     }
+    if (head === "skills") {
+        return { show: "page", page: { tab: "skills" } };
+    }
     if (head === "new") {
         return HOME_ROUTE;
     }
@@ -135,6 +140,8 @@ function pageHash(page: Page): string {
             return page.project === undefined ? "#/projects" : path("projects", page.project);
         case "import":
             return path("projects", IMPORT_SEGMENT);
+        case "skills":
+            return "#/skills";
         case "settings":
             return page.section === undefined ? "#/settings" : path("settings", page.section);
         case "archive":
@@ -161,7 +168,7 @@ export function formatRoute(route: Route): string {
 
 /** The ids a plugin's page may not take: the first segments of the table, old and new. */
 export const RESERVED_TABS: readonly string[] = [
-    "s", "sessions", "home", "projects", "settings", "new", "archive",
+    "s", "sessions", "home", "projects", "settings", "skills", "new", "archive",
 ];
 
 export interface TabFacts {

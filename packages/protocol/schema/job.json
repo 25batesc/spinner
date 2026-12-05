@@ -75,7 +75,8 @@
                 "change",
                 "setup",
                 "import",
-                "fix"
+                "fix",
+                "skills"
             ],
             "description": "The actions the daemon runs as jobs."
         },

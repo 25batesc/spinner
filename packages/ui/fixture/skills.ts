@@ -1,0 +1,459 @@
+// The fixture's side of the Skills page: an invented machine with skills in every kind of
+// place, two sources and one package, so each state of the page shows without a daemon and
+// without pi. `POST /fixture/skills` `{ scenario }` switches the machine: `full` (the
+// default), `empty` (a first run) and `broken` (a settings file that does not parse). A
+// switch, a remove, an add and the jobs change the fixture's own state as the daemon would.
+import type { ServerResponse } from "node:http";
+
+import type {
+    InstalledSkill, Job, JobAction, PiPackage, PiPackagesResponse, SkillContent,
+    SkillDetailResponse, SkillGroup, SkillRemoveResponse, SkillReviewResponse,
+    SkillsChangedResponse, SkillSource, SkillSourcesResponse, SkillsResponse, SourceSkill,
+    SourceSkillsResponse,
+} from "@spinner/protocol";
+
+/** The part of the fixture daemon these routes use. */
+export interface SkillsHost {
+    start(
+        action: JobAction,
+        dir: string | null,
+        work: (log: (line: string) => void) => Promise<string | null>,
+    ): Job;
+}
+
+export type SkillsScenario = "full" | "empty" | "broken";
+
+const HOME = "/home/fixture";
+const CONFIG = `${HOME}/.pi/agent`;
+const REMOVED = `${HOME}/.spinner/removed-skills`;
+const COMMIT = "4f9c2d17a0b35e6c8d1f2a3b4c5d6e7f80912345";
+
+const GROUPS: SkillGroup[] = [
+    {
+        id: "listed:0", kind: "listed", label: "team-skills", path: `${CONFIG}/team-skills`,
+        note: null,
+    },
+    {
+        id: "listed:1", kind: "listed", label: "../atlas/skills", path: `${HOME}/.pi/atlas/skills`,
+        note: "pi in a terminal loads this. A Spinner agent does not: the entry is relative and "
+            + "leaves pi's config directory. Write it as an absolute path to have both.",
+    },
+    { id: "user", kind: "user", label: "Your skills", path: `${CONFIG}/skills`, note: null },
+    {
+        id: "agents", kind: "agents", label: "~/.agents/skills", path: `${HOME}/.agents/skills`,
+        note: null,
+    },
+    {
+        id: "package:0", kind: "package", label: "npm:@acme/pi-tools",
+        path: `${CONFIG}/npm/node_modules/@acme/pi-tools`, note: null,
+    },
+];
+
+const CSV_CLEAN = "Clean a CSV file by trimming cells, fixing encodings and dropping empty rows. "
+    + "Use before importing data.";
+
+function skill(
+    group: string, dir: string, name: string, description: string,
+    over: Partial<InstalledSkill> = {},
+): InstalledSkill {
+    const root = GROUPS.find((entry) => entry.id === group)?.path ?? CONFIG;
+    const path = group.startsWith("package") ? `${root}/skills/${dir}` : `${root}/${dir}`;
+    const user = group === "user";
+    return {
+        id: `${group}-${dir}`.replace(/[^a-z0-9-]/g, "-"), group, name, description, path,
+        file: `${path}/SKILL.md`, state: "on", reason: null,
+        cost: name.length + description.length, disable_model_invocation: false,
+        link_target: null, removal: user ? "move" : "none",
+        removal_note: user ? null : "It is not in your skills directory. Switch it off instead.",
+        origin: null, notes: [], ...over,
+    };
+}
+
+function fullSkills(): InstalledSkill[] {
+    return [
+        skill("listed:0", "sql-review", "sql-review",
+            "Review a SQL migration for locks, missing indexes and unsafe defaults. "
+            + "Use before a migration is merged."),
+        skill("listed:0", "release-notes", "release-notes",
+            "Write release notes from merged pull requests. Use when a release is cut."),
+        skill("listed:1", "atlas-search", "atlas-search",
+            "Search the atlas index for a symbol or a route. "
+            + "Use when you need where something is defined."),
+        skill("user", "pdf-tools", "pdf-tools",
+            "Extract text and tables from PDF files. "
+            + "Use when reading, converting, or inspecting PDFs.", {
+                origin: {
+                    source: "https://github.com/acme/webshop-skills", path: "skills/pdf-tools",
+                    commit: COMMIT, added: "2026-11-28T09:14:00.000Z",
+                },
+            }),
+        skill("user", "csv-clean", "csv-clean",
+            CSV_CLEAN),
+        skill("user", "changelog", "changelog",
+            "Keep CHANGELOG.md under Unreleased in the house style. "
+            + "Use after a change that a user sees.",
+            { state: "off" }),
+        skill("user", "release-notes", "release-notes",
+            "An older copy of the release notes skill.", {
+                state: "shadowed",
+                reason: `pi finds ${CONFIG}/team-skills/release-notes/SKILL.md first and keeps `
+                    + "that one under this name.",
+            }),
+        skill("user", "draft-idea", "draft-idea", "", {
+            state: "not_loaded", cost: 0,
+            reason: "The file has no description, so pi does not load it.",
+        }),
+        skill("user", "deploy-check", "deploy-check",
+            "Run the checks of a deploy by hand, step by step. Only on request.",
+            { cost: 0, disable_model_invocation: true }),
+        skill("user", "Screenshot_Diff", "Screenshot_Diff",
+            "Compare two screenshots and describe what changed. "
+            + "Use when a visual change is reviewed.", {
+                link_target: "/home/fixture/code/screenshot-diff", removal: "link",
+                notes: ["The name must have only lowercase letters, digits and hyphens."],
+            }),
+        skill("agents", "notes", "notes",
+            "Keep working notes in NOTES.md. Use when a task spans more than one session."),
+        skill("package:0", "atlas-map", "atlas-map",
+            "Draw a module map of a repository. "
+            + "Use when you need the shape of an unknown codebase."),
+        skill("package:0", "atlas-trace", "atlas-trace",
+            "Trace one request through the services. Use when a bug crosses a service boundary.",
+            { state: "off" }),
+    ];
+}
+
+const BODY = [
+    "# PDF tools",
+    "",
+    "Read `references/formats.md` before you convert a document.",
+    "",
+    "1. Run `scripts/extract.sh <file>` to get the text.",
+    "2. Check the page count against the document.",
+    "3. Report tables as Markdown.",
+    "",
+    "| Format | Tool |",
+    "|---|---|",
+    "| text | `pdftotext` |",
+    "| tables | `scripts/tables.py` |",
+].join("\n");
+
+const CONTENT: SkillContent = {
+    body: BODY, body_truncated: false, license: "MIT", compatibility: "Needs poppler on PATH.",
+    allowed_tools: null,
+    files: [
+        { path: "SKILL.md", kind: "file", bytes: 1184, target: null },
+        { path: "assets/template.json", kind: "file", bytes: 412, target: null },
+        { path: "references/formats.md", kind: "file", bytes: 3260, target: null },
+        { path: "scripts/extract.sh", kind: "script", bytes: 642, target: null },
+        { path: "scripts/tables.py", kind: "script", bytes: 2890, target: null },
+    ],
+    files_truncated: false, bytes: 8388,
+};
+
+const SOURCES: SkillSource[] = [
+    {
+        id: "aaaaaaaaaaaa", url: "https://github.com/anthropics/skills", label: "anthropics/skills",
+        cache: null,
+    },
+    {
+        id: "bbbbbbbbbbbb", url: "https://github.com/badlogic/pi-skills",
+        label: "badlogic/pi-skills", cache: null,
+    },
+    {
+        id: "cccccccccccc", url: "https://github.com/acme/webshop-skills",
+        label: "acme/webshop-skills",
+        cache: { commit: COMMIT, fetched: "2026-12-04T08:30:00.000Z", skills: 4 },
+    },
+];
+
+function sourceSkills(installed: readonly InstalledSkill[]): SourceSkill[] {
+    const has = (name: string): boolean => installed.some((entry) => entry.name === name);
+    const one = (name: string, description: string, different: boolean): SourceSkill => ({
+        path: `skills/${name}`, name, description, cost: name.length + description.length,
+        status: !has(name) ? "new" : different ? "different" : "installed", problem: null,
+    });
+    return [
+        one("csv-clean", CSV_CLEAN, false),
+        one(
+            "invoice-reader",
+            "Read an invoice PDF into fields. Use when an invoice must be checked or booked.",
+            false,
+        ),
+        one(
+            "pdf-tools",
+            "Extract text and tables from PDF files, with OCR for scans. Use when reading PDFs.",
+            true,
+        ),
+        one(
+            "shell-lint",
+            "Lint shell scripts and explain each finding. Use when a script is added or changed.",
+            false,
+        ),
+    ];
+}
+
+const PACKAGE: PiPackage = {
+    source: "npm:@acme/pi-tools", kind: "npm", filtered: true,
+    path: `${CONFIG}/npm/node_modules/@acme/pi-tools`,
+    skills: ["skills/atlas-map/SKILL.md", "skills/atlas-trace/SKILL.md"],
+    extensions: ["extensions/atlas.ts"], prompts: ["prompts/trace.md"], themes: [],
+};
+
+function sendJson(response: ServerResponse, body: unknown, status = 200): true {
+    response.writeHead(status, { "content-type": "application/json" });
+    response.end(JSON.stringify(body));
+    return true;
+}
+
+function refuse(response: ServerResponse, error: string, status: number): true {
+    return sendJson(response, { error }, status);
+}
+
+function wait(ms: number): Promise<void> {
+    return new Promise((done) => setTimeout(done, ms));
+}
+
+export class SkillsFixture {
+    scenario: SkillsScenario = "full";
+    skills: InstalledSkill[] = fullSkills();
+    sources: SkillSource[] = SOURCES.map((source) => ({ ...source }));
+    packages: PiPackage[] = [{ ...PACKAGE }];
+
+    constructor(private readonly host: SkillsHost) {}
+
+    /** `POST /fixture/skills`: the machine of one scenario, as new. */
+    reset(scenario: SkillsScenario): void {
+        this.scenario = scenario;
+        this.skills = scenario === "empty" ? [] : fullSkills();
+        this.sources = SOURCES.map((source) => ({ ...source }));
+        this.packages = scenario === "empty" ? [] : [{ ...PACKAGE }];
+    }
+
+    list(): SkillsResponse {
+        const empty = this.scenario === "empty";
+        return {
+            config_dir: CONFIG,
+            settings_path: `${CONFIG}/settings.json`,
+            settings_error: this.scenario === "broken"
+                ? `${CONFIG}/settings.json is not valid JSON (Unexpected token } at position 212). `
+                    + "The page changes nothing until the file is repaired."
+                : null,
+            groups: empty ? GROUPS.filter((group) => group.kind === "user") : GROUPS,
+            skills: this.skills,
+            truncated: false,
+            removed_dir: REMOVED,
+        };
+    }
+
+    private changed(): SkillsChangedResponse {
+        return { skills: this.list(), backup: `${CONFIG}/settings.json.spinner-backup` };
+    }
+
+    private detail(skill: InstalledSkill): SkillDetailResponse {
+        const body = skill.name === "pdf-tools"
+            ? BODY
+            : `# ${skill.name}\n\n${skill.description}\n\nFollow the steps in order.`;
+        return {
+            skill,
+            content: { ...CONTENT, body, license: skill.name === "pdf-tools" ? "MIT" : null },
+            origin_differs: skill.origin === null ? null : true,
+        };
+    }
+
+    private review(source: SkillSource, path: string): SkillReviewResponse | null {
+        const skill = sourceSkills(this.skills).find((entry) => entry.path === path);
+        if (skill === undefined) {
+            return null;
+        }
+        const installed = this.skills.find((entry) => entry.name === skill.name);
+        return {
+            source, skill, commit: COMMIT,
+            text: `---\nname: ${skill.name}\ndescription: ${skill.description}\n`
+                + `license: MIT\n---\n\n# ${skill.name}\n\n`
+                + "Run `scripts/extract.sh` first, then read the output.\n",
+            text_truncated: false,
+            content: CONTENT,
+            target: `${CONFIG}/skills/${skill.name}`,
+            blockers: installed === undefined
+                ? []
+                : [`A skill named ${skill.name} is installed already (${installed.path}). `
+                    + "Remove that one first: the page does not replace a skill."],
+        };
+    }
+
+    private job(response: ServerResponse, lines: string[], done: () => void): true {
+        const job = this.host.start("skills", null, async (log) => {
+            for (const line of lines) {
+                log(line);
+                await wait(150);
+            }
+            done();
+            return null;
+        });
+        return sendJson(response, { job }, 202);
+    }
+
+    /** True when the request was one of the Skills routes and is answered. */
+    handle(
+        method: string, path: string, query: URLSearchParams, body: Record<string, unknown>,
+        response: ServerResponse,
+    ): boolean {
+        if (method === "POST" && path === "/fixture/skills") {
+            const scenario = body["scenario"];
+            this.reset(scenario === "empty" || scenario === "broken" ? scenario : "full");
+            return sendJson(response, { ok: true });
+        }
+        if (!path.startsWith("/skills")) {
+            return false;
+        }
+        if (method === "GET" && path === "/skills") {
+            return sendJson(response, this.list());
+        }
+        const installed = /^\/skills\/installed\/([^/]+)(?:\/(switch|remove|reveal))?$/.exec(path);
+        if (installed !== null) {
+            const skill = this.skills.find((entry) => entry.id === installed[1]);
+            if (skill === undefined) {
+                return refuse(
+                    response, "This skill is not on the machine any more. Refresh the list.", 404,
+                );
+            }
+            const verb = installed[2];
+            if (method === "GET" && verb === undefined) {
+                return sendJson(response, this.detail(skill));
+            }
+            if (method === "POST" && verb === "switch") {
+                skill.state = body["on"] === true ? "on" : "off";
+                return sendJson(response, this.changed());
+            }
+            if (method === "POST" && verb === "reveal") {
+                return sendJson(response, { ok: true });
+            }
+            if (method === "POST" && verb === "remove") {
+                if (skill.removal === "none") {
+                    return sendJson(response, { error: skill.removal_note }, 409);
+                }
+                this.skills = this.skills.filter((entry) => entry !== skill);
+                const moved: SkillRemoveResponse = {
+                    skills: this.list(), moved_to: `${REMOVED}/${skill.name}-20261204T101500Z`,
+                };
+                return sendJson(response, moved);
+            }
+        }
+        const sources: SkillSourcesResponse = { sources: this.sources };
+        if (path === "/skills/sources") {
+            if (method === "POST") {
+                const url = typeof body["url"] === "string" ? body["url"].trim() : "";
+                const short = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(url);
+                if (!short && !url.startsWith("https://")) {
+                    return refuse(
+                        response,
+                        "A source is `owner/repo` on GitHub, an https or ssh URL, "
+                        + "or a path on this machine.",
+                        400,
+                    );
+                }
+                const full = url.startsWith("https://") ? url : `https://github.com/${url}`;
+                this.sources.push({
+                    id: `${this.sources.length}`.padStart(12, "d"), url: full,
+                    label: full.replace("https://github.com/", ""), cache: null,
+                });
+            }
+            return sendJson(response, sources);
+        }
+        const source = /^\/skills\/sources\/([^/]+)(?:\/(refresh|skills|review|add))?$/.exec(path);
+        if (source !== null) {
+            const found = this.sources.find((entry) => entry.id === source[1]);
+            if (found === undefined) {
+                return refuse(response, "This source is not in the list any more.", 404);
+            }
+            const verb = source[2];
+            if (method === "DELETE" && verb === undefined) {
+                this.sources = this.sources.filter((entry) => entry !== found);
+                return sendJson(response, { sources: this.sources });
+            }
+            if (method === "POST" && verb === "refresh") {
+                if (found.label === "badlogic/pi-skills") {
+                    const job = this.host.start("skills", null, async (log) => {
+                        log(`Cloning ${found.url}`);
+                        await wait(300);
+                        throw new Error(
+                            `git could not clone ${found.url}: fatal: unable to access the `
+                            + "repository: Could not resolve host: github.com",
+                        );
+                    });
+                    return sendJson(response, { job }, 202);
+                }
+                return this.job(
+                    response,
+                    [`Cloning ${found.url}`, `Read 4 skills at commit ${COMMIT.slice(0, 7)}`],
+                    () => {
+                        const fetched = new Date().toISOString();
+                        found.cache = { commit: COMMIT, fetched, skills: 4 };
+                    },
+                );
+            }
+            if (found.cache === null) {
+                return refuse(response, "This source is not read yet. Refresh it first.", 409);
+            }
+            if (method === "GET" && verb === "skills") {
+                const listing: SourceSkillsResponse = {
+                    source: found, skills: sourceSkills(this.skills), truncated: false,
+                };
+                return sendJson(response, listing);
+            }
+            const asked = method === "GET" ? query.get("path") : body["path"];
+            const review = this.review(found, typeof asked === "string" ? asked : "");
+            if (review === null) {
+                return refuse(response, "This source has no skill at that path. Refresh it.", 404);
+            }
+            if (method === "GET" && verb === "review") {
+                return sendJson(response, review);
+            }
+            if (method === "POST" && verb === "add") {
+                const blocker = review.blockers[0];
+                if (blocker !== undefined || body["read"] !== true) {
+                    return refuse(
+                        response, blocker ?? "Read the skill's files first, then say so.", 409,
+                    );
+                }
+                const { name: added, description, path: from } = review.skill;
+                this.skills.push(skill("user", added, added, description, {
+                    origin: {
+                        source: found.url, path: from, commit: COMMIT,
+                        added: new Date().toISOString(),
+                    },
+                }));
+                return sendJson(response, this.changed());
+            }
+        }
+        if (method === "GET" && path === "/skills/packages") {
+            const answer: PiPackagesResponse = {
+                packages: this.packages, gallery: "https://pi.dev/packages",
+            };
+            return sendJson(response, answer);
+        }
+        const name = typeof body["source"] === "string" ? body["source"] : "";
+        if (method === "POST" && path === "/skills/packages/install") {
+            return this.job(
+                response,
+                [`Running pi install ${name}`, `Installing ${name}...`, `Installed ${name}`],
+                () => {
+                    this.packages.push({
+                        source: name, kind: "npm", filtered: false,
+                        path: `${CONFIG}/npm/node_modules/x`,
+                        skills: ["skills/package-notes/SKILL.md"],
+                        extensions: ["extensions/index.ts"], prompts: [], themes: [],
+                    });
+                },
+            );
+        }
+        if (method === "POST" && path === "/skills/packages/remove") {
+            return this.job(response, [`Running pi remove ${name}`, `Removed ${name}`], () => {
+                this.packages = this.packages.filter((entry) => entry.source !== name);
+                this.skills = this.skills.filter((entry) => !entry.group.startsWith("package"));
+            });
+        }
+        return sendJson(response, { error: `no fixture route ${method} ${path}` }, 404);
+    }
+}
