@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Fixes**
+
+- After a daemon restart on a new build, the desktop app could show the page of the build before for about an hour, also after it was opened again. The daemon now tells a client to ask for the page on every load.
+
 **A project and its AWS profile**
 
 - A new plugin, AWS, ships switched off. Switched on in Settings › Integrations, a project's page has a section `AWS`: choose one of the AWS CLI profiles of this Mac, see which account and which identity it is, and confirm with a button that names the account. Spinner keeps the profile's name and the account id in its own home and stores no credential. Nothing in this step creates or changes a cloud resource.

@@ -1427,12 +1427,37 @@ function start_job(
     }
 }
 
+/** A year: a file under `assets/` has a hash in its name and never changes under it. */
+const UI_ASSET_MAX_AGE_S = 31_536_000;
+
+/**
+ * How long a client may keep a file of the UI build. The page itself is asked for again
+ * on every load: with only `Last-Modified`, a browser keeps a page for a tenth of its age,
+ * so the desktop app showed the page of the build before for about an hour after a daemon
+ * restart (2026-12-04: "my ui has the old look still", twice, after a restart and after
+ * the app was opened again). The hashed files may be kept, since a new build names new ones.
+ */
+export function ui_cache_control(path: string): string {
+    if (path.includes("/assets/")) {
+        return `public, max-age=${UI_ASSET_MAX_AGE_S}, immutable`;
+    }
+    return "no-cache";
+}
+
 /** The built UI at `/`. Without a build, `/` says what to run; the API stays up. */
 function mount_ui(app: Hono, ui_dir: string | null): void {
     const index = ui_dir === null ? null : join(ui_dir, "index.html");
     if (index !== null && existsSync(index)) {
-        app.use("/*", serveStatic({ root: ui_dir ?? "" }));
-        app.get("/", (c) => c.html(readFileSync(index, "utf8")));
+        app.use("/*", serveStatic({
+            root: ui_dir ?? "",
+            onFound: (path, c) => {
+                c.header("cache-control", ui_cache_control(path));
+            },
+        }));
+        app.get("/", (c) => {
+            c.header("cache-control", ui_cache_control("/index.html"));
+            return c.html(readFileSync(index, "utf8"));
+        });
         return;
     }
     app.get("/", (c) =>

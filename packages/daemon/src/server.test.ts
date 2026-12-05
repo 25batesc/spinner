@@ -248,11 +248,18 @@ describe("REST", () => {
         const index = await fetch(`http://127.0.0.1:${served.port}/`);
         expect(index.status).toBe(200);
         expect(await index.text()).toContain("spinner ui");
+        // The page is asked for again on every load, so a new build shows after a restart;
+        // a hashed file may be kept.
+        expect(index.headers.get("cache-control")).toBe("no-cache");
+        const named = await fetch(`http://127.0.0.1:${served.port}/index.html`);
+        expect(named.headers.get("cache-control")).toBe("no-cache");
         const asset = await fetch(`http://127.0.0.1:${served.port}/assets/app.js`);
         expect(asset.status).toBe(200);
         expect(asset.headers.get("content-type")).toMatch(/javascript/);
+        expect(asset.headers.get("cache-control")).toMatch(/max-age=31536000, immutable/);
         const api = await fetch(`http://127.0.0.1:${served.port}/sessions`);
         expect(api.status).toBe(200);
+        expect(api.headers.get("cache-control")).toBeNull();
 
         // The daemon serves a snapshot under `<home>/ui/<commit>`, so a rebuild of the
         // source dist does not change what a running daemon serves.
