@@ -35,6 +35,13 @@
 - The PRs panel counts the ended pull requests as `shipped` (was `finished`).
 - A session without a stack says `Nothing spun up: this session has no stack.` in Services.
 
+**The steel cutter**
+
+- The app has a new icon: a milling cutter of five teeth on a hex bolt. It is steel in two tones on a black plate, with no hue. It is one drawing at every size from 16 to 1024 px. The two drawings before it, one for large sizes and one for small, are gone.
+- The tray icon is the same cutter as a silhouette, with smooth edges at 16 and 32 px.
+- The web UI has a tab icon, the same drawing, at `/favicon.svg`. A page load no longer asks for `/favicon.ico` and gets a 404.
+- The installed app keeps its old icon until you install it again: quit Spinner, then run `pnpm -r build`, `pnpm --filter @spinner/desktop package` and `pnpm --filter @spinner/desktop install-app`.
+
 **A chat that is easier to follow**
 
 - The chat is a narrower column: 600 px with the text one step larger, about 85 letters to a line where it had about 125. It shows about a third less of a long answer on one screen; the shorter line was chosen because it is easier to follow.

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- The steel cutter: a milling cutter of five teeth on a hex bolt, drawn on a 16-unit
+       grid about (8, 8). Every land lies on the circle of radius 7.8 and every gullet on
+       the circle of radius 4.9. The body is the window's steel; the facet under each rake
+       is one step in shade. No hue. This one drawing is the icon at every size. -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#141414"/>
+  <g transform="translate(160 160) scale(44)">
+    <path fill-rule="evenodd" fill="#e6e8ec" d="M7.39 3.14L10.51 0.62L10.94 0.78L11.36 0.96L11.77 1.17L12.16 1.4L12.54 1.66L12.9 1.93L10.37 3.71L10.63 3.87L10.89 4.04L11.13 4.23L11.36 4.43L11.58 4.65L11.78 4.88L11.97 5.13L12.14 5.38L12.3 5.65L12.44 5.92L15.8 8.11L15.78 8.57L15.73 9.02L15.66 9.47L15.56 9.92L15.43 10.36L15.28 10.79L12.81 8.92L12.74 9.23L12.66 9.52L12.55 9.81L12.43 10.09L12.29 10.37L12.13 10.63L11.96 10.89L11.77 11.13L11.57 11.36L11.35 11.58L10.31 15.45L9.87 15.57L9.42 15.67L8.97 15.74L8.51 15.78L8.05 15.8L7.6 15.79L8.61 12.86L8.3 12.89L7.99 12.9L7.69 12.89L7.38 12.86L7.08 12.81L6.77 12.74L6.48 12.66L6.19 12.55L5.91 12.43L5.63 12.29L1.63 12.5L1.37 12.11L1.14 11.72L0.94 11.31L0.76 10.89L0.6 10.46L0.47 10.02L3.56 10.08L3.44 9.8L3.34 9.51L3.25 9.21L3.19 8.91L3.14 8.61L3.11 8.3L3.1 7.99L3.11 7.69L3.14 7.38L3.19 7.08L1.75 3.33L2.04 2.97L2.34 2.63L2.67 2.31L3.01 2L3.37 1.72L3.75 1.46L4.65 4.42L4.88 4.22L5.13 4.03L5.38 3.86L5.65 3.7L5.92 3.56L6.2 3.44L6.49 3.34L6.79 3.25L7.09 3.19ZM9.1 6.09L10.2 8L9.1 9.91L6.9 9.91L5.8 8L6.9 6.09Z"/>
+    <path fill="#a4a9b0" d="M7.39 3.14L12.9 1.93L10.37 3.71Z"/>
+    <path fill="#a4a9b0" d="M12.44 5.92L15.28 10.79L12.81 8.92Z"/>
+    <path fill="#a4a9b0" d="M11.35 11.58L7.6 15.79L8.61 12.86Z"/>
+    <path fill="#a4a9b0" d="M5.63 12.29L0.47 10.02L3.56 10.08Z"/>
+    <path fill="#a4a9b0" d="M3.19 7.08L3.75 1.46L4.65 4.42Z"/>
+  </g>
+</svg>

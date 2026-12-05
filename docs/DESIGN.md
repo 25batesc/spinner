@@ -1015,3 +1015,32 @@ Every view draws with the tokens and the shared components. The old names (`--bg
 tokens above. What is left to remove is counted in `colour-allowlist.json`: literal colours
 and off-scale radii in `styles.css` and `ui.css`, and rules in `styles.css` that no
 component uses any more.
+
+## The mark
+
+The mark is a cutter: a milling cutter of five teeth on a hex bolt. Each tooth ends in a
+flat land and not in a point, so it is a tool and not a weapon. The operator, 2026-12-04:
+"the cutter direction is superb. i love the spinning cutter logo". Of four icons on that
+drawing: "the steel is the best."
+
+**The drawing.** A 16-unit grid about the centre. Every land lies on one circle of radius
+7.8, and every gullet on one arc of radius 4.9, so the hub is round. A tooth has a sector
+of 72°. Its back rises from the hub at 4 % of the sector to the land at 40 %. The land ends
+at 68 %, and the cutting face falls back to the hub at 54 %. The bolt hole is a hexagon of
+radius 2.2 with level flats. The first sector starts 10° before the top, so no tooth points
+up and nothing reads as a head. Of the true circles the operator said: "yes sure."
+
+**Steel in two tones, no hue.** The body is the light steel `#e6e8ec`. The facet under each
+rake is one step in shade, `#a4a9b0`. The plate is `#141414`. The facets make the icon an
+object and not a white sign. The two tones are 1.93:1 apart, and the shade is 7.79:1 on the
+plate.
+
+**One drawing at every size.** `packages/desktop/assets/icon.svg` is the app icon from 16
+to 1024 px, and `packages/ui/public/favicon.svg` is a copy of it for a browser tab. There is
+no second drawing for small sizes. `pnpm --filter @spinner/desktop icon` builds the icon
+files and the copy.
+
+**The tray.** The menu bar shows the cutter's silhouette in one tone: the five teeth, the
+round hub and the bolt hole. It has no plate and no facet.
+`packages/desktop/src/tray-icon.ts` draws it from the same numbers at 16 and 32 px, black
+with alpha, and macOS tints it.

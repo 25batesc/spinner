@@ -1,8 +1,9 @@
 // The tray icon, drawn at runtime so the package ships no binary asset: the app mark as a
-// silhouette in black with alpha, which macOS tints as a template image. Five clockwise
-// hooks on a ring, the small mark in assets/icon-small.svg, simplified so 16 px still
-// reads. The daemon state is text next to it, set by `tray.ts`. The PNG encoder is the
-// minimum: one IDAT with zlib, filter 0.
+// silhouette in black with alpha, which macOS tints as a template image. It is the cutter
+// of assets/icon.svg without the plate and in one tone: five teeth, a round hub and a hex
+// bolt hole. The numbers below are that drawing's, on its 16-unit grid, so the tray and
+// the icon are one drawing; `tray-icon.test.ts` compares the two. The daemon state is text
+// next to it, set by `tray.ts`. The PNG encoder is the minimum: one IDAT with zlib, filter 0.
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 
@@ -11,8 +12,31 @@ const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0
 const COLOUR_TYPE_RGBA = 6;
 const BIT_DEPTH = 8;
 
-/** Five hooks, matching assets/icon-small.svg. */
-const HOOKS = 5;
+/** The drawing's grid: 16 units on a side, measured from its centre. */
+const GRID = 16;
+const TEETH = 5;
+const SECTOR = (Math.PI * 2) / TEETH;
+/** Every tooth's land lies on this circle. */
+const LAND_RADIUS = 7.8;
+/** Every gullet lies on this circle, so the hub is round. */
+const HUB_RADIUS = 4.9;
+/** The bolt hole's corners lie on this circle. Its flats are level at the top and bottom. */
+const BOLT_RADIUS = 2.2;
+const BOLT_SECTOR = Math.PI / 3;
+/** The first tooth's sector starts this far before the top, so no tooth points up. */
+const TURN = (-10 * Math.PI) / 180;
+/** A tooth in its own sector, clockwise: up its back, along its land, down its face. */
+const BACK_FOOT = at(HUB_RADIUS, 0.04);
+const LAND_START = at(LAND_RADIUS, 0.4);
+const LAND_END = at(LAND_RADIUS, 0.68);
+const FACE_FOOT = at(HUB_RADIUS, 0.54);
+/** Sample points on a pixel's side. 64 per pixel give the edge its alpha steps. */
+const SAMPLES = 8;
+
+interface Point {
+    x: number;
+    y: number;
+}
 
 /** An RGBA silhouette of `size` pixels on a side. `size` is 16 for 1x and 32 for 2x. */
 export function tray_icon_png(size: number): Buffer {
@@ -20,17 +44,15 @@ export function tray_icon_png(size: number): Buffer {
     assert.ok(size >= 8);
     assert.ok(size <= 64);
     const rows = Buffer.alloc(size * (1 + size * 4));
-    const centre = (size - 1) / 2;
     for (let y = 0; y < size; y += 1) {
         const row_start = y * (1 + size * 4);
         rows[row_start] = 0;
         for (let x = 0; x < size; x += 1) {
-            const alpha = blade_alpha(x - centre, y - centre, size);
             const pixel = row_start + 1 + x * 4;
             rows[pixel] = 0;
             rows[pixel + 1] = 0;
             rows[pixel + 2] = 0;
-            rows[pixel + 3] = alpha;
+            rows[pixel + 3] = Math.round(255 * coverage(x, y, size));
         }
     }
     const header = Buffer.alloc(13);
@@ -51,32 +73,52 @@ export function tray_icon_png(size: number): Buffer {
     return png;
 }
 
-/** Opaque on the five-hook ring. The hub is a hole. A corner stays clear. */
-function blade_alpha(dx: number, dy: number, size: number): number {
-    const radius = Math.hypot(dx, dy);
-    const hub = size * 0.14;
-    const ring = size * 0.3;
-    const tip = size * 0.47;
-    if (radius <= hub || radius > tip) {
-        return 0;
+/** The share of the pixel at column `x`, row `y` that the cutter covers. */
+function coverage(x: number, y: number, size: number): number {
+    const unit = GRID / size;
+    let covered = 0;
+    for (let row = 0; row < SAMPLES; row += 1) {
+        for (let column = 0; column < SAMPLES; column += 1) {
+            const sample_x = (x + (column + 0.5) / SAMPLES) * unit - GRID / 2;
+            const sample_y = (y + (row + 0.5) / SAMPLES) * unit - GRID / 2;
+            covered += on_cutter(sample_x, sample_y) ? 1 : 0;
+        }
     }
-    if (radius <= ring) {
-        return 255;
+    return covered / (SAMPLES * SAMPLES);
+}
+
+/** True when the grid point (`x`, `y`), measured from the centre, is steel. */
+function on_cutter(x: number, y: number): boolean {
+    const radius = Math.hypot(x, y);
+    if (radius > LAND_RADIUS) {
+        return false;
     }
-    let angle = Math.atan2(dx, -dy);
-    if (angle < 0) {
-        angle += Math.PI * 2;
+    const angle = Math.atan2(x, -y);
+    if (radius <= HUB_RADIUS) {
+        const from_flat = turned_into(angle + BOLT_SECTOR / 2, BOLT_SECTOR) - BOLT_SECTOR / 2;
+        return radius * Math.cos(from_flat) > BOLT_RADIUS * Math.cos(BOLT_SECTOR / 2);
     }
-    const sector = (Math.PI * 2) / HOOKS;
-    const t = (radius - ring) / (tip - ring);
-    const shift = t * sector * 0.42;
-    let local = angle - shift;
-    local = ((local % sector) + sector) % sector;
-    const along = local / sector;
-    const half = 0.2 - 0.05 * t;
-    const centre = 0.38;
-    const from_hook = Math.min(Math.abs(along - centre), 1 - Math.abs(along - centre));
-    return from_hook <= half ? 255 : 0;
+    // Every tooth is the first one turned by a fifth, so the point is turned back into the
+    // first tooth's sector and tested against its back and its face. Its land is the circle.
+    const local = turned_into(angle - TURN, SECTOR);
+    const point = { x: radius * Math.sin(local), y: -radius * Math.cos(local) };
+    return inside_edge(BACK_FOOT, LAND_START, point) && inside_edge(LAND_END, FACE_FOOT, point);
+}
+
+/** The point at `radius`, `fraction` of a sector clockwise from the top. */
+function at(radius: number, fraction: number): Point {
+    const angle = fraction * SECTOR;
+    return { x: radius * Math.sin(angle), y: -radius * Math.cos(angle) };
+}
+
+/** `angle` brought into `[0, span)`. */
+function turned_into(angle: number, span: number): number {
+    return ((angle % span) + span) % span;
+}
+
+/** True when `point` is on the inner side of the edge that runs clockwise from `from` to `to`. */
+function inside_edge(from: Point, to: Point, point: Point): boolean {
+    return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x) >= 0;
 }
 
 function chunk(type: string, data: Buffer): Buffer {

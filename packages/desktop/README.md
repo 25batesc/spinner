@@ -28,13 +28,21 @@ pnpm --filter @spinner/desktop install-app
 ```
 
 `package` writes an unsigned `Spinner.app` under `dist-app/`, with the icon and this
-checkout's path baked in. The icon is two drawings. `assets/icon-large.svg` is the
-attack ring, and `assets/icon.svg` is that same drawing, which docs and other tools
-point at. `assets/icon-small.svg` is the five-hook form. 16, 32 and 64 px, including
-the @2x files at 32 and 64, come from the small drawing. 128, 256, 512 and 1024 come
-from the large one. Rebuild with `pnpm --filter @spinner/desktop icon`, which writes
-`assets/icon.icns` and `assets/icon.png` (512, from the large drawing). Candidates
-stay in `assets/candidates/`.
+checkout's path baked in.
+
+The icon is one drawing at every size: `assets/icon.svg`, the steel cutter. It is a milling
+cutter of five teeth on a hex bolt, in two tones of steel on a black plate, with no hue.
+`docs/DESIGN.md` ("The mark") has the drawing's numbers. Rebuild with
+`pnpm --filter @spinner/desktop icon`. That script starts Electron off screen and has it
+draw the SVG at each size of the iconset, from 16 to 1024 px. No size is a reduced copy of
+another. One CSS pixel is one pixel of the file, and the colours are sRGB, so every display
+gives the same files. `iconutil` makes `assets/icon.icns` from them. The script also writes
+`assets/icon.png` (512 px) and copies the SVG to `packages/ui/public/favicon.svg`, the tab
+icon of the web UI. Drawings of earlier rounds stay in `assets/candidates/`.
+
+The tray icon is not a file. `src/tray-icon.ts` draws the same cutter at run time from the
+drawing's numbers. It is a silhouette in one tone, black with alpha, at 16 and 32 px. macOS
+tints it for a dark or a light menu bar.
 
 `install-app` builds that bundle when it is missing or older than
 `dist`, then copies it to `~/Applications/Spinner.app` (no admin right). It refuses while
@@ -106,8 +114,8 @@ least 2 minutes.
 | `src/events.ts` | The app's own `/events` socket (`?client=desktop`), for `session.closed`, `notify` and loss. |
 | `src/notifications.ts` | Pure poster: one Electron `Notification` per `notify` event; a click focuses the session. |
 | `src/preload.cts` | `contextBridge` for `window.spinnerDesktop`, typed in `@spinner/protocol`'s `desktop-bridge.ts`. |
-| `src/tray.ts`, `src/tray-icon.ts` | The tray item; the icon is drawn at runtime. |
-| `scripts/icon.ts` | Builds `icon.icns` from the small drawing at 16–64 px and the large drawing above that. |
+| `src/tray.ts`, `src/tray-icon.ts` | The tray item; the icon is the cutter's silhouette, drawn at runtime. |
+| `scripts/icon.ts` | Builds `icon.icns`, `icon.png` and the web UI's `favicon.svg` from the one drawing, `assets/icon.svg`. |
 | `scripts/package.ts` | The unsigned `.app`. |
 | `e2e/cdp.ts` | The DevTools-protocol page the drivers share. |
 | `e2e/drive.ts` | Drives a running app over CDP through the sample-stack flow. |
