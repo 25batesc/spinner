@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-    CHANGED_KEY, CHANGED_MAX, compareChanged, loadChanged, mergeChanged, OPENED_KEY,
+    CHANGED_KEY, CHANGED_MAX, compareChanged, heldChanged, loadChanged, mergeChanged, OPENED_KEY,
     pruneChanged, recordChange, saveChanged,
     type Changed,
 } from "./changed.ts";
@@ -82,6 +82,25 @@ describe("the order by the last change", () => {
         expect(compareChanged(changed, "a", "never")).toBeLessThan(0);
         expect(compareChanged(changed, "never", "a")).toBeGreaterThan(0);
         expect(compareChanged(changed, "never", "other")).toBe(0);
+    });
+});
+
+describe("the record a held list reads", () => {
+    const settled: Changed = { a: at(1).toISOString(), b: at(2).toISOString() };
+    const known = ["a", "b", "c"];
+
+    it("keeps a change in a session the list already had, so its row does not move", () => {
+        const changed = { ...settled, a: at(9).toISOString(), c: at(8).toISOString() };
+        expect(heldChanged(settled, changed, known)).toBe(settled);
+    });
+
+    it("takes the change of a session he has just started: its row goes first at once", () => {
+        const changed = { ...settled, a: at(9).toISOString(), fresh: at(7).toISOString() };
+        const read = heldChanged(settled, changed, known);
+        expect(read).toEqual({ ...settled, fresh: at(7).toISOString() });
+        expect(["a", "b", "fresh"].sort((x, y) => compareChanged(read, x, y))[0]).toBe("fresh");
+        // The same record again changes nothing, so the list does not draw twice.
+        expect(heldChanged(read, changed, known)).toBe(read);
     });
 });
 

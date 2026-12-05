@@ -14,7 +14,7 @@ import {
 import type { SessionView } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
-import type { Changed } from "./changed.ts";
+import { heldChanged, type Changed } from "./changed.ts";
 import { MachineMark } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { droppedTip, fittedMarks } from "./pr-marks.ts";
@@ -115,15 +115,24 @@ const NONE_FOLDED: Folds = [];
  * a session, and a row that moved while his pointer rests on the list would move away
  * under it. The list keeps the order it has while the pointer or the focus is in it, and
  * takes the new one when he leaves it. A change he makes from the chat box, with the
- * pointer there, moves the row at once: the focus is in the dock.
+ * pointer there, moves the row at once: the focus is in the dock. A session he starts
+ * goes first at once even in a held list (`heldChanged`): he pressed `New session` in the
+ * list, so his pointer is still there when its row arrives.
  */
-function useSettled(changed: Changed, held: boolean): Changed {
+function useSettled(changed: Changed, held: boolean, dirs: readonly string[]): Changed {
     const [settled, setSettled] = useState(changed);
+    // The sessions the list had when its order last settled.
+    const known = useRef(dirs);
+    const listed = dirs.join("\n");
     useEffect(() => {
-        if (!held) {
+        if (held) {
+            setSettled((old) => heldChanged(old, changed, known.current));
+        } else {
+            known.current = dirs;
             setSettled(changed);
         }
-    }, [changed, held]);
+        // `listed` stands for `dirs`, which is a new array at each render.
+    }, [changed, held, listed]);
     return settled;
 }
 
@@ -354,7 +363,9 @@ export function SessionsPane(props: SessionsPaneProps) {
     const [focusIn, setFocusIn] = useState(false);
     const popovers = useMarkPopovers();
     const changed = useSettled(
-        props.changed ?? NEVER_CHANGED, pointerIn || focusIn || popovers.open !== null,
+        props.changed ?? NEVER_CHANGED,
+        pointerIn || focusIn || popovers.open !== null,
+        props.sessions.map(([dir]) => dir),
     );
     const pane = useRef<HTMLElement>(null);
     const [width, setWidth] = useState(0);

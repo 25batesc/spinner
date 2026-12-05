@@ -75,6 +75,25 @@ export function compareChanged(changed: Changed, a: string, b: string): number {
 }
 
 /**
+ * The record a held list reads. The list keeps its order while the operator's pointer or
+ * focus is in it, so no row moves from under him (`SessionsPane`). A session he has just
+ * started is the exception (his word of 2026-12-04: "my new sessions should always be at
+ * the top of the session list"): its row is new and has no place to keep, and every row
+ * under it moves by one row wherever it goes. `known` holds the sessions the list had when
+ * its order last settled: a change in one of them waits, a change in any other is taken.
+ * Returns `settled` itself when nothing is taken.
+ */
+export function heldChanged(settled: Changed, changed: Changed, known: readonly string[]): Changed {
+    const taken = Object.entries(changed).filter(
+        ([dir, at]) => !known.includes(dir) && settled[dir] !== at,
+    );
+    if (taken.length === 0) {
+        return settled;
+    }
+    return { ...settled, ...Object.fromEntries(taken) };
+}
+
+/**
  * A stored record of one time per session dir. Undefined when nothing is stored under
  * `key`; a broken record is empty, and an entry that is not a time is dropped.
  */
