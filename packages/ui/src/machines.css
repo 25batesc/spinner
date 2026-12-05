@@ -1,0 +1,81 @@
+/* The machines (`MachineMark.tsx`, docs/DESIGN.md "The machines"). A mark is one small still
+   drawing in the tone of the text beside it. It moves only while the state it stands for
+   holds, by `transform` and `opacity` alone, and never when the system asks for reduced
+   motion or Settings has Motion off (`data-motion="off"` on the root): every animation is
+   declared inside the one block at the end of this file. */
+
+.machine { display: inline-block; flex: none; overflow: hidden; color: var(--text-2); }
+/* A label's or a button's own tone is the mark's: the stack's mark is the label's green. */
+:is(.ui-badge, .sc-stack-mark, button) > .machine { color: inherit; }
+.sc-stack-mark[data-state="up"] > .machine { color: var(--ok); }
+/* Before the words of a plain line or of a button, which have no gap of their own. */
+:is(.usage-share, .toolbar-group > button) > .machine {
+    margin-right: var(--space-1); vertical-align: -1px;
+}
+/* An agent's face while its turn runs: the blade over the face's corner, where its dot is. */
+.av > .machine { position: absolute; right: -5px; bottom: -5px; color: var(--text); }
+
+/* Still, the press is closed on the one slab: that picture says "compacting" without
+   moving. After a compaction it stands open over the slab (`settle`). */
+.machine-platen { transform: translateY(4px); }
+.machine-lines { transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(0.3); }
+.machine[data-motion="settle"] > .machine-platen { transform: none; }
+/* Still, a stack that is coming up is its first plate and the lines of the two to come. */
+.machine-land { opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+    /* Index: the mark moves on by one tooth and rests, as a machine's table indexes. Every
+       rest is the same picture, so the mark is sharp for most of each second. */
+    :root:not([data-motion="off"]) .machine[data-kind="blade"][data-motion="run"] {
+        --machine-step: 72deg;
+        animation: machine-index 1s cubic-bezier(0.3, 0, 0.1, 1) infinite;
+    }
+    :root:not([data-motion="off"]) .machine[data-kind="gear"][data-motion="run"] {
+        --machine-step: 60deg;
+        animation: machine-index 1.5s cubic-bezier(0.3, 0, 0.1, 1) infinite;
+    }
+    /* The platen comes down 4 px on three lines and leaves one slab; new lines stand in. */
+    :root:not([data-motion="off"]) .machine[data-motion="run"] > .machine-platen {
+        animation: machine-platen 2.8s cubic-bezier(0.5, 0, 0.2, 1) infinite;
+    }
+    :root:not([data-motion="off"]) .machine[data-motion="run"] > .machine-lines {
+        animation: machine-squeeze 2.8s cubic-bezier(0.5, 0, 0.2, 1) infinite;
+    }
+    /* The two upper plates land on the first, and again. */
+    :root:not([data-motion="off"]) .machine[data-motion="run"] > .machine-land {
+        animation: machine-land 2.4s cubic-bezier(0.3, 0, 0.1, 1) infinite;
+    }
+    /* Once, at a merge: the boxes ride off the belt's end and the next ones ride in. */
+    :root:not([data-motion="off"]) .machine[data-motion="run"] > .machine-boxes {
+        animation: machine-ship 1.2s cubic-bezier(0.4, 0, 0.6, 1) 1;
+    }
+}
+@keyframes machine-index {
+    0% { transform: rotate(0deg); }
+    38%, 100% { transform: rotate(var(--machine-step)); }
+}
+@keyframes machine-platen {
+    0%, 20% { transform: translateY(0); }
+    38%, 55% { transform: translateY(4px); }
+    75%, 100% { transform: translateY(0); }
+}
+@keyframes machine-squeeze {
+    0%, 22% { transform: scaleY(1); opacity: 1; }
+    38%, 78% { transform: scaleY(0.3); opacity: 1; }
+    84% { transform: scaleY(0.3); opacity: 0; }
+    86% { transform: scaleY(1); opacity: 0; }
+    100% { transform: scaleY(1); opacity: 1; }
+}
+@keyframes machine-land {
+    0%, 15% { transform: translateY(-3px); opacity: 0; }
+    45%, 80% { transform: translateY(0); opacity: 1; }
+    100% { transform: translateY(0); opacity: 0; }
+}
+@keyframes machine-ship {
+    0% { transform: translateX(0); opacity: 1; }
+    42% { transform: translateX(16px); opacity: 1; }
+    44% { transform: translateX(16px); opacity: 0; }
+    46% { transform: translateX(-14px); opacity: 0; }
+    48% { transform: translateX(-14px); opacity: 1; }
+    100% { transform: translateX(0); opacity: 1; }
+}

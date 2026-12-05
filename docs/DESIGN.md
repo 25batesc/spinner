@@ -113,10 +113,10 @@ A state is one small mark, and the words beside it are plain. Before
 text: a line that needed him was written in amber and had an amber dot as well.
 Now it has 24, of which 6 are text, and Home went from 17 (11 text) to 13 (5).
 
-**The mark** is `.ui-mark` (`StateMark.tsx`), 6 px, in four states: a line that
+**The mark** is `.ui-mark` (`StateMark.tsx`), 6 px, in three states: a line that
 needs him and that he has not seen is filled in the warn tone; a line that waits
-on him otherwise is a ring in that tone; a failure is filled in the fail tone;
-work that runs is a quiet ring that breathes. The words beside a mark say the
+on him otherwise is a ring in that tone; a failure is filled in the fail tone.
+Work that runs is the blade ("The machines"). The words beside a mark say the
 state, so a screen reader hears it once, from the words. A badge keeps its dot
 (`.ui-dot`), which is its mark, and its words are plain.
 
@@ -148,6 +148,71 @@ of tokens. It is the one primary button of a screen, the keyboard focus and a
 focused box's edge, a link, the selected row's edge, a control that is on, the
 divider while it is dragged, and where a dragged tab will land. The lead's
 avatar and the underline of the tabs inside a pane are neutral.
+
+## The machines
+
+Spinner is a factory for software, and its states are shown by the machines of
+a line. The operator chose them from a study with live samples on 2026-12-04:
+"the cutter direction is superb. i love the spinning cutter logo, i love the
+animation for it." "i like the idea of subtly visually incorporating these in
+the app - it will make it fun to use and more memorable."
+
+`MachineMark.tsx` holds every path and `machines.css` holds every motion. A mark
+is one outline, drawn through `currentColor` in the tone of the text beside it,
+so it follows the theme and the accent. It is 12 px beside a line, 14 px at
+most, and 9 px inside a label. A screen reader does not hear it: the words
+beside it say the state.
+
+| machine | its one job | where it stands | motion |
+| --- | --- | --- | --- |
+| blade | work that runs | a session row, after the title; the pending row; an agent's face in its turn; the chat's running tool line; the check of a project, the import and the start box | one tooth (72°) in 0.38 s with `cubic-bezier(0.3, 0, 0.1, 1)`, then 0.62 s of rest |
+| press | an agent compacts its context | the chat's status line, before the words; the agent's row, before its context figure | the platen comes down 4 px on three lines and leaves one slab, 2.8 s a cycle |
+| conveyor | a group of pull requests on its way to the merge | the head of a group in the PRs panel | still; one pass of 1.2 s at a merge |
+| gear | setting up | Settings in the status strip; a row's `setting up` line; the Services panel's setup line | still |
+| stack | a session's stack | before `stack up` and `stack starting` in a row and the title bar; the Services panel's first line | `stack starting`: two plates land on the first, 2.4 s a cycle; `stack up`: still |
+
+**The blade.** "all sessions that have an active agent doing work should turn."
+The blade is the cutter: five teeth on a hex bolt, in the true-circle drawing
+he accepted ("yes sure"). Every tooth's land lies on one circle and every
+gullet on one arc. It is on the
+screen only while work runs, so its presence is the sign and the motion repeats
+it. Its tooltip, and its name where it has one, is `Running`. Every blade turns
+on one clock. An endless animation of a mark starts at the
+zero of the document's timeline, whenever the mark mounted (`inStep`). A row
+that scrolls in late is then at the same angle as the others.
+
+**The press.** "it would be awesome to play a compaction animation while we are
+compacting an agents context." It runs while the agent's transcript says
+`compacting`. When the compaction ends the press stands open over the one slab
+for 0.6 s and then leaves. The context figure changes when the daemon reports
+the new one, which is that moment. The words stay as they were. In the agent's
+row the press stands in place of the blade.
+
+**The conveyor.** "keep the conveyor - animate when we merge a pr." It plays
+once when a pull request of the group becomes merged while the panel shows it:
+the boxes ride off the belt's end and the next ones ride in. `merge-moment.ts`
+compares the states the panel last drew with the new ones. A first load, a
+switch to another session and a pull request first seen as merged play nothing.
+
+**The gear and the stack.** The gear is still: two gears that tick in the list
+beside the blades were more motion than the state is worth. The style guide
+shows it turning for comparison. The stack labels keep their words and their
+colours, and each service keeps its dot.
+
+**Destroying has no mark.** Stopping a stack, removing a session and the Trash
+stay words and the danger button's red.
+
+**The limits.** Nothing larger than 14 px moves in a session's screen. Nothing
+moves without a state the daemon reports. A mark moves by `transform` and
+`opacity` only, stands in a box a still mark has, and delays no click. The
+moving marks are the working sessions and at most three more: the open agent's
+face or press, its tool line or the chat line's press, and one stack label.
+`machines.test.ts` holds the properties and the off switches.
+
+**The two off switches.** Under the system's reduced motion every mark is
+still: the blade at rest, the press closed on its slab. Settings, General,
+Motion does the same when it is off. It is `motion: false` in `settings.yaml`,
+and a file without the key has motion on.
 
 ## Tokens
 

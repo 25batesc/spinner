@@ -361,6 +361,11 @@ export type GithubAccess = "guarded" | "full";
 export interface Settings {
     /** `system`, `light`, `dark`, or the name of a `~/.spinner/themes/<name>.json`. */
     theme: string;
+    /**
+     * False: the machine marks stand still, as under the system's reduced motion. Absent or
+     * true: they move.
+     */
+    motion?: boolean;
     /** `provider/model` for an agent that names none. Absent: pi decides. */
     default_model?: string;
     /** Thinking level for an agent that names none. Absent: pi decides. */

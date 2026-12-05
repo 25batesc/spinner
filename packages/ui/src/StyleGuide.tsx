@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { contrastRatio } from "./contrast.ts";
+import { MachineMark, type MachineKind, type MachineMotion } from "./MachineMark.tsx";
 import { StateMark } from "./StateMark.tsx";
 import { LAYER_TOKENS, STYLE_GUIDE_TOKENS, TEXT_TOKENS, TONES } from "./style-guide.ts";
 
@@ -13,6 +14,7 @@ export function StyleGuide() {
             <h1>Style guide</h1>
             <TokenTable values={values} />
             <CardSample values={values} />
+            <MachinesSample />
             <GroupSample />
             {LAYER_TOKENS.map((layer) => (
                 <section key={layer} className="sg-layer" style={{ background: `var(--${layer})` }}>
@@ -88,8 +90,77 @@ function CardSample({ values }: { values: Record<string, string> }) {
                 <li><StateMark state="needs" /> a line that needs him, not seen yet</li>
                 <li><StateMark state="seen" /> a line that waits on him, seen</li>
                 <li><StateMark state="failed" /> a failure</li>
-                <li><StateMark state="working" /> work that runs</li>
+                <li><StateMark state="working" /> work that runs: the blade, named Running</li>
             </ul>
+        </section>
+    );
+}
+
+/** Each machine's one job, and how it moves while its state holds. */
+const MACHINE_JOBS: readonly {
+    kind: MachineKind;
+    motion?: MachineMotion;
+    job: string;
+    moves: string;
+}[] = [
+    {
+        kind: "blade", motion: "run", job: "Running: work that runs, an agent's turn",
+        moves: "one tooth (72°) in 0.38 s, then a rest of 0.62 s; every blade on one clock",
+    },
+    {
+        kind: "press", motion: "run", job: "an agent compacting its context",
+        moves: "the platen comes down 4 px on three lines and leaves one slab, 2.8 s a cycle",
+    },
+    {
+        kind: "press", motion: "settle", job: "a compaction that just ended",
+        moves: "still: open over the slab for 0.6 s, then the mark leaves",
+    },
+    {
+        kind: "conveyor", job: "a group of pull requests on its way to the merge",
+        moves: "still; one pass of 1.2 s when a pull request of the group becomes merged",
+    },
+    { kind: "gear", job: "setting up, and Settings", moves: "still (the choice)" },
+    {
+        kind: "gear", motion: "run", job: "setting up, turning: shown, not used",
+        moves: "one tooth (60°) every 1.5 s",
+    },
+    {
+        kind: "stack-starting", motion: "run", job: "a stack that is coming up",
+        moves: "two plates land on the first, 2.4 s a cycle",
+    },
+    { kind: "stack-up", job: "a stack that is up", moves: "still" },
+];
+
+/**
+ * The machines (docs/DESIGN.md, "The machines"): the family at 12 and 14 px, each mark's one
+ * job and its motion. The conveyor's pass plays on a click here; in the app only a merge
+ * plays it.
+ */
+function MachinesSample() {
+    const [pass, setPass] = useState(0);
+    return (
+        <section className="sg-card" id="sg-machines" aria-label="The machines">
+            <h2 className="ui-label">The machines (MachineMark)</h2>
+            <ul className="sg-marks">
+                {MACHINE_JOBS.map(({ kind, motion, job, moves }) => (
+                    <li key={`${kind}/${motion ?? "still"}`} data-machine={kind}>
+                        <MachineMark kind={kind} motion={motion} />
+                        <MachineMark kind={kind} size={14} motion={motion} />
+                        <span>{job}</span>
+                        <span className="muted">{moves}</span>
+                    </li>
+                ))}
+                <li data-machine="conveyor-pass">
+                    <MachineMark key={pass} kind="conveyor" size={14} motion="run" />
+                    <button type="button" className="ui-btn" onClick={() => setPass(pass + 1)}>
+                        play the conveyor's pass
+                    </button>
+                </li>
+            </ul>
+            <p className="muted">
+                Still under the system's reduced motion and with Settings, Motion off. Nothing
+                larger than 14 px moves; transform and opacity only.
+            </p>
         </section>
     );
 }

@@ -215,21 +215,14 @@
 
 /* A state's mark (`StateMark.tsx`): the one small coloured thing beside plain words. A line
    that needs him has it filled until he has seen the line and as a ring after; a failure's
-   is filled in the fail tone; work that runs is a quiet ring that breathes. */
+   is filled in the fail tone. Work that runs is not drawn here: it is the blade
+   (`machines.css`). */
 .ui-mark {
     display: inline-block; flex: none; width: 6px; height: 6px; box-sizing: border-box;
     border: 1.5px solid var(--warn); border-radius: var(--radius-control);
 }
 .ui-mark[data-state="needs"] { background: var(--warn); }
 .ui-mark[data-state="failed"] { border-color: var(--fail); background: var(--fail); }
-.ui-mark[data-state="working"] {
-    width: 8px; height: 8px; border-color: var(--text-3);
-    animation: ui-mark-breathe 1.6s ease-in-out infinite;
-}
-@keyframes ui-mark-breathe {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.35; }
-}
 
 .ui-empty {
     display: flex; flex-direction: column; align-items: center; justify-content: center;

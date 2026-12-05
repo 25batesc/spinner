@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**The machines**
+
+- A session whose agent works shows a small cutter blade after its title, and the blade turns: one tooth, then a rest, once a second. All working sessions turn together. It replaces the ring that breathed, also on an agent's face, on a running tool call in the chat, on a new session while it starts, and in the check and the import of a project.
+- While an agent compacts its context, a small press works before the chat's status line and beside the agent's context figure. When the compaction ends it stands open for a moment and leaves.
+- A group of pull requests has a small conveyor at its head in the PRs panel. It plays once when a pull request of the group is merged while you look at the panel.
+- `setting up` in a session's row and in the Services panel has a gear before it, and Settings in the status strip is the same gear. `stack up` and `stack starting` have a small stack before their words; the words and colours are as they were.
+- Settings, General has a Motion switch. Off, every mark is there and still. The system's reduced motion does the same. The switch is `motion: false` in `settings.yaml`; a file without it is unchanged.
+
 **A chat that is easier to follow**
 
 - The chat is a narrower column: 600 px with the text one step larger, about 85 letters to a line where it had about 125. It shows about a third less of a long answer on one screen; the shorter line was chosen because it is easier to follow.

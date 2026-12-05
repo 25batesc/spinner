@@ -154,6 +154,19 @@ describe("settings", () => {
         expect(bad.status).toBe(400);
     });
 
+    it("stores the motion switch, and a document without it stays without it", async () => {
+        const off = await call("PUT", "/settings", { theme: "system", motion: false });
+        expect(((await off.json()) as SettingsResponse).settings)
+            .toEqual({ theme: "system", motion: false });
+        const again = await call("GET", "/settings");
+        expect(((await again.json()) as SettingsResponse).settings.motion).toBe(false);
+        const absent = await call("PUT", "/settings", { theme: "system" });
+        expect(((await absent.json()) as SettingsResponse).settings).toEqual({ theme: "system" });
+        const bad = await call("PUT", "/settings", { theme: "system", motion: "off" });
+        expect(bad.status).toBe(400);
+        expect(((await bad.json()) as { error: string }).error).toMatch(/`motion` must be/);
+    });
+
     it("loads a spending limit, treats absence as no limit, and refuses a bad number", async () => {
         const absent = await call("GET", "/settings");
         expect(((await absent.json()) as SettingsResponse).settings.sessions).toBeUndefined();

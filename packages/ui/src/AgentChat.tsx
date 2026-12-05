@@ -62,6 +62,7 @@ import {
 } from "./chat.ts";
 import { agentLabel } from "./agent-view.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
+import { MachineMark, usePress } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { fetchProjects, fetchTranscript, postAgent } from "./events-client.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
@@ -127,7 +128,11 @@ function ToolMark({ state }: { state: ToolEntry["state"] }) {
     if (state === "interrupted") {
         return <span className="ui-dot chat-tool-mark" aria-label={state} />;
     }
-    return <span className="ui-dot ui-dot-ok chat-tool-mark" aria-label={state} />;
+    return (
+        <span className="chat-tool-mark">
+            <MachineMark kind="blade" motion="run" label={state} />
+        </span>
+    );
 }
 
 /**
@@ -904,6 +909,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     }
     // pi takes no message while it compacts; the daemon holds one and sends it afterwards.
     const compacting = hosted && transcript.compacting === true;
+    const press = usePress(compacting);
     if (compacting) {
         status = `${who} is compacting its context. A message you send now waits for it.`;
     }
@@ -954,14 +960,18 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         data-state={`${hosted ? "hosted" : "stopped"}/${working ? "turn" : "idle"}`}
                         data-quiet={quiet >= QUIET_HINT_MS}
                     >
-                        <span
-                            className={quiet >= QUIET_HINT_MS
-                                ? "ui-dot ui-dot-warn"
-                                : working
-                                    ? "ui-dot ui-dot-ok"
-                                    : "ui-dot"}
-                            aria-hidden="true"
-                        />
+                        {press !== null ? (
+                            <MachineMark kind="press" size={14} motion={press} />
+                        ) : (
+                            <span
+                                className={quiet >= QUIET_HINT_MS
+                                    ? "ui-dot ui-dot-warn"
+                                    : working
+                                        ? "ui-dot ui-dot-ok"
+                                        : "ui-dot"}
+                                aria-hidden="true"
+                            />
+                        )}
                         <span>{status}</span>
                     </div>
                 </div>

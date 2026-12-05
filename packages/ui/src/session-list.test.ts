@@ -203,6 +203,16 @@ describe("the state text of a row", () => {
         expect(state(live("s2", never)).text).toBe("2 d ago");
     });
 
+    it("draws the gear only when the line is the line of a setup that runs", () => {
+        const gears = Object.fromEntries(setupDemoSessions().map((item) => {
+            const row = listRow(live(item.summary.dir, item), NOW, {});
+            return [row.state.text.split(":")[0], row.settingUp];
+        }));
+        // A working lead's line is its own with the setup as a suffix; a failed setup warns.
+        expect(gears).toMatchObject({ "setting up": true, "setup failed": false });
+        expect(Object.values(gears).filter((gear) => gear)).toHaveLength(1);
+    });
+
     it("is the age for an archived session, whatever it did last", () => {
         const archived = { ...fixture("s17-refund-flow"), archived: true };
         expect(listRow(archived, NOW, {})).toMatchObject({

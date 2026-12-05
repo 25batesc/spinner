@@ -26,6 +26,8 @@ import {
     type StatusCount,
 } from "./changes.ts";
 import { postAgent, sendJson } from "./events-client.ts";
+import { MachineMark } from "./MachineMark.tsx";
+import { mergedGroups, mergeSnapshot, type MergeSnapshot } from "./merge-moment.ts";
 import { agoText } from "./state.ts";
 import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
 import { Chips, PrsSections, usePluginsOn } from "./PluginSlots.tsx";
@@ -404,10 +406,12 @@ type GroupEdit = { field: "name" | "purpose" | "hold"; text: string } | null;
  * click on the name or the purpose edits it (Enter saves, Escape leaves it); `hold` asks for
  * the reason. The lead names the groups; the operator may rename them and hold them.
  */
-function GroupHead({ dir, bucket, chips }: {
+function GroupHead({ dir, bucket, chips, shipping }: {
     dir: string;
     bucket: PrTableGroup;
     chips: UiChip[];
+    /** A pull request of the group became merged just now: the conveyor plays once. */
+    shipping: boolean;
 }) {
     const [edit, setEdit] = useState<GroupEdit>(null);
     const [error, setError] = useState<string | null>(null);
@@ -475,6 +479,7 @@ function GroupHead({ dir, bucket, chips }: {
     const hold = group.hold;
     return (
         <div className="pr-group-head" data-hold={hold !== undefined}>
+            <MachineMark kind="conveyor" size={14} motion={shipping ? "run" : undefined} />
             {field("name", group.name, "The group's name")}
             {field(
                 "purpose",
@@ -534,6 +539,32 @@ function GroupHead({ dir, bucket, chips }: {
             {error !== null && <span className="needs-human pr-group-error">{error}</span>}
         </div>
     );
+}
+
+/** The conveyor's one pass (`machines.css`), and a frame's room before the mark is still. */
+const SHIP_MS = 1300;
+
+/**
+ * The groups whose conveyor plays now: those with a pull request that became merged since
+ * the panel last drew this session (`merge-moment.ts`). The pass ends by the clock and not
+ * by the animation's end, which never comes with motion off.
+ */
+function useShipping(view: SessionView): readonly string[] {
+    const [shipping, setShipping] = useState<readonly string[]>([]);
+    const before = useRef<MergeSnapshot | null>(null);
+    const timer = useRef<number | undefined>(undefined);
+    useEffect(() => {
+        const groups = mergedGroups(before.current, view);
+        before.current = mergeSnapshot(view);
+        if (groups.length === 0) {
+            return;
+        }
+        window.clearTimeout(timer.current);
+        setShipping(groups);
+        timer.current = window.setTimeout(() => setShipping([]), SHIP_MS);
+    }, [view]);
+    useEffect(() => () => window.clearTimeout(timer.current), []);
+    return shipping;
 }
 
 /** What the refresh line says: nothing yet, a round in flight, its end, or why it failed. */
@@ -611,6 +642,7 @@ export function ChangesRail({
     const now = new Date();
     const rows = prTableRows(view, now);
     const groups = prTableGroups(view, now);
+    const shipping = useShipping(view);
     const summary = prSummary(rows.open);
     const cut = finishedCut(rows.finished);
     // A headline is drawn once the session has a group; before that the list is flat.
@@ -671,6 +703,7 @@ export function ChangesRail({
                         <GroupHead
                             dir={dir}
                             bucket={bucket}
+                            shipping={shipping.includes(bucket.key)}
                             chips={plugins.flatMap((plugin) =>
                                 plugin.groupChips?.(view, bucket.key) ?? [],
                             )}

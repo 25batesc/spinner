@@ -22,7 +22,9 @@ import {
 } from "./agent-rows.ts";
 import { agentLabel } from "./agent-view.ts";
 import { formatUsd } from "./costs.ts";
+import { PressMark } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
+import { StateMark } from "./StateMark.tsx";
 import { useMenu } from "./useMenu.ts";
 
 import "./agent-rows.css";
@@ -50,7 +52,11 @@ function contextBadge(tone: string): string {
     return "ui-badge";
 }
 
-/** A square face: the initial, neutral unless this is the lead, and a state dot. */
+/**
+ * A square face: the initial, neutral unless this is the lead, and a state dot. While the
+ * agent's turn runs the blade stands in the dot's place; while it compacts, the press beside
+ * its context figure says so and the face keeps its dot.
+ */
 export function Avatar(props: {
     row: AgentRow;
     size: "small" | "medium" | "large";
@@ -61,7 +67,9 @@ export function Avatar(props: {
     return (
         <span className={`ui-avatar av av-${size}${lead}`} data-state={row.state}>
             <span className="av-initials" aria-hidden="true">{avatar.initials}</span>
-            <span className={faceDot(row.state)} title={stateWord(row.state)} />
+            {row.state === "working" && !row.compacting
+                ? <StateMark state="working" />
+                : <span className={faceDot(row.state)} title={stateWord(row.state)} />}
         </span>
     );
 }
@@ -175,6 +183,7 @@ function SwitchLine(props: {
                 {row.said !== null && <span className="sw-said">{row.said}</span>}
             </span>
             <span className="sw-meta">
+                <PressMark compacting={row.compacting} />
                 {row.context !== null && row.context.tone !== "plain" && (
                     <span
                         className={`sw-context ${contextBadge(row.context.tone)}`}
@@ -460,6 +469,7 @@ export function ProfileHead(props: ProfileHeadProps) {
             </div>
             <div className="pf-facts">
                 <span className="pf-model" title={row.modelTitle}>{row.model}</span>
+                <PressMark compacting={row.compacting} />
                 {context !== null && (
                     <span
                         className={`pf-context ${contextBadge(context.tone)}`}

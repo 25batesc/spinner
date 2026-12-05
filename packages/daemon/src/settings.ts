@@ -43,7 +43,7 @@ const THEME_FILE_BYTES_MAX = 256 * 1024;
 
 /** The top-level keys this build writes. A `PUT` replaces each one. */
 const OWNED_KEYS = [
-    "theme", "default_model", "default_thinking", "default_project",
+    "theme", "motion", "default_model", "default_thinking", "default_project",
     "agents", "integrations", "sessions", "layouts",
 ];
 /**
@@ -363,6 +363,13 @@ function known_block(input: unknown, keys: readonly string[]): unknown {
 /** The optional defaults, or the first problem. */
 function read_defaults(record: Record<string, unknown>): Partial<Settings> | string {
     const settings: Partial<Settings> = {};
+    const motion = record["motion"];
+    if (motion !== undefined) {
+        if (typeof motion !== "boolean") {
+            return "`motion` must be a boolean when given";
+        }
+        settings.motion = motion;
+    }
     const default_model = record["default_model"];
     if (default_model !== undefined) {
         if (typeof default_model !== "string" || default_model.length === 0) {

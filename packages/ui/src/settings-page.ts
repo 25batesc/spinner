@@ -26,6 +26,17 @@ export function withTheme(settings: Settings, theme: string): Settings {
     return { ...settings, theme };
 }
 
+/** Motion is on unless the document says otherwise, so `on` leaves no key behind. */
+export function withMotion(settings: Settings, on: boolean): Settings {
+    const next = { ...settings };
+    if (on) {
+        delete next.motion;
+    } else {
+        next.motion = false;
+    }
+    return next;
+}
+
 export function withGithub(settings: Settings, github: "guarded" | "full"): Settings {
     return { ...settings, agents: { ...settings.agents, github } };
 }

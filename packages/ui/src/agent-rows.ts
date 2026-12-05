@@ -41,6 +41,8 @@ export interface AgentRow {
     /** The role as the row prints it. */
     roleLabel: string;
     state: RowState;
+    /** True while pi compacts this agent's context: the row shows the press. */
+    compacting: boolean;
     /** The running tool call, else the Roster's `doing`, else `—`. */
     doing: string;
     /** Where `doing` comes from, or why it is `—`. */
@@ -306,6 +308,7 @@ function hostedRow(
         role,
         roleLabel: role,
         state,
+        compacting: hosted && transcripts[name]?.compacting === true,
         ...activity,
         model: shortModel(model),
         modelTitle: `${spec.harness} · ${model}`,
@@ -354,6 +357,7 @@ function fishRow(fish: GoldfishView): AgentRow {
         role: "goldfish",
         roleLabel: "subagent",
         state: fishState(fish.state),
+        compacting: false,
         doing: NONE,
         doingTitle: "A subagent reports its last activity time only, not its action",
         model: fish.model === null ? NONE : shortModel(fish.model),

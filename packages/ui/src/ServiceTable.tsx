@@ -5,6 +5,7 @@
 import type { ServiceStatus, ServiceUsage, ServiceView, SessionView } from "@spinner/protocol";
 
 import { commandBrief } from "./command-text.ts";
+import { MachineMark } from "./MachineMark.tsx";
 
 import {
     formatPercent,
@@ -52,11 +53,20 @@ export function ServiceTable({ view, usage }: {
     return (
         <>
             {starting && (
-                <p className="usage-share">{stackStartLine(view)}</p>
+                <p className="usage-share">
+                    <MachineMark kind="stack-starting" motion="run" />
+                    {stackStartLine(view)}
+                </p>
             )}
-            {setupLine !== null && <p className="usage-share">{setupLine}</p>}
+            {setupLine !== null && (
+                <p className="usage-share">
+                    <MachineMark kind="gear" />
+                    {setupLine}
+                </p>
+            )}
             {usage !== null && stack !== null && (
                 <p className="usage-share" aria-label="Usage">
+                    {view.stack.state === "up" && <MachineMark kind="stack-up" />}
                     {shareLine(usage.machine, stack)}
                 </p>
             )}

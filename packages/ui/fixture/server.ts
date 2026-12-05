@@ -23,6 +23,7 @@ import {
     type Job,
     type JobAction,
     type PiAssistantMessage,
+    type ChangeView,
     type PiEvent,
     type PluginBlock,
     type PluginJson,
@@ -183,6 +184,61 @@ class FixtureDaemon {
     login = new LoginFixture(this);
     /** pi's model list and its refresh (`models.ts`). */
     models = new ModelsFixture();
+
+    /** The agents that compact now, as `<dir>/<agent>`, set by `POST /fixture/compacting`. */
+    compacting = new Set<string>();
+
+    /**
+     * `POST /fixture/compacting` `{ session, agent, on }`: pi's compaction of one agent, as
+     * the daemon reports it. On, the agent's chat gets `compaction_start` and its transcript
+     * says `compacting`. Off, it gets `compaction_end` and the context figure drops.
+     */
+    compact(dir: string, agent: string, on: boolean): boolean {
+        const current = this.sessions.get(dir);
+        const key = `${dir}/${agent}`;
+        if (current === undefined || on === this.compacting.has(key)) {
+            return false;
+        }
+        const seq = (this.seqs.get(key) ?? 0) + 1;
+        this.seqs.set(key, seq);
+        const ts = new Date().toISOString();
+        const emit = (event: PiEvent) =>
+            this.emit({ type: "agent.event", ts, session: dir, agent, event, seq });
+        if (on) {
+            this.compacting.add(key);
+            emit({ type: "compaction_start", reason: "manual" });
+            return true;
+        }
+        this.compacting.delete(key);
+        emit({ type: "compaction_end", reason: "manual", aborted: false, willRetry: false });
+        this.update(withContext(current, { [agent]: COMPACTED_PCT }));
+        return true;
+    }
+
+    /**
+     * `POST /fixture/merge-next` `{ session }`: the first open pull request of a change in a
+     * group becomes merged, as GitHub's next read would report it. A change whose pull
+     * requests are all merged or closed is finished. False when no such pull request is left.
+     */
+    mergeNext(dir: string): boolean {
+        const current = this.sessions.get(dir);
+        const changes = current?.changes ?? [];
+        const at = changes.findIndex((change) => (change.group ?? null) !== null
+            && change.prs.some((pr) => pr.state === "open"));
+        const change = changes[at];
+        if (current === undefined || change === undefined) {
+            return false;
+        }
+        const first = change.prs.findIndex((pr) => pr.state === "open");
+        const prs = change.prs.map((pr, index) =>
+            index === first ? { ...pr, state: "merged" as const } : pr);
+        const finished = prs.every((pr) => pr.state === "merged" || pr.state === "closed");
+        const next: ChangeView = finished
+            ? { ...change, prs, state: "merged", ended: new Date().toISOString() }
+            : { ...change, prs };
+        this.update({ ...current, changes: changes.with(at, next) });
+        return true;
+    }
 
     /** True once after `POST /fixture/fail-next`; the job that asks is the one that fails. */
     takeFailure(): boolean {
@@ -1062,6 +1118,23 @@ class FixtureDaemon {
         } else if (method === "POST" && path === "/fixture/empty") {
             this.empty();
             sendJson(response, { ok: true });
+        } else if (method === "POST" && path === "/fixture/compacting") {
+            const body = await readBody(request);
+            const done = this.compact(
+                String(body["session"]), String(body["agent"]), body["on"] === true,
+            );
+            sendJson(
+                response,
+                done ? { ok: true } : { error: "the agent is already in that state" },
+                done ? 200 : 409,
+            );
+        } else if (method === "POST" && path === "/fixture/merge-next") {
+            const done = this.mergeNext(String((await readBody(request))["session"]));
+            sendJson(
+                response,
+                done ? { ok: true } : { error: "no open pull request in a group" },
+                done ? 200 : 409,
+            );
         } else if (method === "GET" && path === "/archive") {
             sendJson(response, {
                 sessions: [...this.archived.values()].map((item) => ({ view: item })),
@@ -1107,7 +1180,7 @@ class FixtureDaemon {
                 events: this.history.get(key) ?? [],
                 running: false,
                 prompt: null,
-                compacting: false,
+                compacting: this.compacting.has(key),
                 active: new Date(Date.now() - 14 * 60_000).toISOString(),
             };
             sendJson(response, page);

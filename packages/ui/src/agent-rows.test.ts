@@ -154,6 +154,19 @@ describe("agentRows", () => {
         expect(reloaded.find((row) => row.name === "engine")?.doing).toBe("#5 filters.ts");
     });
 
+    it("says an agent compacts only while its transcript does and the daemon hosts it", () => {
+        const compacting = (transcripts: Record<string, Transcript>) => Object.fromEntries(
+            agentRows(seeded(), transcripts, [])
+                .flatMap((group) => [...group.rows, ...group.finished])
+                .map((row) => [row.name, row.compacting]),
+        );
+        expect(Object.values(compacting({})).some((value) => value)).toBe(false);
+        const pressed = { ...emptyTranscript, compacting: true };
+        // `engine` is hosted; `docs` is stopped, so a stale flag shows no press.
+        expect(compacting({ engine: pressed, docs: pressed }))
+            .toMatchObject({ engine: true, docs: false, lead: false });
+    });
+
     it("offers the actions that apply to each state", () => {
         const groups = agentRows(seeded(), {}, []);
         const all = groups.flatMap((group) => [...group.rows, ...group.finished]);

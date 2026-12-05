@@ -181,6 +181,9 @@ function setupSuffix(view: SessionView): string | null {
     return ` · setting up ${repos.join(", ")}`;
 }
 
+/** How the line of a session whose setup runs begins; the row draws the gear before it. */
+export const SETTING_UP = "setting up: ";
+
 function setupLine(view: SessionView, now: Date): ActivityLine | null {
     const setup = setupOf(view);
     if (setup === undefined || setup.state === "done") {
@@ -197,8 +200,8 @@ function setupLine(view: SessionView, now: Date): ActivityLine | null {
     }
     const elapsed = elapsedAfterMinute(step?.started, now);
     const text = elapsed === null
-        ? `setting up: ${what}`
-        : `setting up: ${what} · ${elapsed}`;
+        ? `${SETTING_UP}${what}`
+        : `${SETTING_UP}${what} · ${elapsed}`;
     return lineOf(text, false, false);
 }
 

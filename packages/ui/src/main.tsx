@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { App } from "./App.tsx";
+import { keepMachinesInStep } from "./MachineMark.tsx";
 import { loadUiPlugins } from "./plugin-loader.ts";
 import { setUiPlugins } from "./plugins.ts";
 import "./styles.css";
@@ -16,6 +17,7 @@ if (root === null) {
 // a panel it does not know is dropped from the tree.
 const loaded = await loadUiPlugins();
 setUiPlugins(loaded.plugins, loaded.defaultOn);
+keepMachinesInStep(document);
 createRoot(root).render(
     <StrictMode>
         <App />

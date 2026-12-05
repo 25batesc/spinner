@@ -114,10 +114,11 @@
     font-family: var(--font-mono); font-size: 12px; cursor: pointer; min-width: 0;
 }
 .chat-tool-head:hover .chat-tool-summary { color: var(--text); }
-.chat-tool-mark { flex: none; align-self: center; font-family: var(--font-mono); }
+.chat-tool-mark {
+    flex: none; align-self: center; display: inline-flex; font-family: var(--font-mono);
+}
 .chat-tool-mark-ok { color: var(--ok); }
 .chat-tool-mark-fail { color: var(--fail); }
-.chat-tool[data-state="running"] .ui-dot { animation: rv-pulse 1.2s ease-in-out infinite; }
 .chat-tool-name { flex: none; font-weight: 600; }
 .chat-tool-summary {
     flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;

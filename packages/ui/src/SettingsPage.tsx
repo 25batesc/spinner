@@ -26,6 +26,7 @@ import {
     withDefaultProject,
     withDefaultThinking,
     withGithub,
+    withMotion,
     withSpendLimit,
     withTheme,
     type SettingsSectionId,
@@ -193,6 +194,7 @@ function General({ settings, themes, save }: {
                         ))}
                     </ul>
                 )}
+                <MotionRow settings={settings} save={save} />
                 <SettingRow title="GitHub" hint="What Spinner may do on GitHub">
                     <select
                         aria-label="What Spinner may do on GitHub"
@@ -209,6 +211,35 @@ function General({ settings, themes, save }: {
             </div>
             <ThemeHint listed={listed} />
         </section>
+    );
+}
+
+/**
+ * The one switch for the machine marks' motion (docs/DESIGN.md, "The machines"). Off is the
+ * look the system's reduced motion gives: every mark is there and still.
+ */
+function MotionRow({ settings, save }: {
+    settings: Settings;
+    save: (next: Settings) => void;
+}) {
+    const on = settings.motion !== false;
+    return (
+        <SettingRow
+            title="Motion"
+            hint="The blade turns while an agent works, the press runs while one compacts"
+            switchRow
+        >
+            <span className="set-switch">
+                <button
+                    type="button"
+                    className="ui-toggle"
+                    aria-pressed={on}
+                    aria-label="Motion"
+                    onClick={() => save(withMotion(settings, !on))}
+                />
+                <span>{on ? "On" : "Off"}</span>
+            </span>
+        </SettingRow>
     );
 }
 

@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 
 import {
     EVENTS_PATH,
+    type AgentTranscriptResponse,
     type CommentsResponse,
     type CostsResponse,
     type JobResponse,
@@ -104,6 +105,68 @@ it("compacts a hosted agent: its figure drops; 409 for an agent it does not host
     const refused = await compact("frontend");
     expect(refused.status).toBe(409);
     expect(await figure("frontend")).toBeUndefined();
+});
+
+it("shows a compaction: the transcript says so, then the event ends it and the figure drops",
+    async () => {
+    const port = await start();
+    const at = `http://127.0.0.1:${port}`;
+    const socket = new WebSocket(`ws://127.0.0.1:${port}${EVENTS_PATH}`);
+    await new Promise((resolve) => socket.on("open", resolve));
+    const events: SpinnerEvent[] = [];
+    socket.on("message", (data) => events.push(JSON.parse(String(data)) as SpinnerEvent));
+    const set = (on: boolean) => fetch(`${at}/fixture/compacting`, {
+        method: "POST", body: JSON.stringify({ session: "s17-refund-flow", agent: "lead", on }),
+    });
+    const transcript = async () => {
+        const page = await fetch(`${at}/sessions/s17-refund-flow/agents/lead/transcript`);
+        return (await page.json()) as AgentTranscriptResponse;
+    };
+    expect((await transcript()).compacting).toBe(false);
+    expect((await set(true)).status).toBe(200);
+    expect((await transcript()).compacting).toBe(true);
+    // A second start has nothing to change.
+    expect((await set(true)).status).toBe(409);
+    expect((await set(false)).status).toBe(200);
+    expect((await transcript()).compacting).toBe(false);
+    const session = await fetch(`${at}/sessions/s17-refund-flow`);
+    const body = (await session.json()) as SessionResponse;
+    expect(body.session.cost?.agents["lead"]?.context?.pct).toBe(COMPACTED_PCT);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    socket.close();
+    const kinds = events.flatMap((event) =>
+        event.type === "agent.event" ? [event.event.type] : []);
+    expect(kinds).toEqual(["compaction_start", "compaction_end"]);
+});
+
+it("merges the next open pull request of a group, one a call, until none is left", async () => {
+    const port = await start();
+    const at = `http://127.0.0.1:${port}`;
+    const merged = async () => {
+        const session = await fetch(`${at}/sessions/s17-refund-flow`);
+        const body = (await session.json()) as SessionResponse;
+        return (body.session.changes ?? [])
+            .filter((change) => (change.group ?? null) !== null)
+            .flatMap((change) => change.prs)
+            .filter((pr) => pr.state === "merged").length;
+    };
+    const next = () => fetch(`${at}/fixture/merge-next`, {
+        method: "POST", body: JSON.stringify({ session: "s17-refund-flow" }),
+    });
+    const before = await merged();
+    expect((await next()).status).toBe(200);
+    expect(await merged()).toBe(before + 1);
+    let calls = 0;
+    while ((await next()).status === 200 && calls < 20) {
+        calls += 1;
+    }
+    expect(calls).toBeGreaterThan(0);
+    expect((await next()).status).toBe(409);
+    // A session with no group has no pull request to merge.
+    const none = await fetch(`${at}/fixture/merge-next`, {
+        method: "POST", body: JSON.stringify({ session: "s001-bootstrap" }),
+    });
+    expect(none.status).toBe(409);
 });
 
 it("refuses post without confirm and runs it with it", async () => {

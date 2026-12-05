@@ -17,7 +17,6 @@
     position: absolute; right: -3px; bottom: -3px;
     box-shadow: 0 0 0 1px var(--bg-pane);
 }
-.av[data-state="working"] .av-dot { animation: rv-pulse 1.2s ease-in-out infinite; }
 
 .profile {
     display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0;

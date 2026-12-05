@@ -6,7 +6,7 @@
 // `visibleSessions` (`session-cards.ts`). Pure, so `SessionsPane.tsx` only draws.
 import { formatUsd } from "./costs.ts";
 import { prMarks, type PrMark } from "./pr-marks.ts";
-import { cardFace, workedAt, type ListedSession } from "./session-cards.ts";
+import { cardFace, SETTING_UP, workedAt, type ListedSession } from "./session-cards.ts";
 import { rowCells } from "./session-rows.ts";
 import type { Seen } from "./sidebar.ts";
 import { agoText, needsHuman } from "./state.ts";
@@ -27,9 +27,11 @@ export interface RowState {
 
 export interface ListRow {
     title: string;
-    /** An agent is in a turn: the ring before the title. */
+    /** An agent is in a turn: the blade after the title. */
     working: boolean;
     state: RowState;
+    /** The state text is the line of a setup that runs: the gear stands before it. */
+    settingUp: boolean;
     /**
      * The mark before the state text: filled for a needs-you line he has not seen, a ring
      * for a line that waits on him otherwise, the fail mark for a failed stack.
@@ -133,6 +135,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
         title: face.title,
         working: face.working && !item.archived,
         state,
+        settingUp: state.tone === "plain" && state.text.startsWith(SETTING_UP),
         mark: rowMark(state.tone, unseen),
         marks,
         stack,

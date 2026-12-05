@@ -787,8 +787,6 @@ button.context-title {
     background: linear-gradient(90deg, #ff5b5b, #ffb347, #ffe74c, #4ade80, #38bdf8, #c084fc);
     -webkit-background-clip: text; background-clip: text; color: transparent;
 }
-/* The working dot of an agent row pulses (agent-rows.css). */
-@keyframes rv-pulse { 50% { opacity: 0.35; } }
 /* The PRs tab of the right pane (talk-change-ship.md, 2.9): its table is in pr-table.css. */
 .changes-rail {
     flex: 1 1 auto; min-height: 0; overflow: auto;

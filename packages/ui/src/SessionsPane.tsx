@@ -15,6 +15,7 @@ import type { SessionView } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import type { Changed } from "./changed.ts";
+import { MachineMark } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { droppedTip, fittedMarks } from "./pr-marks.ts";
 import { MarkFace, PrMarks, useMarkPopovers, type MarkPopovers } from "./PrMarks.tsx";
@@ -212,6 +213,11 @@ function Row(props: {
                                 row.stack === "up" ? "ui-badge-ok" : "ui-badge-warn"
                             }`}
                         >
+                            <MachineMark
+                                kind={row.stack === "up" ? "stack-up" : "stack-starting"}
+                                size={9}
+                                motion={row.stack === "up" ? undefined : "run"}
+                            />
                             {row.stack === "up" ? "stack up" : "stack starting"}
                         </span>
                     )}
@@ -219,6 +225,7 @@ function Row(props: {
                 </span>
                 <span className="sl-line sl-second">
                     {row.mark !== null && <StateMark state={row.mark} />}
+                    {row.settingUp && <MachineMark kind="gear" />}
                     <span
                         className="sl-state"
                         data-tone={row.state.tone}

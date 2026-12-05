@@ -10,6 +10,7 @@ import {
     withDefaultModel,
     withDefaultProject,
     withDefaultThinking,
+    withMotion,
     settingsSections,
 } from "./settings-page.ts";
 
@@ -34,6 +35,13 @@ describe("settings documents", () => {
         expect(thinking.default_thinking).toBe("high");
         expect(thinking.theme).toBe("dark");
         expect(withDefaultThinking(thinking, "").default_thinking).toBeUndefined();
+    });
+
+    it("writes motion only when it is off, so an old document stays as it was", () => {
+        const off = withMotion(BASE, false);
+        expect(off).toEqual({ ...BASE, motion: false });
+        expect(withMotion(off, true)).toEqual(BASE);
+        expect(withMotion(BASE, true)).toEqual(BASE);
     });
 
     it("leaves Integrations out of a build without a plugin", () => {

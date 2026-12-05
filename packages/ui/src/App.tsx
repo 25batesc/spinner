@@ -8,7 +8,8 @@ import {
 
 import { ComposerPane } from "./Composer.tsx";
 import type { PaneName } from "@spinner/protocol";
-import { ContextBar, Icon } from "./PaneHead.tsx";
+import { MachineMark } from "./MachineMark.tsx";
+import { ContextBar } from "./PaneHead.tsx";
 import {
     popOutPane,
     resumePoppedOut,
@@ -158,6 +159,16 @@ export function App() {
             applyPalette(palette, document.documentElement, themeName);
         }
     }, [themeName, themes]);
+    // Motion off stills every machine mark, as the system's reduced motion does
+    // (`machines.css`). Before the settings load the marks move: that is the default.
+    const motionOff = state.settings?.motion === false;
+    useEffect(() => {
+        if (motionOff) {
+            document.documentElement.dataset["motion"] = "off";
+        } else {
+            delete document.documentElement.dataset["motion"];
+        }
+    }, [motionOff]);
     const noticeJob = app.job?.action === "new" && app.job.state === "running"
         && (starting || (view !== undefined && !view.agents_running.includes("lead")))
         ? undefined
@@ -656,7 +667,7 @@ export function App() {
                         ? closePage()
                         : toPage({ tab: "settings", section: undefined }))}
                 >
-                    <Icon name="gear" />
+                    <MachineMark kind="gear" size={14} />
                 </button>
             )}
             <span>daemon: {state.connection}</span>

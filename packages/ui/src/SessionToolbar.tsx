@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { ServiceView, SessionView, StackStateName } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
+import { MachineMark } from "./MachineMark.tsx";
 import { IconButton } from "./PaneHead.tsx";
 import { setSpendLimit } from "./remote.ts";
 import type { RunAction } from "./SessionForms.tsx";
@@ -85,7 +86,7 @@ function StackControl(props: {
         return (
             <span className="toolbar-group">
                 <span className="sc-stack-mark" data-state="up" title="stack up">
-                    <span className="dot dot-up" />
+                    <MachineMark kind="stack-up" size={9} />
                     stack up
                 </span>
                 <button type="button" disabled={off} title="Stop the local stack." onClick={onDown}>
@@ -97,7 +98,10 @@ function StackControl(props: {
     if (state === "starting") {
         return (
             <span className="toolbar-group">
-                <button type="button" disabled>{startingLabel(view)}</button>
+                <button type="button" disabled>
+                    <MachineMark kind="stack-starting" size={9} motion="run" />
+                    {startingLabel(view)}
+                </button>
             </span>
         );
     }
