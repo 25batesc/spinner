@@ -1,4 +1,5 @@
-// Goal: the limits of the machines (docs/DESIGN.md, "The machines") hold in the style sheets.
+// Goal: the limits of the machine marks (docs/DESIGN.md, "The machine marks") hold in the
+// style sheets.
 // A mark moves by `transform` and `opacity` only, every animation of a mark is declared where
 // motion is allowed, and no other style sheet moves a state's mark. The working mark is the
 // blade and its name is `Running`; a state's mark is the still blade in the state's tone. The
@@ -40,7 +41,7 @@ function keyframes(css: string): { name: string; body: string }[] {
     }));
 }
 
-describe("the machines' motion", () => {
+describe("the machine marks' motion", () => {
     it("moves by transform and opacity only", () => {
         const frames = keyframes(MACHINES);
         expect(frames.map((frame) => frame.name)).toEqual([

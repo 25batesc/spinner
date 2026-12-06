@@ -52,6 +52,10 @@
 
 - The control that folds a group away is now the last one in the group's tab row, at its far end. For a group beside another it is an arrow into the side, `Collapse to the side`, and the group becomes a strip at that side; for a group above or below another it stays `Minimize to tabs`.
 
+**Words**
+
+- The glossary settles two words that named two things. A **group** is a set of tabs in the dock, and the changes that ship together are a **change group**. A **machine** is the computer Spinner runs on, as the screens say, and a mark of the family is a **machine mark**.
+
 **Fixes**
 
 - An open window loads the page again by itself when the daemon comes back on a new build, at the same address. It waits while you are typing: with text in a chat box, the start box, a comment, a rename, a search field or a form, or with a dialog open, the status strip shows `New build · reload` instead. The page then reloads once your text is sent or cleared, or when you press the control.

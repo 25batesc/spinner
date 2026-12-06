@@ -60,8 +60,8 @@ export type IconName =
 
 /**
  * 16 px glyphs on a 16-unit grid, stroked 1.5 units in `currentColor`. They are drawn in the
- * hand of the machines (docs/DESIGN.md, "The machines"): hard corners, square caps and mitred
- * joins. A square cap reaches 0.75 units past a line's end, so a line that meets a corner
+ * hand of the machine marks (docs/DESIGN.md, "The machine marks"): hard corners, square caps
+ * and mitred joins. A square cap reaches 0.75 units past a line's end, so a line that meets a corner
  * stops half a unit short of it. This is the one place that holds the plain controls' paths.
  */
 const GLYPHS: Record<IconName, string> = {

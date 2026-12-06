@@ -1,5 +1,5 @@
 // The moment a pull request becomes merged while the PRs panel is on screen: the conveyor at
-// the head of its group plays once (docs/DESIGN.md, "The machines"). The panel keeps what it
+// the head of its group plays once (docs/DESIGN.md, "The machine marks"). The panel keeps what it
 // last drew and asks which groups had a merge since. A first load, another session and a pull
 // request that was merged before the panel saw it are no moment.
 import type { PrState, SessionView } from "@spinner/protocol";

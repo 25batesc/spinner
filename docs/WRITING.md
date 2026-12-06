@@ -54,17 +54,19 @@ Four nouns carry the domain. A **project** owns a **stack spec**. A **stack** ru
 | **brief** | `BRIEF.md`: what one agent owns and must do. | "prompt" |
 | **build** | A built version of Spinner. `New build · reload`. | what an agent makes (a **change**) |
 | **change** | Spinner's unit of work on one branch. | "PR", "pull request" (GitHub's object for it) |
+| **change group** | The changes of one session that ship together: one head in the PRs panel. | "group" alone, which is a set of tabs |
 | **cloud stack** | One CloudFormation stack. | "stack": the name is never shortened |
 | **context file** | An `AGENTS.md` or `CLAUDE.md` that a harness reads from a directory. | "rules", "memory" |
 | **context chain** | The context files an agent sees, from user level down to its working directory. | |
 | **environment** | One hosted copy of a project: `prod`, `staging`. | a stack; "env" |
 | **fixer** | The agent role that works through threads. | "reviewer" |
 | **glyph** | The drawing of a control. | "icon"; a mark, which shows a state |
-| **group** | A set of tabs in the dock. | "pane", "tab group" |
+| **group** | A set of tabs in the dock. | "pane", "tab group"; a change group |
 | **Home** | The start screen. | the home directory |
 | **home directory** | `~/.spinner`, or the directory `SPINNER_HOME` names. | "home" alone in a doc (an identifier in code keeps its name) |
 | **inbox** | The message directory of a session. | |
-| **machine** | A mark of the family: blade, gear, press, conveyor, stack plates. | "icon" |
+| **machine** | The computer Spinner runs on: `This machine`, `machine 9.8 / 32 GB`. | a machine mark |
+| **machine mark** | A mark of the family: blade, gear, press, conveyor, stack plates. | "icon"; "machine" alone |
 | **mark** | A drawing that shows a state. | "icon" for the mark of a state |
 | **mission doc** | `MISSION.md`. | "plan", "spec" |
 | **operator** | The person who runs the sessions. In docs, "you". In session files, by name. | "human" (a human thread is a thread written by a person, not a bot), "user", "orchestrator" |

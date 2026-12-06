@@ -217,7 +217,7 @@ function General({ settings, themes, save }: {
 }
 
 /**
- * The one switch for the machine marks' motion (docs/DESIGN.md, "The machines"). Off is the
+ * The one switch for the machine marks' motion (docs/DESIGN.md, "The machine marks"). Off is the
  * look the system's reduced motion gives: every mark is there and still.
  */
 function MotionRow({ settings, save }: {

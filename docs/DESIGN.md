@@ -114,7 +114,7 @@ A state is one small mark, and the words beside it are plain. Before
 text: a line that needed him was written in amber and had an amber dot as well.
 Now it has 24, of which 6 are text, and Home went from 17 (11 text) to 13 (5).
 
-**The mark is the cutter** (`StateMark.tsx`), the blade of "The machines". The
+**The mark is the cutter** (`StateMark.tsx`), the blade of "The machine marks". The
 operator, 2026-12-04, with a clip of a row that still had the amber ring: "i
 thought these icons would be changed to the spinner ones?" Of three samples he
 chose the second: "ok lets do b. we should keep the iconography and theming
@@ -253,9 +253,9 @@ derivation's mix in `dark` and `ink`. In `light` that mix is the terminal's own
 ground, so the band is a 30% mix; in `workbench` it is a 20% mix, so the text
 stays 4.5:1 on it.
 
-## The machines
+## The machine marks
 
-Spinner is a factory for software, and its states are shown by the machines of
+Spinner is a factory for software, and its states are shown by the machine marks of
 a line. The operator chose them from a study with live samples on 2026-12-04:
 "the cutter direction is superb. i love the spinning cutter logo, i love the
 animation for it." "i like the idea of subtly visually incorporating these in
@@ -308,7 +308,7 @@ colours, and each service has its state's mark.
 **The icons' hand.** The operator, 2026-12-04: "we should keep the iconography
 and theming consistent in the entire app". The family is drawn on a 16-unit
 grid with hard corners, square caps and mitred joins, nothing thinner than 1
-unit, and an even weight. The machines are filled polygons, and their paths
+unit, and an even weight. The machine marks are filled polygons, and their paths
 live in `MachineMark.tsx` and nowhere else. The plain controls (search, filter,
 close, plus, the panel and layout controls, the preview bar, the file glyphs,
 the chat box's microphone, send and stop) are the 50 glyphs of `GLYPHS` in
@@ -358,7 +358,7 @@ What Home carries (`HomeFactory.tsx`, `home.css`):
 
 | thing | what it is | tone | size |
 | --- | --- | --- | --- |
-| the big blade | the cutter of "The machines", behind the start box | `--bg-raised` on the fill: 1.05 to 1.15 against it in every built-in theme | as high as the work area, 938 px in a 1600 by 1000 window; 35% of it lies beyond the right edge |
+| the big blade | the cutter of "The machine marks", behind the start box | `--bg-raised` on the fill: 1.05 to 1.15 against it in every built-in theme | as high as the work area, 938 px in a 1600 by 1000 window; 35% of it lies beyond the right edge |
 | the line of machines | press, blade, conveyor, gear and stack, repeated along the floor | `--line` | 18 px, 34 px over the floor |
 | the question | "What should Spinner build?" as a stamped plate | `--text-strong` | 30 px capitals in `--font-plate` |
 | the maker's plate | `SPINNER · SOFTWARE FACTORY` over the question, flat, in a hairline box | `--text-3`, edge `--line` | 10 px capitals in the code face |

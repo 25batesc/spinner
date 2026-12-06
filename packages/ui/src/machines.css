@@ -1,5 +1,5 @@
-/* The machines (`MachineMark.tsx`, docs/DESIGN.md "The machines"). A mark is one small still
-   drawing in the tone of the text beside it, or in its state's tone. It moves only while the
+/* The machine marks (`MachineMark.tsx`, docs/DESIGN.md "The machine marks"). A mark is one
+   small still drawing in the tone of the text beside it, or in its state's tone. It moves only while the
    state it stands for holds, by `transform` and `opacity` alone, and never when the system
    asks for reduced motion or Settings has Motion off (`data-motion="off"` on the root): every
    animation is declared inside the one block at the end of this file. */

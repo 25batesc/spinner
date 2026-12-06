@@ -17,7 +17,7 @@ export type MarkState =
     | "ok"
     /** A state with no colour (idle, pending, on hold, at rest): the hint tone. */
     | "plain"
-    /** Work that runs: the one mark that turns (docs/DESIGN.md, "The machines"). */
+    /** Work that runs: the one mark that turns (docs/DESIGN.md, "The machine marks"). */
     | "working";
 
 /**

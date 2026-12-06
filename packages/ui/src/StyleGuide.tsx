@@ -140,15 +140,15 @@ const MACHINE_JOBS: readonly {
 ];
 
 /**
- * The machines (docs/DESIGN.md, "The machines"): the family at 12 and 14 px, each mark's one
- * job and its motion. The conveyor's pass plays on a click here; in the app only a merge
+ * The machine marks (docs/DESIGN.md, "The machine marks"): the family at 12 and 14 px, each
+ * mark's one job and its motion. The conveyor's pass plays on a click here; in the app only a merge
  * plays it.
  */
 function MachinesSample() {
     const [pass, setPass] = useState(0);
     return (
-        <section className="sg-card" id="sg-machines" aria-label="The machines">
-            <h2 className="ui-label">The machines (MachineMark)</h2>
+        <section className="sg-card" id="sg-machines" aria-label="The machine marks">
+            <h2 className="ui-label">The machine marks (MachineMark)</h2>
             <ul className="sg-marks">
                 {MACHINE_JOBS.map(({ kind, motion, job, moves }) => (
                     <li key={`${kind}/${motion ?? "still"}`} data-machine={kind}>
