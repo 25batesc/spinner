@@ -357,10 +357,13 @@ Three things decided, and why:
   `StorageEncrypted` is off by default. For `PubliclyAccessible`, the page says the
   default depends on the VPC and the subnet group, and a cluster without a subnet group
   defaults to public. So an absent value can end as public.
-- **A value given through a function is refused, for all three.** `!Ref`, `!If`,
-  `!FindInMap` and the like are not evaluated here. A rule that `!Ref` of a parameter
-  whose default is the bad value passes would not be a rule. The cost: the three values
-  are the same in every environment of one file.
+- **A value given through a function is refused, for all three, with one exception.**
+  `!Ref`, `!FindInMap` and the like are not evaluated here. A rule that `!Ref` of a
+  parameter whose default is the bad value passes would not be a rule.
+- **`!If` with two literal branches passes when both branches pass.** The condition is
+  not evaluated, so the rule asks both values. One file can then keep
+  `BackupRetentionPeriod: !If [IsProd, 14, 1]`. A branch that is a function,
+  `AWS::NoValue` or another `!If` is refused.
 - **A database made from a snapshot or from another database does not pass.** AWS's
   pages say not to write `StorageEncrypted` for one: it inherits the value, and the file
   does not show what it inherits. A read replica and a restore are made outside Spinner.

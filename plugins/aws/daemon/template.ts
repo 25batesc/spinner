@@ -175,7 +175,9 @@ function password_is_kept_out(value: PluginJson | undefined, parameters: Mapping
  * (CloudFormation Template Reference, the page of each type). Each asks for a literal: the
  * plugin evaluates no function, Spinner passes one parameter only, and a rule that
  * `!Ref` of a parameter whose default is the bad value passes is not a rule. So a value
- * given through `Ref`, `Fn::If` or any other function is refused like an absent one.
+ * given through `Ref` or any other function is refused like an absent one. One function
+ * is read: `Fn::If` with two literal branches, where both branches must pass (`branches`),
+ * so that one file can keep two weeks of backups in `prod` and one day elsewhere.
  *
  * Backups, `BackupRetentionPeriod`: a literal number of days from 1 to 35. The instance's
  * page: "Setting this parameter to 0 disables automated backups", "Default: 1"; the
@@ -202,6 +204,40 @@ function password_is_kept_out(value: PluginJson | undefined, parameters: Mapping
  * The master password, `MasterUserPassword`: never a value in the file; see
  * `password_is_kept_out`.
  */
+/**
+ * The values a property can end with, when the file shows them all: a literal is itself,
+ * and `Fn::If` with two literal branches is its two branches, whatever the condition (the
+ * plugin does not evaluate it, so a rule asks both). Anything else has no values here: an
+ * absent property, another function, a branch that is a function or `AWS::NoValue`, a
+ * condition inside a condition. The operator, asked whether such a condition may pass a
+ * rule (2026-12-06): "you choose."
+ */
+function branches(value: PluginJson | undefined): PluginJson[] {
+    if (value === undefined) {
+        return [];
+    }
+    if (!is_mapping(value) && !Array.isArray(value)) {
+        return [value];
+    }
+    const choice = is_mapping(value) ? value["Fn::If"] : undefined;
+    if (!Array.isArray(choice) || choice.length !== 3 || Object.keys(value).length !== 1) {
+        return [];
+    }
+    const [, first, second] = choice;
+    const literal = (entry: PluginJson | undefined): entry is string | number | boolean =>
+        typeof entry === "string" || typeof entry === "number" || typeof entry === "boolean";
+    return literal(first) && literal(second) ? [first, second] : [];
+}
+
+/** True when the file shows every value of the property and each one passes `rule`. */
+function every_branch(
+    value: PluginJson | undefined,
+    rule: (entry: PluginJson) => boolean,
+): boolean {
+    const values = branches(value);
+    return values.length > 0 && values.every(rule);
+}
+
 function database_problems(
     id: string,
     type: string,
@@ -214,15 +250,16 @@ function database_problems(
     const named = `${id} (${type})`;
     const problems: string[] = [];
     const member = type === INSTANCE && properties["DBClusterIdentifier"] !== undefined;
-    const days = properties["BackupRetentionPeriod"];
-    const backed_up = typeof days === "number" && Number.isInteger(days) && days >= 1 &&
-        days <= BACKUP_DAYS_MAX;
+    const backed_up = every_branch(properties["BackupRetentionPeriod"], (days) =>
+        typeof days === "number" && Number.isInteger(days) && days >= 1 &&
+        days <= BACKUP_DAYS_MAX);
     if (!member && !backed_up) {
         problems.push(`${named} is a database without backups. Write ` +
             `\`BackupRetentionPeriod\` as a literal number of days from 1 to ` +
             `${BACKUP_DAYS_MAX}, so that it can be checked here.`);
     }
-    if (!member && properties["StorageEncrypted"] !== true) {
+    const encrypted = every_branch(properties["StorageEncrypted"], (entry) => entry === true);
+    if (!member && !encrypted) {
         problems.push(`${named} is a database without \`StorageEncrypted: true\`. It must ` +
             "be the literal true, so that it can be checked here.");
     }
@@ -230,7 +267,8 @@ function database_problems(
     const aurora_cluster = type === CLUSTER && typeof engine === "string" &&
         engine.startsWith("aurora");
     const access = properties["PubliclyAccessible"];
-    if (access !== false && !(aurora_cluster && access === undefined)) {
+    const kept_private = every_branch(access, (entry) => entry === false);
+    if (!kept_private && !(aurora_cluster && access === undefined)) {
         problems.push(`${named} is a database without \`PubliclyAccessible: false\`. It ` +
             "must be the literal false: an absent value can end as public.");
     }

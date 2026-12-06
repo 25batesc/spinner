@@ -165,6 +165,43 @@ describe("the four rules of a database", () => {
             .toEqual([`Db (${CLUSTER}) ${PRIVATE}`]);
     });
 
+    const CONDITION = "Conditions:\n  IsProd: !Equals [!Ref Environment, prod]\n";
+
+    it("passes a condition whose two branches are both literals that pass", () => {
+        // One file serves every environment: prod keeps two weeks, the others one day.
+        const short = with_line(
+            "BackupRetentionPeriod", "BackupRetentionPeriod: !If [IsProd, 14, 1]",
+        );
+        expect(template_problems(CONDITION + database(INSTANCE, short), block)).toEqual([]);
+        // The long form, and the same for the two other rules that ask for a literal.
+        const long = [
+            "DeletionProtection: true", "ManageMasterUserPassword: true",
+            "BackupRetentionPeriod: { \"Fn::If\": [IsProd, 14, 1] }",
+            "StorageEncrypted: !If [IsProd, true, true]",
+            "PubliclyAccessible: !If [IsProd, false, false]",
+        ];
+        expect(template_problems(CONDITION + database(CLUSTER, long), block)).toEqual([]);
+    });
+
+    it.each([
+        ["one branch is 0 days", "BackupRetentionPeriod", "!If [IsProd, 14, 0]", BACKUPS],
+        ["one branch is a function", "BackupRetentionPeriod", "!If [IsProd, 14, !Ref Days]",
+            BACKUPS],
+        ["one branch is no value", "BackupRetentionPeriod",
+            "!If [IsProd, 14, !Ref \"AWS::NoValue\"]", BACKUPS],
+        ["a condition inside a condition", "BackupRetentionPeriod",
+            "!If [IsProd, 14, !If [IsProd, 7, 1]]", BACKUPS],
+        ["it has one branch only", "BackupRetentionPeriod", "!If [IsProd, 14]",
+            BACKUPS],
+        ["one branch is not encrypted", "StorageEncrypted", "!If [IsProd, true, false]",
+            ENCRYPTED],
+        ["one branch is public", "PubliclyAccessible", "!If [IsProd, false, true]", PRIVATE],
+    ])("refuses a condition when %s", (_name, property, value, sentence) => {
+        const lines = with_line(property, `${property}: ${value}`);
+        expect(template_problems(CONDITION + DAYS + database(INSTANCE, lines), block))
+            .toEqual([`Db (${INSTANCE}) ${sentence}`]);
+    });
+
     it("lists every broken rule at once, each with the logical id", () => {
         expect(template_problems(database(INSTANCE, ["MasterUserPassword: hunter2hunter2"]),
             block)).toEqual([
