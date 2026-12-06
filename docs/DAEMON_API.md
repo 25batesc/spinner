@@ -590,7 +590,7 @@ The ledger is `<home>/skill-usage.jsonl`, one JSON line per use: `ts`, `session`
 `child` for a subagent, `call`, `how`, and the skill's `name`, `dir`, `place` and `source`
 as they were then. It holds no prompt text and no file content, and nothing leaves the
 machine. A use is written when pi's `tool_execution_start` passes. The daemon also reads
-the pi session files of the live and the archived sessions: once after its start, then on
+the pi transcripts of the live and the archived sessions: once after its start, then on
 each `agent.settled` and each minute. The key of a use is session, agent, subagent and call
 id, so both ways count it once. Past 50,000 lines the oldest half becomes one total per
 skill and month. pi in a terminal is not counted. The session files of the subagents of
