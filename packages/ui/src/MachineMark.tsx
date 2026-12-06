@@ -1,9 +1,9 @@
 /**
  * The machine marks (docs/DESIGN.md, "The machine marks"): the small marks of the factory,
- * each with one job. A blade that turns is work that runs, and a still blade in a state's tone is that
- * state's mark (`StateMark.tsx`). A gear is setting up, a stack is a session's stack, a press
- * is an agent compacting its context, and a conveyor is a group of pull requests on its way
- * to the merge. This file is the one place that holds their paths. A mark is drawn in the
+ * each with one job. A blade that turns is work that runs, and a still blade in a state's
+ * tone is that state's mark (`StateMark.tsx`). A gear is setting up, a stack is a session's
+ * stack, a press is an agent compacting its context, and a conveyor is a change group on
+ * its way to the merge. This file is the one place that holds their paths. A mark is drawn in the
  * tone of the text it stands beside, or in its state's, and is hidden from a screen reader
  * unless `label` names it: the words beside it say the state.
  */
