@@ -125,12 +125,19 @@ environment. This holds for the lead and each worker, and for a resume and a res
 - **The Terminal panel's shell is your own shell.** The plugin does not touch it. It has
   the variables your daemon has.
 
-An agent of a bound project also reads four prompt lines. The profile and the region are
+An agent of a bound project also reads five prompt lines. The profile and the region are
 set. AWS is read-only for the agent. It must never print or read a secret's value. The
 fourth line: ``A change to AWS is an edit of the project's infrastructure file, then the
-`aws_plan` tool. Nothing applies without the operator.`` The lines are 403 characters for
-the profile `personal` in `us-east-1`; they were 397 in step 1. Settings shows them, with
-their size, under the plugin's row. An agent of another session gets no line.
+`aws_plan` tool. Nothing applies without the operator.`` The fifth line names this file
+and the example beside it by their paths on your machine, so that an agent you tell to
+"set up the database" reads there how the `aws:` block and the infrastructure file are
+written. The first four lines are 403 characters for the profile `personal` in
+`us-east-1`; the fifth adds about 110 and the length of the path. Settings shows them,
+with their size, under the plugin's row. An agent of another session gets no line.
+
+An agent that already runs keeps the variables, the lines and the tools it started with.
+After you switch the plugin on, bind a profile or change one, restart the daemon: each
+agent then starts again with what holds now.
 
 **A start fails when the variables cannot be set.** The plugin marks its hook as required
 (docs/PLUGINS.md, `agent_env_required`). When the hook throws, or the base refuses its

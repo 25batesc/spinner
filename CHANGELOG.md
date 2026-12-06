@@ -77,6 +77,7 @@
 
 **A project and its AWS profile**
 
+- An agent of a bound project is told where the AWS plugin's README and example template are on your machine, so it can write the `aws:` block and the infrastructure file itself.
 - A database rule accepts `!If` with two literal values when both pass the rule, so one infrastructure file can keep 14 days of backups in `prod` and 1 day elsewhere.
 - A new plugin, AWS, ships switched off. Switched on in Settings › Integrations, a project's page has a section `AWS`: choose one of the AWS CLI profiles of this Mac, see which account and which identity it is, and confirm with a button that names the account. Spinner keeps the profile's name and the account id in its own home and stores no credential. Nothing in this step creates or changes a cloud resource.
 - The agents of a bound project start with that project's profile and region, and with none of the `AWS_*` variables the daemon itself has. The agents of any other session find no profile at all. A project can name a second, read-only profile for its agents, in the same account.

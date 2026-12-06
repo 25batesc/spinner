@@ -9,7 +9,7 @@ import {
     existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
     BashGuardResponse, IntegrationsResponse, JobResponse, PluginJson, ProjectCheckLine,
@@ -409,9 +409,18 @@ describe("what an agent is told, and what its shell may run", () => {
                 "Never print or read a secret's value (Secrets Manager, SSM --with-decryption, " +
                     "keys).",
                 CHANGE_REFUSAL,
+                expect.stringMatching(new RegExp(
+                    "^How to write the `aws:` block and the infrastructure file: read " +
+                        "/.+/plugins/aws/README\\.md and examples/postgres\\.yaml beside it\\.$",
+                )),
             ]);
-            // Step 1 had 397 characters; the fourth line now names the tool.
-            expect(bound?.prompt_lines.join("\n").length).toBe(403);
+            // The fifth line names a file that exists: an agent told to "set up the
+            // database" reads there what the block and the template must hold.
+            const guide = /read (\/.+README\.md) and/.exec(bound?.prompt_lines[4] ?? "")?.[1];
+            expect(existsSync(guide ?? "")).toBe(true);
+            expect(existsSync(join(dirname(guide ?? ""), "examples", "postgres.yaml"))).toBe(true);
+            // Step 1 had 397 characters and step 2 had 403 in four lines.
+            expect(bound?.prompt_lines.slice(0, 4).join("\n").length).toBe(403);
             expect(CHANGE_REFUSAL).toBe("A change to AWS is an edit of the project's " +
                 "infrastructure file, then the `aws_plan` tool. Nothing applies without the " +
                 "operator.");

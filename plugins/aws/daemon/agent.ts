@@ -6,8 +6,11 @@
 // It stops a mistake, not intent: an agent runs as the same macOS user as the operator and
 // can set a variable again in its shell. The guard (`guard.ts`) refuses that where it sees
 // it, and the README says what it does not see.
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
-    PLUGIN_ENV_UNSET_MAX, type PluginAgentEnv,
+    PLUGIN_ENV_UNSET_MAX, PLUGIN_PROMPT_LINE_CHARS_MAX, type PluginAgentEnv,
 } from "@spinner/protocol";
 import { CHANGE_REFUSAL, UNBOUND_REFUSAL } from "../protocol/aws.js";
 
@@ -89,11 +92,47 @@ export function agent_env(
     };
 }
 
+/** Levels above this module where the plugin's README is looked for. */
+const GUIDE_LEVELS_MAX = 3;
+
 /**
- * The lines an agent of a bound project reads, at most four. An agent of another session
+ * The plugin's README on this machine, or null. This module runs from `daemon/` in the
+ * source tree and from `dist/daemon/` in the built one, so the README is one or two levels
+ * up; the example beside it tells the plugin's own README from another one.
+ */
+export function guide_path(from: string = dirname(fileURLToPath(import.meta.url))): string | null {
+    let dir = from;
+    for (let level = 0; level < GUIDE_LEVELS_MAX; level += 1) {
+        dir = dirname(dir);
+        const readme = join(dir, "README.md");
+        if (existsSync(readme) && existsSync(join(dir, "examples", "postgres.yaml"))) {
+            return readme;
+        }
+    }
+    return null;
+}
+
+/**
+ * Where an agent reads how the `aws:` block and the infrastructure file are written. The
+ * operator wanted the session's own agent to write both (2026-12-06: "i want the spinner
+ * session to hanlde this"), and nothing told the agent the block's keys or the template's
+ * rules. The path is left out where the line would pass the seam's bound: the base drops
+ * every line of a plugin for one line that is too long.
+ */
+function guide_line(guide: string | null): string {
+    const head = "How to write the `aws:` block and the infrastructure file: read ";
+    const line = `${head}${guide ?? ""} and examples/postgres.yaml beside it.`;
+    if (guide !== null && line.length <= PLUGIN_PROMPT_LINE_CHARS_MAX) {
+        return line;
+    }
+    return `${head}plugins/aws/README.md of Spinner's checkout.`;
+}
+
+/**
+ * The lines an agent of a bound project reads, at most five. An agent of another session
  * gets none: it has no AWS to be told about, and the operator pays for every line.
  */
-export function prompt_lines(access: AgentAccess): string[] {
+export function prompt_lines(access: AgentAccess, guide: string | null): string[] {
     if (!access.bound) {
         return [];
     }
@@ -104,5 +143,6 @@ export function prompt_lines(access: AgentAccess): string[] {
         "AWS is read-only for you: describe, list, get. Spinner refuses every other aws command.",
         "Never print or read a secret's value (Secrets Manager, SSM --with-decryption, keys).",
         CHANGE_REFUSAL,
+        guide_line(guide),
     ];
 }

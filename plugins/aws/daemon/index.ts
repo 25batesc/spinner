@@ -24,7 +24,7 @@ import type {
     DaemonPlugin, PluginContext, PluginHooks, PluginSession, PluginStatus,
 } from "@spinner/protocol";
 import { AWS_ID, AWS_LABEL, block_problems, type ProjectAws } from "../protocol/aws.js";
-import { agent_env, prompt_lines } from "./agent.js";
+import { agent_env, guide_path, prompt_lines } from "./agent.js";
 import { project_checks } from "./checks.js";
 import { CLI_ENV } from "./cli.js";
 import { GUARD_TRIGGER, check_command } from "./guard.js";
@@ -57,6 +57,7 @@ function status(state: AwsState): PluginStatus {
 
 function start(ctx: PluginContext): PluginHooks {
     const state = new AwsState(ctx);
+    const guide = guide_path();
     const plans = new Plans(ctx, state);
     // An apply goes on in AWS while the daemon is down: what a restart left is picked up.
     plans.recover();
@@ -84,7 +85,7 @@ function start(ctx: PluginContext): PluginHooks {
         // Without these variables an agent has the daemon's own AWS environment: a key or a
         // profile of another account. So a start that could not set them fails.
         agent_env_required: true,
-        prompt_lines: (session) => prompt_lines(state.access(project_of(session))),
+        prompt_lines: (session) => prompt_lines(state.access(project_of(session)), guide),
         bash_guard: {
             trigger: GUARD_TRIGGER,
             check: (session, command) => check_command(command, state.access(project_of(session))),
