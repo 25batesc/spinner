@@ -29,6 +29,8 @@ const CONTENT_LENGTH_MAX = 512 * 1024;
 export interface ContextDeps {
     agents: AgentManager;
     env?: NodeJS.ProcessEnv;
+    /** The names of the skills an agent used in a session, from the usage ledger. */
+    skills_read?: ((dir: string, agent: string) => string[]) | undefined;
 }
 
 /** The chain for `name` in `summary`, most general first. */
@@ -66,7 +68,7 @@ export async function agent_context(
             commands = [];
         }
     }
-    return { files, commands };
+    return { files, commands, skills_read: deps.skills_read?.(summary.dir, name) ?? [] };
 }
 
 /**

@@ -893,7 +893,13 @@ export function App() {
                     projects={hub}
                     importing={importPage}
                     settings={settingsPage}
-                    skills={<SkillsPage shown={page?.tab === "skills"} jobs={state.jobs} />}
+                    skills={(
+                        <SkillsPage
+                            shown={page?.tab === "skills"}
+                            jobs={state.jobs}
+                            uses={state.skillUses}
+                        />
+                    )}
                     plugins={pluginPages}
                     onClose={closePage}
                 />

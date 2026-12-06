@@ -52,6 +52,8 @@ export interface UiState {
     revisions: Record<string, Revisions>;
     /** The last usage sample: `GET /usage` at load, then every `usage` event. */
     usage: UsageSample | null;
+    /** Goes up with each `skill.used` event: the Skills page reads its counts again. */
+    skillUses: number;
     /** The operator's settings: `GET /settings` at load, then every `settings` event. */
     settings: Settings | null;
     /**
@@ -108,6 +110,7 @@ export const initialState: UiState = {
     connection: "connecting",
     revisions: {},
     usage: null,
+    skillUses: 0,
     settings: null,
     costs: null,
     missions: {},
@@ -191,6 +194,8 @@ function applyEvent(state: UiState, event: SpinnerEvent): UiState {
             return { ...state, usage: { machine: event.machine, sessions: event.sessions } };
         case "costs":
             return applyCosts(state, event);
+        case "skill.used":
+            return { ...state, skillUses: state.skillUses + 1 };
         case "settings":
             return { ...state, settings: event.settings };
         case "mission.changed":

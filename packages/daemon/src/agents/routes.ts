@@ -55,6 +55,8 @@ export interface AgentRouteDeps {
     view: ViewBuilder;
     now?: () => Date;
     wakes?: WakeChecker;
+    /** The skills an agent used, for its context; none when absent. */
+    skills_read?: ((dir: string, agent: string) => string[]) | undefined;
 }
 
 const SECTIONS = ["goal", "done_when", "plan", "roster", "contracts", "log"];
@@ -62,7 +64,7 @@ const MODES = ["append", "replace", "roster_row", "item"];
 
 export function mount_agent_routes(app: Hono, deps: AgentRouteDeps): void {
     const now = deps.now ?? (() => new Date());
-    const context_deps: ContextDeps = { agents: deps.agents };
+    const context_deps: ContextDeps = { agents: deps.agents, skills_read: deps.skills_read };
 
     app.put("/sessions/:dir/mission/section", async (c) => {
         const request = parse_mission_section(await json_body(c));

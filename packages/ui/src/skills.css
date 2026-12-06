@@ -59,7 +59,7 @@ p.sk-path { margin: 0 0 var(--space-2); color: var(--text-3); }
 .sk-rows { margin-top: var(--space-2); }
 /* `.ui-row` is a flex row; a skill's row is four columns that line up down the list. */
 .ui-row.sk-row, .sk-cols {
-    display: grid; grid-template-columns: 180px minmax(0, 1fr) 96px 112px;
+    display: grid; grid-template-columns: 180px minmax(0, 1fr) 96px 104px 112px;
     column-gap: var(--space-3); align-items: center;
 }
 .ui-row.sk-row { min-height: 32px; }
@@ -168,15 +168,47 @@ p.sk-path { margin: 0 0 var(--space-2); color: var(--text-3); }
 .sk-source-table .sk-row-state { white-space: nowrap; }
 
 /* Beside an open skill the list is half as wide: a row keeps its name, state and cost. */
-@container (max-width: 1199px) {
+@container (max-width: 1699px) {
     .sk-body[data-detail] .ui-row.sk-row, .sk-body[data-detail] .sk-cols {
-        grid-template-columns: minmax(0, 1fr) 96px 112px;
+        grid-template-columns: minmax(0, 1fr) 96px 104px 112px;
     }
     .sk-body[data-detail] .sk-row-text, .sk-body[data-detail] .sk-cols > :nth-child(2) {
         display: none;
     }
 }
 @container (max-width: 639px) {
-    .ui-row.sk-row, .sk-cols { grid-template-columns: minmax(0, 1fr) 96px 112px; }
+    .ui-row.sk-row, .sk-cols { grid-template-columns: minmax(0, 1fr) 96px 104px 112px; }
     .sk-row-text, .sk-cols > :nth-child(2) { display: none; }
 }
+
+/* The Used column: the uses of 30 days and the last one. `never` and `new` are hints. */
+.sk-row-used {
+    color: var(--text-2); font-size: var(--text-dense); font-variant-numeric: tabular-nums;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sk-row-used[data-tone="hint"] { color: var(--text-3); }
+.sk-col-sort {
+    padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left;
+    cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
+}
+.sk-unused { justify-content: space-between; margin: 0 0 var(--space-3); max-width: 720px; }
+.sk-usage-counts { margin: 0; font-size: var(--text-dense); font-variant-numeric: tabular-nums; }
+.sk-uses {
+    margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--text-dense);
+}
+.sk-uses li {
+    display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; column-gap: var(--space-3);
+    padding: 3px 0; box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+.sk-uses a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sk-use-when { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.sk-others { margin: 0 0 var(--space-3); }
+.sk-others > summary {
+    display: flex; align-items: baseline; gap: var(--space-3); cursor: pointer;
+    font-weight: 600; list-style-position: inside;
+}
+.sk-others > summary .muted { font-weight: 400; font-size: var(--text-dense); }
+.sk-others > summary::before { content: "▸"; color: var(--text-3); }
+.sk-others[open] > summary::before { content: "▾"; }
+.sk-others > summary::-webkit-details-marker { display: none; }
+.sk-others > summary { list-style: none; }

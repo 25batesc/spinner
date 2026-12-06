@@ -542,7 +542,8 @@ read.
 
 | Route | Body | Answer | What it does |
 |---|---|---|---|
-| `GET /skills` | none | `SkillsResponse` | Every skill pi finds for the operator, in pi's order: the entries of `settings.skills`, `<config>/skills`, `~/.agents/skills`, each package. Each has a state (`on`, `off`, `shadowed`, `not_loaded` with the reason), a `cost` with its parts, and `update` when its source has other files now. `cost_frame` is the text around the list. At most 500 skills. |
+| `GET /skills` | none | `SkillsResponse` | Every skill pi finds for the operator, in pi's order: the entries of `settings.skills`, `<config>/skills`, `~/.agents/skills`, each package. Each has a state (`on`, `off`, `shadowed`, `not_loaded` with the reason), a `cost` with its parts, and `update` when its source has other files now. `cost_frame` is the text around the list. Each skill has `usage` (its uses in Spinner's sessions in 7, 30 and 90 days and in all, and the last one) and `added`; `usage.others` lists the used skills that are not installed now. At most 500 skills. |
+| `GET /skills/usage?dir=` | none | `SkillUsageDetailResponse` | One skill's uses, by the directory the ledger recorded (an installed skill's `path`): the counts, the last 10 uses (`ts`, `session`, `title`, `where`: `live`, `archived` or `gone`, `agent`, `how`) and the 5 sessions with the most uses. |
 | `GET /skills/installed/:id` | none | `SkillDetailResponse` | The skill, its `SKILL.md` body (256 KiB at most), license, files with sizes (400 files, 4 levels), and `origin_differs`. A link is listed and not followed. |
 | `GET /skills/installed/:id/file?path=` | none | `SkillFileTextResponse` | One file of the skill as text, 256 KiB at most (`truncated` and a `note` when longer). `text` is null and `note` says the size and kind for a file that is not text. The path must be one of the skill's listed files: 404 otherwise, 400 for a link. |
 | `POST /skills/installed/:id/switch` | `{on}` | `SkillsChangedResponse` | Writes pi's own rule: `-<path>` in `skills`, or the object form of the package's entry. On removes the rule, and adds `+<path>` only against a glob. 409 when `settings.json` does not parse or changed during the write. |
@@ -581,6 +582,21 @@ load and that one would not. An add with an open conflict is refused. `replace` 
 the first kind and moves nothing but skills of `<config>/skills`. A switch off resolves the
 other two. `name` resolves each kind when the name is free. An update of an installed
 skill is an add with `replace` set to that skill.
+
+**Skill usage.** A use is the load of a skill in a Spinner session: one `read` of its
+`SKILL.md` by an agent, or one `/skill:<name>` of the operator, which pi writes as a user
+message that starts with a `skill` tag. A read of another file of the skill is not a use.
+The ledger is `<home>/skill-usage.jsonl`, one JSON line per use: `ts`, `session`, `agent`,
+`child` for a subagent, `call`, `how`, and the skill's `name`, `dir`, `place` and `source`
+as they were then. It holds no prompt text and no file content, and nothing leaves the
+machine. A use is written when pi's `tool_execution_start` passes. The daemon also reads
+the pi session files of the live and the archived sessions: once after its start, then on
+each `agent.settled` and each minute. The key of a use is session, agent, subagent and call
+id, so both ways count it once. Past 50,000 lines the oldest half becomes one total per
+skill and month. pi in a terminal is not counted. The session files of the subagents of
+an archived session are not found, so their uses count only when they were read before.
+`GET …/agents/:name/context` answers `skills_read`, the names of the skills that agent
+used. The event `skill.used { session, agent, skill }` tells a page about a new use.
 
 **When a change counts.** pi reads skills at its start and on `/reload`. A Spinner agent
 gets a new copy of `settings.json` at each start (`pi_idle_overlay`), so a change reaches

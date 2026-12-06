@@ -172,8 +172,9 @@ import { mount_preview_login_routes } from "./preview-login/routes.js";
 import { BROWSER_IDLE_MS_DEFAULT, BrowserShots } from "./shots/browser.js";
 import type { ShotEngine } from "./shots/engine.js";
 import { mount_shot_routes } from "./shots/routes.js";
-import type { SkillPlaces } from "./skills/discover.js";
+import { skill_places, type SkillPlaces } from "./skills/discover.js";
 import { mount_skill_routes } from "./skills/routes.js";
+import { start_skill_usage, type SkillUsageLedger, type UsageLoop } from "./skills/usage.js";
 import { machine_login_proxy, type LoginProxy } from "./preview-login/route.js";
 import { LoginTokens } from "./preview-login/tokens.js";
 import { load_spec } from "./stack/spec.js";
@@ -340,6 +341,8 @@ export interface Daemon {
      * operator notices use the same path with a per-session bound.
      */
     notify: Notifier;
+    /** The ledger of skill uses, so a test can wait for its backfill. */
+    skill_usage: SkillUsageLedger;
     /** The Hono app, so a test can see every registered route. */
     app: Hono;
     close(): Promise<void>;
@@ -414,6 +417,8 @@ export interface AppDeps {
     pi?: (() => string) | undefined;
     /** pi's config directory for the Skills page; the daemon's environment when absent. */
     skill_places?: SkillPlaces | undefined;
+    /** The ledger of skill uses. A route test gets one over its home, fed by nothing. */
+    skill_usage?: SkillUsageLedger | undefined;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -1159,6 +1164,7 @@ export function create_app(deps: AppDeps): Hono {
             writer: deps.writer,
             deliverer: deps.deliverer,
             ...(deps.wakes === undefined ? {} : { wakes: deps.wakes }),
+            skills_read: (dir, agent) => deps.skill_usage?.skills_read(dir, agent) ?? [],
         });
     }
     // s054: attachments and preview comments, delivered to the agents
@@ -1200,6 +1206,7 @@ export function create_app(deps: AppDeps): Hono {
         bus: deps.bus,
         pi: deps.pi ?? (() => resolve_pi_binary()),
         places: deps.skill_places,
+        usage: deps.skill_usage,
         user_home: deps.user_home,
         files: deps.files,
         settings_plugins: plugins?.settings_plugins,
@@ -1641,6 +1648,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
     let observer: StackObserver | null = null;
     let usage: UsageSampler | null = null;
     let costs: LedgerLoop | null = null;
+    let skill_usage: UsageLoop | null = null;
     let spend: SpendGate | null = null;
     let spend_timer: ReturnType<typeof setInterval> | null = null;
     let unspend: (() => void) | null = null;
@@ -1746,6 +1754,17 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         { home, bus, log, on_session_changed: (dir) => publish_view(dir) },
         options.costs_refold_ms ?? COSTS_REFOLD_INTERVAL_MS,
     );
+    skill_usage = start_skill_usage(
+        {
+            home,
+            bus,
+            log,
+            places: () => skill_places(home, process.env, options.user_home ?? homedir()),
+            cwd_of: (dir, agent) => agents.cwd(dir, agent),
+        },
+        options.costs_refold_ms ?? COSTS_REFOLD_INTERVAL_MS,
+    );
+    const skill_ledger = skill_usage.ledger;
     spend = new SpendGate({
         home,
         ledger: costs.ledger,
@@ -1937,6 +1956,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         refusals,
         site_key,
         user_home: options.user_home,
+        skill_usage: skill_ledger,
         probes: options.probes,
         login_tokens: new LoginTokens(() => clock().getTime()),
         login_proxy: options.login_proxy,
@@ -2002,6 +2022,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         waits: must_waits(waits),
         watcher,
         notify: raw_notify,
+        skill_usage: skill_ledger,
         app,
         close: async () => {
             setup_host.close();
@@ -2022,6 +2043,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             }
             unspend?.();
             costs?.stop();
+            skill_usage?.stop();
             deliverer.close();
             await files.close();
             await watcher.close();

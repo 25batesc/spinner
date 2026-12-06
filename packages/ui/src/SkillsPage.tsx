@@ -18,11 +18,13 @@ import {
 } from "./skills-client.ts";
 import {
     addedNotice, agentCostWords, costSentence, costWords, filesLine, firstLine, groupLine,
-    groupName, groupRows, headLine, NO_FILTER, originLine, promptWords, removeWords,
-    rowStateWords, SCOPE_SENTENCE, shownLine, skillTotals, STATE_FILTERS, stateWords,
-    switchNotice, type SkillFilter, type StateFilter,
+    groupName, groupRows, headLine, listTime, NO_FILTER, NO_USE_SENTENCE, originLine,
+    promptWords, removeWords, rowStateWords, SCOPE_SENTENCE, shownLine, skillTotals, SORTS,
+    STATE_FILTERS, stateWords, switchNotice, unusedSentence, USAGE_SENTENCE, usedCell,
+    type SkillFilter, type SkillSort, type StateFilter,
 } from "./skills.ts";
 import { SkillsBrowse, type UpdateAsk } from "./SkillsBrowse.tsx";
+import { OtherSkillDetail, OtherUsedSkills, UsageDetail } from "./SkillUsage.tsx";
 import { StateMark } from "./StateMark.tsx";
 import "./hub-pages.css";
 import "./project-share.css";
@@ -33,6 +35,8 @@ export interface SkillsPageProps {
     /** True while the page shows: it reads the list again each time he comes back. */
     shown: boolean;
     jobs: Readonly<Record<string, Job>>;
+    /** Goes up when an agent used a skill: the counts are read again. */
+    uses: number;
 }
 
 type View = "installed" | "browse";
@@ -48,12 +52,13 @@ export function SkillStateMark({ state }: { state: SkillState }) {
     return <StateMark state={state === "on" ? "ok" : "plain"} />;
 }
 
-export function SkillsPage({ shown, jobs }: SkillsPageProps) {
+export function SkillsPage({ shown, jobs, uses }: SkillsPageProps) {
     const [view, setView] = useState<View>("installed");
     const [list, setList] = useState<SkillsResponse | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState<SkillFilter>(NO_FILTER);
     const [selected, setSelected] = useState<string | null>(null);
+    const [other, setOther] = useState<string | null>(null);
     const [notice, setNotice] = useState<string | null>(null);
     const [ask, setAsk] = useState<UpdateAsk | undefined>(undefined);
 
@@ -72,10 +77,15 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
         if (shown) {
             reload();
         }
-    }, [shown, jobsDone, reload]);
+    }, [shown, jobsDone, uses, reload]);
 
     const totals = skillTotals(list?.skills ?? [], list?.cost_frame ?? 0);
     const chosen = list?.skills.find((skill) => skill.id === selected) ?? null;
+    const chosenOther = chosen !== null
+        ? null
+        : list?.usage.others.find((skill) => skill.dir === other) ?? null;
+    const now = list === null ? new Date() : listTime(list);
+    const unused = list === null ? null : unusedSentence(list.skills, now);
     return (
         <section className="hub-page sk-page" aria-label="Skills">
             <header className="hub-head ui-pane-head">
@@ -101,12 +111,35 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
                 )}
             </header>
             {view === "installed" && (
-                <div className="sk-body" data-detail={chosen === null ? undefined : ""}>
+                <div
+                    className="sk-body"
+                    data-detail={chosen === null && chosenOther === null ? undefined : ""}
+                >
                     <div className="sk-list">
                         <p className="muted sk-scope">{SCOPE_SENTENCE}</p>
                         {list !== null && list.skills.length > 0 && (
                             <p className="muted sk-scope" data-cost-line="">
                                 {costSentence(list.cost_frame)}
+                            </p>
+                        )}
+                        {list !== null && list.skills.length > 0 && (
+                            <p className="muted sk-scope" data-usage-line="">
+                                {list.usage.recorded === 0 ? NO_USE_SENTENCE : USAGE_SENTENCE}
+                                {list.usage.backfill === "running"
+                                    ? " The stored sessions are still read."
+                                    : ""}
+                            </p>
+                        )}
+                        {unused !== null && (
+                            <p className="ui-notice sk-unused" data-unused-line="">
+                                <span>{unused}</span>
+                                <button
+                                    type="button"
+                                    className="ui-btn"
+                                    onClick={() => setFilter({ ...NO_FILTER, state: "unused" })}
+                                >
+                                    Show them
+                                </button>
                             </p>
                         )}
                         {error !== null && <p className="ps-fail" role="alert">{error}</p>}
@@ -132,11 +165,34 @@ export function SkillsPage({ shown, jobs }: SkillsPageProps) {
                                 list={list}
                                 filter={filter}
                                 selected={selected}
-                                onSelect={setSelected}
+                                onSelect={(id) => {
+                                    setOther(null);
+                                    setSelected(id);
+                                }}
+                                onSort={(sort) => setFilter({ ...filter, sort })}
                                 onBrowse={() => setView("browse")}
                             />
                         )}
+                        {list !== null && (
+                            <OtherUsedSkills
+                                others={list.usage.others}
+                                now={now}
+                                selected={chosenOther?.dir ?? null}
+                                onSelect={(dir) => {
+                                    setSelected(null);
+                                    setOther(dir);
+                                }}
+                            />
+                        )}
                     </div>
+                    {chosenOther !== null && (
+                        <OtherSkillDetail
+                            key={chosenOther.dir}
+                            skill={chosenOther}
+                            now={now}
+                            onClose={() => setOther(null)}
+                        />
+                    )}
                     {chosen !== null && list !== null && (
                         <SkillDetail
                             key={chosen.id}
@@ -193,6 +249,17 @@ function FilterBar(props: {
             </select>
             <select
                 className="ui-select"
+                aria-label="Sort"
+                value={filter.sort}
+                onChange={(event) =>
+                    props.onFilter({ ...filter, sort: event.target.value as SkillSort })}
+            >
+                {SORTS.map((entry) => (
+                    <option key={entry.value} value={entry.value}>{entry.label}</option>
+                ))}
+            </select>
+            <select
+                className="ui-select"
                 aria-label="Filter by source"
                 value={filter.group}
                 onChange={(event) => props.onFilter({ ...filter, group: event.target.value })}
@@ -219,10 +286,16 @@ function SkillGroups(props: {
     filter: SkillFilter;
     selected: string | null;
     onSelect: (id: string) => void;
+    onSort: (sort: SkillSort) => void;
     onBrowse: () => void;
 }) {
     const { list, filter } = props;
     const groups = groupRows(list, filter);
+    const now = listTime(list);
+    // The column's head sorts: the least used first, then the most used, then by name.
+    const nextSort: SkillSort = filter.sort === "name"
+        ? "least"
+        : filter.sort === "least" ? "most" : "name";
     const count = groups.reduce((sum, group) => sum + group.skills.length, 0);
     const hidden = shownLine(count, list.skills.length);
     if (list.skills.length === 0) {
@@ -244,17 +317,30 @@ function SkillGroups(props: {
         <>
             {count === 0 && <p className="muted">No skill matches the search and the filters.</p>}
             {count > 0 && (
-                <div className="sk-cols" aria-hidden="true">
+                <div className="sk-cols">
                     <span>Skill</span>
                     <span>What it does</span>
                     <span>State</span>
+                    <button
+                        type="button"
+                        className="sk-col-sort"
+                        data-sort={filter.sort}
+                        title="Sort by use: least used first, then most used, then by name"
+                        onClick={() => props.onSort(nextSort)}
+                    >
+                        Used{filter.sort === "least" ? " ↑" : filter.sort === "most" ? " ↓" : ""}
+                    </button>
                     <span>In the prompt</span>
                 </div>
             )}
-            {groups.map(({ group, skills, totals }) => (
-                <section key={group.id} className="sk-group" data-group={group.kind}>
+            {groups.map(({ group, skills, totals, title }) => (
+                <section
+                    key={group.id}
+                    className="sk-group"
+                    data-group={title === undefined ? group.kind : "sorted"}
+                >
                     <h3 className="sk-group-head">
-                        <span className="sk-group-name">{groupName(group)}</span>
+                        <span className="sk-group-name">{title ?? groupName(group)}</span>
                         <span className="muted">{groupLine(totals)}</span>
                     </h3>
                     {group.kind !== "user" && group.path !== null && (
@@ -267,6 +353,7 @@ function SkillGroups(props: {
                                 <li key={skill.id}>
                                     <SkillRow
                                         skill={skill}
+                                        now={now}
                                         selected={props.selected === skill.id}
                                         onSelect={() => props.onSelect(skill.id)}
                                     />
@@ -284,8 +371,11 @@ function SkillGroups(props: {
     );
 }
 
-function SkillRow(props: { skill: InstalledSkill; selected: boolean; onSelect: () => void }) {
+function SkillRow(props: {
+    skill: InstalledSkill; now: Date; selected: boolean; onSelect: () => void;
+}) {
     const { skill } = props;
+    const used = usedCell(skill, props.now);
     return (
         <button
             type="button"
@@ -304,6 +394,13 @@ function SkillRow(props: { skill: InstalledSkill; selected: boolean; onSelect: (
             <span className="sk-row-state">
                 <SkillStateMark state={skill.state} />
                 {rowStateWords(skill)}
+            </span>
+            <span
+                className="sk-row-used"
+                data-tone={used.tone}
+                title="Loads in Spinner's sessions in the last 30 days, and the last one"
+            >
+                {used.text}
             </span>
             <span className="sk-row-cost" title="Characters pi adds to its system prompt">
                 {costWords(skill)}
@@ -448,6 +545,12 @@ function SkillDetail(props: {
                 <p className="muted sk-small">Remove: {skill.removal_note}</p>
             )}
             {error !== null && <p className="ps-fail" role="alert">{error}</p>}
+            <UsageDetail
+                dir={skill.path}
+                usage={skill.usage}
+                now={listTime(list)}
+                commandOnly={skill.disable_model_invocation}
+            />
             {skill.notes.length > 0 && (
                 <section className="sk-section">
                     <h3 className="ui-label">Against the specification</h3>

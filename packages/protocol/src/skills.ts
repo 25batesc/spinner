@@ -35,6 +35,25 @@ export const SKILL_PI_SECONDS_MAX = 600;
 export const SKILL_NAME_MAX = 64;
 export const SKILL_DESCRIPTION_MAX = 1024;
 
+/** The ledger of skill uses, in Spinner's home: one line per use (docs/DAEMON_API.md). */
+export const SKILL_USAGE_FILE = "skill-usage.jsonl";
+/**
+ * Use lines the ledger keeps. Past it the oldest half folds into one total per skill and
+ * month, so the count of all uses stays true and the file stays small.
+ */
+export const SKILL_USAGE_LINES_MAX = 50_000;
+/** Bytes of one transcript the ledger reads for uses. A larger file is skipped, with a log line. */
+export const SKILL_USAGE_TRANSCRIPT_BYTES_MAX = 256 * 1024 * 1024;
+/** The last uses one skill's detail lists, and the sessions that use it most. */
+export const SKILL_USAGE_RECENT_MAX = 10;
+export const SKILL_USAGE_SESSIONS_MAX = 5;
+/** Skills of the ledger that are not installed now and are listed. */
+export const SKILL_USAGE_OTHERS_MAX = 200;
+/** Skill names one agent's `Skills read` line holds. */
+export const SKILLS_READ_MAX = 50;
+/** Days without a use after which a skill that is on is called not used. */
+export const SKILL_UNUSED_DAYS = 30;
+
 /** The file an add writes into the skill: where it came from. */
 export const SKILL_ORIGIN_FILE = ".spinner-origin.json";
 
@@ -97,6 +116,56 @@ export interface SkillCostParts {
     markup: number;
 }
 
+/**
+ * How a skill was used. `read`: an agent read its `SKILL.md`, which is how the model loads
+ * a skill. `command`: the operator called it with `/skill:<name>` in a message.
+ */
+export type SkillUseHow = "read" | "command";
+
+/**
+ * Where a used skill was: one of the places of the installed list, the session's own
+ * `skills/` that Spinner passes with `--skill`, or a project's `.pi/skills` or
+ * `.agents/skills`.
+ */
+export type SkillUsePlace = SkillGroupKind | "session" | "project";
+
+/**
+ * How often one skill was used in Spinner's sessions: uses in the last 7, 30 and 90 days
+ * and in all, how many of all were by command, and the time of the last use (ISO 8601).
+ */
+export interface SkillUsage {
+    days_7: number;
+    days_30: number;
+    days_90: number;
+    all: number;
+    commands: number;
+    last: string | null;
+}
+
+/** A skill the ledger has uses of and the installed list does not have now. */
+export interface UsedSkill {
+    /** The skill's directory as the ledger recorded it: the key of its detail. */
+    dir: string;
+    /** Its name at the time of its last use. */
+    name: string;
+    place: SkillUsePlace;
+    /** What the place was called then: a listed entry, a package's source, a session. */
+    source: string;
+    usage: SkillUsage;
+}
+
+/** The ledger as a whole, with the list. */
+export interface SkillUsageOverview {
+    /** Uses the ledger holds, of every skill. */
+    recorded: number;
+    /** The time the counts were made for (ISO 8601): the windows end here. */
+    now: string;
+    /** `running` until the stored transcripts of every session were read once. */
+    backfill: "running" | "done";
+    /** Used skills that are not installed now, the last used first. Bounded. */
+    others: UsedSkill[];
+}
+
 /** A newer version of an installed skill in the source it came from. */
 export interface SkillUpdate {
     /** The source's id, for the review and the add. */
@@ -142,6 +211,13 @@ export interface InstalledSkill {
     cost_differs_in_agent: boolean;
     /** Set when the source this skill came from has other files for it now. */
     update: SkillUpdate | null;
+    /** Its uses in Spinner's sessions. */
+    usage: SkillUsage;
+    /**
+     * Since when the skill is here (ISO 8601): the time of its add by the page, else the
+     * older of the birth and the last change of its file. Null when the file has no times.
+     */
+    added: string | null;
     disable_model_invocation: boolean;
     /** Where the directory points when it is a symlink; null otherwise. */
     link_target: string | null;
@@ -177,6 +253,32 @@ export interface SkillsResponse {
      * is longer than pi's own config directory. Negative when it is shorter.
      */
     agent_config: { pattern: string; extra: number };
+    usage: SkillUsageOverview;
+}
+
+/** Where a session of a use is now: among the live ones, in the archive, or deleted. */
+export type SkillUseSession = "live" | "archived" | "gone";
+
+/** One use, as a skill's detail lists it. */
+export interface SkillUseLine {
+    ts: string;
+    /** The session's directory name, and its title when the session still exists. */
+    session: string;
+    title: string | null;
+    where: SkillUseSession;
+    /** The agent; a subagent of the lead reads `lead` here. */
+    agent: string;
+    how: SkillUseHow;
+}
+
+/** `GET /skills/usage?dir=`: one skill's uses, by the directory the ledger recorded. */
+export interface SkillUsageDetailResponse {
+    dir: string;
+    usage: SkillUsage;
+    /** The last uses, the newest first, at most `SKILL_USAGE_RECENT_MAX`. */
+    recent: SkillUseLine[];
+    /** The sessions with the most uses among the kept lines, at most `SKILL_USAGE_SESSIONS_MAX`. */
+    sessions: { session: string; title: string | null; where: SkillUseSession; uses: number }[];
 }
 
 /** What a file of a skill is. A `script` can run: it is executable or has a script's name. */

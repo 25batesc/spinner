@@ -258,6 +258,16 @@ export interface CostsEvent {
  * A preview comment (s054) was created, answered, suggested for resolution or resolved. The
  * UI reloads `GET /sessions/:dir/comments`; the event carries what the feed line needs.
  */
+/**
+ * An agent of a session used a skill: the Skills page and the agent's context tab read
+ * their numbers again. `skill` is the skill's name.
+ */
+export interface SkillUsedEvent extends EventBase {
+    type: "skill.used";
+    agent: string;
+    skill: string;
+}
+
 export interface CommentUpdatedEvent extends EventBase {
     type: "comment.updated";
     id: string;
@@ -338,6 +348,7 @@ export type SpinnerEvent =
     | SettingsEvent
     | CostsEvent
     | CommentUpdatedEvent
+    | SkillUsedEvent
     | PreviewLoginEvent
     | ApprovalChangedEvent
     | NotifyEvent;
@@ -371,6 +382,7 @@ export const EVENT_TYPES: readonly SpinnerEventType[] = [
     "settings",
     "costs",
     "comment.updated",
+    "skill.used",
     "preview.login",
     "approval.changed",
     "notify",

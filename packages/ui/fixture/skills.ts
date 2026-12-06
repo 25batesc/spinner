@@ -9,8 +9,8 @@ import type {
     InstalledSkill, Job, JobAction, PiPackage, PiPackagesResponse, SkillAddResponse,
     SkillConflict, SkillContent, SkillCopy, SkillCostParts, SkillDetailResponse,
     SkillFileTextResponse, SkillGroup, SkillRemoveResponse, SkillReviewResponse,
-    SkillsChangedResponse, SkillSource, SkillSourcesResponse, SkillsResponse, SourceSkill,
-    SourceSkillsResponse,
+    SkillsChangedResponse, SkillSource, SkillSourcesResponse, SkillsResponse, SkillUsage,
+    SkillUsageDetailResponse, SkillUseLine, SourceSkill, SourceSkillsResponse, UsedSkill,
 } from "@spinner/protocol";
 
 /** The part of the fixture daemon these routes use. */
@@ -70,6 +70,77 @@ function costParts(name: string, description: string, file: string): SkillCostPa
 
 const NO_COST: SkillCostParts = { name: 0, description: 0, path: 0, markup: 0 };
 
+const NO_USAGE: SkillUsage = {
+    days_7: 0, days_30: 0, days_90: 0, all: 0, commands: 0, last: null,
+};
+
+function daysAgo(days: number): string {
+    return new Date(Date.now() - days * 24 * 60 * 60_000).toISOString();
+}
+
+/**
+ * The uses of the fixture's skills, by name: 7, 30, 90 days, all, by command, and how many
+ * days ago the last one was. A skill that is not here was never used.
+ */
+const USES: Record<string, [number, number, number, number, number, number]> = {
+    "sql-review": [3, 12, 30, 41, 0, 0.1],
+    "pdf-tools": [0, 2, 9, 9, 0, 12],
+    "csv-clean": [0, 0, 1, 1, 0, 48],
+    "atlas-search": [1, 5, 5, 5, 0, 3],
+    "deploy-check": [0, 1, 2, 2, 2, 20],
+    notes: [1, 4, 4, 4, 0, 2],
+};
+
+function usageOf(name: string): SkillUsage {
+    const uses = USES[name];
+    if (uses === undefined) {
+        return NO_USAGE;
+    }
+    const [days_7, days_30, days_90, all, commands, last] = uses;
+    return { days_7, days_30, days_90, all, commands, last: daysAgo(last) };
+}
+
+/** Used skills that are not installed: one that was removed, one of a session. */
+function otherUsed(): UsedSkill[] {
+    return [
+        {
+            dir: `${CONFIG}/skills/invoice-reader`, name: "invoice-reader", place: "user",
+            source: "Your skills",
+            usage: { days_7: 0, days_30: 0, days_90: 3, all: 7, commands: 0, last: daysAgo(40) },
+        },
+        {
+            dir: `${HOME}/.spinner/sessions/s012-checkout/skills/handoff`, name: "handoff",
+            place: "session", source: "s012-checkout",
+            usage: { days_7: 1, days_30: 1, days_90: 1, all: 1, commands: 0, last: daysAgo(5) },
+        },
+    ];
+}
+
+/** The last uses of one skill, in invented sessions: a live one, an archived one, a gone one. */
+function usageDetail(dir: string, usage: SkillUsage): SkillUsageDetailResponse {
+    const lines: SkillUseLine[] = [
+        {
+            ts: usage.last ?? daysAgo(1), session: "s017-refund-flow", title: "Refund flow",
+            where: "live", agent: "lead", how: "read",
+        },
+        {
+            ts: daysAgo(34), session: "s012-checkout", title: "Checkout", where: "archived",
+            agent: "worker", how: "read",
+        },
+        {
+            ts: daysAgo(80), session: "s003-invoices", title: null, where: "gone",
+            agent: "lead", how: "command",
+        },
+    ];
+    const recent = lines.slice(0, Math.min(lines.length, usage.all));
+    return {
+        dir, usage, recent,
+        sessions: recent.map(({ session, title, where }, index) => ({
+            session, title, where, uses: Math.max(1, usage.all - index * 2),
+        })),
+    };
+}
+
 function skill(
     group: string, dir: string, name: string, description: string,
     over: Partial<InstalledSkill> = {},
@@ -84,6 +155,7 @@ function skill(
         file: `${path}/SKILL.md`, state: "on", reason: null,
         cost: parts.name + parts.description + parts.path + parts.markup, cost_parts: parts,
         cost_differs_in_agent: !quiet && path.startsWith(CONFIG), update: null,
+        usage: NO_USAGE, added: daysAgo(200),
         disable_model_invocation: false,
         link_target: null, removal: user ? "move" : "none",
         removal_note: user ? null : "It is not in your skills directory. Switch it off instead.",
@@ -365,9 +437,13 @@ export class SkillsFixture {
                     + "The page changes nothing until the file is repaired."
                 : null,
             groups: empty ? GROUPS.filter((group) => group.kind === "user") : GROUPS,
-            skills: this.skills,
+            skills: this.skills.map((entry) => ({ ...entry, usage: usageOf(entry.name) })),
             truncated: false,
             removed_dir: REMOVED,
+            usage: {
+                recorded: empty ? 0 : 76, now: new Date().toISOString(), backfill: "done",
+                others: empty ? [] : otherUsed(),
+            },
             cost_frame: COST_FRAME,
             agent_config: {
                 pattern: `${HOME}/.spinner/sessions/<session>/agents/<agent>/pi/idle-config`,
@@ -443,6 +519,7 @@ export class SkillsFixture {
         const replaced = this.skills.filter((entry) => replace.includes(entry.id));
         this.skills = this.skills.filter((entry) => !replace.includes(entry.id));
         this.skills.push(skill("user", name, name, review.skill.description, {
+            added: new Date().toISOString(),
             origin: {
                 source: source.url, path: review.skill.path, commit: COMMIT,
                 added: new Date().toISOString(), name: review.skill.name,
@@ -482,6 +559,13 @@ export class SkillsFixture {
         }
         if (method === "GET" && path === "/skills") {
             return sendJson(response, this.list());
+        }
+        if (method === "GET" && path === "/skills/usage") {
+            const dir = query.get("dir") ?? "";
+            const known = this.skills.find((entry) => entry.path === dir);
+            const other = otherUsed().find((entry) => entry.dir === dir);
+            const usage = known === undefined ? other?.usage : usageOf(known.name);
+            return sendJson(response, usageDetail(dir, usage ?? NO_USAGE));
         }
         const installed = /^\/skills\/installed\/([^/]+)(?:\/(switch|remove|reveal|file))?$/
             .exec(path);

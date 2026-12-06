@@ -4,6 +4,7 @@ import type { ContextFileView } from "@spinner/protocol";
 
 import { Markdown } from "./Markdown.tsx";
 import { fetchContext, putContext, useLoaded } from "./remote.ts";
+import { skillsReadLine } from "./skills.ts";
 
 export interface ContextTabProps {
     /** `/sessions/<dir>/agents/<name>`. */
@@ -130,6 +131,7 @@ export function ContextTab({ base, revision }: ContextTabProps) {
         return <p className="muted">Loading the context…</p>;
     }
     const { files, commands } = loaded.value;
+    const read = skillsReadLine(loaded.value.skills_read);
     const keys = [...files.map((file) => file.path), COMMANDS_KEY];
     const sectionFor = (key: string): Section => ({
         open: open.has(key),
@@ -184,6 +186,9 @@ export function ContextTab({ base, revision }: ContextTabProps) {
                     </ul>
                 )}
                 </div>
+                {read !== null && (
+                    <p className="muted context-skills-read" data-skills-read="">{read}</p>
+                )}
             </div>
         </div>
     );

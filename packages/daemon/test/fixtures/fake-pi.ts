@@ -22,6 +22,8 @@
 // `update --help` and `update --models` stand in for pi's catalog refresh: FAKE_PI_CATALOG_FILE
 // names a JSON file (`Catalog` below) that says what `get_available_models` answers, what a
 // refresh makes it answer, and whether the refresh fails, hangs or is unknown to this pi.
+// A `prompt` of `read-skill <path>` makes one `read` tool call of that path: the two tool
+// events, and the call in the session file under `--session-dir`, with one id in both.
 // `install <source>`, `remove <source>` and `list` stand in for pi's package commands on the
 // `settings.json` of PI_CODING_AGENT_DIR, which must be set: an `npm:<name>` source gets a
 // directory under `npm/node_modules` with one skill and one extension, a source with `fail`
@@ -273,6 +275,15 @@ function handle(command: Command): void {
                 });
                 return;
             }
+            if (command.message?.startsWith("read-skill ") === true) {
+                running = true;
+                generation += 1;
+                out({ type: "agent_start" });
+                said(command.message);
+                read_file(command.message.slice("read-skill ".length).trim());
+                finish(command.message);
+                return;
+            }
             if (command.message?.startsWith("ask ") === true) {
                 if (ask(command.message.slice(4), command.message)) {
                     return;
@@ -390,6 +401,39 @@ function run(text: string): void {
         return;
     }
     finish(text);
+}
+
+/** The value of a flag of the command line, or null. */
+function flag(name: string): string | null {
+    const at = process.argv.indexOf(name);
+    return at === -1 ? null : process.argv[at + 1] ?? null;
+}
+
+let reads = 0;
+
+/**
+ * A `read` tool call as pi makes one: the start and the end in the event stream, and the
+ * assistant message with the `toolCall` part in the session file (`--session-dir`,
+ * `--session-id`), with the same id in both, as pi's docs/session-format.md has it.
+ */
+function read_file(path: string): void {
+    reads += 1;
+    const id = `call_${process.pid}_${reads}`;
+    const dir = flag("--session-dir");
+    if (dir !== null) {
+        const call = { type: "toolCall", id, name: "read", arguments: { path } };
+        const message = { role: "assistant", content: [call], timestamp: Date.now() };
+        const entry = {
+            type: "message", id: `e${process.pid}${reads}`, parentId: null,
+            timestamp: new Date().toISOString(), message,
+        };
+        mkdirSync(dir, { recursive: true });
+        const file = join(dir, `${flag("--session-id") ?? "fake"}.jsonl`);
+        appendFileSync(file, `${JSON.stringify(entry)}\n`);
+    }
+    out({ type: "tool_execution_start", toolCallId: id, toolName: "read", args: { path } });
+    const result = { content: [{ type: "text", text: "(the file)" }] };
+    out({ type: "tool_execution_end", toolCallId: id, toolName: "read", result, isError: false });
 }
 
 /** The user's message as pi records it when a run takes it: a start and an end. */

@@ -1577,6 +1577,8 @@ export interface ContextResponse {
     files: ContextFileView[];
     /** Empty while the agent is not running: pi reports commands only through RPC. */
     commands: AgentCommandView[];
+    /** The names of the skills this agent used in this session, in the order of first use. */
+    skills_read: string[];
 }
 
 export interface ContextFileRequest {

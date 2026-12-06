@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { InstalledSkill, SkillConflict, SkillsResponse } from "@spinner/protocol";
+import type {
+    InstalledSkill, SkillConflict, SkillsResponse, SkillUsage,
+} from "@spinner/protocol";
 
+import {
+    agoWords, isNew, isUnused, listTime, skillsReadLine, sortSkills, unusedSentence, usageLine,
+    usedCell, usedSkillPlace, useSessionHash, useWords, wasInstalled,
+} from "./skills.ts";
 import {
     addedNotice, agentCostWords, cacheLine, carriesLine, characters, conflictChoices,
     costSentence, costWords, diffLines, fileKindWords, filesLine, fileSize, firstLine,
@@ -10,13 +16,22 @@ import {
     sourceLabel, stateWords, statusWords, switchNotice,
 } from "./skills.ts";
 
+const NOW = new Date("2026-12-01T12:00:00.000Z");
+const ago = (days: number): string =>
+    new Date(NOW.getTime() - days * 24 * 60 * 60_000).toISOString();
+const NEVER: SkillUsage = { days_7: 0, days_30: 0, days_90: 0, all: 0, commands: 0, last: null };
+const used = (days_30: number, all: number, last: number): SkillUsage => ({
+    days_7: 0, days_30, days_90: all, all, commands: 0, last: ago(last),
+});
+
 function skill(over: Partial<InstalledSkill>): InstalledSkill {
     return {
         id: over.name ?? "id", group: "user", name: "pdf-tools",
         description: "Extract text from PDF files.", path: "/cfg/skills/pdf-tools",
         file: "/cfg/skills/pdf-tools/SKILL.md", state: "on", reason: null, cost: 37,
         cost_parts: { name: 9, description: 28, path: 30, markup: 99 },
-        cost_differs_in_agent: true, update: null, disable_model_invocation: false,
+        cost_differs_in_agent: true, update: null, usage: NEVER, added: ago(200),
+        disable_model_invocation: false,
         link_target: null, removal: "move",
         removal_note: null, origin: null, notes: [], ...over,
     };
@@ -40,6 +55,7 @@ const RESPONSE: SkillsResponse = {
     skills: SKILLS, truncated: false, removed_dir: "/home/.spinner/removed-skills",
     cost_frame: 323,
     agent_config: { pattern: "/h/sessions/<session>/agents/<agent>/pi/idle-config", extra: 41 },
+    usage: { recorded: 0, now: NOW.toISOString(), backfill: "done", others: [] },
 };
 
 describe("rows and words", () => {
@@ -78,7 +94,7 @@ describe("rows and words", () => {
 describe("filters and groups", () => {
     it("searches the name and the description, and filters by state and source", () => {
         const names = (filter: Partial<typeof NO_FILTER>): string[] =>
-            SKILLS.filter((entry) => matchesFilter(entry, { ...NO_FILTER, ...filter }))
+            SKILLS.filter((entry) => matchesFilter(entry, { ...NO_FILTER, ...filter }, NOW))
                 .map((entry) => entry.name);
         expect(names({ query: "RELEASE" })).toEqual(["release-notes"]);
         expect(names({ query: "extract" }))
@@ -225,5 +241,90 @@ describe("one skill", () => {
             .toBe("2 skills, 1 extension");
         expect(carriesLine({ skills: [], extensions: [], prompts: [], themes: [] }))
             .toBe("nothing the page can read");
+    });
+});
+
+describe("how often a skill is used", () => {
+    const rows = [
+        skill({ name: "busy", cost: 300, usage: used(12, 40, 2) }),
+        skill({ name: "idle", cost: 700, usage: used(0, 3, 45) }),
+        skill({ name: "never", cost: 712, usage: NEVER }),
+        skill({ name: "fresh", cost: 250, usage: NEVER, added: ago(3) }),
+        skill({ name: "off", cost: 900, usage: NEVER, state: "off" }),
+        skill({
+            name: "command", cost: 0, disable_model_invocation: true,
+            usage: { ...used(0, 2, 50), commands: 2 },
+        }),
+        skill({ name: "rare", cost: 100, usage: used(1, 1, 29) }),
+    ];
+
+    it("writes the Used cell: the count of 30 days and the last use, never, or new", () => {
+        expect(rows.map((row) => usedCell(row, NOW).text)).toEqual([
+            "12 · 2 d ago", "0 · 45 d ago", "never", "new", "never", "0 · 50 d ago", "1 · 29 d ago",
+        ]);
+        expect(rows.map((row) => usedCell(row, NOW).tone)).toEqual(
+            ["plain", "plain", "hint", "hint", "hint", "plain", "plain"],
+        );
+        const at = (minutes: number): string => new Date(NOW.getTime() - minutes * 60_000)
+            .toISOString();
+        expect([0.5, 5, 61, 26 * 60, 99 * 1440, 200 * 1440].map((m) => agoWords(at(m), NOW)))
+            .toEqual(["just now", "5 min ago", "1 h ago", "1 d ago", "99 d ago", "6 mo ago"]);
+    });
+
+    it("calls a skill unused only when it is on, costs characters and is not new", () => {
+        expect(rows.filter((row) => isUnused(row, NOW)).map((row) => row.name))
+            .toEqual(["idle", "never"]);
+        expect(isNew(rows[3] ?? skill({}), NOW)).toBe(true);
+        // The sentence adds up the cost the page shows for those skills: 700 + 712.
+        expect(unusedSentence(rows, NOW)).toBe(
+            "2 skills that are on were not used in 30 days: 1,412 characters in every prompt.",
+        );
+        expect(unusedSentence([rows[1] ?? skill({})], NOW)).toBe(
+            "1 skill that is on was not used in 30 days: 700 characters in every prompt.",
+        );
+        expect(unusedSentence([rows[0] ?? skill({}), rows[3] ?? skill({})], NOW)).toBeNull();
+    });
+
+    it("sorts the least used first, and filters the unused", () => {
+        expect(sortSkills(rows, "least").map((row) => row.name))
+            .toEqual(["fresh", "never", "off", "command", "idle", "rare", "busy"]);
+        expect(sortSkills(rows, "most").map((row) => row.name).slice(0, 3))
+            .toEqual(["busy", "rare", "idle"]);
+        expect(sortSkills(rows, "name")[0]?.name).toBe("busy");
+        const response = { ...RESPONSE, skills: rows };
+        const sorted = groupRows(response, { ...NO_FILTER, sort: "least" });
+        expect(sorted).toHaveLength(1);
+        expect(sorted[0]?.title).toBe("Least used first");
+        expect(sorted[0]?.skills).toHaveLength(7);
+        const unused = groupRows(response, { ...NO_FILTER, state: "unused" });
+        expect(unused.flatMap((group) => group.skills.map((row) => row.name)))
+            .toEqual(["idle", "never"]);
+        expect(listTime(response)).toEqual(NOW);
+    });
+
+    it("writes one skill's counts, a use's line and link, and the context line", () => {
+        expect(usageLine({ ...used(4, 7, 1), days_7: 2, days_90: 6 }))
+            .toBe("7 days: 2 · 30 days: 4 · 90 days: 6 · all: 7");
+        expect(usageLine({ ...used(0, 2, 50), commands: 2 })).toContain("all: 2 (2 by command)");
+        const line = {
+            ts: ago(1), session: "s017 x", title: "Refund flow", where: "live" as const,
+            agent: "lead", how: "read" as const,
+        };
+        expect(useSessionHash(line)).toBe("#/s/s017%20x");
+        expect(useSessionHash({ ...line, where: "archived" })).toBe("#/archive/s017%20x");
+        expect(useSessionHash({ ...line, where: "gone" })).toBeNull();
+        expect(useWords(line)).toBe("lead, read");
+        expect(useWords({ ...line, where: "archived", how: "command" }))
+            .toBe("lead, by command, archived");
+        expect(skillsReadLine(["pdf-tools", "notes"])).toBe("Skills read: pdf-tools, notes");
+        expect(skillsReadLine([])).toBeNull();
+        const gone = {
+            dir: "/cfg/skills/x", name: "x", place: "user" as const, source: "Your skills",
+            usage: NEVER,
+        };
+        expect([usedSkillPlace(gone), wasInstalled(gone)]).toEqual(["was in your skills", true]);
+        const own = { ...gone, place: "session" as const, source: "s012-checkout" };
+        expect([usedSkillPlace(own), wasInstalled(own)])
+            .toEqual(["a skill of the session s012-checkout", false]);
     });
 });

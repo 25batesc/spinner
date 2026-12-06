@@ -425,7 +425,7 @@ export class PipelineFixture {
                 description: "Design principles",
             },
         ];
-        return sendJson(response, { files, commands });
+        return sendJson(response, { files, commands, skills_read: ["sql-review", "pdf-tools"] });
     }
 
     private contextPut(

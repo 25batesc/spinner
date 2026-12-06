@@ -8,7 +8,7 @@
 // A project's own `.pi/skills` and `.agents/skills` are not the operator's configuration
 // and are not read.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import type {
@@ -332,6 +332,23 @@ function agent_config_of(places: SkillPlaces): SkillsResponse["agent_config"] {
     };
 }
 
+/**
+ * Since when a skill is here: the time the page added it, else the older of the birth and
+ * the last change of its file (a copy that kept its times is as old as they say).
+ */
+function added_of(file: string, origin: SkillOrigin | null): string | null {
+    if (origin !== null && !Number.isNaN(Date.parse(origin.added))) {
+        return new Date(origin.added).toISOString();
+    }
+    try {
+        const stats = statSync(file);
+        const born = stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs;
+        return new Date(Math.min(born, stats.mtimeMs)).toISOString();
+    } catch {
+        return null;
+    }
+}
+
 function skill_of(
     candidate: Candidate, read: SkillFileRead, state: InstalledSkill["state"],
     reason: string | null, places: SkillPlaces,
@@ -341,6 +358,7 @@ function skill_of(
     const path = declared ? dirname(file) : file;
     const removal = removal_of(candidate, path, places);
     const cost = installed_cost(read, file);
+    const origin = declared ? read_origin(path) : null;
     const fixed_entry = group.kind === "listed" && is_fixed_entry(group.label);
     return {
         id: skill_id(file),
@@ -357,11 +375,13 @@ function skill_of(
         cost_differs_in_agent: !read.disable_model_invocation
             && is_within(places.config_dir, file) && !fixed_entry,
         update: null,
+        usage: { days_7: 0, days_30: 0, days_90: 0, all: 0, commands: 0, last: null },
+        added: added_of(file, origin),
         disable_model_invocation: read.disable_model_invocation,
         link_target: removal.link_target,
         removal: removal.removal,
         removal_note: removal.note,
-        origin: declared ? read_origin(path) : null,
+        origin,
         notes: read.notes,
     };
 }
@@ -426,6 +446,8 @@ export function discover_skills(places: SkillPlaces): Discovery {
         removed_dir: removed_dir(places.home),
         cost_frame: SKILLS_PROMPT_FRAME_CHARS,
         agent_config: agent_config_of(places),
+        // The routes fill this from the ledger (`usage.ts`); discovery reads no ledger.
+        usage: { recorded: 0, now: new Date(0).toISOString(), backfill: "done", others: [] },
     };
     return { places, settings, found, response };
 }

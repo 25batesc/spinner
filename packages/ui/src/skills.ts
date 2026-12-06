@@ -2,22 +2,175 @@
 // `SkillsPage.tsx` and `SkillsBrowse.tsx` draw what these return; no React, no DOM.
 import type {
     InstalledSkill, SkillConflict, SkillDiff, SkillFile, SkillGroup, SkillOrigin, SkillSource,
-    SkillsResponse, SkillState, SourceSkillStatus,
+    SkillsResponse, SkillState, SkillUsage, SkillUseLine, SkillUseSession, SourceSkillStatus,
+    UsedSkill,
 } from "@spinner/protocol";
+import { SKILL_UNUSED_DAYS } from "@spinner/protocol";
 
 /** Characters of a description a row shows. The whole text is on the skill's own page. */
 export const SUMMARY_CHARS_MAX = 160;
 
-export type StateFilter = "all" | SkillState;
+/** A state of a skill, or `unused`: on, in the prompt, and not used in 30 days. */
+export type StateFilter = "all" | SkillState | "unused";
+
+/** The order of the rows: by name in pi's groups, or one list by use. */
+export type SkillSort = "name" | "least" | "most";
 
 export interface SkillFilter {
     query: string;
     state: StateFilter;
     /** A group's id, or "all". */
     group: string;
+    sort: SkillSort;
 }
 
-export const NO_FILTER: SkillFilter = { query: "", state: "all", group: "all" };
+export const NO_FILTER: SkillFilter = { query: "", state: "all", group: "all", sort: "name" };
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** `2 d ago`: how long before `now` a time was, in the largest unit that reads well. */
+export function agoWords(ts: string, now: Date): string {
+    const minutes = Math.floor((now.getTime() - Date.parse(ts)) / 60_000);
+    if (minutes < 1) {
+        return "just now";
+    }
+    if (minutes < 60) {
+        return `${minutes} min ago`;
+    }
+    if (minutes < 24 * 60) {
+        return `${Math.floor(minutes / 60)} h ago`;
+    }
+    const days = Math.floor(minutes / (24 * 60));
+    return days < 100 ? `${days} d ago` : `${Math.floor(days / 30)} mo ago`;
+}
+
+/** True for a skill that is here for less than 30 days: too new to be called unused. */
+export function isNew(skill: InstalledSkill, now: Date): boolean {
+    return skill.added !== null
+        && now.getTime() - Date.parse(skill.added) < SKILL_UNUSED_DAYS * DAY_MS;
+}
+
+/**
+ * True for a skill that costs prompt characters and was not used in 30 days: it is on, the
+ * model can load it, and it is not new. A skill with `disable-model-invocation` is never
+ * unused: the model cannot load it and it costs nothing.
+ */
+export function isUnused(skill: InstalledSkill, now: Date): boolean {
+    return skill.state === "on" && !skill.disable_model_invocation
+        && skill.usage.days_30 === 0 && !isNew(skill, now);
+}
+
+export interface UsedCell {
+    text: string;
+    /** `hint`: nothing to count yet, drawn in the hint tone. */
+    tone: "plain" | "hint";
+}
+
+/**
+ * A row's `Used` cell: the uses of the last 30 days and when the last one was
+ * (`12 · 2 d ago`), `never`, or `new` for a skill of less than 30 days that has no use yet.
+ */
+export function usedCell(skill: InstalledSkill, now: Date): UsedCell {
+    const { usage } = skill;
+    if (usage.last === null) {
+        return { text: isNew(skill, now) ? "new" : "never", tone: "hint" };
+    }
+    return { text: `${usage.days_30} · ${agoWords(usage.last, now)}`, tone: "plain" };
+}
+
+/**
+ * The head's sentence, the reason for the count: what the skills that are on and were not
+ * used in 30 days cost in every prompt. Null when there is none.
+ */
+export function unusedSentence(skills: readonly InstalledSkill[], now: Date): string | null {
+    const unused = skills.filter((skill) => isUnused(skill, now));
+    if (unused.length === 0) {
+        return null;
+    }
+    const cost = characters(unused.reduce((sum, skill) => sum + skill.cost, 0));
+    const who = unused.length === 1
+        ? "1 skill that is on was not used"
+        : `${unused.length} skills that are on were not used`;
+    return `${who} in ${SKILL_UNUSED_DAYS} days: ${cost} in every prompt.`;
+}
+
+/** The least used first: by the last 30 days, then by all, then the longest unused. */
+function byLeastUsed(a: InstalledSkill, b: InstalledSkill): number {
+    return a.usage.days_30 - b.usage.days_30
+        || a.usage.all - b.usage.all
+        || (a.usage.last ?? "").localeCompare(b.usage.last ?? "")
+        || a.name.localeCompare(b.name);
+}
+
+/** The rows of one list in the order of a sort. */
+export function sortSkills(skills: readonly InstalledSkill[], sort: SkillSort): InstalledSkill[] {
+    const sorted = [...skills].sort((a, b) => a.name.localeCompare(b.name));
+    if (sort === "name") {
+        return sorted;
+    }
+    return sorted.sort((a, b) => (sort === "least" ? byLeastUsed(a, b) : byLeastUsed(b, a)));
+}
+
+/** What the page says the `Used` column counts, in one line. */
+export const USAGE_SENTENCE = "Used is the loads of a skill in Spinner's sessions in the last "
+    + "30 days, and the last one: an agent's read of its SKILL.md, or your /skill:name. Not "
+    + "counted: pi in a terminal, and the subagents of a session once it is archived.";
+
+/** What a ledger without a use says. */
+export const NO_USE_SENTENCE = "No use recorded yet. A use is counted when an agent reads a "
+    + "skill's SKILL.md.";
+
+/** `7 days: 2 · 30 days: 4 · 90 days: 6 · all: 7`, with the commands among them. */
+export function usageLine(usage: SkillUsage): string {
+    const counts = `7 days: ${usage.days_7} · 30 days: ${usage.days_30} · `
+        + `90 days: ${usage.days_90} · all: ${usage.all}`;
+    return usage.commands === 0 ? counts : `${counts} (${usage.commands} by command)`;
+}
+
+/** The hash of the page a use's session opens: the session, or its archive page. */
+export function useSessionHash(line: { session: string; where: SkillUseSession }): string | null {
+    if (line.where === "gone") {
+        return null;
+    }
+    const dir = encodeURIComponent(line.session);
+    return line.where === "live" ? `#/s/${dir}` : `#/archive/${dir}`;
+}
+
+/** What a use's line says after its time and its session: the agent, and how. */
+export function useWords(line: SkillUseLine): string {
+    const how = line.how === "command" ? "by command" : "read";
+    const places = { live: "", archived: ", archived", gone: ", deleted" };
+    const where = places[line.where];
+    return `${line.agent}, ${how}${where}`;
+}
+
+/** The agent's context line: `Skills read: a, b, c`. Null when it read none. */
+export function skillsReadLine(names: readonly string[]): string | null {
+    return names.length === 0 ? null : `Skills read: ${names.join(", ")}`;
+}
+
+/** What a used skill that is not installed says of where it was. */
+export function usedSkillPlace(skill: UsedSkill): string {
+    switch (skill.place) {
+        case "user":
+            return "was in your skills";
+        case "agents":
+            return "was in ~/.agents/skills";
+        case "listed":
+            return `was in ${skill.source}`;
+        case "package":
+            return `was in the package ${skill.source}`;
+        case "session":
+            return `a skill of the session ${skill.source}`;
+        case "project":
+            return `a skill of the project ${skill.source}`;
+    }
+}
+
+/** True for a skill that was installed for the operator and is not now. */
+export function wasInstalled(skill: UsedSkill): boolean {
+    return skill.place !== "session" && skill.place !== "project";
+}
 
 /** The first line of a description, cut at a word when it is long. */
 export function firstLine(description: string): string {
@@ -104,11 +257,12 @@ export function headLine(totals: SkillTotals): string {
     return `${totals.on} of ${totals.all} on · ${characters(totals.cost)} in every prompt`;
 }
 
-export function matchesFilter(skill: InstalledSkill, filter: SkillFilter): boolean {
+export function matchesFilter(skill: InstalledSkill, filter: SkillFilter, now: Date): boolean {
     const query = filter.query.trim().toLowerCase();
     const text = `${skill.name}\n${skill.description}`.toLowerCase();
+    const state = filter.state === "unused" ? isUnused(skill, now) : skill.state === filter.state;
     return (query === "" || text.includes(query))
-        && (filter.state === "all" || skill.state === filter.state)
+        && (filter.state === "all" || state)
         && (filter.group === "all" || skill.group === filter.group);
 }
 
@@ -117,6 +271,13 @@ export interface GroupRows {
     skills: InstalledSkill[];
     /** Of the group's own skills, before the filter. */
     totals: SkillTotals;
+    /** Set for the one list of a sort by use, which is no group of pi's. */
+    title?: string;
+}
+
+/** The time the list's counts were made for: `new` and `unused` are told against it. */
+export function listTime(response: SkillsResponse): Date {
+    return new Date(response.usage.now);
 }
 
 /**
@@ -126,14 +287,23 @@ export interface GroupRows {
  */
 export function groupRows(response: SkillsResponse, filter: SkillFilter): GroupRows[] {
     const filtered = filter.query.trim() !== "" || filter.state !== "all";
+    const now = listTime(response);
+    if (filter.sort !== "name") {
+        // A sort by use is one list over every source: the review is of the whole machine.
+        const all = response.skills.filter((skill) => matchesFilter(skill, filter, now));
+        const group: SkillGroup = { id: "sorted", kind: "user", label: "", path: null, note: null };
+        const title = filter.sort === "least" ? "Least used first" : "Most used first";
+        return all.length === 0
+            ? []
+            : [{ group, skills: sortSkills(all, filter.sort), totals: skillTotals(all), title }];
+    }
     const rows: GroupRows[] = [];
     for (const group of response.groups) {
         if (filter.group !== "all" && filter.group !== group.id) {
             continue;
         }
         const own = response.skills.filter((skill) => skill.group === group.id);
-        const skills = own.filter((skill) => matchesFilter(skill, filter))
-            .sort((a, b) => a.name.localeCompare(b.name));
+        const skills = sortSkills(own.filter((skill) => matchesFilter(skill, filter, now)), "name");
         if (skills.length === 0 && filtered) {
             continue;
         }
@@ -416,4 +586,11 @@ export const STATE_FILTERS: readonly { value: StateFilter; label: string }[] = [
     { value: "off", label: "Off" },
     { value: "shadowed", label: "Shadowed" },
     { value: "not_loaded", label: "Not loaded" },
+    { value: "unused", label: "Not used in 30 days" },
+];
+
+export const SORTS: readonly { value: SkillSort; label: string }[] = [
+    { value: "name", label: "By source and name" },
+    { value: "least", label: "Least used first" },
+    { value: "most", label: "Most used first" },
 ];

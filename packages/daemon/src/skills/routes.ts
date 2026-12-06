@@ -23,6 +23,7 @@ import {
     checked_package_source, configured_package_source, list_packages, run_pi_package,
 } from "./packages.js";
 import { backup_path, SkillRefusal } from "./pi-settings.js";
+import { SkillUsageLedger } from "./usage.js";
 import {
     add_source_skill, CLONE_BOUNDS, find_source, forget_source, list_source_skills,
     normalize_source, origin_differs, refresh_source, review_source_skill, source_file_text,
@@ -42,6 +43,8 @@ export interface SkillRouteDeps {
     user_home?: string | undefined;
     files?: FileHooks | undefined;
     settings_plugins?: readonly SettingsPlugin[] | undefined;
+    /** The ledger of uses; one over the home, fed by nothing, when absent (a route test). */
+    usage?: SkillUsageLedger | undefined;
     /** A test passes small bounds for a clone and a short one for pi. */
     clone_bounds?: CloneBounds | undefined;
     pi_ms_max?: number | undefined;
@@ -104,9 +107,10 @@ export function mount_skill_routes(app: Hono, deps: SkillRouteDeps): void {
         }
     };
     // The list as every route answers it: with what each skill's source has new.
+    const usage = deps.usage ?? new SkillUsageLedger(deps.home, { places });
     const listed = (): SkillsResponse => {
         const here = places();
-        return with_updates(here, source_urls(), discover_skills(here));
+        return usage.with_usage(with_updates(here, source_urls(), discover_skills(here)));
     };
     const changed = (backup: string | null): SkillsChangedResponse => ({
         skills: listed(),
@@ -114,6 +118,10 @@ export function mount_skill_routes(app: Hono, deps: SkillRouteDeps): void {
     });
 
     app.get("/skills", (c) => answered(c, () => c.json(listed())));
+
+    app.get("/skills/usage", (c) =>
+        answered(c, () => c.json(usage.detail(deps.home, c.req.query("dir") ?? ""))),
+    );
 
     app.get("/skills/installed/:id", (c) =>
         answered(c, () => {
@@ -123,7 +131,7 @@ export function mount_skill_routes(app: Hono, deps: SkillRouteDeps): void {
             const detail = skill_detail(
                 discovery, c.req.param("id"), (found) => origin_differs(here, urls, found),
             );
-            const skill = with_updates(here, urls, discovery).skills
+            const skill = usage.with_usage(with_updates(here, urls, discovery)).skills
                 .find((entry) => entry.id === detail.skill.id);
             return c.json({ ...detail, skill: skill ?? detail.skill });
         }),

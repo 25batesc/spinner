@@ -3,7 +3,7 @@
 import type {
     Job, JobResponse, PiPackagesResponse, SkillAddResponse, SkillDetailResponse,
     SkillFileTextResponse, SkillRemoveResponse, SkillReviewResponse, SkillsChangedResponse,
-    SkillSourcesResponse, SkillsResponse, SourceSkillsResponse,
+    SkillSourcesResponse, SkillsResponse, SkillUsageDetailResponse, SourceSkillsResponse,
 } from "@spinner/protocol";
 
 import { postFailure } from "./events-client.ts";
@@ -100,6 +100,13 @@ export function fetchSourceFile(
 ): Promise<SkillFileTextResponse> {
     const query = `skill=${id(skill)}&path=${id(path)}`;
     return call("GET", `/skills/sources/${id(source)}/file?${query}`);
+}
+
+/** One skill's uses, by the directory the ledger recorded: an installed skill's `path`. */
+export function fetchSkillUsage(
+    dir: string, signal?: AbortSignal,
+): Promise<SkillUsageDetailResponse> {
+    return call("GET", `/skills/usage?dir=${id(dir)}`, undefined, signal);
 }
 
 export function fetchPackages(signal?: AbortSignal): Promise<PiPackagesResponse> {
