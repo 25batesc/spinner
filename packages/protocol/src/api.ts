@@ -1043,8 +1043,27 @@ export type AgentActivityKind = "model" | "tool" | "waiting" | "stalled";
 export const ACTIVITY_SUMMARY_MAX = 80;
 
 /**
- * Live facts for one agent. `since` is ISO 8601. `summary` is the command or arguments,
- * cut and redacted. A pending wake sets `wake_note` and `wake_at` (ISO, the latest fire).
+ * A running tool call that did nothing for this long is told to the operator, once. The
+ * daemon notifies and the UI warns at the same bound, so it lives here. He decided that
+ * Spinner tells him and stops nothing (2026-12-06: "1.yes 2. yes. 3. yes.").
+ */
+export const STEP_IDLE_NOTICE_MS = 15 * 60_000;
+
+/**
+ * What a long tool call does, by the daemon's sample of the processes below the agent.
+ * `idle`: since `since` (ISO) it wrote nothing, used no CPU and started no process.
+ * `sleeping`: it is idle and only plain `sleep` commands run; `until` (ISO) is when the
+ * last one ends.
+ */
+export type StepState = { kind: "idle"; since: string } | { kind: "sleeping"; until: string };
+
+/**
+ * Live facts for one agent. `since` is ISO 8601: the time of the agent's last event of any
+ * kind, so a message queued for the turn or a line of output moves it. `summary` is the
+ * command or arguments, cut and redacted. A pending wake sets `wake_note` and `wake_at`
+ * (ISO, the latest fire). With `kind: "tool"`, `step_since` is when the running call
+ * started, which no later event moves, and `step` is what the call does when the daemon
+ * knows it; absent means not known. Both are absent from a daemon before they existed.
  */
 export interface AgentActivity {
     kind: AgentActivityKind;
@@ -1053,6 +1072,8 @@ export interface AgentActivity {
     summary?: string;
     wake_note?: string;
     wake_at?: string;
+    step_since?: string;
+    step?: StepState;
 }
 
 /** The lead asked the operator, and nothing will start the next turn. */

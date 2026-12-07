@@ -18,6 +18,7 @@ import {
 
 import {
     ASSISTANT_NAME,
+    type AgentActivity,
     type AgentTranscriptResponse,
     type ProjectView,
     type SessionView,
@@ -38,6 +39,8 @@ import {
     dragsFiles,
     echoEntry,
     foldClickCloses,
+    idleStepLine,
+    idleStepMs,
     imagesLabel,
     lineCount,
     linesNote,
@@ -55,11 +58,14 @@ import {
     runningTool,
     sendsOnKey,
     sentLine,
+    sleepingSentence,
+    stepBegan,
     stepNote,
     slashMatches,
     slashQuery,
     toolSummary,
     toolText,
+    turnWithActivity,
     unconfirmedSent,
     windowed,
     type SentMessage,
@@ -377,10 +383,12 @@ const CLOCK_TICK_MS = 1000;
  */
 function WorkingLine({ turn }: { turn: LiveTurn }) {
     const now = useClock(true, CLOCK_TICK_MS);
-    const step = stepNote(turn, now);
+    const { activity } = useContext(RunningStepContext);
+    const shown = turnWithActivity(turn, activity);
+    const step = stepNote(shown, now);
     return (
         <>
-            <span className="chat-work-label">{workingLine(turn, now)}</span>
+            <span className="chat-work-label">{workingLine(shown, now)}</span>
             {step !== "" && <span className="chat-work-step">· {step}</span>}
         </>
     );
@@ -546,15 +554,19 @@ function NeedsYou({ question }: { question: string }) {
 }
 
 /**
- * The running tool call, for the line under a message that waits for its end: `doing` in
- * `toolWords`, and `began` as the transcript has it, in ms; null without that time.
+ * The running tool call, for the working line and the line under a message that waits for
+ * its end: `doing` in `toolWords`, `began` in ms (`stepBegan`; null without that time), and
+ * the agent's activity as the daemon says it.
  */
 export interface RunningStep {
     doing: string;
     began: number | null;
+    activity: AgentActivity | undefined;
 }
 
-export const RunningStepContext = createContext<RunningStep>({ doing: "", began: null });
+export const RunningStepContext = createContext<RunningStep>({
+    doing: "", began: null, activity: undefined,
+});
 
 /** The line under his message while the transcript lacks it (`sentLine`), in the hint tone. */
 function SentLine({ state }: { state: SentState }) {
@@ -1169,11 +1181,16 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     // few minutes without an event from the agent's pi the line says so, with the facts.
     const live = view.activity?.[agent];
     const quiet = working ? quietMs(now, live?.since ?? chat.active) : 0;
-    // The daemon's `since` starts again when the daemon does; the call's own time does not.
-    const callBegan = working ? (runningCall(held.entries)?.ts ?? null) : null;
+    // Every event of the agent's pi moves `since`; the call's own start stays.
+    const callBegan = working ? stepBegan(live, runningCall(held.entries)?.ts ?? null) : null;
+    const idle = working && prompt === null ? idleStepMs(live, now) : null;
+    // A step that sleeps on purpose is quiet and no warning.
+    const hinted = quiet >= QUIET_HINT_MS && sleepingSentence(live) === null;
     if (live?.kind === "stalled") {
         status = `${who} stalled: the model stopped answering`;
-    } else if (quiet >= QUIET_HINT_MS && prompt === null) {
+    } else if (live !== undefined && idle !== null) {
+        status = idleStepLine(live, idle);
+    } else if (hinted && prompt === null) {
         const tool = live?.kind === "tool"
             ? (live.summary ?? live.tool ?? "")
             : runningTool(transcript.entries);
@@ -1183,8 +1200,8 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         status = quietLine(who, quiet, callBegan === null ? null : now - callBegan, what);
     }
     const step = useMemo(
-        () => ({ doing: runningTool(held.entries), began: callBegan }),
-        [held.entries, callBegan],
+        () => ({ doing: runningTool(held.entries), began: callBegan, activity: live }),
+        [held.entries, callBegan, live],
     );
     const spendPaused = view.summary.session.paused?.reason === "spend";
     let placeholder = `Ask ${who} to build features, fix bugs, or work on your code`;
@@ -1218,13 +1235,13 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         className="chat-status"
                         role="status"
                         data-state={`${hosted ? "hosted" : "stopped"}/${working ? "turn" : "idle"}`}
-                        data-quiet={quiet >= QUIET_HINT_MS}
+                        data-quiet={hinted || idle !== null}
                     >
                         {press !== null ? (
                             <MachineMark kind="press" size={14} motion={press} />
                         ) : (
                             <StateMark
-                                state={statusMark(quiet >= QUIET_HINT_MS, working)}
+                                state={statusMark(hinted || idle !== null, working)}
                                 title={status}
                             />
                         )}

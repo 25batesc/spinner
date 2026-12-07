@@ -13,7 +13,7 @@ import {
 import {
     agentLabel, agentState, contextLabel, contextTitle, contextTone, type ContextTone,
 } from "./agent-view.ts";
-import { agentSentence, runningCall, runningTool, toolSummary } from "./chat.ts";
+import { agentSentence, runningCall, runningTool, stepBegan, toolSummary } from "./chat.ts";
 import { chipLabel } from "./goldfish.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
@@ -237,16 +237,16 @@ function fishState(state: GoldfishState): RowState {
 }
 
 /**
- * The activity of a tool call with the call's own time, when the chat's transcript has it.
- * The daemon's `since` starts again when the daemon does: a command of 21 hours read
- * `11 min` after a restart. A row whose chat was not opened has the daemon's figure alone.
+ * The activity of a tool call with the call's own start. The daemon says it
+ * (`step_since`), so a row whose chat was never opened has it too; a daemon from before
+ * the field leaves the time the chat's transcript has for the call, once that is loaded.
  */
 function sinceCall(activity: AgentActivity, transcript: Transcript | undefined): AgentActivity {
-    const began = runningCall(transcript?.entries ?? [])?.ts;
-    if (activity.kind !== "tool" || began === undefined) {
+    const began = stepBegan(activity, runningCall(transcript?.entries ?? [])?.ts ?? null);
+    if (activity.kind !== "tool" || began === null) {
         return activity;
     }
-    return { ...activity, since: new Date(began).toISOString() };
+    return { ...activity, step_since: new Date(began).toISOString() };
 }
 
 /** The running tool call of a working agent, else its Roster line, else `—` and why. */

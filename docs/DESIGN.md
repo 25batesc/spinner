@@ -821,12 +821,29 @@ row and a session row's second line say the same words: they said `running: pnpm
 `read src/app.ts` and `edit src/app.ts`. When a message asks for several calls, the line
 names the first that has not ended, as the daemon's activity does. A tool call that has
 run for 2 minutes or more is said with its own time after the line: `· this step 21 h 14
-min`. That time is the time of the message that asked for the call, which the transcript
-holds; the daemon's `since` starts again when the daemon does, and after a restart a
-command of 21 hours read as 11 minutes. The quiet hint of the status row (`has written
-nothing for …`) says the longer of the two for the same reason, and the agent's row says
-the call's own time once its chat has the transcript. A session row has the daemon's
-figure alone. The finished line did not change.
+min`. That time is the call's own start, which the daemon says (`step_since`). The
+activity's `since` is not that time: every event of the agent's pi moves it, also a
+message of his that is queued for the turn, and so a command of 21 hours read as 11
+minutes. The quiet hint of the status row (`has written nothing for …`) says the longer
+of the two, and the agent's row and a session row say the call's own time, also for a
+chat he never opened. With a daemon that does not say the start, the lines fall back to
+the time of the message that asked for the call. The finished line did not change.
+
+**A step that does nothing** is said, and nothing is stopped (the operator, 2026-12-06,
+of a time limit: "the timeout seems like it will complicate longer running processes").
+The daemon looks at a tool call that has run for 2 minutes or more: did pi send output,
+did the processes below the agent use CPU, did a process appear. When none of the three
+happened for 15 minutes, the session row's second line and the agent's row read `step
+idle 16 min: bash cd … && node look.mjs`, in the warn tone with the dimmed warn mark, as
+a stalled model reads. The chat's status line reads `This step has produced nothing and
+used no CPU for 16 min (bash cd …). Stop ends the turn and keeps your messages.` in
+place of the quiet hint. It is a warning and not a failure, and it is not his turn: the
+session stays out of Needs you, and `⌘J` does not go to it, as with a stalled model. One
+notification says `<session title>: a step has done nothing for 15 min`. When the call
+works again the lines read as before, with no action of his. A call whose only work is a
+plain `sleep` is a wait on purpose: the rows and the working line read `sleeping until
+14:20 (sleep 7200)` in the plain tone, with no warn mark, no quiet hint and no
+notification. A step the daemon could not look at reads as any other call.
 
 **The line under his message** says what became of a message he sent into a running
 turn, in the hint tone at the box's right edge, until the transcript holds the message.

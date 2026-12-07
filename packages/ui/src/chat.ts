@@ -4,6 +4,7 @@
 import {
     PENDING_PROMPT_SEPARATOR,
     SPINNER_TEXT_STARTS,
+    STEP_IDLE_NOTICE_MS,
     type AgentActivity,
     type AgentEnded,
     type WaitingOnOperator,
@@ -613,6 +614,18 @@ export function workingLine(turn: LiveTurn, now: number): string {
     return `Working${clock}${stepsText(turn.steps)} · ${doing}`;
 }
 
+/**
+ * The turn as the working line says it once the daemon's activity is known: the running
+ * call's own start, and `sleeping until 14:20 (sleep 7200)` in place of the call's words.
+ */
+export function turnWithActivity(turn: LiveTurn, activity: AgentActivity | undefined): LiveTurn {
+    if (turn.doing === "") {
+        return turn;
+    }
+    const doing = sleepingSentence(activity) ?? turn.doing;
+    return { ...turn, doing, stepBegan: stepBegan(activity, turn.stepBegan) };
+}
+
 /** A tool call that has run this long is said with its own time, after the working line. */
 export const STEP_SHOWN_MS = 2 * 60_000;
 /** One that has run this long holds his messages back for long: the line says what he can do. */
@@ -977,9 +990,9 @@ export function runningTool(entries: readonly Entry[]): string {
 
 /**
  * The status line of a turn that has been quiet for long. `quiet` is the time since the
- * agent's last event as the daemon knows it, which starts again when the daemon does; `ran`
- * is how long the running tool call has run by the transcript, which does not. The line says
- * the longer one: the agent wrote nothing while its call ran.
+ * agent's last event as the daemon knows it, which any event moves; `ran` is how long the
+ * running tool call has run (`stepBegan`). The line says the longer one: the agent wrote
+ * nothing while its call ran.
  */
 export function quietLine(who: string, quiet: number, ran: number | null, what: string): string {
     const since = ageText(Math.max(quiet, ran ?? 0));
@@ -990,6 +1003,72 @@ export function quietLine(who: string, quiet: number, ran: number | null, what: 
 export function activityAge(now: number, since: string): number {
     const time = Date.parse(since);
     return Number.isNaN(time) ? 0 : Math.max(0, now - time);
+}
+
+/**
+ * When the running tool call started, in ms: the daemon's `step_since`, which no later
+ * event moves, else the time the transcript has for it (a daemon from before the field).
+ * The working line's `this step`, the quiet hint, the line under a waiting message and the
+ * rows all say this one figure. The activity's `since` is not it: every event of the
+ * agent's pi moves that one, also the operator's own message when it is queued for the
+ * turn, which is how a command of 21 hours read `11 min` (2026-12-06).
+ */
+export function stepBegan(
+    activity: AgentActivity | undefined,
+    transcript: number | null,
+): number | null {
+    const stated = activity?.kind === "tool" ? Date.parse(activity.step_since ?? "") : Number.NaN;
+    return Number.isNaN(stated) ? transcript : stated;
+}
+
+/**
+ * How long the running tool call has done nothing, once that is long enough to tell the
+ * operator (`STEP_IDLE_NOTICE_MS`); null before, and for a call that works, sleeps on
+ * purpose, or that the daemon could not look at.
+ */
+export function idleStepMs(activity: AgentActivity | undefined, now: number): number | null {
+    const step = activity?.kind === "tool" ? activity.step : undefined;
+    if (step?.kind !== "idle") {
+        return null;
+    }
+    const idle = activityAge(now, step.since);
+    return idle >= STEP_IDLE_NOTICE_MS ? idle : null;
+}
+
+function callWords(activity: AgentActivity): string {
+    const words = toolWords(activity.tool ?? "", activity.summary ?? "");
+    return words === "" ? "a tool" : words;
+}
+
+/**
+ * The chat's status line for a step that does nothing, in place of the quiet hint. Spinner
+ * says it and stops nothing: a wait on purpose and a hang look the same from outside, so
+ * he decides (2026-12-06, to tell-only and no automatic stop: "1.yes 2. yes. 3. yes.").
+ */
+export function idleStepLine(activity: AgentActivity, idleMs: number): string {
+    const what = cutLine(callWords(activity));
+    const idle = ageText(idleMs);
+    return `This step has produced nothing and used no CPU for ${idle} (${what}). ${STOP_ADVICE}`;
+}
+
+/** `14:20`: a time of day on the operator's clock. */
+function clockText(at: number): string {
+    const time = new Date(at);
+    const pad = (part: number) => String(part).padStart(2, "0");
+    return `${pad(time.getHours())}:${pad(time.getMinutes())}`;
+}
+
+/**
+ * `sleeping until 14:20 (sleep 7200)` for a call whose only work is a plain `sleep`, else
+ * null. It is a wait on purpose, so no line says it as a warning.
+ */
+export function sleepingSentence(activity: AgentActivity | undefined): string | null {
+    const step = activity?.kind === "tool" ? activity.step : undefined;
+    const until = step?.kind === "sleeping" ? Date.parse(step.until) : Number.NaN;
+    if (activity === undefined || Number.isNaN(until)) {
+        return null;
+    }
+    return `sleeping until ${clockText(until)} (${activity.summary ?? activity.tool ?? "sleep"})`;
 }
 
 export interface ActivityLine {
@@ -1013,6 +1092,14 @@ export function agentSentence(
     if (activity?.kind === "stalled") {
         return "stalled: the model stopped answering";
     }
+    const idle = idleStepMs(activity, now);
+    if (activity !== undefined && idle !== null) {
+        return `step idle ${ageText(idle)}: ${callWords(activity)}`;
+    }
+    const asleep = sleepingSentence(activity);
+    if (asleep !== null) {
+        return asleep;
+    }
     const wake = activity?.wake_note !== undefined && activity.wake_at !== undefined;
     const in_turn = activity?.kind === "tool" || activity?.kind === "model";
     if (wake && activity?.wake_note !== undefined && activity.wake_at !== undefined && !in_turn) {
@@ -1029,7 +1116,9 @@ export function agentSentence(
     if (activity === undefined) {
         return step;
     }
-    const age = activityAge(now, activity.since);
+    // A tool call's time is its own; `since` is only the agent's last event.
+    const began = stepBegan(activity, null);
+    const age = began === null ? activityAge(now, activity.since) : Math.max(0, now - began);
     if (age < ACTIVITY_AGE_SHOW_MS) {
         return step;
     }
@@ -1038,8 +1127,7 @@ export function agentSentence(
 
 function stepSentence(activity: AgentActivity, rosterDoing: string): string {
     if (activity.kind === "tool") {
-        const words = toolWords(activity.tool ?? "", activity.summary ?? "");
-        return words === "" ? "a tool" : words;
+        return callWords(activity);
     }
     const stated = rosterDoing.trim();
     if (stated.length > 0 && stated !== "—") {

@@ -32,9 +32,20 @@ export function stall_message(agent: string): string {
     return `${agent} stalled: the model stopped answering`;
 }
 
+/** A tool call that runs. No later event moves `since`; output moves `event_at`. */
+export interface OpenTool {
+    id: string;
+    name: string;
+    summary: string;
+    /** When pi said the call started. */
+    since: number;
+    /** When pi last sent an event of this call: its start, or output while it runs. */
+    event_at: number;
+}
+
 export interface SilenceState {
     busy: boolean;
-    tools: { id: string; name: string; summary: string }[];
+    tools: OpenTool[];
     dialog: boolean;
     last_at: number | null;
     restarts: number;
@@ -125,11 +136,17 @@ export function note_silence(
                     id: event.toolCallId,
                     name: event.toolName,
                     summary: tool_summary(event.toolName, event.args, env),
+                    since: now,
+                    event_at: now,
                 },
             ];
             if (event.toolName === "ask_question") {
                 state.asked = true;
             }
+            break;
+        case "tool_execution_update":
+            state.tools = state.tools.map((tool) =>
+                tool.id === event.toolCallId ? { ...tool, event_at: now } : tool);
             break;
         case "tool_execution_end":
             state.tools = state.tools.filter((tool) => tool.id !== event.toolCallId);
@@ -168,6 +185,7 @@ export function activity_of(state: SilenceState, now: Date): AgentActivity | nul
             since,
             tool: tool.name,
             ...(tool.summary === "" ? {} : { summary: tool.summary }),
+            step_since: new Date(tool.since).toISOString(),
         };
     }
     if (state.dialog) {

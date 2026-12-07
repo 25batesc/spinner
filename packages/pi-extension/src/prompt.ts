@@ -165,6 +165,7 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         "`mission_contract`; send a message with `message`.",
         "The daemon stamps the time and your name. Do not edit MISSION.md with `edit`.",
         REPO_LINE,
+        WAKE_LINE,
         ...LOOK_LINES,
     );
     if (env.role === "lead") {
@@ -217,6 +218,17 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
 export const REPO_LINE =
     "Put nothing that names Spinner into a repo that is not Spinner's own: no file, code or" +
     " comment.";
+
+/**
+ * A long wait is a `wake`, not a `sleep` in a turn, for every role: each has the tool
+ * (`lead.test.ts` holds that against the manifest). A turn that sleeps holds back every
+ * message of the operator's until the sleep ends, and from outside it looks like a hang:
+ * one command ran for 21 hours while three of his messages waited (2026-12-06, "this
+ * session seems stuck"). Spinner stops no command, by his decision, so the agent is asked
+ * not to wait this way. He pays for each token: one line, at most 100 characters.
+ */
+export const WAKE_LINE =
+    "For a long wait, set a `wake` and end the turn; do not `sleep` inside a turn.";
 
 /**
  * Looking at UI work, for every agent of every session (the operator's word of 2026-12-04:

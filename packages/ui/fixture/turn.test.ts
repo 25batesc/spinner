@@ -67,6 +67,25 @@ describe("a turn the fixture plays", () => {
         expect(doing.at(-1)).toBeNull();
     });
 
+    it("says what the daemon's sample says of a call, and that it works again", async () => {
+        const { made, doing } = host();
+        const hung = {
+            name: "bash", command: "node look.mjs", ms: 900, since_ago_ms: 60_000,
+            step_ago_ms: 1_260_000, idle_ago_ms: 960_000, active_after_ms: 300,
+        };
+        const asleep = { name: "bash", command: "sleep 7200", ms: 50, sleep_ms: 3_600_000 };
+        await new PlayedTurn(made, "p1").play(script({
+            steps: [{ say: "I look.", tools: [hung, asleep] }, { say: "Done." }],
+        }));
+        const calls = doing.filter((now) => now?.kind === "tool");
+        expect(calls.map((now) => now?.step?.kind)).toEqual(["idle", undefined, "sleeping"]);
+        const start = Date.parse(calls[0]?.step_since ?? "");
+        expect(Date.parse(calls[0]?.since ?? "") - start).toBe(1_200_000);
+        expect(calls[1]?.step_since).toBe(calls[0]?.step_since);
+        // A script that names no start is a daemon from before the field.
+        expect(calls[2]?.step_since).toBeUndefined();
+    });
+
     it("takes a message sent into it in when the running tool call ended", async () => {
         const seen: string[][] = [];
         const lines: string[] = [];

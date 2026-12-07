@@ -25,6 +25,7 @@ import type {
 import {
     PENDING_PROMPT_SEPARATOR,
     SETTINGS_DEFAULT,
+    STEP_IDLE_NOTICE_MS,
     TRANSCRIPT_EVENTS_MAX,
     role_of_agent,
 } from "@spinner/protocol";
@@ -57,8 +58,22 @@ import {
     MODEL_RESTARTS_PER_TURN_MAX,
     RESTART_PROMPT,
     WATCH_TICK_MS,
+    type OpenTool,
     type SilenceState,
 } from "./silence.js";
+import {
+    processes_below,
+    read_process_table,
+    step_idle_message,
+    step_state_of,
+    watch_step,
+    STEP_MINUTE_MS,
+    STEP_SAMPLE_AFTER_MINUTES,
+    STEP_SAMPLE_EVERY_MINUTES,
+    type ProcessRow,
+    type ProcessSampler,
+    type StepWatch,
+} from "./step-watch.js";
 
 /**
  * The thinking level to record. A level this agent already ran with wins. Otherwise the
@@ -95,8 +110,28 @@ export interface AgentManagerOptions {
     running_max?: number;
     /** Silence before a model call is restarted. Tests pass a short bound. */
     silence_ms?: number;
-    /** 0 starts no interval; tests call `tick_watch`. */
+    /** 0 starts no interval; tests call `tick_watch` and `tick_steps`. */
     watch_ms?: number;
+    /** How long a minute of the step watch lasts; `STEP_MINUTE_MS` when absent. */
+    step_minute_ms?: number;
+    /** Reads the process table; `ps` when absent. Tests pass their own rows. */
+    sample_processes?: ProcessSampler;
+}
+
+/** The minutes a step does nothing before the operator is told. */
+const STEP_IDLE_NOTICE_MINUTES = STEP_IDLE_NOTICE_MS / STEP_MINUTE_MS;
+
+/** A running tool call old enough to sample, with the pi it runs below. */
+interface LongCall {
+    key: string;
+    dir: string;
+    pid: number;
+    tool: OpenTool;
+}
+
+/** What the view says of a watched call, as one string to compare. */
+function shown_step(watch: StepWatch | undefined): string {
+    return watch === undefined ? "null" : JSON.stringify(step_state_of(watch));
 }
 
 /** What `add` takes beyond the request: daemon-side facts the API does not expose. */
@@ -156,6 +191,13 @@ export class AgentManager {
     private readonly silence = new Map<string, SilenceState>();
     private last_tick = 0;
     private watch_timer: ReturnType<typeof setInterval> | null = null;
+    private readonly step_minute_ms: number;
+    private readonly sample_processes: ProcessSampler;
+    /** The long tool calls as the last sample left them, by `dir/name`. */
+    private steps = new Map<string, StepWatch>();
+    /** True while `ps` runs: one table at a time. */
+    private sampling = false;
+    private step_timer: ReturnType<typeof setInterval> | null = null;
     private blocks_wake: (dir: string) => boolean = () => false;
     private on_activity: ((dir: string) => void) | null = null;
     private on_settled: ((dir: string, name: string, aborted: boolean) => void) | null = null;
@@ -174,17 +216,26 @@ export class AgentManager {
         this.silence_ms = options.silence_ms ?? MODEL_SILENCE_MS;
         assert.ok(this.running_max >= 1, "the agent cap must be at least 1");
         assert.ok(this.silence_ms > 0, "the silence bound must be positive");
+        this.step_minute_ms = options.step_minute_ms ?? STEP_MINUTE_MS;
+        this.sample_processes = options.sample_processes ?? read_process_table;
+        assert.ok(this.step_minute_ms > 0, "a minute of the step watch must be positive");
         const watch_ms = options.watch_ms ?? WATCH_TICK_MS;
         if (watch_ms > 0) {
             this.watch_timer = setInterval(() => void this.tick_watch(), watch_ms);
+            const every_ms = STEP_SAMPLE_EVERY_MINUTES * this.step_minute_ms;
+            this.step_timer = setInterval(() => void this.tick_steps(), every_ms);
         }
     }
 
-    /** Stops the silence timer. The daemon calls this on close, before `stop_all`. */
+    /** Stops the two watch timers. The daemon calls this on close, before `stop_all`. */
     close_watch(): void {
         if (this.watch_timer !== null) {
             clearInterval(this.watch_timer);
             this.watch_timer = null;
+        }
+        if (this.step_timer !== null) {
+            clearInterval(this.step_timer);
+            this.step_timer = null;
         }
     }
 
@@ -235,6 +286,86 @@ export class AgentManager {
         }
     }
 
+    /**
+     * Looks at every tool call that has run for long: one process table for all of them,
+     * and what each call did since the last one (`step-watch.ts`). A call that did
+     * nothing for `STEP_IDLE_NOTICE_MS` is told to the operator once. Nothing is stopped
+     * here and no process gets a signal: he decides with Stop.
+     */
+    async tick_steps(): Promise<void> {
+        if (this.sampling) {
+            return;
+        }
+        if (this.long_calls().length === 0) {
+            this.set_steps(new Map());
+            return;
+        }
+        this.sampling = true;
+        const table = await this.sample_processes().finally(() => {
+            this.sampling = false;
+        });
+        const at = this.now().getTime();
+        const steps = new Map<string, StepWatch>();
+        // Read again: a call may have ended while `ps` ran.
+        for (const call of this.long_calls()) {
+            const held = this.steps.get(call.key);
+            if (table !== null) {
+                steps.set(call.key, this.watch_call(call, table, at));
+            } else if (held?.call === call.tool.id) {
+                // No table: the call is not known now. The next sample continues the watch.
+                steps.set(call.key, { ...held, state: null });
+            }
+        }
+        this.set_steps(steps);
+    }
+
+    /** One call after one more sample; tells the operator once when it did nothing. */
+    private watch_call(call: LongCall, table: readonly ProcessRow[], at: number): StepWatch {
+        const { key, dir, pid, tool } = call;
+        const sample = { at, processes: processes_below(table, pid, tool.since) };
+        const every_ms = STEP_SAMPLE_EVERY_MINUTES * this.step_minute_ms;
+        const watch = watch_step(this.steps.get(key), tool.id, sample, tool.event_at, every_ms);
+        const idle_ms = watch.state?.kind === "idle" ? at - watch.quiet_since : 0;
+        if (watch.notified || idle_ms < STEP_IDLE_NOTICE_MINUTES * this.step_minute_ms) {
+            return watch;
+        }
+        this.notifier?.(this.title_of(dir), step_idle_message(STEP_IDLE_NOTICE_MINUTES), dir);
+        return { ...watch, notified: true };
+    }
+
+    /** The running tool calls old enough to sample. A call that asks him is his turn. */
+    private long_calls(): LongCall[] {
+        const now = this.now().getTime();
+        const calls: LongCall[] = [];
+        for (const [key, entry] of this.hosted) {
+            const state = this.silence.get(key);
+            const tool = state?.tools[0];
+            if (state === undefined || tool === undefined || !state.busy || state.dialog) {
+                continue;
+            }
+            if (now - tool.since >= STEP_SAMPLE_AFTER_MINUTES * this.step_minute_ms) {
+                calls.push({ key, dir: entry.dir, pid: entry.handle.pid, tool });
+            }
+        }
+        return calls;
+    }
+
+    /** Takes the new watches and publishes each session whose view they change. */
+    private set_steps(steps: Map<string, StepWatch>): void {
+        const before = this.steps;
+        this.steps = steps;
+        const changed = new Set<string>();
+        for (const key of new Set([...before.keys(), ...steps.keys()])) {
+            const dir = this.hosted.get(key)?.dir;
+            if (dir !== undefined && shown_step(before.get(key)) !== shown_step(steps.get(key))) {
+                changed.add(dir);
+            }
+        }
+        for (const dir of changed) {
+            this.on_activity?.(dir);
+        }
+    }
+
     /** Live activity for the session view. Idle agents are absent. */
     activity(dir: string): Record<string, AgentActivity> {
         const out: Record<string, AgentActivity> = {};
@@ -243,9 +374,13 @@ export class AgentManager {
                 continue;
             }
             const row = activity_of(state, this.now());
-            if (row !== null) {
-                out[key.slice(dir.length + 1)] = row;
+            if (row === null) {
+                continue;
             }
+            const watch = this.steps.get(key);
+            const of_call = row.kind === "tool" && watch?.call === state.tools[0]?.id;
+            const step = watch !== undefined && of_call ? step_state_of(watch) : null;
+            out[key.slice(dir.length + 1)] = step === null ? row : { ...row, step };
         }
         return out;
     }

@@ -9,6 +9,7 @@ import type {
     PiEvent,
     PiToolCall,
     PiToolResultMessage,
+    StepState,
 } from "@spinner/protocol";
 
 /** The most steps one script holds, and the longest a tool call or a pause lasts. */
@@ -26,10 +27,19 @@ export interface TurnTool {
     /** What the call answers: `ok` unless the script names its output. */
     result: string;
     /**
-     * How long ago the session view says the call's activity began. The daemon's figure
-     * starts again when the daemon does, so it can be later than the call's own time.
+     * How long ago the agent's last event was, as the session view's `since` says it. Any
+     * event moves that time (a message queued for the turn, a line of output), so it can
+     * be much later than the call's start.
      */
     sinceAgoMs: number;
+    /** How long ago the call started (`step_since`); null for a daemon that does not say. */
+    stepAgoMs: number | null;
+    /** The call does nothing since this long ago (`step`, `idle`); null when not so. */
+    idleAgoMs: number | null;
+    /** The call sleeps on purpose for this long yet (`step`, `sleeping`); null when not. */
+    sleepMs: number | null;
+    /** This long into the call the daemon sees it work again and `step` goes; null: never. */
+    activeAfterMs: number | null;
 }
 
 /** One message of the agent, or a message that Spinner or another agent sends into the turn. */
@@ -69,7 +79,8 @@ function toolOf(value: unknown): TurnTool | null {
     if (typeof value !== "object" || value === null) {
         return null;
     }
-    const { name, command, path, ms, since_ago_ms, result } = value as Record<string, unknown>;
+    const { name, command, path, ms, since_ago_ms, result, ...step } =
+        value as Record<string, unknown>;
     const wait = waitOf(ms);
     if (typeof name !== "string" || name === "" || wait === null) {
         return null;
@@ -84,7 +95,27 @@ function toolOf(value: unknown): TurnTool | null {
     return {
         name, args, ms: wait, sinceAgoMs: agoOf(since_ago_ms),
         result: typeof result === "string" ? result : "ok",
+        stepAgoMs: agoOrNull(step["step_ago_ms"]),
+        idleAgoMs: agoOrNull(step["idle_ago_ms"]),
+        sleepMs: agoOrNull(step["sleep_ms"]),
+        activeAfterMs: agoOrNull(step["active_after_ms"]),
     };
+}
+
+/** A time in ms the script names, or null when it names none. */
+function agoOrNull(value: unknown): number | null {
+    return value === undefined ? null : agoOf(value);
+}
+
+/** What the daemon's sample says of the call when it starts, or nothing. */
+function stepOfTool(tool: TurnTool, now: number): StepState | undefined {
+    if (tool.idleAgoMs !== null) {
+        return { kind: "idle", since: new Date(now - tool.idleAgoMs).toISOString() };
+    }
+    if (tool.sleepMs !== null) {
+        return { kind: "sleeping", until: new Date(now + tool.sleepMs).toISOString() };
+    }
+    return undefined;
 }
 
 function stepOf(value: unknown): TurnStep | null {
@@ -114,7 +145,8 @@ function stepOf(value: unknown): TurnStep | null {
 /**
  * The script of a `POST /fixture/turn` body, or the sentence that says what is wrong with it:
  * `{ prompt?, started_ago_ms?, steps: [{ say?, thinking?, think_ms?, ago_ms?, tools?: [{ name,
- * command?, path?, ms?, since_ago_ms?, result? }] } | { note }] }`.
+ * command?, path?, ms?, since_ago_ms?, result?, step_ago_ms?, idle_ago_ms?, sleep_ms?,
+ * active_after_ms? }] } | { note }] }`.
  */
 export function parseTurnScript(body: Record<string, unknown>): TurnScript | string {
     const raw: unknown[] = Array.isArray(body["steps"]) ? body["steps"] : [];
@@ -257,14 +289,25 @@ export class PlayedTurn {
 
     private async call(id: string, tool: TurnTool): Promise<void> {
         const { host } = this;
-        host.activity({
-            kind: "tool", since: new Date(host.now() - tool.sinceAgoMs).toISOString(),
+        const began = host.now();
+        const doing: AgentActivity = {
+            kind: "tool", since: new Date(began - tool.sinceAgoMs).toISOString(),
             tool: tool.name, summary: summaryOf(tool),
-        });
+        };
+        if (tool.stepAgoMs !== null) {
+            doing.step_since = new Date(began - tool.stepAgoMs).toISOString();
+        }
+        const step = stepOfTool(tool, began);
+        host.activity(step === undefined ? doing : { ...doing, step });
         host.emit({
             type: "tool_execution_start", toolCallId: id, toolName: tool.name, args: tool.args,
         });
-        await host.sleep(tool.ms);
+        const quiet = Math.min(tool.activeAfterMs ?? tool.ms, tool.ms);
+        await host.sleep(quiet);
+        if (quiet < tool.ms) {
+            host.activity({ ...doing, since: new Date(host.now()).toISOString() });
+            await host.sleep(tool.ms - quiet);
+        }
         host.emit({
             type: "tool_execution_end", toolCallId: id, toolName: tool.name,
             result: tool.result, isError: false,

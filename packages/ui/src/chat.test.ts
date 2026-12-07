@@ -2,7 +2,7 @@
 // reopens sees them, and check each message shows once; then the tool row's summary, the
 // window of drawn entries, the keys of the message box and the text with attached images.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { PiEvent, PiMessage } from "@spinner/protocol";
+import type { AgentActivity, PiEvent, PiMessage } from "@spinner/protocol";
 
 import {
     bodyFold,
@@ -24,6 +24,11 @@ import {
     splitPendingNotices,
     unconfirmedSent,
     agentSentence,
+    idleStepLine,
+    idleStepMs,
+    sleepingSentence,
+    stepBegan,
+    turnWithActivity,
     echoEntry,
     sentLine,
     sentState,
@@ -738,6 +743,59 @@ it("says how long a tool call has run by the transcript, not by the daemon's res
         { type: "tool_execution_start", toolCallId: "c2", toolName: "bash", args: {} } as PiEvent,
     ].reduce(foldEvent, emptyTranscript);
     expect(runningCall(live.entries)?.ts).toBe(5000);
+});
+
+it("says a step that does nothing and a step that sleeps, with the call's own time", () => {
+    const now = Date.parse("2026-12-07T14:00:00Z");
+    const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+    const command = "cd /Users/x/site && node serve.mjs & node look.mjs";
+    // His message was queued 11 minutes ago, which moved `since`; the call is 21 hours old.
+    const call: AgentActivity = {
+        kind: "tool", since: ago(11), tool: "bash", summary: command,
+        step_since: ago(21 * 60 + 14),
+    };
+    const began = now - (21 * 60 + 14) * 60_000;
+    // The row, the working line's `this step` and the quiet hint say one figure.
+    expect(agentSentence(call, "", now)).toBe(`bash ${command} · 21 h 14 min`);
+    expect(stepBegan(call, now - 5)).toBe(began);
+    const turn = { began: began - 60_000, steps: 1, doing: `bash ${command}`, stepBegan: 7 };
+    expect(stepNote(turnWithActivity(turn, call), now)).toBe("this step 21 h 14 min");
+    const quiet = quietLine("Spinner", quietMs(now, call.since), now - began, "still running");
+    expect(quiet).toContain("has written nothing for 21 h 14 min");
+    // A daemon from before the field: the transcript's time, as before.
+    const old: AgentActivity = { kind: "tool", since: ago(11), tool: "bash", summary: command };
+    expect(stepBegan(old, 7)).toBe(7);
+    expect(agentSentence(old, "", now)).toBe(`bash ${command} · 11 min`);
+    expect(turnWithActivity(turn, undefined)).toEqual(turn);
+
+    // Idle under the bound reads as any call; from 15 minutes it is said.
+    const young: AgentActivity = { ...call, step: { kind: "idle", since: ago(14) } };
+    expect(idleStepMs(young, now)).toBeNull();
+    expect(agentSentence(young, "", now)).toBe(`bash ${command} · 21 h 14 min`);
+    const idle: AgentActivity = { ...call, step: { kind: "idle", since: ago(16) } };
+    expect(idleStepMs(idle, now)).toBe(16 * 60_000);
+    expect(agentSentence(idle, "", now)).toBe(`step idle 16 min: bash ${command}`);
+    expect(idleStepLine(idle, 16 * 60_000)).toBe(
+        `This step has produced nothing and used no CPU for 16 min (bash ${command}). `
+            + "Stop ends the turn and keeps your messages.",
+    );
+
+    // A plain sleep says when it ends, on his clock, and is never idle.
+    const until = new Date(2026, 11, 7, 14, 20).toISOString();
+    const asleep: AgentActivity = {
+        kind: "tool", since: ago(40), tool: "bash", summary: "sleep 7200", step_since: ago(40),
+        step: { kind: "sleeping", until },
+    };
+    expect(sleepingSentence(asleep)).toBe("sleeping until 14:20 (sleep 7200)");
+    expect(agentSentence(asleep, "", now)).toBe("sleeping until 14:20 (sleep 7200)");
+    expect(idleStepMs(asleep, now)).toBeNull();
+    expect(sleepingSentence(call)).toBeNull();
+    const sleeps = turnWithActivity({ ...turn, doing: "bash sleep 7200" }, asleep);
+    expect(workingLine(sleeps, now)).toBe(
+        "Working 21 h 15 min · 1 step · sleeping until 14:20 (sleep 7200)",
+    );
+    // While the model thinks there is no call to say anything of.
+    expect(turnWithActivity({ ...turn, doing: "" }, asleep).doing).toBe("");
 });
 
 it("names a running tool call in the same words on every line", () => {

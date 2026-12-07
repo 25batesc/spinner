@@ -1034,7 +1034,17 @@ The PR view is a table. Each pull request is one line at every width of the pane
 
 ## What is running, notes, and `wake`
 
-`SessionView.activity` is one `AgentActivity` per agent the card or the row can show without a transcript fetch. `kind` is `model`, `tool`, `waiting` or `stalled`. `since` is ISO 8601. `tool` and `summary` name a running tool. `summary` is at most 80 characters and secret values are redacted. An idle agent with a pending wake sets `wake_note` and `wake_at`.
+`SessionView.activity` is one `AgentActivity` per agent the card or the row can show without a transcript fetch. `kind` is `model`, `tool`, `waiting` or `stalled`. `since` is ISO 8601: the time of the agent's last event of any kind. A message queued for the turn moves it, and so does a line of output. `tool` and `summary` name a running tool. `summary` is at most 80 characters and secret values are redacted. An idle agent with a pending wake sets `wake_note` and `wake_at`.
+
+With `kind: "tool"` the activity has two more fields, both optional. `step_since` (ISO 8601) is when the running tool call started, by pi's `tool_execution_start`. No later event moves it. `step` is what the call does, when the daemon knows:
+
+| `step` | Meaning |
+|---|---|
+| absent | The call works, or it is younger than 2 minutes, or the daemon could not read the process table. |
+| `{ "kind": "idle", "since": "<ISO>" }` | Since that time the call wrote nothing, the processes below the agent's pi used no CPU to speak of, and no process appeared. |
+| `{ "kind": "sleeping", "until": "<ISO>" }` | The call is idle and only shells and plain `sleep` commands run. `until` is when the last `sleep` ends. |
+
+The daemon reads one `ps` table a minute for the agents with a tool call older than 2 minutes, and for no other agent. It sends no signal to any process: a step that does nothing is told to the operator and never stopped ([the decision](SESSION_PROTOCOL.md#decisions), 2026-12-06). When a call has been `idle` for `STEP_IDLE_NOTICE_MS` (15 minutes), the daemon sends one `notify` event for that call: the session's title, and `a step has done nothing for 15 min`. A `sleeping` call sends none. A client shows the warning from the same bound. A reader that does not know the two fields loses nothing: `kind`, `since`, `tool` and `summary` are as before.
 
 `SessionView.waiting_on_operator` is `{ since, agent, excerpt }` when the lead's last message asks the operator and nothing else will start a turn. It is null otherwise. An operator prompt or steer clears it.
 

@@ -284,6 +284,8 @@ export interface DaemonOptions {
     model_silence_ms?: number;
     /** 0 disables the silence interval; tests call `tick_watch`. */
     watch_ms?: number;
+    /** How long a minute of the step watch lasts (`agents/step-watch.ts`); a proof's. */
+    step_minute_ms?: number;
     /** Wake checker interval. 0 disables it; tests call `tick`. */
     wake_tick_ms?: number;
     /** Kill bound for a wake command. Tests shorten it. */
@@ -1660,6 +1662,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
                 ? {}
                 : { silence_ms: options.model_silence_ms }),
             ...(options.watch_ms === undefined ? {} : { watch_ms: options.watch_ms }),
+            ...(options.step_minute_ms === undefined
+                ? {}
+                : { step_minute_ms: options.step_minute_ms }),
         },
     );
     const writer = new MissionWriter(home, bus);

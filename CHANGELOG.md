@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**A step that does nothing**
+
+- Spinner notices a tool call that does nothing and says so. When a call has written nothing, used no CPU and started no process for 15 minutes, the session row and the agent's row read `step idle 16 min: bash …` with the warning mark, and the chat's status line reads `This step has produced nothing and used no CPU for 16 min (bash …). Stop ends the turn and keeps your messages.` One notification says `<session title>: a step has done nothing for 15 min`. The warning goes by itself when the call works again.
+- Nothing is stopped. There is no time limit on a command and no automatic stop: a test that runs for two hours and a hung script look the same from outside, so you decide with Stop.
+- A call that only sleeps says so: `sleeping until 14:20 (sleep 7200)`, with no warning and no notification.
+- A session row and an agent's row say how long the running tool call has run, also for a chat you never opened. Before, they said the time since the agent's last event, and a message you sent restarted that time: a command of 21 hours read `11 min`.
+- Every agent is told in one line to set a `wake` for a long wait and not to `sleep` inside a turn.
+- For a client of the daemon: `AgentActivity` gains the optional `step_since` and `step` ([DAEMON_API.md](docs/DAEMON_API.md#what-is-running-notes-and-wake)).
+
 **Readable addresses**
 
 - A service's address names its session and its project: `http://web.feasbot-evals.atlas.localhost`, where it was `http://web.s039.localhost`. A session with no project has `http://play.platformer.localhost`. The address with the session's id still reaches every service, always, so a bookmark and a project file that names it keep working.
@@ -18,7 +27,7 @@
 - A message you send while a turn runs gets its reply at once: the agent's first text after it is drawn under your message, and the work after it folds under the reply.
 - Under such a message one line says what became of it: `sent`, then `delivered · read after this step: bash pnpm test · running 40 s`, and it goes when the agent takes the message in. A message sent during a compaction says `held while the context is compacted · sent when that ends`.
 - The working line reads `Working 12 min · 31 steps · bash pnpm --filter api test`. The time and the steps are the turn's, and the time ticks by itself.
-- A tool call that has run for 2 minutes or more shows its own time: `· this step 21 h 14 min`. The time comes from the transcript, so a restart of the daemon does not reset it; the quiet hint (`has written nothing for …`) uses it too. After 10 minutes the line under a waiting message adds `Stop ends the turn and keeps your messages.`
+- A tool call that has run for 2 minutes or more shows its own time: `· this step 21 h 14 min`. The time is the call's own start; the quiet hint (`has written nothing for …`) uses it too. After 10 minutes the line under a waiting message adds `Stop ends the turn and keeps your messages.`
 - A session row and an agent's row name a running tool call as the chat does: `bash pnpm test`, `read src/app.ts`, where they said `running: pnpm test` and `reading src/app.ts`.
 - The lead is told that you see what it writes during a turn at once, to answer a message of yours first, and to say one sentence when a stage of long work ends.
 

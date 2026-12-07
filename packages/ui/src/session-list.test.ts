@@ -18,6 +18,7 @@ import {
 } from "./session-cards.ts";
 import { listRow, ROW_PX } from "./session-list.ts";
 import { needsHuman } from "./state.ts";
+import { nextNeeding, sessionState } from "./switching.ts";
 
 const NOW = new Date("2026-12-01T12:00:00Z");
 
@@ -167,6 +168,48 @@ describe("the state text of a row", () => {
         expect(state(fixture("s234-stalled")).text).toMatch(/^stalled/);
         expect(state(fixture("s215-paused-spend")))
             .toMatchObject({ text: "paused at the spending limit", tone: "warn" });
+    });
+
+    it("is a step that does nothing as a stall is: a warning that is not his turn", () => {
+        const ago = (minutes: number) => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+        const call = {
+            kind: "tool", since: ago(3), tool: "bash", summary: "cd ui && node look.mjs",
+            step_since: ago(40),
+        } as const;
+        const idle = made("s1", { agents: RUNNING });
+        idle.activity = { lead: { ...call, step: { kind: "idle", since: ago(16) } } };
+        expect(state(live("s1", idle))).toMatchObject({
+            text: "step idle 16 min: bash cd ui && node look.mjs", tone: "warn",
+        });
+        expect(listRow(live("s1", idle), NOW, {}).mark).toBe("seen");
+        // As a stalled model today: not in Needs you, and no stop of the jump to the next.
+        expect(sessionState(idle)).toBe("working");
+        expect(sessionState(fixture("s234-stalled").view)).toBe("working");
+        expect(nextNeeding([["s1", idle]], undefined)).toBeUndefined();
+        // A worker's idle step is the session's line too.
+        const worker = made("s2", { agents: RUNNING });
+        worker.activity = { engine: { ...call, step: { kind: "idle", since: ago(20) } } };
+        expect(state(live("s2", worker)).text).toMatch(/^step idle 20 min: bash cd ui/);
+        // Under the bound, and when activity returned, the row reads as any call.
+        const young = made("s3", { agents: RUNNING });
+        young.activity = { lead: { ...call, step: { kind: "idle", since: ago(14) } } };
+        expect(state(live("s3", young))).toMatchObject({
+            text: "bash cd ui && node look.mjs · 40 min", tone: "plain",
+        });
+        // A sleep on purpose is plain, however long the agent has been silent.
+        const asleep = made("s4", { agents: RUNNING });
+        const until = new Date(2026, 11, 1, 14, 20).toISOString();
+        asleep.activity = {
+            lead: {
+                kind: "tool", since: ago(40), tool: "bash", summary: "sleep 7200",
+                step_since: ago(40), step: { kind: "sleeping", until },
+            },
+        };
+        expect(state(live("s4", asleep))).toEqual({
+            text: "sleeping until 14:20 (sleep 7200)", tone: "plain",
+            tip: "sleeping until 14:20 (sleep 7200)",
+        });
+        expect(listRow(live("s4", asleep), NOW, {}).mark).toBeNull();
     });
 
     it("is a failed stack in the fail tone, under a warning and over what it does", () => {

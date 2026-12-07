@@ -28,7 +28,12 @@
 // `settings.json` of PI_CODING_AGENT_DIR, which must be set: an `npm:<name>` source gets a
 // directory under `npm/node_modules` with one skill and one extension, a source with `fail`
 // in it fails as npm does, and `list` prints what pi prints.
+// A `prompt` of `hold-bash <script>` makes one `bash` tool call that runs the script in a
+// real shell below this process, as pi's bash tool does: a `tool_execution_update` when
+// the shell writes, the end and the run's end when the shell exits. An abort, or the end
+// of stdin, ends the shell's process group, as pi's own abort does.
 // Plain TypeScript that Node 24 runs directly, like the UI's fixture server.
+import { spawn } from "node:child_process";
 import {
     appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
@@ -275,6 +280,10 @@ function handle(command: Command): void {
                 });
                 return;
             }
+            if (command.message?.startsWith("hold-bash ") === true) {
+                hold_bash(command.message.slice("hold-bash ".length));
+                return;
+            }
             if (command.message?.startsWith("read-skill ") === true) {
                 running = true;
                 generation += 1;
@@ -316,6 +325,7 @@ function handle(command: Command): void {
                 generation += 1;
                 running = false;
                 asked.clear();
+                end_shells();
                 out({ type: "agent_end", messages: [], willRetry: false });
                 out({ type: "agent_settled", aborted: true });
             }
@@ -371,6 +381,8 @@ function queue(command: Command): void {
     const text = `${command.message ?? ""}${images_suffix(command)}`;
     (command.streamingBehavior === "steer" ? steers : follow_ups).push(text);
     respond(command, { disposition: "queued" });
+    // pi says so each time a message is queued for the running turn.
+    out({ type: "queue_update", steering: [text], followUp: [] });
 }
 
 /** ` [n image(s) of m bytes]` when the command carries images, else nothing. */
@@ -436,6 +448,57 @@ function read_file(path: string): void {
     out({ type: "tool_execution_end", toolCallId: id, toolName: "read", result, isError: false });
 }
 
+/** The process groups of the shells that `hold-bash` calls still run. */
+const shells = new Set<number>();
+
+/** Ends every running shell with its children, as pi does for an aborted bash call. */
+function end_shells(): void {
+    for (const pid of shells) {
+        try {
+            process.kill(-pid, "SIGKILL");
+        } catch {
+            // The group is gone already.
+        }
+    }
+    shells.clear();
+}
+
+/** A `bash` call that runs `script` in a real shell and stays open until the shell exits. */
+function hold_bash(script: string): void {
+    const gen = ++generation;
+    running = true;
+    reads += 1;
+    const call = {
+        toolCallId: `call_${process.pid}_${reads}`, toolName: "bash", args: { command: script },
+    };
+    out({ type: "agent_start" });
+    out({ type: "tool_execution_start", ...call });
+    const child = spawn("/bin/sh", ["-c", script], {
+        detached: true, stdio: ["ignore", "pipe", "pipe"],
+    });
+    const pid = child.pid;
+    if (pid !== undefined) {
+        shells.add(pid);
+    }
+    const wrote = (): void => {
+        out({ type: "tool_execution_update", ...call, partialResult: { content: [] } });
+    };
+    child.stdout.on("data", wrote);
+    child.stderr.on("data", wrote);
+    child.once("exit", (code, signal) => {
+        if (pid !== undefined) {
+            shells.delete(pid);
+        }
+        if (gen !== generation) {
+            return;
+        }
+        const text = `exit ${code ?? "none"}, signal ${signal ?? "none"}`;
+        const result = { content: [{ type: "text", text }] };
+        out({ type: "tool_execution_end", ...call, result, isError: code !== 0 });
+        finish(`hold-bash: ${text}`);
+    });
+}
+
 /** The user's message as pi records it when a run takes it: a start and an end. */
 function said(text: string): void {
     const message = { role: "user", content: [{ type: "text", text }], timestamp: Date.now() };
@@ -488,7 +551,10 @@ function serve(): void {
             newline = buffer.indexOf("\n");
         }
     });
-    process.stdin.on("end", () => process.exit(0));
+    process.stdin.on("end", () => {
+        end_shells();
+        process.exit(0);
+    });
 }
 
 type PackageEntry = string | { source: string };

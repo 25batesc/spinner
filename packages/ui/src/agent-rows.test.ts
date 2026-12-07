@@ -180,6 +180,22 @@ describe("agentRows", () => {
         expect(row({})).toBe("bash node look.mjs · 11 min");
     });
 
+    it("says the call's start as the daemon says it, also for a chat nobody opened", () => {
+        const now = Date.now();
+        const ago = (ms: number) => new Date(now - ms).toISOString();
+        const call = {
+            kind: "tool", since: ago(11 * 60_000), tool: "bash", summary: "node look.mjs",
+            step_since: ago((21 * 60 + 14) * 60_000 + 30_000),
+        } as const;
+        const doing = (view: SessionView) =>
+            agentRows(view, {}, [])[0]?.rows.find((one) => one.name === "engine")?.doing;
+        expect(doing({ ...seeded(), activity: { engine: call } }))
+            .toBe("bash node look.mjs · 21 h 14 min");
+        const idle = { ...call, step: { kind: "idle", since: ago(16 * 60_000 + 30_000) } } as const;
+        expect(doing({ ...seeded(), activity: { engine: idle } }))
+            .toBe("step idle 16 min: bash node look.mjs");
+    });
+
     it("says an agent compacts only while its transcript does and the daemon hosts it", () => {
         const compacting = (transcripts: Record<string, Transcript>) => Object.fromEntries(
             agentRows(seeded(), transcripts, [])

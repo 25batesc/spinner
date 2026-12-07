@@ -3,10 +3,11 @@
 // environment on top: SPINNER_HOME, SPINNER_PI, SPINNER_PORT, SPINNER_DEFAULT_MODEL,
 // SPINNER_SLACK_CHANNEL, SPINNER_UI_DIR, SPINNER_POLL_SECONDS, SPINNER_NOTIFY,
 // SPINNER_GITHUB_FIXTURE, SPINNER_BROWSER (the browser that takes the agents' pictures,
-// read when the first one is taken) and SPINNER_BROWSER_IDLE_SECONDS (how long that browser
-// stays without a picture; 60). Writes `<home>/daemon.pid` once it listens, so `spinner daemon
-// status|stop` find it, and refuses to start while another daemon holds that file. Stops on
-// SIGINT or SIGTERM.
+// read when the first one is taken), SPINNER_BROWSER_IDLE_SECONDS (how long that browser
+// stays without a picture; 60) and SPINNER_TEST_STEP_MINUTE_MS (a proof's shorter minute
+// for the step watch, `agents/step-watch.ts`; not a setting). Writes `<home>/daemon.pid`
+// once it listens, so `spinner daemon status|stop` find it, and refuses to start while
+// another daemon holds that file. Stops on SIGINT or SIGTERM.
 import { AssertionError } from "node:assert";
 import { appendFileSync, fstatSync, mkdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -24,6 +25,7 @@ import {
 } from "./config.js";
 import { check_home_build, refusal_exit_code, stamp_of } from "./home-build.js";
 import { resolve_home } from "./home.js";
+import { step_minute_of } from "./agents/step-watch.js";
 import { github_fixture } from "./pipeline/github-fixture.js";
 import { silent_notifier } from "./pipeline/notify.js";
 import { default_plugins_dir, discover_plugins } from "./plugins/discover.js";
@@ -96,6 +98,10 @@ if (browser_idle_seconds !== undefined && browser_idle_seconds > 0) {
 }
 if (process.env["SPINNER_NOTIFY"] === "off") {
     options.notify = silent_notifier;
+}
+const step_minute_ms = step_minute_of(process.env);
+if (step_minute_ms !== undefined) {
+    options.step_minute_ms = step_minute_ms;
 }
 // The plugins of this checkout (docs/PLUGINS.md). One that fails to load is listed as
 // failed and the daemon runs on; a checkout without `plugins/` has none.

@@ -10,12 +10,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SessionView } from "@spinner/protocol";
+import { EXTENSION_MANIFEST, type SessionView } from "@spinner/protocol";
 import { read_env } from "./env.js";
 import { refuse_branch_change } from "./guard.js";
 import { register } from "./index.js";
 import {
-    LIVE_LINES, load_session_files, render_prompt_section, REPO_LINE,
+    LIVE_LINES, load_session_files, render_prompt_section, REPO_LINE, WAKE_LINE,
 } from "./prompt.js";
 import type {
     BeforeAgentStartEvent,
@@ -227,6 +227,15 @@ describe("the lead role", () => {
         expect(REPO_LINE.length).toBeLessThanOrEqual(100);
         for (const text of [section, workers]) {
             expect(text.split(REPO_LINE)).toHaveLength(2);
+        }
+        // A long wait is a `wake`: one line, once, for every role that has the tool.
+        expect(WAKE_LINE.length).toBeLessThanOrEqual(100);
+        expect(WAKE_LINE).toContain("`wake`");
+        const wake = EXTENSION_MANIFEST.tools.find((tool) => tool.name === "wake");
+        expect(wake?.roles).toEqual(["worker", "lead"]);
+        for (const text of [section, workers]) {
+            expect(text.split(WAKE_LINE)).toHaveLength(2);
+            expect(text.split("`wake`")).toHaveLength(2);
         }
         expect(section).toContain("`mission_plan`");
         expect(section).toContain("You own it.");

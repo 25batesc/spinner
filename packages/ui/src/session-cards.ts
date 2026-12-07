@@ -6,7 +6,9 @@ import type { ChangeView, SessionSetup, SessionView, SetupStep } from "@spinner/
 
 import { compareChanged, type Changed } from "./changed.ts";
 import { changeStatus } from "./changes.ts";
-import { agentSentence, lineOf, wakeSentence, type ActivityLine } from "./chat.ts";
+import {
+    agentSentence, idleStepMs, lineOf, wakeSentence, type ActivityLine,
+} from "./chat.ts";
 import { commandBrief } from "./command-text.ts";
 import { formatUsd } from "./costs.ts";
 import { pluginSearchTerms } from "./plugins.ts";
@@ -119,6 +121,11 @@ export function cardActivityLine(view: SessionView, now: Date): ActivityLine | n
     if (stalled !== undefined) {
         return lineOf(agentSentence(stalled, "", at), true, false);
     }
+    // A step that does nothing is said as a stall is: a warning that is not his turn.
+    const idle = Object.values(view.activity ?? {}).find((row) => idleStepMs(row, at) !== null);
+    if (idle !== undefined) {
+        return lineOf(agentSentence(idle, "", at), true, false);
+    }
     if (view.summary.session.paused?.reason === "spend") {
         return lineOf("paused at the spending limit", true, false);
     }
@@ -128,8 +135,10 @@ export function cardActivityLine(view: SessionView, now: Date): ActivityLine | n
     if (leadTurn && lead !== undefined && (lead.kind === "tool" || lead.kind === "model")) {
         const full = agentSentence(lead, "", at);
         const suffix = setupSuffix(view);
-        const warn = full.startsWith("waiting on the model")
-            || (lead.kind === "tool" && at - Date.parse(lead.since) >= 15 * 60_000);
+        // A call that sleeps on purpose is long and no warning.
+        const long = lead.kind === "tool" && lead.step?.kind !== "sleeping"
+            && at - Date.parse(lead.since) >= 15 * 60_000;
+        const warn = full.startsWith("waiting on the model") || long;
         return lineOf(suffix === null ? full : `${full}${suffix}`, warn, false);
     }
     const waiting = view.waiting_on_operator;
