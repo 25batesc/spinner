@@ -70,7 +70,7 @@ import { useWindowKeys } from "./useWindowKeys.ts";
 import { useZoomLine } from "./zoom.ts";
 import { BUILD_CONTROL_HINT, BUILD_CONTROL_LABEL } from "./new-build.ts";
 import { useNewBuild } from "./useNewBuild.ts";
-import { PluginSettings } from "./PluginSlots.tsx";
+import { PluginSettings, ServicesSections } from "./PluginSlots.tsx";
 import { applyPalette, clearPalette, paletteFor } from "./theme.ts";
 import { revisionsOf, runningPluginJob, type ConnectionStatus } from "./state.ts";
 import type { ArchiveEntry } from "@spinner/protocol";
@@ -419,6 +419,9 @@ export function App() {
     ) : (
         <section className="pane" aria-label="Services">
             <ServiceTable view={view} usage={state.usage} />
+            <PluginSettings.Provider value={state.settings}>
+                <ServicesSections view={view} jobs={state.jobs} />
+            </PluginSettings.Provider>
         </section>
     );
     const prsPane = (

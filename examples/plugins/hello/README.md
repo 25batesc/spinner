@@ -120,7 +120,7 @@ The tests go through HTTP and the files, as a user would.
 What each slot shows is computed by plain functions from `view.plugins.hello`. They are
 tested without a browser, on a view from `@spinner/ui/plugin-fixture`.
 
-### 6. `ui/HelloPanel.tsx`, `ui/HelloNotes.tsx`, `ui/HelloPrs.tsx`, `ui/HelloSettings.tsx`, `ui/HelloProject.tsx`, `ui/hello.css`
+### 6. `ui/HelloPanel.tsx`, `ui/HelloNotes.tsx`, `ui/HelloPrs.tsx`, `ui/HelloSettings.tsx`, `ui/HelloProject.tsx`, `ui/HelloServices.tsx`, `ui/hello.css`
 
 The components. They call the plugin's routes with `pluginPost` and `pluginProjectGet` of
 `@spinner/ui/plugin-kit`.
@@ -132,7 +132,8 @@ They draw controls with the base's classes (`ui-input`, `ui-btn`, `ui-empty`) an
 
 It exports `plugin`, a `UiPlugin`, with the slots this plugin fills: `panels` (a dock panel
 of a session), `mainTabs` (a page of the work area, listed at the foot of the sessions list), `PrsSection`, `searchTerms`,
-`SettingsSection` and `ProjectSection` (a section of a project's page). The UI's build finds the file by its path.
+`SettingsSection`, `ProjectSection` (a section of a project's page) and `ServicesSection`
+(a line under the services of a session's Services panel). The UI's build finds the file by its path.
 
 ### 8. `fixture/index.ts`: the fixture part
 

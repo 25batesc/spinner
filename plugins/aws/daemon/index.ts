@@ -5,7 +5,7 @@
 // from. The points of the seam it uses:
 //   project_routes      the binding: choose a profile, sign it in again when its sign-in
 //                       ended, confirm its account, change, unbind; the environments, a
-//                       live read of them, and `plan`
+//                       live read of them, and `plan`; `live`, what is in the account now
 //   check_project_block the `aws:` block of a project's `spinner.yaml`
 //   ctx.project         that block and the repos, by the project's name
 //   ctx.jobs            the plan job, the apply job, and the sign-in the section started
@@ -34,6 +34,7 @@ import { project_checks } from "./checks.js";
 import { CLI_ENV } from "./cli.js";
 import { GUARD_TRIGGER, check_command } from "./guard.js";
 import { FETCH_ENV, GIT_ENV } from "./git.js";
+import { LIVE_CALL_ENV, Live } from "./live.js";
 import { POLL_ENV, Plans } from "./plans.js";
 import { project_routes } from "./routes.js";
 import { AwsState } from "./state.js";
@@ -68,7 +69,7 @@ function start(ctx: PluginContext): PluginHooks {
     plans.recover();
     return {
         integration_status: () => status(state),
-        project_routes: project_routes(state, plans),
+        project_routes: project_routes(state, plans, new Live(ctx, state)),
         check_project_block: (block, spec) => block_problems(block, spec.name, spec.repos),
         approval_answered: (approval) => plans.answered(approval),
         tools: [plan_tool(plans)],
@@ -102,6 +103,6 @@ function start(ctx: PluginContext): PluginHooks {
 export const plugin: DaemonPlugin = {
     id: AWS_ID,
     label: AWS_LABEL,
-    env: [...CLI_ENV, ...GIT_ENV, POLL_ENV, FETCH_ENV],
+    env: [...CLI_ENV, ...GIT_ENV, POLL_ENV, FETCH_ENV, LIVE_CALL_ENV],
     start,
 };

@@ -36,6 +36,19 @@ export function countLine(view: SessionView): string | null {
     return count === 1 ? "1 pull request counted" : `${count} pull requests counted`;
 }
 
+/**
+ * The line of the Services panel's section: the session's note and its project. Null
+ * without a note, so that the section draws nothing under the services.
+ */
+export function servicesLine(view: SessionView): string | null {
+    const note = noteOf(view);
+    if (note === "") {
+        return null;
+    }
+    const { project } = view.summary.session;
+    return project === undefined ? `Note: ${note}` : `Note for ${project}: ${note}`;
+}
+
 /** The words the sessions search finds a session by: its note. */
 export function searchTerms(view: SessionView): string[] {
     const note = noteOf(view);

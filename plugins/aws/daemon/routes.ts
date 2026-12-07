@@ -2,8 +2,9 @@
 // them. Binding is two steps on purpose: `identity` asks AWS who a profile is and changes
 // nothing, and `binding` stores it only when the account is still the one the operator
 // was shown and confirmed. `sign-in` repairs a profile whose sign-in ended, also before a
-// binding exists: the operator meets an ended sign-in first when he chooses a profile. No
-// route takes or answers a credential.
+// binding exists: the operator meets an ended sign-in first when he chooses a profile.
+// `live` answers what is in the account now, and changes nothing there. No route takes or
+// answers a credential.
 import type {
     PluginBlock, PluginJson, PluginProjectRequest, PluginProjectResponse, PluginProjectRoute,
 } from "@spinner/protocol";
@@ -12,6 +13,7 @@ import {
     ended_sentence, type AwsBinding, type AwsCandidate, type AwsEnded, type AwsIdentity,
 } from "../protocol/aws.js";
 import { caller_identity, list_profiles, profile_region, sign_in_kind } from "./cli.js";
+import { live_body, type Live } from "./live.js";
 import type { Plans } from "./plans.js";
 import type { AwsState } from "./state.js";
 
@@ -220,9 +222,30 @@ function plan(plans: Plans, request: PluginProjectRequest): PluginProjectRespons
     }
 }
 
-export function project_routes(state: AwsState, plans: Plans): PluginProjectRoute[] {
+export function project_routes(
+    state: AwsState,
+    plans: Plans,
+    live: Live,
+): PluginProjectRoute[] {
     const at = (rest: string): string => `/projects/:name/${AWS_ID}/${rest}`;
     return [
+        {
+            // What is live in the account: the kept answer while it is younger than 30 s,
+            // else a read. A project that is not bound answers `{ "bound": false }`.
+            method: "GET",
+            path: at("live"),
+            handle: async (request) => (
+                { status: 200, body: live_body(await live.read(request.project.name, false)) }
+            ),
+        },
+        {
+            // The operator's `Refresh`: a read, unless the kept answer is younger than 10 s.
+            method: "POST",
+            path: at("live/refresh"),
+            handle: async (request) => (
+                { status: 200, body: live_body(await live.read(request.project.name, true)) }
+            ),
+        },
         {
             // What the store knows of the environments. It asks AWS nothing.
             method: "GET",

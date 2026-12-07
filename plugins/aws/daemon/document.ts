@@ -1,16 +1,22 @@
 // The plugin's store, `<home>/plugins/aws/state.json`: one document,
 //   { version: 2, bindings: { <project>: <binding> }, next_plan: <n>, plans: [ <plan> ],
-//     reads: { "<project>/<environment>": <what was last read of its cloud stack> } }
+//     reads: { "<project>/<environment>": <what was last read of its cloud stack> },
+//     live: { <project>: <the last answer of the live read of its account> } }
 // It is per machine and holds no secret. No project file and no export carries any of it.
 // Version 1 held the bindings alone: it loads as it is, and the next write stores version
-// 2. A document of a later version is left alone: reading it as this version could act on
-// the wrong account, and writing it would lose what the later one knows. The document is
-// read once and kept, because the plugin is its only writer and the base asks for a
-// session's view often.
+// 2. `live` came later and did not raise the version: a document without it loads, and an
+// older Spinner that writes the document leaves the key out, which only costs the next
+// read of AWS. A document of a later version is left alone: reading it as this version
+// could act on the wrong account, and writing it would lose what the later one knows. The
+// document is read once and kept, because the plugin is its only writer and the base asks
+// for a session's view often.
 import type { PluginBlock, PluginStore } from "@spinner/protocol";
 import {
     BINDINGS_MAX, STORE_VERSION, binding_of, kind_is_a_guess, type AwsBinding,
 } from "../protocol/aws.js";
+import {
+    LIVE_KEPT_MAX, LIVE_STORED_BYTES_MAX, live_of, type AwsLive,
+} from "../protocol/live.js";
 import {
     ENDED, PLANS_KEPT_MAX, plan_of, read_of, type AwsPlan, type AwsStackRead,
 } from "../protocol/plans.js";
@@ -36,6 +42,8 @@ interface Loaded {
     guessed: Set<string>;
     plans: AwsPlan[];
     reads: Map<string, AwsStackRead>;
+    /** The last answer of the live read, by project, oldest first (`live.ts`). */
+    live: Map<string, AwsLive>;
     next_plan: number;
 }
 
@@ -52,10 +60,11 @@ export class AwsDocument {
             return this.known;
         }
         const known: Loaded = {
-            bindings: new Map(), guessed: new Set(), plans: [], reads: new Map(), next_plan: 1,
+            bindings: new Map(), guessed: new Set(), plans: [], reads: new Map(),
+            live: new Map(), next_plan: 1,
         };
         const document = this.store.read();
-        const { version, bindings, plans, reads, next_plan } = document;
+        const { version, bindings, plans, reads, next_plan, live } = document;
         if (typeof version === "number" && version > STORE_VERSION) {
             this.refusal = `The AWS store was written by a later Spinner (store version ` +
                 `${version}; this one knows ${STORE_VERSION}). Update Spinner.`;
@@ -91,6 +100,13 @@ export class AwsDocument {
                 known.reads.set(key, read);
             }
         }
+        const live_entries = is_block(live) ? Object.entries(live).slice(0, LIVE_KEPT_MAX) : [];
+        for (const [project, value] of live_entries) {
+            const answer = live_of(value);
+            if (answer !== null) {
+                known.live.set(project, answer);
+            }
+        }
         const highest = known.plans.reduce(
             (most, plan) => Math.max(most, Number.parseInt(plan.id.slice(2), 10)), 0,
         );
@@ -107,8 +123,9 @@ export class AwsDocument {
 
     /**
      * Writes the document as it is held. The plans that ended leave oldest first past
-     * `PLANS_KEPT_MAX`; one that has not ended is never dropped. Throws the refusal of a
-     * store this Spinner must not write.
+     * `PLANS_KEPT_MAX`; one that has not ended is never dropped. A live read's answer is
+     * written only while it is under `LIVE_STORED_BYTES_MAX`, so the document stays far
+     * under the store's bound. Throws the refusal of a store this Spinner must not write.
      */
     save(): void {
         const known = this.load();
@@ -127,6 +144,8 @@ export class AwsDocument {
             next_plan: known.next_plan,
             plans: known.plans,
             reads: Object.fromEntries(known.reads),
+            live: Object.fromEntries([...known.live].filter(([, answer]) =>
+                Buffer.byteLength(JSON.stringify(answer)) <= LIVE_STORED_BYTES_MAX)),
         });
     }
 }

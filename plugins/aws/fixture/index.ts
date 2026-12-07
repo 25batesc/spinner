@@ -10,7 +10,8 @@
 // plan that waits, with its approval; the answer applies it or ends it, as the daemon half
 // would. `POST /projects/<name>/aws/fixture/cloud` with `{ "cloud": "none" | "waiting" |
 // "waiting-prod" | "applying" | "ok" | "failed" | "refused" }` puts the cloud of the
-// project in one state, for a picture of each.
+// project in one state, for a picture of each. `GET live` answers a small account for the
+// group of a session's Services panel, the same at every ask.
 import type {
     ApprovalView, IntegrationAgents, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine,
 } from "@spinner/protocol";
@@ -21,6 +22,7 @@ import {
     REGION_PATTERN, mismatch_sentence, sign_in_command, type AwsBinding, type AwsCandidate,
     type AwsSignIn, type AwsStatus, type ProjectAws,
 } from "../protocol/aws.ts";
+import type { AwsLive, AwsLiveItem, AwsLiveKind } from "../protocol/live.ts";
 import {
     APPROVAL_LIFE_S, counts_sentence, type AwsEnvironmentView, type AwsEnvironments,
     type AwsPlan, type AwsPlanItem, type AwsStackRead,
@@ -330,9 +332,90 @@ function answered(id: string, answer: "approved" | "refused"): void {
     }
 }
 
+function live_kind(id: string, label: string, items: AwsLiveItem[]): AwsLiveKind {
+    const global = id === "s3" || id === "cloudfront";
+    return { id, label, global, items, more: false, problem: "" };
+}
+
+/**
+ * What is live in the fixture's account, for the group of the Services panel: one cloud
+ * stack of Spinner's own and a few kinds, in the states the group has words for. A sign-in
+ * that is not live has no list, as in the daemon half.
+ */
+function live_of_project(project: string): PluginJson {
+    const binding = bindings.get(project);
+    if (binding === undefined) {
+        return { bound: false };
+    }
+    const { profile, account, region, kind } = binding;
+    const head = { profile, account, region, kind, sign_in: sign_in(profile, account) };
+    if (head.sign_in.state !== "live") {
+        const none: AwsLive = { ...head, time: "", environments: [], kinds: [] };
+        return none;
+    }
+    const live: AwsLive = {
+        ...head,
+        time: new Date().toISOString(),
+        environments: [
+            {
+                name: "staging", stack: `${project}-staging`, state: "none", status: "",
+                resources: [], more: false, problem: "",
+            },
+            {
+                name: "prod", stack: `${project}-prod`, state: "ok", status: "UPDATE_COMPLETE",
+                more: false, problem: "",
+                resources: [
+                    {
+                        id: "Db", type: "AWS::RDS::DBInstance", physical: `${project}-prod-db`,
+                        status: "CREATE_COMPLETE",
+                    },
+                    {
+                        id: "DbGroup", type: "AWS::EC2::SecurityGroup",
+                        physical: "sg-0123456789abcdef0", status: "CREATE_COMPLETE",
+                    },
+                ],
+            },
+        ],
+        kinds: [
+            live_kind("ec2", "EC2 instances", [
+                {
+                    id: "i-0a1b2c3d4e5f60001", name: "web-1", state: "running",
+                    detail: "t3.small · 203.0.113.10",
+                },
+                {
+                    id: "i-0a1b2c3d4e5f60002", name: "worker-1", state: "stopped",
+                    detail: "t3.micro",
+                },
+            ]),
+            live_kind("rds-instances", "RDS databases", [{
+                id: "shop-db", name: "shop-db", state: "modifying",
+                detail: "postgres 16.4 · db.t4g.micro · " +
+                    `shop-db.c1example.${region}.rds.amazonaws.com`,
+            }]),
+            {
+                ...live_kind("lambda", "Lambda functions", []),
+                problem: "AWS did not answer in 15 s",
+            },
+            live_kind("s3", "S3 buckets", [
+                { id: "shop-assets", name: "shop-assets", state: "", detail: "made 2025-03-02" },
+            ]),
+            live_kind("cloudfront", "CloudFront distributions", [{
+                id: "E1ABCDEF234567", name: "d111111abcdef8.cloudfront.net", state: "Deployed",
+                detail: "www.example.com, example.com",
+            }]),
+            live_kind("amplify", "Amplify apps", []),
+            live_kind("apprunner", "App Runner services", []),
+        ],
+    };
+    return live;
+}
+
 function projectRoute(request: FixtureProjectRequest): { status: number; body: PluginJson } {
     const { method, project, rest, body } = request;
     const what = `${method} ${rest}`;
+    if (what === "GET live" || what === "POST live/refresh") {
+        return { status: 200, body: live_of_project(project) };
+    }
     if (what === "POST fixture/cloud") {
         const named = text(body, "cloud");
         if (!CLOUD_STATES.includes(named)) {

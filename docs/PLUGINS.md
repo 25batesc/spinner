@@ -452,9 +452,19 @@ A plugin exports one `UiPlugin`. It states the slots it fills. The base draws ea
 | `projectChips(project)` | a project card | chips on the card |
 | `projectFacts(summary)` | a project page | lines of its Integrations list |
 | `ProjectSection` | a project page, after `This machine` | a section of the plugin's own: it gets the project's name, its summary, the window's jobs and the plugin's waiting approvals |
+| `ServicesSection` | the Services panel of a session, under the base's own services | a section about the open session: it gets the session's view and the window's jobs |
 
 A plugin's data reaches its UI as `view.plugins.<id>`, which is what `session_view`
 answered.
+
+**A section of the Services panel.** `ServicesSection` gets `{ view, jobs }`: the open
+session's view, so `view.summary.session.project` names its project, and the jobs this
+window knows, so the section can follow a job it started. The base draws it under its own
+service rows, and also in a session that has no stack. It has no route kind of its own: it
+reads through the plugin's project routes, with `pluginProjectGet` and `pluginProjectPost`.
+The dock keeps a panel mounted while another tab covers it, so a section that reads on a
+timer first looks whether it is in sight. A section with nothing to say draws nothing, and
+the base draws none of a plugin that is off.
 
 The window is one level (DESIGN.md, "The window"): the sessions list, and a work area that
 shows Home, a session or a page. A page about the app, across the sessions, is an entry of
@@ -616,7 +626,7 @@ plugin that is present, and on the example.
 
 | Export | What it is |
 |---|---|
-| `UiPlugin`, `UiPanel`, `UiPanelProps`, `UiMainTab`, `UiMainTabProps`, `UiChip`, `UiSettingsProps`, `UiProjectSectionProps` | the types of the UI seam |
+| `UiPlugin`, `UiPanel`, `UiPanelProps`, `UiMainTab`, `UiMainTabProps`, `UiChip`, `UiSettingsProps`, `UiProjectSectionProps`, `UiServicesSectionProps` | the types of the UI seam |
 | `SettingRow` | one row of a Settings section: title, hint, control |
 | `StateMark` | the base's mark for a state, beside plain words: the cutter in the state's tone. `state` is `needs`, `seen`, `failed`, `ok`, `plain` or `working` (the one that turns); `size` is 12, or 10 inside a badge. There is no dot class: a plugin draws a state through this |
 | `changeStatus(change)` | the base's word and tone for where a change stands |
@@ -638,6 +648,7 @@ plugin that is present, and on the example.
 
 ## Decisions
 
+- 2026-12-07 One addition to the UI seam, which keeps `api: 1`: `ServicesSection`, a section of a session's Services panel. The operator, on a project that is bound to a cloud account: "maybe in services if a project is connected to aws we can view what is live and the state of the aws instances and servers and db?" The section gets the session's view and the window's jobs, draws under the base's own services, and reads through the project routes the seam has; no route kind was added. Its users are `plugins/aws` and the example.
 - 2026-12-05 Two additions to the seam, which keep `api: 1`, and one changed meaning made before the 1.0 release. The operator answered four questions on the AWS plugin with "1.yes 2.load and flag 3. yes 4. yes". On the first, whether a new plan may replace one that waits: a plugin can withdraw an approval it asked for (`ctx.approvals.withdraw`), and the base then answers nothing more for it. On the second, whether a project whose plugin block has a problem should still load, with the problem flagged: a problem that `check_project_block` answers no longer fails the load. The base carries it with the project (`block_problems`), shows it as a warning and hands it back as `ctx.project(name).problems`, so the plugin refuses its own work. This changes what the hook's answer does and keeps its signature; the number stays 1, as on 2026-12-01, because the change is made before the release from which the promise holds. A problem in a key of the base fails the load as before. Each point has a user in `plugins/aws` and in the example.
 - 2026-12-04 Six more additions to the seam, which keep `api: 1`, for a plugin that changes something after the operator approved it. The operator, on a plan and its apply: every change goes through an infrastructure file and a plan he approves ("lets go with your recommendations"), and an agent may ask for a plan by itself ("yes"), with nothing applied without him. The points: a plugin's own top-level block of `spinner.yaml` with a check and `ctx.project`; a job of the plugin's own; an approval that the base owns, draws and keeps; a tool for agents; a notice to a session's agents; and `agent_env_required`. On the last one, asked if an agent refuses to start when a plugin fails while it sets the agent's variables, he answered: "ok lets refuse to start in this case". The rule of 2026-12-01, "the seam has no point for a tool", becomes a bound: 4 tools, each description at most 600 characters, shown with its size on the plugin's row. Each point has a user in `plugins/aws` and in the example.
 - 2026-12-04 Six additions to the seam for a plugin that reaches a cloud account, which keep `api: 1`. The operator asked for a project tied to one command-line profile of the machine: "since people use aws for work on the same computer, we will need to be very careful and clear with how aws is being access and make sure we are only accessing the account authorized in the spinner app." Asked if this is a plugin or core, he answered: plugin. The base stays ignorant of it and gains what any such plugin needs. The points are project routes, lines of a project's check, variables for an agent, bounded prompt lines, a `bash` guard, and a section of a project's page. `project_summary` is also handed the project, and `ctx.store.dir()` answers the plugin's own directory. The rule of 2026-12-01, "must not add text to an agent's prompt", becomes a bound: 6 lines of 160 characters, shown with their size on the plugin's row. Each point has a user in `plugins/aws` and in the example.

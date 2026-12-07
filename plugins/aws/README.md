@@ -6,8 +6,9 @@ cloud is a plan of the project's infrastructure file. You read the plan and appr
 then Spinner applies it. It is a plugin ([docs/PLUGINS.md](../../docs/PLUGINS.md)), and it
 ships switched off. Switch it on in Settings › Integrations.
 
-**Two steps are built.** Step 1 binds a project to a profile. Step 2 is plan and apply
-over CloudFormation change sets. See "Not built yet" for the rest.
+**Three steps are built.** Step 1 binds a project to a profile. Step 2 is plan and apply
+over CloudFormation change sets. Step 3 shows what is live in the account, in a session's
+Services panel, and changes nothing. See "Not built yet" for the rest.
 
 **No command of this plugin was run against a real AWS account.** Every test uses a
 stand-in `aws`. The option names and the template rules were read in AWS's public
@@ -36,7 +37,8 @@ A binding is the profile's name, the 12-digit account id you confirmed, the iden
 that moment, the kind of its sign-in, a region, and the time. With an agents' profile it
 holds that one's name, identity and kind too. It is in the plugin's store,
 `<home>/plugins/aws/state.json`, a file only your user can read. The same document holds
-the last 20 plans and what was last read of each environment. It states its version (`2`).
+the last 20 plans, what was last read of each environment, and the last answer of "What
+is live" for at most 8 projects. It states its version (`2`).
 A store that step 1 wrote (version `1`) loads as it is, and the next write stores version
 `2`. A store of a later version is left alone, with a sentence that says so.
 
@@ -103,7 +105,8 @@ names a second profile for the project's agents. AWS then enforces the limit.
 Wherever the plugin is about to use a profile, it first asks AWS who the profile is. It
 compares the account with the one you confirmed. One function does this
 (`daemon/account.ts`): the section, the check lines, the confirm of a bind, the agents'
-profile, the plan, the apply and the live read all call it.
+profile, the plan, the apply, the live read of the environments and "What is live" all
+call it.
 
 A profile that answers with another account is refused: `The profile <name> is now in
 account <b>. This project was bound to <a>.` The project's agents then get no AWS until
@@ -594,6 +597,111 @@ The page shows the plugin's last record first, with its time. It reads AWS live 
 you open the section or press `Refresh`: the account check, then one `describe-stacks`
 per environment. Nothing is read on a timer.
 
+## What is live
+
+The operator, 2026-12-07, after he asked his session's lead whether his website was
+already hosted in AWS:
+
+> maybe in services if a project is connected to aws we can view what is live and the
+> state of the aws instances and servers and db?
+
+A session's Services panel has a group `AWS` under the session's own services, when the
+session's project is bound. A session without a stack has it too. A session of a project
+that is not bound, and a session with no project, show nothing of AWS there: the bind is
+on the project's page.
+
+**It only shows.** The group has no start, no stop and no delete. Its buttons are
+`Refresh`, `n more` of a long list, and `Sign in again` when the sign-in has ended. A
+change goes through a plan.
+
+**The head** is one line: `AWS`, the profile, the account id, the region, `read 2 min
+ago`, `Refresh`. Every line of AWS data stands under it. The next line says where:
+`in us-east-1; S3, CloudFront and Route 53 are global`.
+
+**Made by Spinner** lists each environment of the `aws:` block with its cloud stack's
+state and CloudFormation's own status, and the stack's resources as rows. A row is the
+type in plain words (`database`, `security group`, `network`, `subnet`, `bucket`, `table`,
+`server`; the type's own name otherwise), the state with CloudFormation's status, and the
+logical id with the physical id. An environment without a cloud stack is one quiet line.
+A block with a problem lists no environment here; the project's page says the problem.
+
+**Also in this account** lists a fixed set of kinds, so that a thing made outside Spinner
+is seen. A kind with something is a small heading with its count and rows of a name, a
+state and one detail. A resource of one of the project's own cloud stacks is left out
+here: it shows once, under its environment. The kinds with nothing are one folded line,
+`nothing in: 6 kinds`. A list folds at 8 rows with `n more`.
+
+| Kind | Command | A row |
+|---|---|---|
+| CloudFormation stacks | `cloudformation describe-stacks` | name, status. The project's own stacks are read by name, with `cloudformation list-stack-resources` |
+| EC2 instances | `ec2 describe-instances` | the `Name` tag or the id, the state, the type, the public address or DNS name |
+| RDS databases | `rds describe-db-instances` | identifier, status, engine and version, class, the endpoint's address |
+| RDS clusters | `rds describe-db-clusters` | identifier, status, engine and version, the endpoint |
+| ECS services | `ecs list-clusters`, then `ecs list-services` and `ecs describe-services` per cluster | name, status (`not all running` with the mark of a state to look at when fewer tasks run than the service wants), running count of desired count, the cluster |
+| Lambda functions | `lambda list-functions` | name, runtime, the day of the last change |
+| Lightsail instances | `lightsail get-instances` | name, state, bundle, blueprint |
+| Lightsail databases | `lightsail get-relational-databases` | name, state, bundle, blueprint |
+| Elastic Beanstalk environments | `elasticbeanstalk describe-environments` | name, status, health, the CNAME |
+| App Runner services | `apprunner list-services` | name, status, the service URL |
+| Amplify apps | `amplify list-apps` | name, the default domain |
+| S3 buckets (global) | `s3api list-buckets` | name, the day it was made |
+| CloudFront distributions (global) | `cloudfront list-distributions` | the domain name, `deployed` or `disabled`, the aliases |
+| Route 53 hosted zones (global) | `route53 list-hosted-zones` | the zone's name, the count of records |
+
+Adding a kind is one entry of the table in `daemon/kinds.ts`.
+
+**A state** is plain words: `running`, `stopped`, `available`, `deploying`, `failed`. The
+good state has no mark. A thing that is stopped or switched off has the mark without a
+colour, one AWS works on has the mark that turns, and a failure has the failure's mark. A
+word of AWS the plugin does not know is shown as it is, with the mark of a warning.
+
+**One region.** The regional kinds are read in the region of the project's binding and in
+no other. A resource in another region does not show, and the group has no region switch.
+S3, CloudFront and Route 53 have no region.
+
+**The read.** `GET /projects/<name>/aws/live` answers it, and `POST
+/projects/<name>/aws/live/refresh` is `Refresh`. A project that is not bound answers
+`{ "bound": false }` and runs no command.
+
+1. The account check, as everywhere. A profile that answers another account is refused
+   with both ids, and no list is read. An ended sign-in shows the sentence and `Sign in
+   again`, the same repair as on the project's page; no list is read either.
+2. Per environment, `cloudformation describe-stacks --stack-name <prefix>-<environment>`
+   and, for a stack that exists, `cloudformation list-stack-resources`.
+3. One command per kind; ECS takes one, and two per cluster.
+
+The bounds:
+
+- Every call is one `aws` process with `--profile`, `--region`, `--no-cli-pager` and
+  `--output json`, and with none of the daemon's `AWS_*` variables.
+- At most 4 calls run at once.
+- A call may take 15 seconds. One that takes longer is stopped, and its kind says so.
+- A list is read to 50 entries (`--max-items 50`). App Runner's command has
+  `--max-results`, at most 20. ECS is read for 5 clusters and 10 services of each. A kind
+  with more says `50 or more`.
+- One read is at most 41 calls: the account, two per environment, one per kind and ten
+  more for ECS.
+- A kind that fails is its heading with `could not read: <reason>`: access denied, the
+  time bound, or the CLI's own last line. The other kinds show all the same.
+- An answer is kept with its time. A second ask within 30 seconds answers the kept one. A
+  `Refresh` reads again, but not more often than once in 10 seconds. A bind or an unbind
+  drops what was kept.
+- The group reads when the Services panel shows it and on `Refresh`. While it is in sight
+  it asks again every 60 seconds at most. While the panel is hidden it asks nothing.
+- The store keeps the last answer of at most 8 projects, each only while it is under 64
+  KiB of JSON. Nothing else is written.
+
+**What is never shown or kept.** No tag's value, with one exception: an EC2 instance's
+`Name` tag is its name. No other tag is read. RDS answers the master user's name and the
+ARN of its secret; neither is read. No answer of these commands holds a password. A name,
+an id or a detail that looks like a secret by the rule of the outputs (an access key id,
+a PEM block's first line, an address with a user and a password) is replaced by `hidden:
+it looks like a secret`. An endpoint's address is not a secret and is shown.
+
+**Agents** get nothing new: no tool and no prompt line. An agent reads the same things
+itself with its shell's `aws`: `aws ec2 describe-instances`, `aws rds
+describe-db-instances` and the like pass the guard.
+
 ## What one profile cannot protect, and what Spinner holds instead
 
 With one profile, an agent's shell and Spinner's apply have the same rights in AWS.
@@ -626,6 +734,8 @@ and account id.
 - Cost, and the spend warning.
 - Drift.
 - Health.
+- An action in "What is live": start, stop, delete. A change goes through a plan.
+- "What is live" in another region than the binding's, and a region switch.
 - A tunnel to the database.
 - The game server.
 
@@ -675,7 +785,45 @@ In the CloudFormation Template Reference and User Guide:
 | A template body in a request has at most 51,200 bytes. | "Understand CloudFormation quotas" |
 | RDS can manage the master user password in Secrets Manager. | Amazon RDS User Guide, "Password management with Amazon RDS and AWS Secrets Manager" |
 
+In the AWS CLI command reference, version 2.43.3, read on 2026-12-07 for "What is live"
+at `https://docs.aws.amazon.com/cli/latest/reference/<service>/<command>.html`. For each
+command: its name, that it takes `--max-items` (or what it takes instead), and the fields
+of the section "Output" that the plugin reads.
+
+| Page | The fields read |
+|---|---|
+| `cloudformation/describe-stacks` | `Stacks[]`: `StackName`, `StackStatus`; `--stack-name`, `--max-items` |
+| `cloudformation/list-stack-resources` | `StackResourceSummaries[]`: `LogicalResourceId`, `PhysicalResourceId`, `ResourceType`, `ResourceStatus`; `--max-items` |
+| `ec2/describe-instances` | `Reservations[].Instances[]`: `InstanceId`, `InstanceType`, `State.Name`, `PublicIpAddress`, `PublicDnsName`, `Tags[]` with `Key` and `Value`; `--max-items` |
+| `rds/describe-db-instances` | `DBInstances[]`: `DBInstanceIdentifier`, `DBInstanceStatus`, `Engine`, `EngineVersion`, `DBInstanceClass`, `Endpoint.Address`; `--max-items`. The page also lists `MasterUsername` and `MasterUserSecret`, which are not read, and no password |
+| `rds/describe-db-clusters` | `DBClusters[]`: `DBClusterIdentifier`, `Status`, `Engine`, `EngineVersion`, `Endpoint` (a string); `--max-items` |
+| `ecs/list-clusters` | `clusterArns[]`; `--max-items` |
+| `ecs/list-services` | `serviceArns[]`; `--cluster`, `--max-items` |
+| `ecs/describe-services` | `services[]`: `serviceName`, `serviceArn`, `status`, `runningCount`, `desiredCount`; `--cluster`, `--services` ("up to 10 services"); not paginated |
+| `lambda/list-functions` | `Functions[]`: `FunctionName`, `Runtime`, `LastModified` (a string in ISO 8601); `--max-items` |
+| `lightsail/get-instances` | `instances[]`: `name`, `state.name`, `bundleId`, `blueprintId`; `nextPageToken`; `--max-items` |
+| `lightsail/get-relational-databases` | `relationalDatabases[]`: `name`, `state` (a string), `relationalDatabaseBundleId`, `relationalDatabaseBlueprintId`; `--max-items` |
+| `elasticbeanstalk/describe-environments` | `Environments[]`: `EnvironmentName`, `Status`, `Health` (`Green`, `Yellow`, `Red`, `Grey`), `CNAME`; `--max-items` |
+| `apprunner/list-services` | `ServiceSummaryList[]`: `ServiceName`, `ServiceArn`, `ServiceUrl`, `Status`; `NextToken`; not paginated by the CLI, `--max-results` from 1 to 20 |
+| `amplify/list-apps` | `apps[]`: `appId`, `name`, `defaultDomain`; `--max-items` |
+| `s3api/list-buckets` | `Buckets[]`: `Name`, `CreationDate`; `--max-items` |
+| `cloudfront/list-distributions` | `DistributionList.Items[]`: `Id`, `DomainName`, `Aliases.Items[]`, `Status`, `Enabled`; `--max-items` |
+| `route53/list-hosted-zones` | `HostedZones[]`: `Id`, `Name`, `ResourceRecordSetCount`; `--max-items` |
+
+Every one of these pages lists `--profile`, `--region`, `--output` and `--no-cli-pager`
+among the global options.
+
 From memory, and not checked against a real `aws`:
+
+- For "What is live": that a call with `--max-items` answers `NextToken` at the top when
+  it left entries out; that the commands of CloudFront, Route 53 and S3's bucket list run
+  with any `--region` of the profile's partition; AWS's words for a state (`running`,
+  `available`, `ACTIVE`, `Deployed`, `InProgress`); what CloudFormation gives as the
+  physical id of each resource type, by which a resource of an own stack is left out of
+  the kinds; the CLI's words for a refused call (`AccessDenied`,
+  `UnauthorizedOperation`); that `cloudfront list-distributions` answers no `Items` for
+  an account without a distribution; and how large these answers are for an account with
+  many resources. One call may print 4 MiB.
 
 - The CLI's words for an ended sign-in of Identity Center and of keys. The sentence of
   `aws login` was seen. One pattern knows them all (`sign_in_ended` in `daemon/cli.ts`). A
@@ -728,7 +876,20 @@ ran before an approval; `execute-change-set` ran once, and only after `approved`
 pnpm --filter @spinner/plugin-aws test
 ```
 
-`fixture/index.ts` is the plugin on the UI's fixture server. `POST
+`test/fake-live.ts` is the stand-in's account for "What is live". The scenario says which
+account the profile sees (`full`, `every` kind, or `empty`), which cloud stacks exist
+with their resources, which commands AWS refuses, which fail with a message, and which
+hang. Each answer has the fields of the command's page, and a few the plugin must not
+show: an instance's other tags, a database's master user and the ARN of its secret. The
+stand-in also records when each call started and ended. The tests assert from the
+records: every read named `--profile` and `--region`; the guard's own rule for an agent's
+shell lets every recorded call run, so none changes anything; at most 4 ran at once; no
+tag's value, no master user and no secret is in an answer or in the store. The clock of
+the 30 and 10 second bounds is the test's own.
+
+`fixture/index.ts` is the plugin on the UI's fixture server. For "What is live" it answers
+one small account, the same at every ask: a cloud stack of Spinner's own, an instance that
+runs and one that is stopped, a database AWS works on, and a kind that could not be read. `POST
 /projects/<name>/aws/fixture/scenario` with `{ "scenario": "expired" }` switches the
 fixture's machine: `ready`, `no-cli`, `expired`, `mismatch`. `POST
 /projects/<name>/aws/fixture/cloud` with `{ "cloud": "applying" }` switches the project's

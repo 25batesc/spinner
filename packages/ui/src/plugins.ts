@@ -96,6 +96,14 @@ export interface UiProjectSectionProps {
     approvals?: readonly ApprovalView[];
 }
 
+/** What a plugin's section of the Services panel is drawn with. */
+export interface UiServicesSectionProps {
+    /** The open session's view; `view.summary.session.project` is its project, if it has one. */
+    view: SessionView;
+    /** The jobs this window knows, by id, so a section can follow a job it started. */
+    jobs: Readonly<Record<string, Job>>;
+}
+
 /** What a plugin adds to the UI. It states the points it uses; the base skips the others. */
 export interface UiPlugin {
     /** The plugin's id, as its daemon half states it. */
@@ -128,6 +136,12 @@ export interface UiPlugin {
      * heading (`ui-label`) inside a `hub-section`; a section with nothing to say draws none.
      */
     ProjectSection?: ComponentType<UiProjectSectionProps>;
+    /**
+     * A section of a session's Services panel, under the base's own services; a session
+     * without a stack has it too. The panel stays mounted while it is hidden, so a section
+     * that reads on a timer looks whether it is in sight. One with nothing to say draws none.
+     */
+    ServicesSection?: ComponentType<UiServicesSectionProps>;
 }
 
 let registered: readonly UiPlugin[] = [];

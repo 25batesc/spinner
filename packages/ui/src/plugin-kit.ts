@@ -15,7 +15,7 @@ export { changeStatus, type ChangeStatus } from "./changes.ts";
 export { fetchProjects } from "./events-client.ts";
 export type {
     UiChip, UiMainTab, UiMainTabProps, UiPanel, UiPanelProps, UiPlugin, UiProjectSectionProps,
-    UiSettingsProps,
+    UiServicesSectionProps, UiSettingsProps,
 } from "./plugins.ts";
 export { SettingRow } from "./SettingRow.tsx";
 export { StateMark } from "./StateMark.tsx";

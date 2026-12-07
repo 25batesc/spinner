@@ -5,7 +5,8 @@
 // call of the plugin reaches. Nothing here creates or changes a cloud resource: the calls
 // are `--version`, `configure list-profiles`, `configure get`, `sts get-caller-identity`
 // and, as a repair the operator pressed, `sso login` or `login`. The CloudFormation calls
-// of a plan and an apply are in `cloudformation.ts`, through the same runner.
+// of a plan and an apply are in `cloudformation.ts`, and the reads of the live view in
+// `live.ts` and `kinds.ts`, through the same runner.
 import { execFile } from "node:child_process";
 import { createInterface } from "node:readline";
 import type { Readable } from "node:stream";
@@ -27,8 +28,11 @@ export const CLI_ENV: readonly string[] = [
 const QUESTION_MS = 20_000;
 /** A sign-in waits for the operator in a browser. The base's fix job has 30 minutes. */
 const SIGN_IN_MS = 25 * 60_000;
-/** Bytes of output kept from one call. */
-const OUTPUT_BYTES_MAX = 256 * 1024;
+/**
+ * Bytes of output one call may print. Fifty instances or distributions of the live read
+ * are a few hundred kilobytes of JSON; a call that prints more is stopped.
+ */
+const OUTPUT_BYTES_MAX = 4 * 1024 * 1024;
 
 export interface CliResult {
     /** The exit code; null when the command did not run or was stopped. */
@@ -85,7 +89,7 @@ function follow(stream: Readable | null, on_line: (line: string) => void): void 
     });
 }
 
-function last_line(text: string): string {
+export function last_line(text: string): string {
     return text.trim().split("\n").at(-1)?.trim() ?? "";
 }
 

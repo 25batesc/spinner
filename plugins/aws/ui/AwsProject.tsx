@@ -368,9 +368,10 @@ function Root({ arn, readOnlyAgents }: { arn: string; readOnlyAgents: boolean })
 
 /**
  * The repair of an ended sign-in: the one button, or the help of a kind without one. While
- * the job runs its log stands under the button, each line as the CLI printed it.
+ * the job runs its log stands under the button, each line as the CLI printed it. The group
+ * `AWS` of the Services panel draws the same one.
  */
-function RepairOf({ repair, busy, log, onRepair }: {
+export function RepairOf({ repair, busy, log, onRepair }: {
     repair: Repair;
     busy: boolean;
     /** The log of the repair that runs for this profile; null while none does. */

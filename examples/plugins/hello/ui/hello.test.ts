@@ -6,7 +6,9 @@ import type { SessionView } from "@spinner/protocol";
 import { fixtureView } from "@spinner/ui/plugin-fixture";
 
 import type { SessionHello } from "../protocol/hello.ts";
-import { countLine, greetingOf, noted, noteOf, searchTerms, withGreeting } from "./hello.ts";
+import {
+    countLine, greetingOf, noted, noteOf, searchTerms, servicesLine, withGreeting,
+} from "./hello.ts";
 import { plugin } from "./index.ts";
 
 function view_with(hello?: SessionHello): SessionView {
@@ -56,6 +58,25 @@ describe("the project section", () => {
 
     it("is one of the slots the plugin fills", () => {
         expect(plugin.ProjectSection).toBeDefined();
+    });
+});
+
+describe("the section of the Services panel", () => {
+    it("says the session's note, with its project when it has one", () => {
+        const noted_view = view_with({ note: "ship on Friday", pull_requests: 0 });
+        expect(servicesLine(noted_view)).toBe("Note: ship on Friday");
+        const { summary } = noted_view;
+        const of_project: SessionView = {
+            ...noted_view,
+            summary: { ...summary, session: { ...summary.session, project: "acme" } },
+        };
+        expect(servicesLine(of_project)).toBe("Note for acme: ship on Friday");
+    });
+
+    it("draws nothing without a note, and is one of the slots the plugin fills", () => {
+        expect(servicesLine(view_with())).toBeNull();
+        expect(servicesLine(view_with({ note: "", pull_requests: 2 }))).toBeNull();
+        expect(plugin.ServicesSection).toBeDefined();
     });
 });
 

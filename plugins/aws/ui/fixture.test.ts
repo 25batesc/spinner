@@ -6,8 +6,10 @@ import type { PluginBlock, PluginJson } from "@spinner/protocol";
 
 import { plugin } from "../fixture/index.ts";
 import { status_of } from "../protocol/aws.ts";
+import { live_of } from "../protocol/live.ts";
 import { environments_of } from "../protocol/plans.ts";
 import { activeLine, sectionKind, signInLine, stackLine } from "./aws.ts";
+import { checkLine, kindParts } from "./live.ts";
 
 function call(method: string, project: string, rest: string, body: PluginBlock = {}): PluginJson {
     return plugin.projectRoute?.({ method, project, rest, body }).body ?? null;
@@ -60,6 +62,30 @@ describe("the fixture's machine", () => {
         expect(status_of(call("POST", "arcade", "agents-profile", same))?.binding?.agents?.profile)
             .toBe("personal-read");
         expect(status_of(call("DELETE", "arcade", "binding"))?.binding).toBeNull();
+    });
+});
+
+describe("the fixture's account, for the group of the Services panel", () => {
+    it("answers a bound project's account, and nothing for a project that is not bound", () => {
+        scenario("ready");
+        const live = live_of(call("GET", "webshop", "live"));
+        expect(live).toMatchObject({ profile: "work", account: "444455556666" });
+        expect(live?.environments.map((entry) => [entry.name, entry.state]))
+            .toEqual([["staging", "none"], ["prod", "ok"]]);
+        const parts = kindParts(live?.kinds ?? []);
+        expect(parts.shown.map((entry) => entry.id))
+            .toEqual(["ec2", "rds-instances", "lambda", "s3", "cloudfront"]);
+        expect(parts.empty).toEqual(["Amplify apps", "App Runner services"]);
+        expect(call("GET", "atlas", "live")).toEqual({ bound: false });
+    });
+
+    it("has no list while the sign-in has ended, as the daemon half", () => {
+        scenario("expired");
+        const live = live_of(call("POST", "webshop", "live/refresh"));
+        expect(live?.kinds).toEqual([]);
+        expect(live === null ? null : checkLine(live)?.words)
+            .toBe("The sign-in of work has ended.");
+        scenario("ready");
     });
 });
 

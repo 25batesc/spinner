@@ -27,6 +27,16 @@ export function PrsSections({ view }: { view: SessionView }) {
     ));
 }
 
+/** The plugins' sections of a session's Services panel, under the base's own services. */
+export function ServicesSections({ view, jobs }: {
+    view: SessionView;
+    jobs: Readonly<Record<string, Job>>;
+}) {
+    return usePluginsOn().map(({ id, ServicesSection }) => (
+        ServicesSection === undefined ? null : <ServicesSection key={id} view={view} jobs={jobs} />
+    ));
+}
+
 /** A plugin's badges on a pull-request row or a group headline. A click follows the link. */
 export function Chips({ chips }: { chips: readonly UiChip[] }) {
     return chips.map((chip) => (

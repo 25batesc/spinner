@@ -22,8 +22,10 @@ export class Bindings {
 
     /** Stores the binding, or removes it for null. Throws the store's own refusal. */
     set(project: string, binding: AwsBinding | null): void {
-        const { bindings } = this.document.load();
+        const { bindings, live } = this.document.load();
         const before = bindings.get(project);
+        // What was read of the account of the old binding is not the new binding's.
+        live.delete(project);
         if (binding === null) {
             bindings.delete(project);
         } else {

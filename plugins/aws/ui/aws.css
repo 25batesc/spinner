@@ -46,3 +46,61 @@
 /* A sign-in's log is a few lines, one of them a long URL: all of it shows, wrapped. */
 .aws-repair-log { max-height: none; }
 .aws-repair-log li { overflow-wrap: anywhere; }
+/* The group `AWS` of the Services panel. Its rows are the base's table rows (`ui-table`),
+   so they have a service row's height and type; here is only how the columns share the
+   width, and how a row becomes two lines in a narrow panel. */
+.aws-live-anchor { min-width: 0; }
+.aws-live {
+    container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-2);
+    margin-top: var(--space-4);
+}
+.aws-live-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
+}
+.aws-live-age {
+    display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto;
+    color: var(--text-2); font-size: var(--text-meta);
+}
+.aws-live > .ui-label { margin-top: var(--space-2); }
+.aws-live-quiet { margin: 0; color: var(--text-2); font-size: var(--text-meta); }
+.aws-live-check { display: flex; flex-direction: column; gap: var(--space-2); }
+.aws-live-check p { margin: 0; }
+.aws-live-check .aws-state { align-items: baseline; font-size: var(--text-dense); }
+.aws-live-rows { table-layout: fixed; }
+.aws-live-rows td { overflow-wrap: anywhere; }
+.aws-live-col-name { width: 30%; }
+.aws-live-col-state { width: 28%; }
+.aws-live-name { font-weight: 500; }
+.aws-live-detail { color: var(--text-2); }
+/* A block of its own in the cell: an inline box would sit on the baseline and make the
+   row two pixels higher than a service row. The mark stands as far from its word as the
+   base's does. */
+.aws-live-state, .aws-live-env {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2);
+}
+.aws-live-env { gap: 0 var(--space-3); }
+.aws-live-raw {
+    color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-meta);
+    font-weight: 400; overflow-wrap: anywhere;
+}
+.aws-live-more { padding: 0; border: 0; font: inherit; }
+.aws-live-none { color: var(--text-2); font-size: var(--text-meta); }
+.aws-live-none summary { cursor: pointer; }
+.aws-live-none p { margin: var(--space-1) 0 0; }
+/* A narrow panel: the name and the state share the first line, the detail has the second. */
+@container (max-width: 460px) {
+    .aws-live-rows, .aws-live-rows thead, .aws-live-rows tbody { display: block; }
+    .aws-live-rows colgroup { display: none; }
+    .aws-live-rows tr {
+        display: grid; grid-template-columns: minmax(45%, 1fr) minmax(0, auto);
+        border-bottom: 1px solid var(--line-soft);
+    }
+    .aws-live-rows th, .aws-live-rows td { border-bottom: 0; }
+    .aws-live-rows th, .aws-live-rows td[colspan], .aws-live-detail { grid-column: 1 / -1; }
+    /* The two lines of one row stand closer than two rows do. */
+    .aws-live-name:has(~ .aws-live-detail:not(:empty)),
+    .aws-live-status:has(~ .aws-live-detail:not(:empty)) { padding-bottom: 0; }
+    .aws-live-detail { padding-top: 2px; }
+    .aws-live-detail:empty { display: none; }
+    .aws-live-status .aws-live-state { justify-content: flex-end; }
+}

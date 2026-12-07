@@ -11,6 +11,9 @@
 //   sso login --profile <name>      (makes an expired profile live again)
 //   login --profile <name> [--region <region>]      (the same, for a profile of `aws login`)
 //   cloudformation <operation>      (`fake-cloudformation.ts`: stacks and change sets)
+//   the reads of the live view      (`fake-live.ts`: instances, databases, buckets, …)
+// It also appends when each call started and ended to `spans.jsonl`, so that a test can
+// count how many ran at once.
 // What `login` prints, its error without a region, and the sentence of an ended `aws login`
 // session were seen on the operator's machine on 2026-12-06 (AWS CLI 2.43.3), and so was
 // that such a profile holds `login_session = <ARN>` and that `--remote` exists. Of the
@@ -21,6 +24,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { cloudformation, type CloudScenario } from "./fake-cloudformation.ts";
+import { live, live_wait_ms, type LiveScenario } from "./fake-live.ts";
 
 interface Profile {
     account?: string;
@@ -38,6 +42,7 @@ interface Scenario {
     version: string;
     profiles: Record<string, Profile>;
     cloudformation?: CloudScenario;
+    live?: LiveScenario;
     /** How long a sign-in waits for the browser before it ends well; none when absent. */
     sign_in_wait_ms?: number;
 }
@@ -49,6 +54,14 @@ const aws_env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => name.startsWith("AWS_")),
 );
 appendFileSync(join(dir, "calls.jsonl"), `${JSON.stringify({ args, aws_env })}\n`);
+const span = (at: "start" | "end"): void => {
+    const line = JSON.stringify({ pid: process.pid, at, time: Date.now() });
+    appendFileSync(join(dir, "spans.jsonl"), `${line}\n`);
+};
+span("start");
+process.on("exit", () => span("end"));
+// A call the plugin stops for taking too long ends here, so that its span ends too.
+process.on("SIGTERM", () => process.exit(143));
 
 // SAFETY: the test wrote the file as a `Scenario`.
 const scenario = JSON.parse(readFileSync(scenario_file, "utf8")) as Scenario;
@@ -101,10 +114,45 @@ function profile_of(): [string, Profile] {
     return [name, profile];
 }
 
+/** The values after an option, up to the next option: `--services a b`. */
+function values(name: string): string[] {
+    const rest = args.slice(args.indexOf(name) + 1);
+    const end = rest.findIndex((arg) => arg.startsWith("--"));
+    return args.includes(name) ? rest.slice(0, end === -1 ? rest.length : end) : [];
+}
+
 const [service, operation] = args.filter((arg, index) =>
     !arg.startsWith("--") && !(args[index - 1] ?? "").startsWith("--"));
 
-if (args.includes("--version")) {
+/** The answer of a read of the live view; null for a command that is not one. */
+function live_answer(): string | null {
+    if (service === undefined || operation === undefined) {
+        return null;
+    }
+    const name = option("--profile") ?? process.env["AWS_PROFILE"] ?? "default";
+    const profile = scenario.profiles[name];
+    if (profile === undefined) {
+        return null;
+    }
+    const region = option("--region") ?? process.env["AWS_REGION"] ?? profile.region ?? "";
+    const answer = live({
+        service, operation, account: profile.account ?? "", region,
+        scenario: scenario.live ?? {}, option, values, fail,
+    });
+    if (answer !== null && profile.state === "expired") {
+        ended(profile);
+    }
+    return answer;
+}
+
+await new Promise((resolve) => {
+    setTimeout(resolve, live_wait_ms(scenario.live ?? {}, `${service} ${operation}`));
+});
+const live_printed = live_answer();
+
+if (live_printed !== null) {
+    process.stdout.write(`${live_printed}\n`);
+} else if (args.includes("--version")) {
     process.stdout.write(`${scenario.version}\n`);
 } else if (service === "configure" && operation === "list-profiles") {
     process.stdout.write(Object.keys(scenario.profiles).map((name) => `${name}\n`).join(""));

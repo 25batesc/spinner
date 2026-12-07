@@ -7,8 +7,10 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { CloudScenario } from "./fake-cloudformation.ts";
+import type { LiveScenario } from "./fake-live.ts";
 
 export type { CloudScenario } from "./fake-cloudformation.ts";
+export type { LiveResource, LiveScenario } from "./fake-live.ts";
 
 const FAKE_AWS = resolve(dirname(fileURLToPath(import.meta.url)), "fake-aws.ts");
 
@@ -64,6 +66,7 @@ interface Scenario {
     version: string;
     profiles: StandInProfiles;
     cloudformation?: CloudScenario;
+    live?: LiveScenario;
     sign_in_wait_ms?: number;
 }
 
@@ -82,6 +85,10 @@ export interface StandIn {
     sign_in_waits(ms: number): void;
     /** Says what the template cannot of the cloud: replacements, failures, outputs. */
     cloud(scenario: CloudScenario): void;
+    /** Says what the account holds for the live view, and which of its reads fail. */
+    live(scenario: LiveScenario): void;
+    /** The most calls that ran at the same moment, from the stand-in's own record. */
+    most_at_once(): number;
     /** Removes every change set of every stack, as if someone deleted them in AWS. */
     drop_change_sets(): void;
     /** The names of the change sets that exist now, of every stack. */
@@ -124,6 +131,26 @@ export function make_stand_in(dir: string, profiles: StandInProfiles = two_accou
         },
         sign_in_waits: (ms) => write({ ...scenario(), sign_in_wait_ms: ms }),
         cloud: (cloud) => write({ ...scenario(), cloudformation: cloud }),
+        live: (live) => write({ ...scenario(), live }),
+        most_at_once: () => {
+            const spans_file = join(dir, "spans.jsonl");
+            if (!existsSync(spans_file)) {
+                return 0;
+            }
+            // SAFETY: the stand-in wrote each line: when one of its processes started or ended.
+            const marks = readFileSync(spans_file, "utf8").split("\n")
+                .filter((line) => line !== "")
+                .map((line) => JSON.parse(line) as { at: "start" | "end"; time: number });
+            // At one millisecond an end counts before a start: the count is never too high.
+            marks.sort((a, b) => a.time - b.time || (a.at === "end" ? -1 : 1));
+            let running = 0;
+            let most = 0;
+            for (const mark of marks) {
+                running += mark.at === "start" ? 1 : -1;
+                most = Math.max(most, running);
+            }
+            return most;
+        },
         drop_change_sets: () => {
             if (!existsSync(stacks_file)) {
                 return;
