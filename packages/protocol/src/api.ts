@@ -1226,6 +1226,8 @@ export interface JobPlugin {
     title: string;
     /** The project the job works on. */
     project: string;
+    /** True when the plugin's section of the project's page draws the job itself. */
+    in_section?: boolean;
 }
 
 /** The kind of one line of an approval: what happens to the thing the line names. */

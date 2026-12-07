@@ -107,6 +107,10 @@
                 "project": {
                     "type": "string",
                     "description": "The project the job works on."
+                },
+                "in_section": {
+                    "type": "boolean",
+                    "description": "True when the plugin's section of the project's page draws the job itself."
                 }
             },
             "required": [

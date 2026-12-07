@@ -3,17 +3,20 @@
 // the cloud is a plan of the project's infrastructure file that the operator approves, and
 // then the apply of that plan; `plans.ts` is the one place a cloud resource is changed
 // from. The points of the seam it uses:
-//   project_routes      the binding: choose a profile, confirm its account, change, unbind;
-//                       the environments, a live read of them, and `plan`
+//   project_routes      the binding: choose a profile, sign it in again when its sign-in
+//                       ended, confirm its account, change, unbind; the environments, a
+//                       live read of them, and `plan`
 //   check_project_block the `aws:` block of a project's `spinner.yaml`
 //   ctx.project         that block and the repos, by the project's name
-//   ctx.jobs            the plan job and the apply job
+//   ctx.jobs            the plan job, the apply job, and the sign-in the section started
+//   ctx.sessions        whether an agent of the project started before its binding
 //   ctx.approvals       every plan that changes something waits for the operator
 //   approval_answered   `approved` starts the apply; `refused` and `expired` end the plan
 //   tools               `aws_plan`, for the session's agents
 //   ctx.notify          the session whose agent asked is told how its plan ended
 //   project_summary     the binding on a project's row and page, without a secret
-//   project_checks      the CLI, the profile, the sign-in and the account, in This machine
+//   project_checks      the CLI, the profile, the sign-in and the account, in This machine;
+//                       the fix of an ended sign-in is the CLI's own sign-in command
 //   agent_env           the variables each agent of a session is started with; the hook is
 //                       required, so an agent whose variables could not be set does not start
 //   prompt_lines        four lines for the agents of a bound project
@@ -23,7 +26,9 @@
 import type {
     DaemonPlugin, PluginContext, PluginHooks, PluginSession, PluginStatus,
 } from "@spinner/protocol";
-import { AWS_ID, AWS_LABEL, block_problems, type ProjectAws } from "../protocol/aws.js";
+import {
+    AWS_ID, AWS_LABEL, block_problems, is_root, type ProjectAws,
+} from "../protocol/aws.js";
 import { agent_env, guide_path, prompt_lines } from "./agent.js";
 import { project_checks } from "./checks.js";
 import { CLI_ENV } from "./cli.js";
@@ -76,6 +81,7 @@ function start(ctx: PluginContext): PluginHooks {
             const summary: ProjectAws = {
                 profile, account, region,
                 ...(agents === undefined ? {} : { agents_profile: agents.profile }),
+                ...(is_root(binding.arn) ? { root: true } : {}),
             };
             return summary;
         },

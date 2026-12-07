@@ -221,6 +221,11 @@ export interface PluginJobOptions {
      * project. True: the plugin keeps its own order.
      */
     parallel?: boolean;
+    /**
+     * True: the plugin's own section of the project's page draws this job (its log, its
+     * state), so the base draws no strip for it there: the page says nothing twice.
+     */
+    in_section?: boolean;
 }
 
 /** What the work of a plugin job writes with. */

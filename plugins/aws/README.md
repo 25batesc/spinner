@@ -13,6 +13,8 @@ over CloudFormation change sets. See "Not built yet" for the rest.
 stand-in `aws`. The option names and the template rules were read in AWS's public
 documentation; "What was checked against AWS's documentation" lists the pages and what
 stays from memory. Try a first plan on an unprotected environment in an account of your own.
+What the plugin knows of `aws login` is the exception: it was seen on the operator's Mac on
+2026-12-06, with AWS CLI 2.43.3. "A sign-in that ended" says what was seen.
 
 ## Why a profile per project
 
@@ -31,12 +33,19 @@ Two projects can use two accounts. A project with no binding gets no AWS access.
 ## What Spinner keeps
 
 A binding is the profile's name, the 12-digit account id you confirmed, the identity at
-that moment, a region, and the time. With an agents' profile it holds that one's name and
-identity too. It is in the plugin's store, `<home>/plugins/aws/state.json`, a file only
-your user can read. The same document holds the last 20 plans and what was last read of
-each environment. It states its version (`2`). A store that step 1 wrote (version `1`)
-loads as it is, and the next write stores version `2`. A store of a later version is left
-alone, with a sentence that says so.
+that moment, the kind of its sign-in, a region, and the time. With an agents' profile it
+holds that one's name, identity and kind too. It is in the plugin's store,
+`<home>/plugins/aws/state.json`, a file only your user can read. The same document holds
+the last 20 plans and what was last read of each environment. It states its version (`2`).
+A store that step 1 wrote (version `1`) loads as it is, and the next write stores version
+`2`. A store of a later version is left alone, with a sentence that says so.
+
+The kind of a sign-in is `kind` in the store: `sso`, `login` or `other`. Before 2026-12-06
+the store held `sso: true` or `sso: false` instead, and the version was `2` then too. Such
+a store still loads. `sso: true` reads as `sso`. `sso: false` may be a profile of `aws
+login`, which that Spinner did not know. It reads as `other` until the next account check
+of the profile. That check looks the kind up once and writes it. The version stays `2`:
+an older Spinner reads a store with `kind` as it read one without `sso`.
 
 - **Spinner stores no AWS credential.** The sign-in stays with the AWS CLI. The section
   has no field for a key.
@@ -53,12 +62,30 @@ Open the project's page. The section `AWS` has one of three faces.
    `aws sts get-caller-identity --profile <name> --output json` and shows the profile, the
    account id and the identity. It shows the region of the profile, which you can change.
    Nothing is bound yet. Press `Use account <id> for <project>`. Spinner asks AWS again and
-   stores the binding only when the account is still the one on the button.
+   stores the binding only when the account is still the one on the button. A profile
+   whose sign-in ended shows one sentence and `Sign in again` instead; see "A sign-in that
+   ended".
 3. **Bound.** The profile, the account id, the identity, the region and the state of the
    sign-in. `Change` chooses another profile the same way. `Unbind` removes the binding
    after one more press that names the profile and the account.
 
 Every screen that acts shows the profile and the account id.
+
+Under a bound profile the section says one more line while it is true: `Agents that
+already run keep what they started with. Restart the daemon after a bind or a change.` It
+shows while a session of the project has a running agent that started before the
+binding's time. The plugin compares the start the base records for each agent, to the
+second, with the time of the bind. Adding or removing the agents' profile does not move
+that time, so the line does not show for it.
+
+### The root user
+
+When the identity's ARN is `arn:aws:iam::<account>:root`, the confirm step and the bound
+section say so: `This is the account's root user. It can do everything in the account, and
+so can an agent of this project unless you add a read-only profile for agents.` With a
+read-only profile for agents the sentence ends after `account`. Nothing is blocked and
+there is no extra click: you decide. The list of bound projects in Settings marks such a
+binding with the word `root`. An IAM user and an assumed role get no such sentence.
 
 ### A read-only profile for agents
 
@@ -98,12 +125,63 @@ A bound project has these lines in `This machine` and in `spinner project check`
 | `aws.account` | the account it answers is the bound one |
 | `aws.agents-profile`, `aws.agents-sign-in`, `aws.agents-account` | the same, for the agents' profile |
 
-An ended sign-in of an IAM Identity Center profile has a fix: `aws sso login --profile
-<name>`. It runs as a job and opens the sign-in page in your browser. The plugin reads
-`sso_session` and `sso_start_url` with `aws configure get` to know such a profile. Another
-kind of profile has a help sentence and no fix.
+An ended sign-in of kind `sso` or `login` has a fix on its line. The next section says
+what it runs.
 
 A project that is not bound has one line, `aws.binding`: `not bound`. It is not a failure.
+
+## A sign-in that ended
+
+A sign-in ends by itself. The plugin does not know when: it learns it when AWS refuses a
+call. How long a sign-in of `aws login` lasts is not known to the plugin.
+
+**The kinds.** The plugin reads three settings of a profile with `aws configure get`.
+
+| Kind | The profile names | The repair |
+|---|---|---|
+| `sso` | `sso_session` or `sso_start_url` (IAM Identity Center) | `aws sso login --profile <name>` |
+| `login` | `login_session` (made with `aws login`) | `aws login --profile <name> --region <region>` |
+| `other` | neither | none: a help sentence |
+
+**The button.** Where a sign-in of kind `sso` or `login` has ended, the section says `The
+sign-in of <profile> has ended.` and has one button, `Sign in again`. It is there in the
+choose step, before the project is bound, and in the bound section, for the project's
+profile and for the agents' profile. The line `aws.sign-in` of `This machine` has the same
+repair as its fix. The repair runs as a job. The CLI opens the sign-in page in your
+browser. The section shows the job's log while it runs, each line as the CLI printed it.
+One line is the sign-in URL, for when the browser did not open. That URL holds a state and
+a PKCE code challenge and no token. When the command ends well, the plugin asks AWS again
+who the profile is. In the choose step the confirm step then follows by itself.
+
+- The job waits at most 25 minutes for the browser.
+- One repair runs per project at a time.
+- Before a binding exists the repair is `POST /projects/<name>/aws/sign-in` with the
+  profile's name. It takes only a name that `aws configure list-profiles` lists.
+- The plugin never runs `aws login --remote`. That flow asks for a code in a terminal.
+- A kind `other` has no button. The section shows the CLI's own line and says that Spinner
+  has no button for the profile. It does not guess how the profile was made.
+
+**The region of `aws login`.** The command needs a region and does not save it to the
+profile. Without one it asks in a terminal, which a job does not have. So every run names
+one, and the job's log says which and why:
+
+1. the region of the project's binding;
+2. else the profile's own region;
+3. else `aws.region` of the project file;
+4. else `us-east-1`.
+
+**A plan or an apply never signs in by itself.** One that meets an ended sign-in fails
+with the same sentence and points to the button.
+
+Seen on the operator's Mac on 2026-12-06 (AWS CLI 2.43.3), and written into the stand-in:
+
+- A profile made with `aws login` holds `login_session = <the ARN of who signed in>`.
+- An ended sign-in answers `aws: [ERROR]: Your session has expired. Please reauthenticate
+  using 'aws login'.`
+- `aws login` without a region, run where it cannot ask, ends with `aws: [ERROR]: [Errno
+  22] Invalid argument`. With `--region` it runs, and the region is not saved.
+- It prints that it opens the browser, then the URL, waits, and ends with `Updated
+  profile <name> to use <ARN> credentials.`
 
 ## What an agent gets
 
@@ -599,8 +677,13 @@ In the CloudFormation Template Reference and User Guide:
 
 From memory, and not checked against a real `aws`:
 
-- The CLI's exact words for an ended sign-in. The plugin shows the CLI's own last line
-  either way. A message it does not know reads as `Could not check`, without the fix.
+- The CLI's words for an ended sign-in of Identity Center and of keys. The sentence of
+  `aws login` was seen. One pattern knows them all (`sign_in_ended` in `daemon/cli.ts`). A
+  message it does not know reads as `Could not check`, with the CLI's own last line and
+  without the button.
+- What the sign-in URL of `aws login` holds besides its host and path, and whether the CLI
+  prints its lines while it waits or only when it ends. If it holds them back, the log
+  shows the URL late.
 - The CLI's message when both files are empty.
 - That `configure export-credentials` prints credentials, and which `get-*` operations
   answer a secret. The list is a pattern on the name.
@@ -625,10 +708,12 @@ From memory, and not checked against a real `aws`:
 
 No test calls AWS. `test/fake-aws.ts` is a stand-in for the `aws` command. A test puts it
 first on the plugin's `PATH`. It answers from a scenario file: two accounts, an ended
-sign-in, a refusal. It records each call with its arguments and the `AWS_*` variables it
-saw. So the tests assert that no call ran without `--profile` and that no call for one
-project named another project's profile. The agent's variables are read from the fake
-pi's own process. The error texts of the stand-in are written from memory, not recorded.
+sign-in of each kind, a refusal. Its `login` prints what the real one printed, ends as the
+real one without a region, and refuses `--remote`. It records each call with its arguments
+and the `AWS_*` variables it saw. So the tests assert that no call ran without `--profile`
+and that no call for one project named another project's profile, and that no call held
+`--remote`. The agent's variables are read from the fake pi's own process. The other error
+texts of the stand-in are written from memory, not recorded.
 
 `test/fake-cloudformation.ts` is the stand-in's CloudFormation. It keeps cloud stacks and
 change sets in a file. It computes a change set from the template's text, as AWS does: a

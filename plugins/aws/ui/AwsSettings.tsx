@@ -32,6 +32,7 @@ export function AwsSettings() {
                             <strong>{project.name}</strong>: profile{" "}
                             <span className="aws-mono">{project.profile}</span>, account{" "}
                             <span className="aws-mono">{project.account}</span>
+                            {project.root && ", root"}
                             {project.agentsProfile !== null && (
                                 <>
                                     ; agents use{" "}

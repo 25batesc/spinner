@@ -3,25 +3,26 @@
 // but the document, which is the store's.
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { PluginContext } from "@spinner/protocol";
+import type { Job, PluginContext } from "@spinner/protocol";
 import {
-    agents_profile, type AwsBinding, type AwsSignIn, type AwsStatus,
+    REGION_PATTERN, agents_profile, aws_block, sign_in_command, type AwsBinding,
+    type AwsSignIn, type AwsSignInKind, type AwsStatus,
 } from "../protocol/aws.js";
 import { check_account } from "./account.js";
 import { NOT_BOUND, type AgentAccess } from "./agent.js";
 import { Bindings } from "./bindings.js";
-import { aws_runner, cli_version, type RunAws } from "./cli.js";
-import { AwsDocument } from "./document.js";
+import {
+    aws_runner, caller_identity, cli_version, profile_region, sign_in_again, sign_in_kind,
+    type RunAws,
+} from "./cli.js";
+import { AwsDocument, profile_key } from "./document.js";
 
 /** The empty file an agent without a binding has as its AWS config and credentials. */
 const EMPTY_CONFIG = "empty-config";
 /** A version looked up this long ago is looked up again when the row is drawn. */
 const VERSION_AGE_MS = 60_000;
-
-/** A project name holds no newline, so the key of one project is no prefix of another's. */
-function mismatch_key(project: string, profile: string): string {
-    return `${project}\n${profile}`;
-}
+/** The region `aws login` is given when neither the profile nor the project names one. */
+const SIGN_IN_REGION = "us-east-1";
 
 export class AwsState {
     readonly run: RunAws;
@@ -32,7 +33,7 @@ export class AwsState {
     private version: string | null | undefined;
     private version_at = 0;
     /**
-     * The profiles of projects (`mismatch_key`) that last answered with another account
+     * The profiles of projects (`profile_key`) that last answered with another account
      * than the bound one, with the sentence that says so. The project's agents get no AWS
      * until a check finds the bound account again: a session must not start on an account
      * he did not confirm.
@@ -75,35 +76,162 @@ export class AwsState {
     ): Promise<AwsSignIn> {
         const region = this.bindings.get(project)?.region ?? "";
         const found = await check_account(this.run, bound, region);
-        const key = mismatch_key(project, bound.profile);
+        const key = profile_key(project, bound.profile);
         if (found.state === "mismatch") {
             this.mismatched.set(key, found.detail);
             this.ctx.log(`aws: ${project}: ${found.detail}`);
         } else if (found.state === "live") {
             this.mismatched.delete(key);
         }
+        // `unknown` may be a machine without the CLI, where every kind would read `other`.
+        if (found.state !== "unknown") {
+            await this.learn_kind(project, bound.profile);
+        }
         return found;
+    }
+
+    /**
+     * Looks up the kind of sign-in of a profile whose stored kind is a guess (a Spinner
+     * before the kinds wrote `sso: false`), and writes it. A write that fails leaves the
+     * guess, and the next check looks again.
+     */
+    private async learn_kind(project: string, profile: string): Promise<void> {
+        const { guessed } = this.document.load();
+        const key = profile_key(project, profile);
+        if (!guessed.has(key) || this.bindings.problem() !== null) {
+            return;
+        }
+        const kind = await sign_in_kind(this.run, profile);
+        const binding = this.bindings.get(project);
+        if (binding === null) {
+            return;
+        }
+        try {
+            if (binding.profile === profile) {
+                this.bindings.set(project, { ...binding, kind });
+            } else if (binding.agents?.profile === profile) {
+                this.bindings.set(project, { ...binding, agents: { ...binding.agents, kind } });
+            }
+            guessed.delete(key);
+        } catch (error) {
+            this.ctx.log(`aws: ${project}: the kind of ${profile} was not written: ` +
+                (error instanceof Error ? error.message : String(error)));
+        }
     }
 
     /** Everything the project's section shows, with the account check of each profile. */
     async status(project: string): Promise<AwsStatus> {
         const cli = await this.look_for_cli();
-        const binding = this.bindings.get(project);
-        if (binding === null || cli === null) {
-            return { cli, binding };
+        const bound = this.bindings.get(project);
+        if (bound === null || cli === null) {
+            return { cli, binding: bound };
         }
-        const status: AwsStatus = { cli, binding, sign_in: await this.check(project, binding) };
-        if (binding.agents !== undefined) {
-            status.agents_sign_in = await this.check(project, binding.agents);
+        const sign_in = await this.check(project, bound);
+        const agents_sign_in = bound.agents === undefined
+            ? undefined : await this.check(project, bound.agents);
+        // A check may have learned a kind and written it: the binding is read again.
+        const binding = this.bindings.get(project) ?? bound;
+        const status: AwsStatus = { cli, binding, sign_in };
+        if (agents_sign_in !== undefined) {
+            status.agents_sign_in = agents_sign_in;
+        }
+        if (this.agents_before(project, binding.bound)) {
+            status.agents_before = true;
         }
         return status;
     }
 
+    /**
+     * True while an agent of a session of `project` runs that started before `bound`. Its
+     * variables are the ones of its start (`agent_env`). The base records an agent's start
+     * as `ps -o lstart=` prints it, to the second, in the daemon's time zone. So the
+     * binding's time is cut to its second too: an agent started in the second of the bind
+     * counts as after it. A time that does not read as one counts as not before.
+     */
+    private agents_before(project: string, bound: string): boolean {
+        const since = Math.floor(Date.parse(bound) / 1000) * 1000;
+        return this.ctx.sessions().some(({ summary }) =>
+            summary.session.project === project &&
+            Object.values(summary.session.agents).some((agent) =>
+                agent.process !== "exited" && agent.started !== undefined &&
+                Date.parse(agent.started) < since));
+    }
+
+    /**
+     * The region `aws login` is run with, and whose it is: the binding's, else the
+     * profile's own, else the project file's, else `SIGN_IN_REGION`. A value that is not
+     * a region name is passed over: it would be an argument of the command.
+     */
+    private async sign_in_region(
+        project: string,
+        profile: string,
+    ): Promise<{ region: string; whose: string }> {
+        const bound = this.bindings.get(project)?.region ?? "";
+        if (REGION_PATTERN.test(bound)) {
+            return { region: bound, whose: "the region of the project's binding" };
+        }
+        const own = await profile_region(this.run, profile);
+        if (REGION_PATTERN.test(own)) {
+            return { region: own, whose: "the profile's own region" };
+        }
+        const block = aws_block(this.ctx.project(project)?.block, project).region;
+        if (REGION_PATTERN.test(block)) {
+            return { region: block, whose: "the region of the project file's `aws:` block" };
+        }
+        const whose = "the default, because neither the profile nor the project names one";
+        return { region: SIGN_IN_REGION, whose };
+    }
+
+    /**
+     * The repair of an ended sign-in, for both kinds and for a project with or without a
+     * binding: the CLI's own sign-in command, its lines to `log`, and then AWS is asked
+     * again who the profile is. Throws when the command fails or AWS still does not say.
+     */
+    async repair(
+        project: string,
+        profile: string,
+        kind: Exclude<AwsSignInKind, "other">,
+        log: (line: string) => void,
+    ): Promise<void> {
+        let region = "";
+        if (kind === "login") {
+            const found = await this.sign_in_region(project, profile);
+            region = found.region;
+            log(`${region} is ${found.whose}. \`aws login\` needs a region and does not ` +
+                "keep it.");
+        }
+        log(`running ${sign_in_command(kind, profile, region)}`);
+        await sign_in_again(this.run, kind, profile, region, log);
+        const caller = await caller_identity(
+            this.run, profile, this.bindings.get(project)?.region ?? "",
+        );
+        if (!caller.ok) {
+            throw new Error(`the command ended well, but AWS still does not say who ` +
+                `${profile} is: ${caller.detail}`);
+        }
+        log(`AWS says ${profile} is ${caller.arn} in account ${caller.account}`);
+    }
+
+    /**
+     * The repair as a job of the plugin's own, for the section's button. The base runs one
+     * job of the plugin per project at a time, so a second repair is refused while one
+     * runs: this throws its sentence.
+     */
+    start_repair(project: string, profile: string, kind: Exclude<AwsSignInKind, "other">): Job {
+        const title = `Sign in again: ${profile}`;
+        // The section shows this job's log under its button, so the base draws no strip.
+        return this.ctx.jobs.start({ project, title, in_section: true }, (job) =>
+            this.repair(project, profile, kind, job.log));
+    }
+
     /** A binding was written or removed: what was remembered of the old one is void. */
     forget(project: string): void {
-        for (const key of [...this.mismatched.keys()]) {
-            if (key.startsWith(mismatch_key(project, ""))) {
-                this.mismatched.delete(key);
+        const { guessed } = this.document.load();
+        for (const known of [this.mismatched, guessed]) {
+            for (const key of [...known.keys()]) {
+                if (key.startsWith(profile_key(project, ""))) {
+                    known.delete(key);
+                }
             }
         }
     }
@@ -115,8 +243,8 @@ export class AwsState {
             return NOT_BOUND;
         }
         const profile = agents_profile(binding);
-        const mismatch = this.mismatched.get(mismatch_key(project, binding.profile)) ??
-            this.mismatched.get(mismatch_key(project, profile));
+        const mismatch = this.mismatched.get(profile_key(project, binding.profile)) ??
+            this.mismatched.get(profile_key(project, profile));
         if (mismatch !== undefined) {
             const why = `${mismatch} Agents have no AWS access until the operator binds the ` +
                 "project again on its page.";

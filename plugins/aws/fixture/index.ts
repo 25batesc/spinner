@@ -18,7 +18,7 @@ import type { FixturePlugin, FixtureProjectRequest } from "@spinner/ui/plugin-fi
 
 import {
     ACCOUNT_PATTERN, AWS_ID, AWS_LABEL, CHANGE_REFUSAL, INSTALL_HELP, PLAN_TOOL,
-    REGION_PATTERN, mismatch_sentence, sso_login_command, type AwsBinding, type AwsCandidate,
+    REGION_PATTERN, mismatch_sentence, sign_in_command, type AwsBinding, type AwsCandidate,
     type AwsSignIn, type AwsStatus, type ProjectAws,
 } from "../protocol/aws.ts";
 import {
@@ -31,23 +31,23 @@ const WORK = "444455556666";
 const CLI = "aws-cli/2.31.0 Python/3.13.7 Darwin/25.0.0 fixture";
 
 const WORK_PROFILE: AwsCandidate = {
-    profile: "work", account: WORK, sso: true, region: "eu-west-1",
+    profile: "work", account: WORK, kind: "sso", region: "eu-west-1",
     arn: `arn:aws:sts::${WORK}:assumed-role/developer/sam`,
 };
 
 /** The profiles of the fixture's machine. */
 const PROFILES: Record<string, AwsCandidate> = {
     personal: {
-        profile: "personal", account: PERSONAL, sso: true, region: "us-east-1",
+        profile: "personal", account: PERSONAL, kind: "sso", region: "us-east-1",
         arn: `arn:aws:sts::${PERSONAL}:assumed-role/admin/sam`,
     },
     "personal-read": {
-        profile: "personal-read", account: PERSONAL, sso: true, region: "us-east-1",
+        profile: "personal-read", account: PERSONAL, kind: "sso", region: "us-east-1",
         arn: `arn:aws:sts::${PERSONAL}:assumed-role/read/sam`,
     },
     work: WORK_PROFILE,
     "work-read": {
-        profile: "work-read", account: WORK, sso: true, region: "eu-west-1",
+        profile: "work-read", account: WORK, kind: "sso", region: "eu-west-1",
         arn: `arn:aws:sts::${WORK}:assumed-role/read/sam`,
     },
 };
@@ -135,8 +135,8 @@ function set_agents(project: string, body: PluginBlock): { status: number; body:
             `This project is bound to account ${binding.account}. The agents' profile must ` +
             "be in the same account.");
     }
-    const { profile, account, arn, sso } = found;
-    bindings.set(project, { ...binding, agents: { profile, account, arn, sso } });
+    const { profile, account, arn, kind } = found;
+    bindings.set(project, { ...binding, agents: { profile, account, arn, kind } });
     return { status: 200, body: status_of(project) };
 }
 
@@ -381,8 +381,8 @@ function projectRoute(request: FixtureProjectRequest): { status: number; body: P
         return { status: 200, body: status_of(project) };
     }
     if (what === "DELETE agents-profile" && binding !== undefined) {
-        const { profile, account, arn, sso, region, bound } = binding;
-        bindings.set(project, { profile, account, arn, sso, region, bound });
+        const { profile, account, arn, kind, region, bound } = binding;
+        bindings.set(project, { profile, account, arn, kind, region, bound });
         return { status: 200, body: status_of(project) };
     }
     return refuse(404, `the fixture has no ${what}`);
@@ -414,7 +414,7 @@ function checks(project: string): ProjectCheckLine[] {
                 id: "sign-in", name: `AWS sign-in of ${binding.profile}`, state: "missing",
                 detail: "the sign-in ended: Token has expired and refresh failed",
                 help: "The fix opens the sign-in page in your browser.",
-                fix: { label: `Run: ${sso_login_command(binding.profile)}` },
+                fix: { label: `Run: ${sign_in_command("sso", binding.profile, binding.region)}` },
             }
             : {
                 id: "sign-in", name: `AWS sign-in of ${binding.profile}`, state: "ok",
@@ -484,7 +484,7 @@ export const plugin: FixturePlugin = {
         scenario = "ready";
         const profile = bindings.get(project)?.profile ?? "";
         return [
-            `running ${sso_login_command(profile)}`,
+            `running ${sign_in_command("sso", profile, "")}`,
             `Successfully logged into Start URL: https://example.awsapps.com/start (${id})`,
         ];
     },

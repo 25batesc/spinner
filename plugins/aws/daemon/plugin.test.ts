@@ -107,7 +107,7 @@ describe("binding a project", () => {
             });
             const who = await call("POST", "/projects/acme/aws/identity", { profile: "personal" });
             expect(who).toEqual([200, {
-                profile: "personal", account: PERSONAL_ACCOUNT, sso: true, region: "us-east-1",
+                profile: "personal", account: PERSONAL_ACCOUNT, kind: "sso", region: "us-east-1",
                 arn: `arn:aws:sts::${PERSONAL_ACCOUNT}:assumed-role/admin/sam`,
             }]);
             // Asking is not binding.
@@ -131,7 +131,7 @@ describe("binding a project", () => {
         expect(stored).toMatchObject({
             version: 2,
             bindings: { acme: {
-                profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1", sso: true,
+                profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1", kind: "sso",
                 arn: `arn:aws:sts::${PERSONAL_ACCOUNT}:assumed-role/admin/sam`,
             } },
         });
@@ -161,15 +161,22 @@ describe("binding a project", () => {
             .toMatchObject({ binding: null });
     });
 
-    it("says what to do for a profile whose sign-in ended, or that AWS refuses", async () => {
+    it("answers a profile whose sign-in ended as that, and one AWS refuses as a sentence",
+        async () => {
         await serve();
         aws.change("personal", { ...two_accounts()["personal"], state: "expired" });
         aws.change("work", { ...two_accounts()["work"], state: "denied" });
         const ended = await call("POST", "/projects/acme/aws/identity", { profile: "personal" });
-        expect(ended[0]).toBe(409);
-        expect(ended[1]).toMatchObject({ error: expect.stringContaining(
-            "Run `aws sso login --profile personal` in a terminal, then choose it again.",
-        ) });
+        expect(ended).toEqual([200, {
+            profile: "personal", kind: "sso", ended: "Error when retrieving token from sso: " +
+                "Token has expired and refresh failed",
+        }]);
+        // A confirm of a profile whose sign-in ended stores nothing.
+        const confirm = { profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1" };
+        expect(await call("POST", "/projects/acme/aws/binding", confirm)).toEqual([409, {
+            error: "The sign-in of personal has ended. Nothing was changed. Choose the " +
+                "profile again.",
+        }]);
         const denied = await call("POST", "/projects/acme/aws/identity", { profile: "work" });
         expect(denied[1]).toMatchObject({ error: expect.stringContaining("AccessDenied") });
         const gone = await call("POST", "/projects/acme/aws/identity", { profile: "nobody" });
@@ -293,7 +300,7 @@ describe("the check of the machine", () => {
             const ended = (await check_lines("acme")).find((line) => line.id === "aws.sign-in");
             expect(ended?.state).toBe("missing");
             expect(ended?.fix).toBeUndefined();
-            expect(ended?.help).toContain("Renew this profile's credentials");
+            expect(ended?.help).toContain("Renew its credentials the way you made them");
             aws.change("work", { ...two_accounts()["work"], state: "denied" });
             expect((await check_lines("acme")).find((line) => line.id === "aws.sign-in")?.state)
                 .toBe("unknown");

@@ -72,8 +72,10 @@ export function ProjectSections({ name, summary, jobs, approvals }: {
         if (ProjectSection === undefined) {
             return null;
         }
+        // A job that the plugin's section draws itself gets no strip: nothing stands twice.
         const running = Object.values(jobs).filter((job) =>
-            job.state === "running" && job.plugin?.id === id && job.plugin.project === name);
+            job.state === "running" && job.plugin?.id === id && job.plugin.project === name &&
+            job.plugin.in_section !== true);
         const own = approvals.filter((approval) => approval.plugin === id);
         return (
             <Fragment key={id}>

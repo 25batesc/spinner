@@ -9,7 +9,7 @@
 // does not exist, and for a change set without changes, are from memory of its messages:
 // a message this does not know reads as a failure, with the CLI's own last line.
 import type { PluginBlock, PluginJson } from "@spinner/protocol";
-import type { RunAws } from "./cli.js";
+import { sign_in_ended, type RunAws } from "./cli.js";
 import { ENVIRONMENT_PARAMETER } from "./template.js";
 
 /** The profile and the region every call names. */
@@ -21,7 +21,6 @@ export interface Target {
 /** `create-change-set` uploads the template; it gets longer than a question. */
 const CREATE_MS = 60_000;
 
-const EXPIRED = /expired|sso login|token has expired|refresh failed|session has expired/i;
 const MISSING = /does not exist|ChangeSetNotFound/i;
 /** The reason of a change set that failed because the template changes nothing. */
 const NO_CHANGES = /didn.t contain changes|no updates are to be performed/i;
@@ -56,7 +55,7 @@ async function call(
             : result.timed_out ? "aws did not answer in time"
             : last_line(result.stderr) || `aws ended with code ${result.code}`;
         return {
-            ok: false, detail, expired: EXPIRED.test(result.stderr),
+            ok: false, detail, expired: sign_in_ended(result.stderr),
             missing: MISSING.test(result.stderr),
         };
     }

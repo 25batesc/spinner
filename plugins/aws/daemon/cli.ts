@@ -4,10 +4,14 @@
 // So a key or an `AWS_PROFILE` in the daemon's environment never decides which account a
 // call of the plugin reaches. Nothing here creates or changes a cloud resource: the calls
 // are `--version`, `configure list-profiles`, `configure get`, `sts get-caller-identity`
-// and, as a fix the operator pressed, `sso login`. The CloudFormation calls of a plan and
-// an apply are in `cloudformation.ts`, through the same runner.
+// and, as a repair the operator pressed, `sso login` or `login`. The CloudFormation calls
+// of a plan and an apply are in `cloudformation.ts`, through the same runner.
 import { execFile } from "node:child_process";
-import { PROFILE_PATTERN, PROFILES_MAX } from "../protocol/aws.js";
+import { createInterface } from "node:readline";
+import type { Readable } from "node:stream";
+import {
+    PROFILE_PATTERN, PROFILES_MAX, sign_in_args, type AwsSignInKind,
+} from "../protocol/aws.js";
 
 /**
  * The variables of the daemon the plugin reads, and hands to `aws`: where to find the
@@ -36,7 +40,12 @@ export interface CliResult {
     timed_out: boolean;
 }
 
-export type RunAws = (args: readonly string[], timeout_ms?: number) => Promise<CliResult>;
+/** `on_line` gets each line of the command's output as it is printed, for a job's log. */
+export type RunAws = (
+    args: readonly string[],
+    timeout_ms?: number,
+    on_line?: (line: string) => void,
+) => Promise<CliResult>;
 
 /** The variables of `CLI_ENV` that `env` holds: what a child of the plugin is started with. */
 export function child_env(env: Readonly<Record<string, string>>): Record<string, string> {
@@ -45,9 +54,9 @@ export function child_env(env: Readonly<Record<string, string>>): Record<string,
 
 /** `aws` with the given environment. It never throws: a failure is a result. */
 export function aws_runner(env: Readonly<Record<string, string>>): RunAws {
-    return (args, timeout_ms = QUESTION_MS) => new Promise((resolve) => {
+    return (args, timeout_ms = QUESTION_MS, on_line) => new Promise((resolve) => {
         const options = { env: child_env(env), timeout: timeout_ms, maxBuffer: OUTPUT_BYTES_MAX };
-        execFile("aws", [...args], options, (error, stdout, stderr) => {
+        const child = execFile("aws", [...args], options, (error, stdout, stderr) => {
             const code = error === null ? 0 : typeof error.code === "number" ? error.code : null;
             resolve({
                 code,
@@ -57,6 +66,22 @@ export function aws_runner(env: Readonly<Record<string, string>>): RunAws {
                 timed_out: error !== null && error.killed === true,
             });
         });
+        if (on_line !== undefined) {
+            follow(child.stdout, on_line);
+            follow(child.stderr, on_line);
+        }
+    });
+}
+
+/** Hands each line of a child's stream that holds something to `on_line`, as it arrives. */
+function follow(stream: Readable | null, on_line: (line: string) => void): void {
+    if (stream === null) {
+        return;
+    }
+    createInterface({ input: stream }).on("line", (line) => {
+        if (line.trim() !== "") {
+            on_line(line);
+        }
     });
 }
 
@@ -90,10 +115,17 @@ export function profile_region(run: RunAws, profile: string): Promise<string> {
     return setting(run, profile, "region");
 }
 
-/** True for a profile of IAM Identity Center: it names an `sso_session` or a start URL. */
-export async function is_sso_profile(run: RunAws, profile: string): Promise<boolean> {
-    return (await setting(run, profile, "sso_session")) !== "" ||
-        (await setting(run, profile, "sso_start_url")) !== "";
+/**
+ * How a profile signs in, from what it names. A profile made with `aws login` holds
+ * `login_session = <the ARN of who signed in>` (seen with AWS CLI 2.43.3); one of IAM
+ * Identity Center names an `sso_session` or a start URL.
+ */
+export async function sign_in_kind(run: RunAws, profile: string): Promise<AwsSignInKind> {
+    if ((await setting(run, profile, "sso_session")) !== "" ||
+        (await setting(run, profile, "sso_start_url")) !== "") {
+        return "sso";
+    }
+    return (await setting(run, profile, "login_session")) !== "" ? "login" : "other";
 }
 
 /** Who a profile is now, or why `sts get-caller-identity` did not say. */
@@ -102,11 +134,18 @@ export type Caller =
     | { ok: false; why: "no-cli" | "expired" | "failed"; detail: string };
 
 /**
- * The CLI's words for a sign-in that ended. They are from memory of the CLI's messages,
- * not from its documentation, so a message this does not know reads as `failed`, and the
- * operator sees the CLI's own last line either way.
+ * The CLI's words for a sign-in that ended. One sentence was seen (AWS CLI 2.43.3, a
+ * profile made with `aws login`): "Your session has expired. Please reauthenticate using
+ * 'aws login'." The others are from memory of the CLI's messages for Identity Center. A
+ * message this does not know reads as `failed`, and the operator sees the CLI's own last
+ * line either way.
  */
-const EXPIRED = /expired|sso login|token has expired|refresh failed|session has expired/i;
+const EXPIRED = /expired|refresh failed|sso login/i;
+
+/** True when what `aws` wrote to its error stream says that the profile's sign-in ended. */
+export function sign_in_ended(stderr: string): boolean {
+    return EXPIRED.test(stderr);
+}
 
 /**
  * `aws sts get-caller-identity --profile <profile> --output json`, with `--region` when the
@@ -128,7 +167,7 @@ export async function caller_identity(
     }
     if (result.code !== 0) {
         const detail = last_line(result.stderr) || `aws ended with code ${result.code}`;
-        return { ok: false, why: EXPIRED.test(result.stderr) ? "expired" : "failed", detail };
+        return { ok: false, why: sign_in_ended(result.stderr) ? "expired" : "failed", detail };
     }
     try {
         const parsed: unknown = JSON.parse(result.stdout);
@@ -143,17 +182,32 @@ export async function caller_identity(
     return { ok: false, why: "failed", detail: "aws answered something that is not an identity" };
 }
 
-/** `aws sso login --profile <profile>`, its output to `log`. Throws when it fails. */
-export async function sso_login(
+/**
+ * Signs a profile in again: `aws sso login --profile <profile>`, or `aws login --profile
+ * <profile> --region <region>`. Each line the CLI prints goes to `log` as it comes, the
+ * line with the sign-in URL as it is: he opens it himself when the browser did not open.
+ * That URL holds no secret a reader of the page should not see. It is an OAuth authorize
+ * URL: its parts are a state and a PKCE code challenge, whose verifier stays in the CLI's
+ * process, and no token. After the URL the CLI waits for the browser without a word, so
+ * the log then says that it waits, and for how long at most (`SIGN_IN_MS`). Throws when the
+ * command fails.
+ */
+export async function sign_in_again(
     run: RunAws,
+    kind: Exclude<AwsSignInKind, "other">,
     profile: string,
+    region: string,
     log: (line: string) => void,
 ): Promise<void> {
-    const result = await run(["sso", "login", "--profile", profile], SIGN_IN_MS);
-    const output = `${result.stdout}${result.stderr}`.trim();
-    if (output !== "") {
-        log(output);
-    }
+    let waiting = false;
+    const result = await run(sign_in_args(kind, profile, region), SIGN_IN_MS, (line) => {
+        log(line);
+        if (!waiting && line.startsWith("https://")) {
+            waiting = true;
+            log(`Waiting for the sign-in in your browser, at most ${SIGN_IN_MS / 60_000} ` +
+                "minutes.");
+        }
+    });
     if (result.code !== 0) {
         const why = result.missing ? "the AWS CLI is not installed"
             : result.timed_out ? "it waited too long and was stopped"

@@ -26,7 +26,8 @@ import type {
     ApprovalItem, ApprovalView, Job, PluginContext, PluginJobTools, PluginProjectDetail,
 } from "@spinner/protocol";
 import {
-    TAG_ENVIRONMENT, TAG_PROJECT, aws_block, mismatch_sentence, stack_name,
+    SIGN_IN_AGAIN, TAG_ENVIRONMENT, TAG_PROJECT, aws_block, ended_sentence,
+    mismatch_sentence, stack_name,
     type AwsBinding, type AwsBlock, type AwsEnvironment, type AwsSignIn,
 } from "../protocol/aws.js";
 import {
@@ -93,8 +94,8 @@ function account_refusal(binding: AwsBinding, sign_in: AwsSignIn): string | null
             return `${mismatch_sentence(binding.profile, sign_in.found, binding.account)} ` +
                 "Nothing was run. Bind the project again on its page.";
         case "expired":
-            return `The AWS sign-in of profile ${binding.profile} has ended ` +
-                `(${sign_in.detail}). Sign in under This machine, then ask again.`;
+            return `${ended_sentence(binding.profile)} Nothing was run. Press ` +
+                `\`${SIGN_IN_AGAIN}\` under AWS on the project's page, then ask again.`;
         case "unknown":
             return `AWS did not say who the profile ${binding.profile} is ` +
                 `(${sign_in.detail}). Nothing was run.`;
@@ -811,10 +812,10 @@ export class Plans {
             const events = await stack_events(this.state.run, target, plan.stack);
             const stack = await describe_stack(this.state.run, target, plan.stack);
             if (!events.ok) {
-                throw new Error(cannot_follow(events));
+                throw new Error(cannot_follow(events, plan.profile));
             }
             if (!stack.ok) {
-                throw new Error(cannot_follow(stack));
+                throw new Error(cannot_follow(stack, plan.profile));
             }
             const mark = events.events.findIndex((event) => event.id === plan.event_mark);
             ours = events.events.slice(mark + 1);
@@ -1017,9 +1018,12 @@ export class Plans {
 }
 
 /** The sentence of an apply job that lost sight of AWS while the apply goes on there. */
-function cannot_follow(failure: CfnFailure): string {
-    return `The apply goes on in AWS, but Spinner cannot follow it: ${failure.detail}. ` +
-        `${failure.expired ? "Sign in, then press" : "Press"} Refresh on the project's page.`;
+function cannot_follow(failure: CfnFailure, profile: string): string {
+    const follow = "The apply goes on in AWS, but Spinner cannot follow it";
+    return failure.expired
+        ? `${follow}. ${ended_sentence(profile)} Press \`${SIGN_IN_AGAIN}\` under AWS on ` +
+            "the project's page, then Refresh."
+        : `${follow}: ${failure.detail}. Press Refresh on the project's page.`;
 }
 
 function sentence_of(error: unknown): string {

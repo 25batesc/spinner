@@ -8,7 +8,9 @@
 // read once and kept, because the plugin is its only writer and the base asks for a
 // session's view often.
 import type { PluginBlock, PluginStore } from "@spinner/protocol";
-import { BINDINGS_MAX, STORE_VERSION, binding_of, type AwsBinding } from "../protocol/aws.js";
+import {
+    BINDINGS_MAX, STORE_VERSION, binding_of, kind_is_a_guess, type AwsBinding,
+} from "../protocol/aws.js";
 import {
     ENDED, PLANS_KEPT_MAX, plan_of, read_of, type AwsPlan, type AwsStackRead,
 } from "../protocol/plans.js";
@@ -17,11 +19,21 @@ function is_block(value: unknown): value is PluginBlock {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** A project name holds no newline, so the key of one project is no prefix of another's. */
+export function profile_key(project: string, profile: string): string {
+    return `${project}\n${profile}`;
+}
+
 /** Environments whose last read is kept; a project has at most 8. */
 const READS_MAX = BINDINGS_MAX * 8;
 
 interface Loaded {
     bindings: Map<string, AwsBinding>;
+    /**
+     * The profiles of projects (`profile_key`) whose kind of sign-in the file does not
+     * state: a Spinner before the kinds stored them. `state.ts` looks each one up once.
+     */
+    guessed: Set<string>;
     plans: AwsPlan[];
     reads: Map<string, AwsStackRead>;
     next_plan: number;
@@ -39,7 +51,9 @@ export class AwsDocument {
         if (this.known !== null) {
             return this.known;
         }
-        const known: Loaded = { bindings: new Map(), plans: [], reads: new Map(), next_plan: 1 };
+        const known: Loaded = {
+            bindings: new Map(), guessed: new Set(), plans: [], reads: new Map(), next_plan: 1,
+        };
         const document = this.store.read();
         const { version, bindings, plans, reads, next_plan } = document;
         if (typeof version === "number" && version > STORE_VERSION) {
@@ -51,8 +65,16 @@ export class AwsDocument {
         if (is_block(bindings)) {
             for (const [project, value] of Object.entries(bindings).slice(0, BINDINGS_MAX)) {
                 const binding = binding_of(value);
-                if (binding !== null) {
-                    known.bindings.set(project, binding);
+                if (binding === null) {
+                    continue;
+                }
+                known.bindings.set(project, binding);
+                if (kind_is_a_guess(value)) {
+                    known.guessed.add(profile_key(project, binding.profile));
+                }
+                const agents = is_block(value) ? value["agents"] : undefined;
+                if (binding.agents !== undefined && kind_is_a_guess(agents)) {
+                    known.guessed.add(profile_key(project, binding.agents.profile));
                 }
             }
         }

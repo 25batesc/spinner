@@ -5,9 +5,9 @@
 // line that says so and is not a failure, because a project need not use AWS.
 import type { PluginCheck, PluginProject, ProjectCheckState } from "@spinner/protocol";
 import {
-    INSTALL_HELP, SIGN_IN_HELP, sso_login_command, type AwsIdentity, type AwsSignIn,
+    INSTALL_HELP, SIGN_IN_HELP, sign_in_command, type AwsIdentity, type AwsSignIn,
 } from "../protocol/aws.js";
-import { cli_version, list_profiles, sso_login } from "./cli.js";
+import { cli_version, list_profiles } from "./cli.js";
 import type { AwsState } from "./state.js";
 
 interface Found {
@@ -53,16 +53,20 @@ function account_found(sign_in: AwsSignIn, bound: AwsIdentity): Found {
     }
 }
 
-/** The three lines of one profile. `prefix` and `whose` tell the agents' profile apart. */
+/**
+ * The three lines of one profile. `prefix` and `whose` tell the agents' profile apart, and
+ * `region` is the binding's, which `aws login` is run with.
+ */
 function profile_checks(
     state: AwsState,
     project: string,
     bound: AwsIdentity,
+    region: string,
     prefix: string,
     whose: string,
     cli: () => Promise<string | null>,
 ): PluginCheck[] {
-    const { profile } = bound;
+    const { profile, kind } = bound;
     const sign_in = once(() => state.check(project, bound));
     const with_cli = async (look: () => Promise<Found>): Promise<Found> =>
         (await cli()) === null ? NO_CLI : look();
@@ -71,18 +75,14 @@ function profile_checks(
         name: `AWS sign-in of ${whose}${profile}`,
         look: () => with_cli(async () => sign_in_found(await sign_in())),
     };
-    if (bound.sso) {
-        const command = sso_login_command(profile);
+    if (kind === "other") {
+        sign_in_line.help = SIGN_IN_HELP;
+    } else {
         sign_in_line.help = "The fix opens the sign-in page in your browser.";
         sign_in_line.fix = {
-            label: `Run: ${command}`,
-            run: async (log) => {
-                log(`running ${command}`);
-                await sso_login(state.run, profile, log);
-            },
+            label: `Run: ${sign_in_command(kind, profile, region)}`,
+            run: (log) => state.repair(project, profile, kind, log),
         };
-    } else {
-        sign_in_line.help = SIGN_IN_HELP;
     }
     return [
         {
@@ -130,11 +130,12 @@ export function project_checks(state: AwsState, project: PluginProject): PluginC
                     : { state: "ok", detail: version };
             },
         },
-        ...profile_checks(state, project.name, binding, "", "", cli),
+        ...profile_checks(state, project.name, binding, binding.region, "", "", cli),
         ...(binding.agents === undefined
             ? []
             : profile_checks(
-                state, project.name, binding.agents, "agents-", "the agents' profile ", cli,
+                state, project.name, binding.agents, binding.region, "agents-",
+                "the agents' profile ", cli,
             )),
     ];
 }

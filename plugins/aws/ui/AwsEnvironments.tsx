@@ -30,9 +30,14 @@ function sentence(failure: unknown): string {
     return failure instanceof Error ? failure.message : String(failure);
 }
 
-export function AwsEnvironments({ name, binding, jobs, approvals }: {
+export function AwsEnvironments({ name, binding, signInEnded, jobs, approvals }: {
     name: string;
     binding: AwsBinding;
+    /**
+     * True while the sign-in of the project's profile has ended. The row above says so and
+     * has the button, so AWS is not asked here and its refusal is not said a second time.
+     */
+    signInEnded: boolean;
     jobs: Readonly<Record<string, Job>>;
     approvals: readonly ApprovalView[];
 }) {
@@ -51,7 +56,8 @@ export function AwsEnvironments({ name, binding, jobs, approvals }: {
         pluginProjectPost(AWS_ID, name, "environments/refresh", {}).then(show, failed)
             .finally(() => setReading(false));
     };
-    // The record first, then the live read: once per visit of the page and per binding.
+    // The record first, then the live read: once per visit of the page and per binding,
+    // and again when an ended sign-in is live again.
     useEffect(() => {
         const abort = new AbortController();
         pluginProjectGet(AWS_ID, name, "environments", abort.signal).then(show, (failure) => {
@@ -59,9 +65,11 @@ export function AwsEnvironments({ name, binding, jobs, approvals }: {
                 failed(failure);
             }
         });
-        refresh();
+        if (!signInEnded) {
+            refresh();
+        }
         return () => abort.abort();
-    }, [name, binding.profile, binding.account]);
+    }, [name, binding.profile, binding.account, signInEnded]);
     // A job of the plugin that ended, or an approval that came or went, changed a record.
     const own = Object.values(jobs).filter((job) =>
         job.plugin?.id === AWS_ID && job.plugin.project === name);
@@ -115,7 +123,7 @@ export function AwsEnvironments({ name, binding, jobs, approvals }: {
                     {listed.problems.map((problem) => <li key={problem}>{problem}</li>)}
                 </ul>
             )}
-            {listed.live_problem !== "" && (
+            {!signInEnded && listed.live_problem !== "" && (
                 <p className="aws-state" role="alert">
                     <StateMark state="seen" />
                     <span>{listed.live_problem}</span>

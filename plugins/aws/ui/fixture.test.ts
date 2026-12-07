@@ -17,18 +17,21 @@ function scenario(name: string): void {
     call("POST", "webshop", "fixture/scenario", { scenario: name });
 }
 
+/** The identity a sign-in line is worded for while the project has no binding. */
+const NOBODY = { profile: "", kind: "other" } as const;
+
 describe("the fixture's machine", () => {
     it("shows each face of the section as its scenario is switched", () => {
         const face = (project: string) => {
             const status = status_of(call("GET", project, "binding"));
             return status === null
                 ? null
-                : [sectionKind(status), signInLine(status.sign_in).words];
+                : [sectionKind(status), signInLine(status.sign_in, status.binding ?? NOBODY).words];
         };
         expect(face("webshop")).toEqual(["bound", "Signed in"]);
         expect(face("atlas")).toEqual(["unbound", "Not checked yet"]);
         scenario("expired");
-        expect(face("webshop")).toEqual(["bound", "The sign-in has ended"]);
+        expect(face("webshop")).toEqual(["bound", "The sign-in of work has ended."]);
         expect(plugin.checks?.("webshop").find((line) => line.id === "sign-in")?.fix)
             .toEqual({ label: "Run: aws sso login --profile work" });
         // The fix signs the fixture's machine in again.

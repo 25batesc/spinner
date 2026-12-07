@@ -313,6 +313,8 @@ the title and the project.
   error, has `[redacted:secret]` in its place. At most 16 values of 8 characters or more.
 - **A throw** ends the job as `failed` with the throw's sentence.
 - **Where it shows.** On the project's page, above the plugin's section, while it runs.
+  With `in_section: true` the base draws no strip there: the plugin's section draws the
+  job itself, and the page says nothing twice.
   With `session`, also in that session's strip above the chat. The title is cut to 80
   characters and a step's text to 300. The log holds 2 000 lines, as every job's does.
 - **One at a time.** While a job of the plugin runs for the project, a second start

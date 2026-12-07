@@ -373,7 +373,13 @@ export class PluginHost {
                 step: (n, m, text) =>
                     log(`step ${n} of ${m}: ${text.slice(0, PLUGIN_JOB_STEP_CHARS_MAX)}`),
                 secret: add_secret,
-            }), { exclusive: false, plugin: { id: plugin.id, title, project } });
+            }), {
+            exclusive: false,
+            plugin: {
+                id: plugin.id, title, project,
+                ...(options.in_section === true ? { in_section: true } : {}),
+            },
+        });
     }
 
     /** A plugin's notice to a session's agents, with one line in the session's Log. */

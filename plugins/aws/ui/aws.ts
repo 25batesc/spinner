@@ -4,8 +4,8 @@
 import type { ProjectView } from "@spinner/protocol";
 
 import {
-    AWS_ID, SIGN_IN_HELP, project_aws, sso_login_command, type AwsBinding, type AwsIdentity,
-    type AwsSignIn, type AwsStatus,
+    AWS_ID, SIGN_IN_AGAIN, SIGN_IN_HELP, ended_sentence, is_root, project_aws, root_sentence,
+    type AwsBinding, type AwsIdentity, type AwsSignIn, type AwsSignInKind, type AwsStatus,
 } from "../protocol/aws.ts";
 import {
     counts_sentence, type AwsAsker, type AwsPlan, type AwsStackRead,
@@ -41,53 +41,81 @@ export function agentsSentence(binding: AwsBinding): string {
         : `Agents use ${binding.agents.profile} (read-only).`;
 }
 
+/** How an ended sign-in is repaired: the one button, or a sentence for a kind without one. */
+export type Repair =
+    | { kind: "button"; label: string }
+    | { kind: "help"; text: string };
+
+/** What the section says of a sign-in that ended: one sentence, and one button or the help. */
+export interface EndedLine {
+    words: string;
+    /** The CLI's own line, where the plugin has no button and so knows no better. */
+    detail: string;
+    repair: Repair;
+}
+
+/**
+ * The same for a profile he is choosing and for a bound one. `detail` is the CLI's last
+ * line: beside the button it is left out, because it says what the sentence says and
+ * names a command he does not run.
+ */
+export function endedLine(profile: string, kind: AwsSignInKind, detail: string): EndedLine {
+    const words = ended_sentence(profile);
+    return kind === "other"
+        ? { words, detail, repair: { kind: "help", text: SIGN_IN_HELP } }
+        : { words, detail: "", repair: { kind: "button", label: SIGN_IN_AGAIN } };
+}
+
+/** The plugin's check line whose fix signs a bound profile in again. */
+export function fixLine(agents: boolean): string {
+    return `${AWS_ID}.${agents ? "agents-" : ""}sign-in`;
+}
+
 /** A sign-in as one small mark and plain words. `mark` is null where no mark is due. */
 export interface SignInLine {
     mark: "seen" | "failed" | null;
     words: string;
     /** More, for the line under the words; empty when the words say it all. */
     detail: string;
+    /** The repair of an ended sign-in; null in every other state. */
+    repair: Repair | null;
 }
 
-export function signInLine(signIn: AwsSignIn | undefined): SignInLine {
+export function signInLine(
+    signIn: AwsSignIn | undefined,
+    identity: Pick<AwsIdentity, "profile" | "kind">,
+): SignInLine {
     if (signIn === undefined) {
-        return { mark: null, words: "Not checked yet", detail: "" };
+        return { mark: null, words: "Not checked yet", detail: "", repair: null };
     }
     switch (signIn.state) {
         case "live":
-            return { mark: null, words: "Signed in", detail: signIn.arn };
+            return { mark: null, words: "Signed in", detail: signIn.arn, repair: null };
         case "expired":
-            return { mark: "seen", words: "The sign-in has ended", detail: signIn.detail };
+            return {
+                mark: "seen", ...endedLine(identity.profile, identity.kind, signIn.detail),
+            };
         case "mismatch":
-            return { mark: "failed", words: "Another account", detail: signIn.detail };
+            return {
+                mark: "failed", words: "Another account", detail: signIn.detail, repair: null,
+            };
         case "unknown":
-            return { mark: "seen", words: "Could not check", detail: signIn.detail };
+            return { mark: "seen", words: "Could not check", detail: signIn.detail, repair: null };
     }
 }
-
-/** How an ended sign-in is repaired: a fix the base runs as a job, or a sentence. */
-export type Repair =
-    | { kind: "fix"; command: string; line: string }
-    | { kind: "help"; text: string };
 
 /**
- * The repair of a profile's ended sign-in; null while the sign-in is not ended. `agents`
- * says which of the plugin's check lines has the fix.
+ * The sentence for an identity that is the account's root user; null for any other.
+ * `readOnlyAgents`: the project's agents have their own profile.
  */
-export function repairOf(
-    identity: AwsIdentity,
-    signIn: AwsSignIn | undefined,
-    agents: boolean,
-): Repair | null {
-    if (signIn?.state !== "expired") {
-        return null;
-    }
-    if (!identity.sso) {
-        return { kind: "help", text: SIGN_IN_HELP };
-    }
-    const line = `${AWS_ID}.${agents ? "agents-" : ""}sign-in`;
-    return { kind: "fix", command: sso_login_command(identity.profile), line };
+export function rootSentence(arn: string, readOnlyAgents: boolean): string | null {
+    return is_root(arn) ? root_sentence(readOnlyAgents) : null;
 }
+
+/** The line under a bound profile while an agent runs that started before the binding. */
+export const AGENTS_BEFORE_SENTENCE =
+    "Agents that already run keep what they started with. Restart the daemon after a bind " +
+    "or a change.";
 
 /** One bound project, for the list in Settings. */
 export interface BoundProject {
@@ -96,6 +124,8 @@ export interface BoundProject {
     account: string;
     /** The agents' profile; null when agents use the project's. */
     agentsProfile: string | null;
+    /** True when the project's profile is the account's root user. */
+    root: boolean;
 }
 
 /** The bound projects among the ones the daemon lists, by name. */
@@ -109,6 +139,7 @@ export function boundProjects(projects: readonly ProjectView[]): BoundProject[] 
                 profile: slice.profile,
                 account: slice.account,
                 agentsProfile: slice.agents_profile ?? null,
+                root: slice.root === true,
             });
         }
     }

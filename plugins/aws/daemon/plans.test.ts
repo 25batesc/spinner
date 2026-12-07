@@ -341,10 +341,25 @@ describe("what is checked again at apply time", () => {
             await answer((await waiting()).id, "approve");
             const failed = await settled("staging");
             expect(failed.state).toBe("failed");
-            expect(failed.detail).toContain("The AWS sign-in of profile personal has ended");
+            expect(failed.detail).toContain("The sign-in of personal has ended. Nothing was " +
+                "run. Press `Sign in again` under AWS on the project's page, then ask again.");
             expect(failed.detail).toContain("The change set was not executed.");
             expect(count("execute-change-set")).toBe(0);
         });
+
+    it("refuses a plan that meets an ended sign-in with the section's words, and starts no "
+        + "sign-in itself", async () => {
+        await serve();
+        aws.change("personal", { ...two_accounts()["personal"], state: "expired" });
+        const refused = await plan("staging");
+        expect(refused).toMatchObject({
+            state: "failed", error: "The sign-in of personal has ended. Nothing was run. " +
+                "Press `Sign in again` under AWS on the project's page, then ask again.",
+        });
+        const ran = aws.calls().map((entry) => entry.args.slice(0, 2).join(" "));
+        expect(ran.filter((line) => line.includes("login"))).toEqual([]);
+        expect(ran).not.toContain("cloudformation create-change-set");
+    });
 
     it("refuses with both ids when the profile answers another account", async () => {
         await serve();

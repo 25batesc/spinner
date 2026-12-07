@@ -44,6 +44,15 @@ export const ACCOUNT_PATTERN = /^\d{12}$/;
 export const REGION_PATTERN = /^[a-z]{2}(-[a-z0-9]+){1,4}$/;
 const ARN_CHARS_MAX = 512;
 
+/** How a profile signs in. It says what repairs a sign-in that ended. */
+export type AwsSignInKind =
+    /** IAM Identity Center: the profile names `sso_session` or `sso_start_url`. */
+    | "sso"
+    /** `aws login`, the sign-in with console credentials: it names `login_session`. */
+    | "login"
+    /** Any other: keys, a `credential_process`, a role. The plugin has no repair for it. */
+    | "other";
+
 /** A profile, and who it was when the operator confirmed it. */
 export type AwsIdentity = {
     profile: string;
@@ -51,8 +60,7 @@ export type AwsIdentity = {
     account: string;
     /** The identity's ARN. */
     arn: string;
-    /** True when the profile signs in through IAM Identity Center, so `sso login` repairs it. */
-    sso: boolean;
+    kind: AwsSignInKind;
 };
 
 /** One project's binding, as the store holds it. A `type`, so that it is JSON to the seam. */
@@ -68,15 +76,30 @@ function is_block(value: PluginJson | undefined): value is PluginBlock {
     return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function stated_kind(value: PluginJson | undefined): AwsSignInKind | null {
+    return value === "sso" || value === "login" || value === "other" ? value : null;
+}
+
+/**
+ * True for an identity as a Spinner before the kinds stored it, with `sso: false`. That
+ * Spinner knew Identity Center or not, so the profile may be one of `aws login`. It reads
+ * as `other` until the daemon half looks its kind up at the next account check and writes
+ * it (`state.ts`). `sso: true` reads as `sso` and is not looked up.
+ */
+export function kind_is_a_guess(value: PluginJson | undefined): boolean {
+    return is_block(value) && stated_kind(value["kind"]) === null && value["sso"] !== true;
+}
+
 function identity_of(value: PluginJson | undefined): AwsIdentity | null {
     if (!is_block(value)) {
         return null;
     }
-    const { profile, account, arn, sso } = value;
+    const { profile, account, arn } = value;
     const fits = typeof profile === "string" && PROFILE_PATTERN.test(profile) &&
         typeof account === "string" && ACCOUNT_PATTERN.test(account) &&
         typeof arn === "string" && arn.length <= ARN_CHARS_MAX;
-    return fits ? { profile, account, arn, sso: sso === true } : null;
+    const kind = stated_kind(value["kind"]) ?? (value["sso"] === true ? "sso" : "other");
+    return fits ? { profile, account, arn, kind } : null;
 }
 
 /** A binding as parsed JSON holds it; null for anything else. A hand-edited file may be. */
@@ -108,7 +131,7 @@ export function agents_profile(binding: AwsBinding): string {
 export type AwsSignIn =
     /** `sts get-caller-identity` answered with the bound account. */
     | { state: "live"; arn: string }
-    /** The sign-in ended. `sso`: `aws sso login --profile <name>` repairs it. */
+    /** The sign-in ended. The identity's `kind` says what repairs it. */
     | { state: "expired"; detail: string }
     /** The profile answers with another account than the one the project was bound to. */
     | { state: "mismatch"; found: string; detail: string }
@@ -124,6 +147,11 @@ export type AwsStatus = {
     sign_in?: AwsSignIn;
     /** The sign-in of the agents' profile; absent without one. */
     agents_sign_in?: AwsSignIn;
+    /**
+     * True while a session of the project has an agent that runs and that started before
+     * the binding's time: it has the variables of before. Absent otherwise.
+     */
+    agents_before?: boolean;
 };
 
 function sign_in_of(value: PluginJson | undefined): AwsSignIn | null {
@@ -159,6 +187,9 @@ export function status_of(value: PluginJson | undefined): AwsStatus | null {
     if (agents_sign_in !== null) {
         status.agents_sign_in = agents_sign_in;
     }
+    if (value["agents_before"] === true) {
+        status.agents_before = true;
+    }
     return status;
 }
 
@@ -177,6 +208,27 @@ export function candidate_of(value: PluginJson | undefined): AwsCandidate | null
     return { ...identity, region: typeof region === "string" ? region : "" };
 }
 
+/**
+ * `POST /projects/:name/aws/identity` for a profile whose sign-in ended: AWS did not say
+ * who it is. `kind` says whether `POST sign-in` repairs it.
+ */
+export type AwsEnded = {
+    profile: string;
+    kind: AwsSignInKind;
+    /** The CLI's own last line. */
+    ended: string;
+};
+
+export function ended_of(value: PluginJson | undefined): AwsEnded | null {
+    if (!is_block(value)) {
+        return null;
+    }
+    const { profile, ended } = value;
+    const kind = stated_kind(value["kind"]);
+    return typeof profile === "string" && typeof ended === "string" && kind !== null
+        ? { profile, kind, ended } : null;
+}
+
 /** `plugins.aws` of a project's row and page: the binding without the time. */
 export type ProjectAws = {
     profile: string;
@@ -184,6 +236,8 @@ export type ProjectAws = {
     region: string;
     /** The agents' profile; absent when agents use the project's. */
     agents_profile?: string;
+    /** True when the project's profile is the account's root user; absent otherwise. */
+    root?: boolean;
 };
 
 export function project_aws(slice: PluginJson | undefined): ProjectAws | null {
@@ -198,6 +252,7 @@ export function project_aws(slice: PluginJson | undefined): ProjectAws | null {
     return {
         profile, account, region,
         ...(typeof agents === "string" ? { agents_profile: agents } : {}),
+        ...(slice["root"] === true ? { root: true } : {}),
     };
 }
 
@@ -206,15 +261,61 @@ export function mismatch_sentence(profile: string, found: string, bound: string)
     return `The profile ${profile} is now in account ${found}. This project was bound to ${bound}.`;
 }
 
-/** The command that repairs an ended sign-in of an IAM Identity Center profile. */
-export function sso_login_command(profile: string): string {
-    return `aws sso login --profile ${profile}`;
+/** The sentence for a sign-in that ended, wherever the plugin says it. */
+export function ended_sentence(profile: string): string {
+    return `The sign-in of ${profile} has ended.`;
 }
 
-/** What to do about an ended sign-in of a profile that is not an Identity Center one. */
+/** The one button that repairs an ended sign-in of kind `sso` or `login`. */
+export const SIGN_IN_AGAIN = "Sign in again";
+
+/**
+ * The arguments of the command that signs a profile in again. `aws login` needs a region
+ * and does not save it to the profile, so every run names one. `--remote` is never among
+ * them: that flow has no local callback and asks for a code typed into a terminal, which
+ * a job does not have.
+ */
+export function sign_in_args(
+    kind: Exclude<AwsSignInKind, "other">,
+    profile: string,
+    region: string,
+): string[] {
+    return kind === "sso"
+        ? ["sso", "login", "--profile", profile]
+        : ["login", "--profile", profile, "--region", region];
+}
+
+/** The same command as one line, for a log and for the label of a fix. */
+export function sign_in_command(
+    kind: Exclude<AwsSignInKind, "other">,
+    profile: string,
+    region: string,
+): string {
+    return `aws ${sign_in_args(kind, profile, region).join(" ")}`;
+}
+
+/**
+ * What to do about an ended sign-in of kind `other`. The plugin knows that the profile
+ * names neither kind it can repair, and nothing else about it, so it guesses nothing.
+ */
 export const SIGN_IN_HELP =
-    "Renew this profile's credentials the way you made them (for example your " +
-    "`credential_process` helper, or new keys), then check again.";
+    "Spinner has no button for this profile: it is not one of IAM Identity Center and not " +
+    "one of `aws login`. Renew its credentials the way you made them, then check again.";
+
+/** True for the ARN of an account's root user, as `arn:aws:iam::111122223333:root`. */
+export function is_root(arn: string): boolean {
+    return /^arn:aws[a-z-]*:iam::\d{12}:root$/.test(arn);
+}
+
+/**
+ * The sentence for a profile that is the account's root user. `read_only_agents`: the
+ * project's agents have a second profile, so the half about them does not hold.
+ */
+export function root_sentence(read_only_agents: boolean): string {
+    return "This is the account's root user. It can do everything in the account" +
+        (read_only_agents ? "." : ", and so can an agent of this project unless you add a " +
+            "read-only profile for agents.");
+}
 
 /** How to install the CLI, where it is missing. */
 export const INSTALL_HELP =

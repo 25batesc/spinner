@@ -2,7 +2,10 @@
 // project is not bound; the project is bound. Binding is two screens on purpose: the
 // operator chooses a profile, sees which account and which identity it is, and only then
 // presses a button that names that account. Every screen that acts shows the profile and
-// the account id. The section holds no credential and has no field to type one into.
+// the account id. A sign-in that ended has one sentence and one button, `Sign in again`,
+// for a profile he is choosing and for a bound one: the repair runs as a job, and its log
+// is shown while it runs, because the CLI prints there the URL to open by hand. The
+// section holds no credential and has no field to type one into.
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { PluginJson } from "@spinner/protocol";
@@ -12,15 +15,15 @@ import {
 } from "@spinner/ui/plugin-kit";
 
 import {
-    AWS_ID, INSTALL_HELP, candidate_of, mismatch_sentence, status_of, type AwsCandidate,
-    type AwsIdentity, type AwsSignIn, type AwsStatus,
+    AWS_ID, INSTALL_HELP, candidate_of, ended_of, mismatch_sentence, status_of,
+    type AwsCandidate, type AwsEnded, type AwsIdentity, type AwsSignIn, type AwsStatus,
 } from "../protocol/aws.ts";
 import { environments_of } from "../protocol/plans.ts";
 import "./aws.css";
 import { AwsEnvironments } from "./AwsEnvironments.tsx";
 import {
-    ONLY_SENTENCE, agentsConfirmLabel, agentsSentence, confirmLabel, repairOf, sectionKind,
-    signInLine,
+    AGENTS_BEFORE_SENTENCE, ONLY_SENTENCE, agentsConfirmLabel, agentsSentence, confirmLabel,
+    endedLine, fixLine, rootSentence, sectionKind, signInLine, type Repair,
 } from "./aws.ts";
 
 /** Whose profile is being chosen: the project's own, or the one its agents use. */
@@ -28,12 +31,21 @@ type Purpose = "project" | "agents";
 
 /** Where the choosing stands; null while the section only shows. */
 type Step =
-    | { at: "choose"; purpose: Purpose; profiles: string[] | null }
+    /** `ended`: the profile he pressed, when AWS answered that its sign-in ended. */
+    | { at: "choose"; purpose: Purpose; profiles: string[] | null; ended: AwsEnded | null }
     | { at: "confirm"; purpose: Purpose; candidate: AwsCandidate; region: string }
     | { at: "unbind" };
 
 function sentence(failure: unknown): string {
     return failure instanceof Error ? failure.message : String(failure);
+}
+
+/** The id of the job a route of the plugin started; null for another answer. */
+function jobOf(body: PluginJson): string | null {
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+        return null;
+    }
+    return typeof body["job"] === "string" ? body["job"] : null;
 }
 
 function profilesOf(body: PluginJson): string[] {
@@ -51,8 +63,10 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
     const [step, setStep] = useState<Step | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    // The fix job the section started, so that the state is read again when it ends.
+    // The repair job the section started, so that the state is read again when it ends,
+    // and the profile it signs in, so that its log is drawn where its button is.
     const [fix, setFix] = useState<string | null>(null);
+    const [repairing, setRepairing] = useState<string | null>(null);
     const read = (signal: AbortSignal) => {
         pluginProjectGet(AWS_ID, name, "binding", signal).then(
             (body) => setStatus(status_of(body)),
@@ -63,13 +77,14 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
             },
         );
     };
-    const fixState = fix === null ? undefined : jobs[fix]?.state;
+    const fixJob = fix === null ? undefined : jobs[fix];
+    const fixState = fixJob?.state;
     useEffect(() => {
         const abort = new AbortController();
         read(abort.signal);
         return () => abort.abort();
-        // Read when the project changes, and again when a fix of the section ended.
-    }, [name, fixState]);
+        // Read when the project changes, and again when a repair of the section ended.
+    }, [name, fix, fixState]);
     /** One call that answers the section's new status, or a sentence. */
     const act = (work: Promise<PluginJson>, then: (body: PluginJson) => void) => {
         setBusy(true);
@@ -82,15 +97,17 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
         setStep(null);
     };
     const choose = (purpose: Purpose) => {
-        setStep({ at: "choose", purpose, profiles: null });
+        setStep({ at: "choose", purpose, profiles: null, ended: null });
         act(pluginProjectGet(AWS_ID, name, "profiles"), (body) => {
-            setStep({ at: "choose", purpose, profiles: profilesOf(body) });
+            setStep({ at: "choose", purpose, profiles: profilesOf(body), ended: null });
         });
     };
     const ask = (purpose: Purpose, profile: string) => {
         act(pluginProjectPost(AWS_ID, name, "identity", { profile }), (body) => {
             const candidate = candidate_of(body);
             if (candidate === null) {
+                const ended = ended_of(body);
+                setStep((old) => old?.at === "choose" ? { ...old, ended } : old);
                 return;
             }
             setStep({ at: "confirm", purpose, candidate, region: candidate.region });
@@ -115,6 +132,25 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
         setStep(null);
         setError(null);
     };
+    /** Signs in again a profile he is choosing: no check line has it before a binding. */
+    const signInAgain = (profile: string) => {
+        setRepairing(profile);
+        act(pluginProjectPost(AWS_ID, name, "sign-in", { profile }), (body) => {
+            setFix(jobOf(body));
+        });
+    };
+    useEffect(() => {
+        if (step?.at !== "choose" || step.ended === null) {
+            return;
+        }
+        if (fixState === "ok") {
+            // The sign-in is live again: the choosing goes on to the account by itself.
+            ask(step.purpose, step.ended.profile);
+        } else if (fixState === "failed") {
+            setError(fixJob?.error ?? "The sign-in failed.");
+        }
+    }, [fix, fixState]);
+    const repairLog = fixState === "running" ? fixJob?.log ?? [] : null;
     if (status === null) {
         return error === null ? null : (
             <Frame><p className="aws-fail" role="alert">{error}</p></Frame>
@@ -154,17 +190,25 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
                     onNoAgents={() => act(
                         pluginProjectDelete(AWS_ID, name, "agents-profile"), settled,
                     )}
-                    onFix={(line) => {
+                    onFix={(profile, line) => {
+                        setRepairing(profile);
                         startCheckFix(name, line).then(
                             (job) => setFix(job.id),
                             (failure: unknown) => setError(sentence(failure)),
                         );
                     }}
-                    fixRunning={fixState === "running"}
+                    repairing={repairing}
+                    repairLog={repairLog}
                 />
             )}
             {binding !== null && step === null && status.cli !== null && (
-                <AwsEnvironments name={name} binding={binding} jobs={jobs} approvals={approvals} />
+                <AwsEnvironments
+                    name={name}
+                    binding={binding}
+                    signInEnded={status.sign_in?.state === "expired"}
+                    jobs={jobs}
+                    approvals={approvals}
+                />
             )}
             {step?.at === "choose" && (
                 <div className="aws-row" aria-label="Choose a profile">
@@ -187,17 +231,26 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
                                 key={profile}
                                 type="button"
                                 className="ui-btn aws-mono"
-                                disabled={busy}
+                                disabled={busy || repairLog !== null}
                                 onClick={() => ask(step.purpose, profile)}
                             >
                                 {profile}
                             </button>
                         ))}
                     </div>
-                    <p className="aws-note">
-                        Choosing asks AWS who the profile is. Nothing is bound until you
-                        confirm the account.
-                    </p>
+                    {step.ended === null ? (
+                        <p className="aws-note">
+                            Choosing asks AWS who the profile is. Nothing is bound until you
+                            confirm the account.
+                        </p>
+                    ) : (
+                        <Ended
+                            ended={step.ended}
+                            busy={busy}
+                            log={repairing === step.ended.profile ? repairLog : null}
+                            onRepair={signInAgain}
+                        />
+                    )}
                     <div className="aws-actions">
                         <button type="button" className="ui-btn" onClick={cancel}>Cancel</button>
                     </div>
@@ -216,6 +269,7 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
                             {step.candidate.arn}
                         </span></Fact>
                     </dl>
+                    <Root arn={step.candidate.arn} readOnlyAgents={step.purpose === "agents"} />
                     {step.purpose === "project" ? (
                         <label className="aws-field">
                             <span>Region</span>
@@ -301,18 +355,86 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
+/** The sentence of a root user, with the mark of a warning; nothing for another identity. */
+function Root({ arn, readOnlyAgents }: { arn: string; readOnlyAgents: boolean }) {
+    const words = rootSentence(arn, readOnlyAgents);
+    return words === null ? null : (
+        <p className="aws-state" data-root>
+            <StateMark state="seen" />
+            <span>{words}</span>
+        </p>
+    );
+}
+
+/**
+ * The repair of an ended sign-in: the one button, or the help of a kind without one. While
+ * the job runs its log stands under the button, each line as the CLI printed it.
+ */
+function RepairOf({ repair, busy, log, onRepair }: {
+    repair: Repair;
+    busy: boolean;
+    /** The log of the repair that runs for this profile; null while none does. */
+    log: readonly string[] | null;
+    onRepair: () => void;
+}) {
+    if (repair.kind === "help") {
+        return <p className="aws-note">{repair.text}</p>;
+    }
+    return (
+        <>
+            <div className="aws-actions">
+                <button
+                    type="button" className="ui-btn" disabled={busy || log !== null}
+                    onClick={onRepair}
+                >
+                    {repair.label}
+                </button>
+            </div>
+            {log !== null && log.length > 0 && (
+                <ul className="aws-events aws-repair-log" aria-label="The sign-in's log">
+                    {log.map((entry, index) => <li key={index}>{entry}</li>)}
+                </ul>
+            )}
+        </>
+    );
+}
+
+/** A profile he is choosing whose sign-in ended: one sentence, then the repair. */
+function Ended({ ended, busy, log, onRepair }: {
+    ended: AwsEnded;
+    busy: boolean;
+    log: readonly string[] | null;
+    onRepair: (profile: string) => void;
+}) {
+    const line = endedLine(ended.profile, ended.kind, ended.ended);
+    return (
+        <>
+            <p className="aws-state" data-sign-in="expired">
+                <StateMark state="seen" />
+                <span>{line.words}</span>
+            </p>
+            {line.detail !== "" && <p className="aws-note">{line.detail}</p>}
+            <RepairOf
+                repair={line.repair} busy={busy} log={log}
+                onRepair={() => onRepair(ended.profile)}
+            />
+        </>
+    );
+}
+
 /** One profile's sign-in: plain words, a mark only when something is wrong, the repair. */
-function SignIn({ identity, bound, signIn, agents, fixRunning, onFix }: {
+function SignIn({ identity, bound, signIn, agents, busy, repairLog, onFix }: {
     identity: AwsIdentity;
     /** The account the project was bound to, for the sentence of a mismatch. */
     bound: string;
     signIn: AwsSignIn | undefined;
     agents: boolean;
-    fixRunning: boolean;
-    onFix: (line: string) => void;
+    busy: boolean;
+    /** The log of the repair that runs for this profile; null while none does. */
+    repairLog: readonly string[] | null;
+    onFix: (profile: string, line: string) => void;
 }) {
-    const line = signInLine(signIn);
-    const repair = repairOf(identity, signIn, agents);
+    const line = signInLine(signIn, identity);
     return (
         <>
             <p className="aws-state" data-sign-in={signIn?.state ?? "none"}>
@@ -327,23 +449,13 @@ function SignIn({ identity, bound, signIn, agents, fixRunning, onFix }: {
             )}
             {signIn !== undefined && signIn.state !== "mismatch" && signIn.state !== "live"
                 && line.detail !== "" && <p className="aws-note">{line.detail}</p>}
-            {repair?.kind === "help" && <p className="aws-note">{repair.text}</p>}
-            {repair?.kind === "fix" && (
-                <div className="aws-actions">
-                    <button
-                        type="button"
-                        className="ui-btn"
-                        disabled={fixRunning}
-                        onClick={() => onFix(repair.line)}
-                    >
-                        Run: {repair.command}
-                    </button>
-                    <span className="aws-note">
-                        {fixRunning
-                            ? "The sign-in page is open in your browser…"
-                            : "It opens the sign-in page in your browser."}
-                    </span>
-                </div>
+            {line.repair !== null && (
+                <RepairOf
+                    repair={line.repair}
+                    busy={busy}
+                    log={repairLog}
+                    onRepair={() => onFix(identity.profile, fixLine(agents))}
+                />
             )}
         </>
     );
@@ -353,18 +465,23 @@ function Bound(props: {
     name: string;
     status: AwsStatus;
     busy: boolean;
-    fixRunning: boolean;
+    /** The profile whose repair the section started last, and the log while it runs. */
+    repairing: string | null;
+    repairLog: readonly string[] | null;
     onChange: () => void;
     onUnbind: () => void;
     onAgents: () => void;
     onNoAgents: () => void;
-    onFix: (line: string) => void;
+    onFix: (profile: string, line: string) => void;
 }) {
     const { binding } = props.status;
     if (binding === null) {
         return null;
     }
     const { agents } = binding;
+    const logOf = (profile: string) => props.repairing === profile ? props.repairLog : null;
+    // One repair runs at a time: the other profile's button waits for it.
+    const repairs = props.repairLog !== null;
     return (
         <>
             <div className="aws-row" data-bound={binding.profile}>
@@ -393,11 +510,16 @@ function Bound(props: {
                         bound={binding.account}
                         signIn={props.status.sign_in}
                         agents={false}
-                        fixRunning={props.fixRunning}
+                        busy={repairs}
+                        repairLog={logOf(binding.profile)}
                         onFix={props.onFix}
                     />
                 )}
+                <Root arn={binding.arn} readOnlyAgents={agents !== undefined} />
                 <p className="aws-note">{ONLY_SENTENCE}</p>
+                {props.status.agents_before === true && (
+                    <p className="aws-note" data-agents-before>{AGENTS_BEFORE_SENTENCE}</p>
+                )}
                 <div className="aws-actions">
                     <button
                         type="button" className="ui-btn" disabled={props.busy}
@@ -434,7 +556,8 @@ function Bound(props: {
                                 bound={binding.account}
                                 signIn={props.status.agents_sign_in}
                                 agents
-                                fixRunning={props.fixRunning}
+                                busy={repairs}
+                                repairLog={logOf(agents.profile)}
                                 onFix={props.onFix}
                             />
                         )}

@@ -3,22 +3,30 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectView } from "@spinner/protocol";
 
-import { status_of, type AwsBinding, type AwsStatus } from "../protocol/aws.ts";
+import {
+    SIGN_IN_HELP, ended_of, status_of, type AwsBinding, type AwsIdentity, type AwsStatus,
+} from "../protocol/aws.ts";
 import { plan_of, type AwsPlan, type AwsStackRead } from "../protocol/plans.ts";
 import {
-    activeLine, agentsConfirmLabel, agentsSentence, applyLine, boundProjects, confirmLabel,
-    endedWords, planLabel, repairOf, sectionKind, signInLine, stackLine,
+    AGENTS_BEFORE_SENTENCE, activeLine, agentsConfirmLabel, agentsSentence, applyLine,
+    boundProjects, confirmLabel, endedLine, endedWords, fixLine, planLabel, rootSentence,
+    sectionKind, signInLine, stackLine,
 } from "./aws.ts";
 import { plugin } from "./index.ts";
 
 const PERSONAL: AwsBinding = {
-    profile: "personal", account: "111122223333", sso: true, region: "us-east-1",
+    profile: "personal", account: "111122223333", kind: "sso", region: "us-east-1",
     arn: "arn:aws:sts::111122223333:assumed-role/admin/sam", bound: "2026-12-04T21:00:00.000Z",
 };
-const READ = {
-    profile: "personal-read", account: "111122223333", sso: true,
+const READ: AwsIdentity = {
+    profile: "personal-read", account: "111122223333", kind: "sso",
     arn: "arn:aws:sts::111122223333:assumed-role/read/sam",
 };
+const ROOT = "arn:aws:iam::111122223333:root";
+/** The sentence the operator's own CLI printed for an ended `aws login` session. */
+const CLI_ENDED = "aws: [ERROR]: Your session has expired. Please reauthenticate using " +
+    "'aws login'.";
+const BUTTON = { kind: "button", label: "Sign in again" };
 const CLI = "aws-cli/2.31.0";
 
 describe("the section's three faces", () => {
@@ -61,36 +69,98 @@ describe("which profile agents use", () => {
     });
 });
 
-describe("the state of a sign-in", () => {
-    it("is plain words, with a mark only where something is wrong", () => {
-        expect(signInLine({ state: "live", arn: PERSONAL.arn }))
-            .toEqual({ mark: null, words: "Signed in", detail: PERSONAL.arn });
-        expect(signInLine({ state: "expired", detail: "Token has expired" }).mark).toBe("seen");
-        expect(signInLine({ state: "unknown", detail: "no network" }).words)
-            .toBe("Could not check");
-        const mismatch = "The profile personal is now in account 444455556666. This project " +
-            "was bound to 111122223333.";
-        expect(signInLine({ state: "mismatch", found: "444455556666", detail: mismatch }))
-            .toEqual({ mark: "failed", words: "Another account", detail: mismatch });
-        expect(signInLine(undefined).words).toBe("Not checked yet");
+describe("the choose step, for a profile whose sign-in ended", () => {
+    it("says one sentence and has one button for a profile of `aws login` or of Identity "
+        + "Center, without the CLI's own line", () => {
+        const asked = ended_of({ profile: "personal", kind: "login", ended: CLI_ENDED });
+        expect(asked).toEqual({ profile: "personal", kind: "login", ended: CLI_ENDED });
+        expect(endedLine("personal", "login", CLI_ENDED)).toEqual({
+            words: "The sign-in of personal has ended.", detail: "", repair: BUTTON,
+        });
+        expect(endedLine("work", "sso", "Token has expired")).toEqual({
+            words: "The sign-in of work has ended.", detail: "", repair: BUTTON,
+        });
     });
 
-    it("is repaired by `aws sso login` as a fix for an Identity Center profile", () => {
-        const ended = { state: "expired" as const, detail: "Token has expired" };
-        expect(repairOf(PERSONAL, ended, false)).toEqual({
-            kind: "fix", command: "aws sso login --profile personal", line: "aws.sign-in",
+    it("has the CLI's line and a help sentence that guesses nothing, and no button, for "
+        + "another kind", () => {
+        expect(endedLine("keys", "other", "ExpiredToken")).toEqual({
+            words: "The sign-in of keys has ended.", detail: "ExpiredToken",
+            repair: { kind: "help", text: SIGN_IN_HELP },
         });
-        expect(repairOf(READ, ended, true)).toEqual({
-            kind: "fix", command: "aws sso login --profile personal-read",
-            line: "aws.agents-sign-in",
+        expect(SIGN_IN_HELP).toBe("Spinner has no button for this profile: it is not one " +
+            "of IAM Identity Center and not one of `aws login`. Renew its credentials the " +
+            "way you made them, then check again.");
+    });
+
+    it("reads an answer that is a live identity, or anything else, as no ended sign-in", () => {
+        expect(ended_of({ ...READ, region: "" })).toBeNull();
+        expect(ended_of({ profile: "personal", kind: "keys", ended: "x" })).toBeNull();
+    });
+});
+
+describe("the state of a bound profile's sign-in", () => {
+    it("is plain words, with a mark only where something is wrong", () => {
+        expect(signInLine({ state: "live", arn: PERSONAL.arn }, PERSONAL))
+            .toEqual({ mark: null, words: "Signed in", detail: PERSONAL.arn, repair: null });
+        expect(signInLine({ state: "unknown", detail: "no network" }, PERSONAL)).toEqual({
+            mark: "seen", words: "Could not check", detail: "no network", repair: null,
         });
-        expect(repairOf({ ...PERSONAL, sso: false }, ended, false)?.kind).toBe("help");
-        expect(repairOf(PERSONAL, { state: "live", arn: PERSONAL.arn }, false)).toBeNull();
+        const mismatch = "The profile personal is now in account 444455556666. This project " +
+            "was bound to 111122223333.";
+        expect(signInLine({ state: "mismatch", found: "444455556666", detail: mismatch }, PERSONAL))
+            .toEqual({ mark: "failed", words: "Another account", detail: mismatch, repair: null });
+        expect(signInLine(undefined, PERSONAL).words).toBe("Not checked yet");
+    });
+
+    it("ended: the same sentence and button as the choose step, for both kinds and for "
+        + "the agents' profile", () => {
+        const ended = { state: "expired" as const, detail: CLI_ENDED };
+        const line = { mark: "seen", detail: "", repair: BUTTON };
+        expect(signInLine(ended, PERSONAL))
+            .toEqual({ ...line, words: "The sign-in of personal has ended." });
+        expect(signInLine(ended, { ...PERSONAL, kind: "login" }))
+            .toEqual({ ...line, words: "The sign-in of personal has ended." });
+        expect(signInLine(ended, READ))
+            .toEqual({ ...line, words: "The sign-in of personal-read has ended." });
+        // The button starts the fix of the profile's own check line.
+        expect([fixLine(false), fixLine(true)]).toEqual(["aws.sign-in", "aws.agents-sign-in"]);
+        expect(signInLine(ended, { ...PERSONAL, kind: "other" })).toEqual({
+            mark: "seen", words: "The sign-in of personal has ended.", detail: CLI_ENDED,
+            repair: { kind: "help", text: SIGN_IN_HELP },
+        });
+    });
+});
+
+describe("the root user", () => {
+    it("is said in one sentence, which names the agents only while they have no profile "
+        + "of their own", () => {
+        expect(rootSentence(ROOT, false)).toBe("This is the account's root user. It can do " +
+            "everything in the account, and so can an agent of this project unless you add " +
+            "a read-only profile for agents.");
+        expect(rootSentence(ROOT, true))
+            .toBe("This is the account's root user. It can do everything in the account.");
+    });
+
+    it("is not said for an IAM user, an assumed role, or a user named root", () => {
+        expect(rootSentence("arn:aws:iam::111122223333:user/sam", false)).toBeNull();
+        expect(rootSentence(PERSONAL.arn, false)).toBeNull();
+        expect(rootSentence("arn:aws:iam::111122223333:user/root", false)).toBeNull();
+    });
+});
+
+describe("agents that started before the binding", () => {
+    it("have one line, which the status asks for", () => {
+        const sent = { cli: CLI, binding: PERSONAL, agents_before: true };
+        expect(status_of(sent)?.agents_before).toBe(true);
+        expect(status_of({ cli: CLI, binding: PERSONAL })).not.toHaveProperty("agents_before");
+        expect(AGENTS_BEFORE_SENTENCE).toBe("Agents that already run keep what they started " +
+            "with. Restart the daemon after a bind or a change.");
     });
 });
 
 describe("the settings list", () => {
-    it("names each bound project with its profile and account", () => {
+    it("names each bound project with its profile and account, and marks a root user", () => {
         const project = (name: string, plugins?: ProjectView["plugins"]): ProjectView => ({
             name, path: `/home/fixture/${name}/spinner.yaml`, source: "home", repos: [],
             services: [], repo_bases: [], ...(plugins === undefined ? {} : { plugins }),
@@ -102,14 +172,17 @@ describe("the settings list", () => {
             } }),
             project("arena"),
             project("acme", { aws: {
-                profile: "personal", account: "111122223333", region: "us-east-1",
+                profile: "personal", account: "111122223333", region: "us-east-1", root: true,
             } }),
         ];
         expect(boundProjects(projects)).toEqual([
-            { name: "acme", profile: "personal", account: "111122223333", agentsProfile: null },
+            {
+                name: "acme", profile: "personal", account: "111122223333", agentsProfile: null,
+                root: true,
+            },
             {
                 name: "webshop", profile: "work", account: "444455556666",
-                agentsProfile: "work-read",
+                agentsProfile: "work-read", root: false,
             },
         ]);
     });

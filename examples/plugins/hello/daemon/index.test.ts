@@ -338,6 +338,8 @@ describe("a wave: a job, an approval, a tool and a notice", () => {
             action: "plugin", session: null,
             plugin: { id: "hello", title: "Wave at acme", project: "acme" },
         });
+        // Not marked as drawn by the plugin's section: the base draws its strip.
+        expect(job.plugin?.in_section).toBeUndefined();
         expect(job.log).toEqual([
             "step 1 of 2: raising a hand",
             "whispering [redacted:secret]",

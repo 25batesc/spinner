@@ -23,6 +23,8 @@ export interface StandInProfile {
     region?: string;
     sso_session?: string;
     sso_start_url?: string;
+    /** Of a profile made with `aws login`: the ARN of who signed in. */
+    login_session?: string;
     state?: "live" | "expired" | "denied";
 }
 
@@ -62,6 +64,7 @@ interface Scenario {
     version: string;
     profiles: StandInProfiles;
     cloudformation?: CloudScenario;
+    sign_in_wait_ms?: number;
 }
 
 export interface StandIn {
@@ -75,6 +78,8 @@ export interface StandIn {
     profiles(): StandInProfiles;
     /** Every call so far, oldest first. */
     calls(): StandInCall[];
+    /** A sign-in from now on waits this long for the browser before it ends well. */
+    sign_in_waits(ms: number): void;
     /** Says what the template cannot of the cloud: replacements, failures, outputs. */
     cloud(scenario: CloudScenario): void;
     /** Removes every change set of every stack, as if someone deleted them in AWS. */
@@ -99,11 +104,8 @@ export function make_stand_in(dir: string, profiles: StandInProfiles = two_accou
     // SAFETY: `write` wrote the file, and the stand-in writes the same shape.
     const scenario = (): Scenario => JSON.parse(readFileSync(scenario_file, "utf8")) as Scenario;
     const set = (next: StandInProfiles): void => {
-        const cloud = existsSync(scenario_file) ? scenario().cloudformation : undefined;
-        write({
-            version: STAND_IN_VERSION, profiles: next,
-            ...(cloud === undefined ? {} : { cloudformation: cloud }),
-        });
+        const kept = existsSync(scenario_file) ? scenario() : undefined;
+        write({ ...kept, version: STAND_IN_VERSION, profiles: next });
     };
     const read = (): StandInProfiles => scenario().profiles;
     set(profiles);
@@ -120,6 +122,7 @@ export function make_stand_in(dir: string, profiles: StandInProfiles = two_accou
             return readFileSync(calls_file, "utf8").split("\n").filter((line) => line !== "")
                 .map((line) => JSON.parse(line) as StandInCall);
         },
+        sign_in_waits: (ms) => write({ ...scenario(), sign_in_wait_ms: ms }),
         cloud: (cloud) => write({ ...scenario(), cloudformation: cloud }),
         drop_change_sets: () => {
             if (!existsSync(stacks_file)) {

@@ -12,6 +12,8 @@
 .aws-facts dd { margin: 0; overflow-wrap: anywhere; }
 .aws-mono { font-family: var(--font-mono); font-size: var(--text-meta); }
 .aws-state { display: flex; align-items: center; gap: var(--space-2); }
+/* A sentence of two lines: its mark stands at the first line, not between the two. */
+.aws-state[data-root] { align-items: baseline; }
 .aws-note { color: var(--text-2); font-size: var(--text-dense); max-width: 720px; }
 .aws-fail { color: var(--fail); overflow-wrap: anywhere; }
 .aws-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
@@ -41,3 +43,6 @@
     border: 1px solid var(--line-soft); border-radius: var(--radius-box);
 }
 .aws-problems { padding: 0; color: var(--fail); overflow-wrap: anywhere; }
+/* A sign-in's log is a few lines, one of them a long URL: all of it shows, wrapped. */
+.aws-repair-log { max-height: none; }
+.aws-repair-log li { overflow-wrap: anywhere; }

@@ -1,15 +1,17 @@
 // The plugin's project routes, under `/projects/:name/aws/`. The project's section calls
 // them. Binding is two steps on purpose: `identity` asks AWS who a profile is and changes
 // nothing, and `binding` stores it only when the account is still the one the operator
-// was shown and confirmed. No route takes or answers a credential.
+// was shown and confirmed. `sign-in` repairs a profile whose sign-in ended, also before a
+// binding exists: the operator meets an ended sign-in first when he chooses a profile. No
+// route takes or answers a credential.
 import type {
     PluginBlock, PluginJson, PluginProjectRequest, PluginProjectResponse, PluginProjectRoute,
 } from "@spinner/protocol";
 import {
     ACCOUNT_PATTERN, AWS_ID, INSTALL_HELP, PROFILE_PATTERN, REGION_PATTERN, SIGN_IN_HELP,
-    sso_login_command, type AwsBinding, type AwsCandidate, type AwsIdentity,
+    ended_sentence, type AwsBinding, type AwsCandidate, type AwsEnded, type AwsIdentity,
 } from "../protocol/aws.js";
-import { caller_identity, is_sso_profile, list_profiles, profile_region } from "./cli.js";
+import { caller_identity, list_profiles, profile_region, sign_in_kind } from "./cli.js";
 import type { Plans } from "./plans.js";
 import type { AwsState } from "./state.js";
 
@@ -28,35 +30,70 @@ function text_of(value: PluginJson | undefined): string {
     return typeof value === "string" ? value.trim() : "";
 }
 
-/**
- * Who `profile` is now, with what the bind screen shows of it. A profile whose sign-in
- * ended, or that AWS refuses, is answered as a sentence with what to do.
- */
-async function candidate(state: AwsState, profile: string): Promise<AwsCandidate | Refusal> {
+/** Why `profile` is not a profile of this Mac the plugin takes; null when it is one. */
+async function profile_refusal(state: AwsState, profile: string): Promise<Refusal | null> {
     if (!PROFILE_PATTERN.test(profile)) {
         return refuse(400, "`profile` must be the name of a profile of this Mac.");
     }
     const { profiles } = await list_profiles(state.run);
-    if (!profiles.includes(profile)) {
-        return refuse(404, `This Mac has no AWS profile ${profile}.`);
+    return profiles.includes(profile)
+        ? null : refuse(404, `This Mac has no AWS profile ${profile}.`);
+}
+
+/**
+ * Who `profile` is now, with what the bind screen shows of it. A profile whose sign-in
+ * ended is answered as that, with its kind: the screen then has the button that repairs
+ * it. A profile that AWS refuses is answered as a sentence.
+ */
+async function candidate(
+    state: AwsState,
+    profile: string,
+): Promise<AwsCandidate | AwsEnded | Refusal> {
+    const refusal = await profile_refusal(state, profile);
+    if (refusal !== null) {
+        return refusal;
     }
-    const sso = await is_sso_profile(state.run, profile);
+    const kind = await sign_in_kind(state.run, profile);
     const caller = await caller_identity(state.run, profile);
     if (!caller.ok) {
         if (caller.why === "no-cli") {
             return refuse(409, `The AWS CLI is not installed. ${INSTALL_HELP}`);
         }
-        const repair = caller.why !== "expired" ? ""
-            : sso ? ` Run \`${sso_login_command(profile)}\` in a terminal, then choose it again.`
-            : ` ${SIGN_IN_HELP}`;
-        return refuse(409, `AWS did not say who the profile ${profile} is: ${caller.detail}.` +
-            repair);
+        return caller.why === "expired"
+            ? { profile, kind, ended: caller.detail }
+            : refuse(409, `AWS did not say who the profile ${profile} is: ${caller.detail}.`);
     }
     if (!ACCOUNT_PATTERN.test(caller.account)) {
         return refuse(502, `AWS answered an account id that is not 12 digits for ${profile}.`);
     }
     const region = await profile_region(state.run, profile);
-    return { profile, account: caller.account, arn: caller.arn, sso, region };
+    return { profile, account: caller.account, arn: caller.arn, kind, region };
+}
+
+/**
+ * `POST sign-in`: starts the repair of a profile's ended sign-in as a job, for a project
+ * with or without a binding. Only a profile that `aws configure list-profiles` lists, and
+ * one repair per project at a time.
+ */
+async function sign_in(
+    state: AwsState,
+    request: PluginProjectRequest,
+): Promise<PluginProjectResponse> {
+    const profile = text_of(body_of(request)["profile"]);
+    const refusal = await profile_refusal(state, profile);
+    if (refusal !== null) {
+        return refusal;
+    }
+    const kind = await sign_in_kind(state.run, profile);
+    if (kind === "other") {
+        return refuse(409, SIGN_IN_HELP);
+    }
+    try {
+        const job = state.start_repair(request.project.name, profile, kind);
+        return { status: 200, body: { job: job.id } };
+    } catch (error) {
+        return refuse(409, error instanceof Error ? error.message : String(error));
+    }
 }
 
 /**
@@ -76,6 +113,10 @@ async function confirmed(
     if ("error" in found) {
         return found;
     }
+    if ("ended" in found) {
+        return refuse(409, `${ended_sentence(found.profile)} Nothing was changed. Choose ` +
+            "the profile again.");
+    }
     if (found.account !== account) {
         return refuse(409, `The profile ${found.profile} is in account ${found.account}, not ` +
             `in ${account}, which you confirmed. Nothing was changed. Choose the profile again.`);
@@ -84,8 +125,8 @@ async function confirmed(
 }
 
 function identity_of(found: AwsCandidate): AwsIdentity {
-    const { profile, account, arn, sso } = found;
-    return { profile, account, arn, sso };
+    const { profile, account, arn, kind } = found;
+    return { profile, account, arn, kind };
 }
 
 /** Writes a binding, and answers the section's status after it. */
@@ -158,8 +199,8 @@ function unbind_agents(state: AwsState, project: string): Promise<PluginProjectR
     if (binding === null) {
         return Promise.resolve(refuse(409, `${project} is not bound to an AWS profile.`));
     }
-    const { profile, account, arn, sso, region, bound } = binding;
-    return stored(state, project, { profile, account, arn, sso, region, bound });
+    const { profile, account, arn, kind, region, bound } = binding;
+    return stored(state, project, { profile, account, arn, kind, region, bound });
 }
 
 /** `POST plan`: the operator asks for a plan of one environment, from the base branch. */
@@ -223,6 +264,7 @@ export function project_routes(state: AwsState, plans: Plans): PluginProjectRout
                 return "error" in found ? found : { status: 200, body: found };
             },
         },
+        { method: "POST", path: at("sign-in"), handle: (request) => sign_in(state, request) },
         { method: "POST", path: at("binding"), handle: (request) => bind(state, request) },
         {
             method: "DELETE",
