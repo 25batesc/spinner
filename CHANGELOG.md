@@ -75,6 +75,10 @@
 
 - The glossary settles two words that named two things. A **group** is a set of tabs in the dock, and the changes that ship together are a **change group**. A **machine** is the computer Spinner runs on, as the screens say, and a mark of the family is a **machine mark**.
 
+**Agents**
+
+- Every agent is told in one line to put nothing that names Spinner into a repo that is not Spinner's own: no file, code or comment. There is no check behind it.
+
 **Fixes**
 
 - Home's question had fallen to small type and its box had a second border, since the Skills page arrived: a style sheet had moved ahead of two others in the bundle. The order is back, and a test holds it.

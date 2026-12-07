@@ -164,6 +164,7 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         "Write to MISSION.md through the tools `mission_roster`, `mission_log` and",
         "`mission_contract`; send a message with `message`.",
         "The daemon stamps the time and your name. Do not edit MISSION.md with `edit`.",
+        REPO_LINE,
         ...LOOK_LINES,
     );
     if (env.role === "lead") {
@@ -204,6 +205,18 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
     lines.push("", ...MISSION_LINES);
     return lines.join("\n");
 }
+
+/**
+ * Nothing about Spinner goes into a project's repo, for every agent. The operator,
+ * 2026-12-06: "we should actually make sure that spinner is never introducing code into a
+ * repo about itself". A check of each pull request was planned and dropped as too strict
+ * (a repo may have its own `SESSION_ID`): "lets just scrap the guard entirely, i think a
+ * single prompt line warning not to is ok". So it is this one line and no mechanism. The
+ * line excepts Spinner's own repo, where an agent works on Spinner itself.
+ */
+export const REPO_LINE =
+    "Put nothing that names Spinner into a repo that is not Spinner's own: no file, code or" +
+    " comment.";
 
 /**
  * Looking at UI work, for every agent of every session (the operator's word of 2026-12-04:

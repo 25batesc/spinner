@@ -14,7 +14,9 @@ import type { SessionView } from "@spinner/protocol";
 import { read_env } from "./env.js";
 import { refuse_branch_change } from "./guard.js";
 import { register } from "./index.js";
-import { LIVE_LINES, load_session_files, render_prompt_section } from "./prompt.js";
+import {
+    LIVE_LINES, load_session_files, render_prompt_section, REPO_LINE,
+} from "./prompt.js";
 import type {
     BeforeAgentStartEvent,
     ExtensionAPI,
@@ -221,6 +223,11 @@ describe("the lead role", () => {
         const workers = told.systemPromptOptions.sections["spinner_session"] ?? "";
         expect(workers).toContain("Session directory:");
         expect(workers).not.toContain(LIVE_LINES[0]);
+        // Every agent is told once, in one line, to keep Spinner out of a repo.
+        expect(REPO_LINE.length).toBeLessThanOrEqual(100);
+        for (const text of [section, workers]) {
+            expect(text.split(REPO_LINE)).toHaveLength(2);
+        }
         expect(section).toContain("`mission_plan`");
         expect(section).toContain("You own it.");
         expect(section).toContain("The operator pushes, posts, approves");
