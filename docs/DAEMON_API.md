@@ -897,7 +897,9 @@ A trial, since 2026-12-07. The Library has a second root, `Code`: one entry for 
 of the session that has a worktree. It shows the worktree as it is on disk now, with the
 agents' uncommitted work. It is read-only. Spinner shows the code and takes comments on
 its lines; an editor edits. No route here writes into a worktree, and no file is served
-as a page. The types and the bounds are in `packages/protocol/src/code.ts`.
+as a page. The types and the bounds are in `packages/protocol/src/code.ts`. The project's
+page reads the main checkout of a repo through the same functions
+([Project code](#project-code)).
 
 | Route | Body | Answer | Notes |
 |---|---|---|---|
@@ -906,6 +908,7 @@ as a page. The types and the bounds are in `packages/protocol/src/code.ts`.
 | `GET /sessions/:dir/code/:repo/file?path=` | | `CodeFileResponse` | A file as its source, with the commit of HEAD and `dirty`. `kind` is `text`, `binary` or `image`; only `text` has text. |
 | `GET /sessions/:dir/code/:repo/image?path=` | | bytes | A PNG, JPEG, GIF or WebP, inline, with `nosniff`. 415 for any other name, 413 past 8 MiB. |
 | `GET /sessions/:dir/code/:repo/changed` | | `CodeChangedResponse` | What the session changed against its base. |
+| `GET /sessions/:dir/code/:repo/diff?path=` | | `CodeDiffResponse` | The diff of one file against that base: `lines`, `binary`, `truncated`. A file that does not differ has no lines. |
 | `POST /sessions/:dir/code/resolve` | `CodeResolveRequest` | `CodeResolveResponse` | Which strings name a file or a directory of a repo. 400 past 200 candidates. |
 | `POST /sessions/:dir/code/open` | `CodeOpenRequest` | `OkResponse` | Opens the file at `line`, or the repo's root for `""`, in VS Code. 409 when the machine has no VS Code. |
 
@@ -941,6 +944,7 @@ A tracked file that was deleted is not listed. A symbolic link is not listed.
 | One git command | 5 s; the route answers 504 past it |
 | Candidates of one resolve request | 200 |
 | Files of the changed list | 5 000; `truncated` is true past it |
+| Lines of the diff of one file | 5 000; `truncated` is true past it |
 
 A file with a NUL byte in its first 8 KiB is `binary`. HTML and SVG are text, shown as
 their source.
@@ -950,6 +954,15 @@ left the base (`git merge-base HEAD origin/<base>`, else the local base). Uncomm
 counts, and so does an untracked file that git does not ignore. A rename is its old path
 `deleted` and its new path `added`. When the base is not known in the repository, `base`
 is null and the comparison is with HEAD.
+
+**The diff of a file.** The base is the changed list's. The daemon runs `git diff
+--unified=3 <base> -- <path>` in the worktree, so uncommitted work counts. A file that git
+does not track yet is compared with nothing: every line of it is added. `parse_code_diff`
+reads git's output. Each line has a `kind` (`hunk`, `context`, `added`, `removed`, `note`),
+its `text` without the sign, and `line`, its number in the file as it is now. A removed
+line, a hunk header and the note `No newline at end of file` have no number. A binary file
+answers `binary: true` and no lines. The path goes through the same check as a read. A
+deleted file is not in the tree, so it has no diff here.
 
 **The resolve request.** `repo:path` and `worktrees/<repo>/path` name the repo. So does an
 absolute path under the session directory. A bare path is the first repo that has it.
@@ -984,11 +997,49 @@ c<n> on <repo> <path>:<lines>`, and `comments.waiting` holds it with `kind: code
 **A thread after the file changed** (`code_anchor_place`). The first line of the quote that
 is not blank is looked for without its indentation, at most 40 lines above or below where
 it was. The nearest match wins, and the thread keeps its number of lines. When no line
-matches, the UI shows the thread at the head of the file as `the code has changed since`,
+matches, the UI shows the thread at the top of the file as `the code has changed since`,
 with its quote. The stored anchor is not rewritten.
 
-**Not in this step:** the project's main checkout on the project's page, search in file
-contents, blame and history, a diff view, and editing.
+**Where the UI shows a thread.** A thread stands in the code, under the last line of its
+range, and scrolls with it. There is no rail beside a code file. A resolved thread is one
+line where it stood, and a click opens it. No route changed for this.
+
+**Not in this step:** search in file contents, blame and history, and editing.
+
+## Project code
+
+Since 2026-12-07. The project's page has a `Code` section: one row for each repo of the
+spec, with the path of its primary checkout and the branch and commit that are checked out
+there. A row opens that checkout in the tree and the reader of the Library's `Code` root.
+It is the checkout as it is on disk on this machine, with its uncommitted work. It is not
+a session's work: there is no comment, no changed list and no diff.
+
+| Route | Body | Answer | Notes |
+|---|---|---|---|
+| `GET /projects/:name/code` | | `ProjectCodeResponse` | `repos[]`: `key`, `path`, `cloned`, `branch`, `commit`; and `vscode`. At most 100 repos. 404 for an unknown project. |
+| `GET /projects/:name/code/:repo/tree?path=` | | `CodeTreeResponse` | As the session's route. |
+| `GET /projects/:name/code/:repo/file?path=` | | `CodeFileResponse` | As the session's route. |
+| `GET /projects/:name/code/:repo/image?path=` | | bytes | As the session's route. |
+| `POST /projects/:name/code/open` | `CodeOpenRequest` | `OkResponse` | As the session's route. |
+
+`branch` is null for a detached HEAD. `commit` is null in a repository with no commit. A
+repo with no git checkout at its path has `cloned: false`, and both are null.
+
+The four routes of a repo run the functions of the session's routes on another root
+(`mount_checkout_routes` in `packages/daemon/src/code/routes.ts`). So everything in
+[Session code](#session-code) holds: what is listed, what is never listed and never
+served, the refusals and the bounds. The `seed_files` of the spec matter more here. In a
+session's worktree they are copies. In the primary checkout they are the operator's real
+files, and they are never listed and never served.
+
+| The request names | Status |
+|---|---|
+| an unknown project | 404 |
+| a repo the spec does not have | 404 |
+| a repo that is not cloned on this machine | 404 |
+
+The UI reads the repos, the tree and an open file when the page opens and on `Refresh`.
+The address of a place is `#/projects/<name>/code/<repo>/<path>[:<first>[-<last>]]`.
 
 ## Agent records in `session.yaml`
 

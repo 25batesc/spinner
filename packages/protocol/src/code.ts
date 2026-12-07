@@ -26,6 +26,9 @@ export const CODE_PATH_CHARS_MAX = 1024;
  */
 export const CODE_ANCHOR_NEAR_LINES = 40;
 
+/** A project's page lists at most this many repos of its spec under `Code`. */
+export const CODE_PROJECT_REPOS_MAX = 100;
+
 /** A repo of the session that has a worktree. */
 export interface CodeRepo {
     /** The repo's key in `session.yaml`. */
@@ -38,6 +41,35 @@ export interface CodeRepo {
 export interface CodeReposResponse {
     repos: CodeRepo[];
     /** True when the daemon's machine can open a file in VS Code (`POST …/code/open`). */
+    vscode: boolean;
+}
+
+/**
+ * A repo of a project's spec, with what is checked out in its primary checkout on this
+ * machine. The project's page shows that checkout as it is on disk, read-only: it is not a
+ * session's work, so it takes no comment and has no changed list.
+ */
+export interface ProjectCodeRepo {
+    /** The repo's key in the spec. */
+    key: string;
+    /** The primary checkout's absolute path. */
+    path: string;
+    /** False when `path` holds no git checkout on this machine. */
+    cloned: boolean;
+    /** The branch that is checked out; null for a detached HEAD, and when not cloned. */
+    branch: string | null;
+    /** The commit HEAD is at; null in a repository with no commit, and when not cloned. */
+    commit: string | null;
+}
+
+/**
+ * `GET /projects/:name/code`. The tree, a file, an image and `open` of a repo are the
+ * session's routes under `/projects/:name/code` in place of `/sessions/:dir/code`.
+ */
+export interface ProjectCodeResponse {
+    /** In the order of the spec, at most `CODE_PROJECT_REPOS_MAX`. */
+    repos: ProjectCodeRepo[];
+    /** True when the daemon's machine can open a file in VS Code. */
     vscode: boolean;
 }
 
@@ -96,6 +128,84 @@ export interface CodeChangedResponse {
     files: CodeChangedFile[];
     /** True when the list stopped at `CODE_CHANGED_MAX`. */
     truncated: boolean;
+}
+
+/** The diff of one file holds at most this many lines; past it `truncated` is true. */
+export const CODE_DIFF_LINES_MAX = 5000;
+
+/**
+ * One line of the diff of a file. `hunk` is git's `@@ -12,7 +12,9 @@` header and `note` is
+ * its `\ No newline at end of file`; neither is a line of the file.
+ */
+export interface CodeDiffLine {
+    kind: "hunk" | "context" | "added" | "removed" | "note";
+    /** The line without its sign; the whole header for a hunk. */
+    text: string;
+    /** The line's number in the file as it is now; null for a removed line, a hunk, a note. */
+    line: number | null;
+}
+
+/** The diff of one file, read from git's unified diff. */
+export interface CodeDiff {
+    lines: CodeDiffLine[];
+    /** True when git compared the file as binary: it has no lines. */
+    binary: boolean;
+    /** True when `lines` stops at `CODE_DIFF_LINES_MAX`. */
+    truncated: boolean;
+}
+
+/**
+ * `GET /sessions/:dir/code/:repo/diff?path=`: one file against the commit the changed list
+ * compares with (`CodeChangedResponse.base`), uncommitted work included. A file that does
+ * not differ has no lines.
+ */
+export interface CodeDiffResponse extends CodeDiff {
+    repo: string;
+    path: string;
+    /** The commit the file is compared with; null when the base is not known here. */
+    base: string | null;
+}
+
+const HUNK = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
+
+/**
+ * Reads git's unified diff of one file: the lines of its hunks, each with its number in the
+ * file as it is now. The header before the first hunk is left out; `Binary files … differ`
+ * there says the file is binary. At most `CODE_DIFF_LINES_MAX` lines are kept.
+ */
+export function parse_code_diff(text: string): CodeDiff {
+    const raw = text.split("\n");
+    if (raw[raw.length - 1] === "") {
+        raw.pop();
+    }
+    const lines: CodeDiffLine[] = [];
+    let binary = false;
+    let next: number | null = null;
+    let truncated = false;
+    for (const line of raw) {
+        const hunk = HUNK.exec(line);
+        if (hunk === null && next === null) {
+            binary = binary || /^Binary files .* differ$/.test(line);
+            continue;
+        }
+        if (lines.length === CODE_DIFF_LINES_MAX) {
+            truncated = true;
+            break;
+        }
+        if (hunk !== null) {
+            next = Number(hunk[1]);
+            lines.push({ kind: "hunk", text: line, line: null });
+        } else if (line.startsWith("-")) {
+            lines.push({ kind: "removed", text: line.slice(1), line: null });
+        } else if (line.startsWith("\\")) {
+            lines.push({ kind: "note", text: line.slice(1).trim(), line: null });
+        } else if (next !== null) {
+            const kind = line.startsWith("+") ? "added" : "context";
+            lines.push({ kind, text: line.slice(1), line: next });
+            next += 1;
+        }
+    }
+    return { lines, binary, truncated };
 }
 
 /** Body of `POST /sessions/:dir/code/resolve`: strings that may name a place in a repo. */

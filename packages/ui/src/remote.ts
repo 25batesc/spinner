@@ -11,6 +11,7 @@ import type {
     ArchiveSizeResponse,
     AttachmentResponse,
     CodeChangedResponse,
+    CodeDiffResponse,
     CodeFileResponse,
     CodeOpenRequest,
     CodeReposResponse,
@@ -62,6 +63,7 @@ import type {
     ProjectAccountsResponse,
     ProjectAccountView,
     ProjectCheckLine,
+    ProjectCodeResponse,
     ProjectCheckResponse,
     ProjectDetailResponse,
     ProjectExportResponse,
@@ -395,43 +397,67 @@ async function getCode<T>(path: string, signal?: AbortSignal): Promise<T> {
     return (await response.json()) as T;
 }
 
-function codePath(dir: string, repo: string, route: string, path?: string): string {
+/** The root of the code routes of a session: its worktrees. */
+export function sessionCodeBase(dir: string): string {
+    return `/sessions/${dir}/code`;
+}
+
+/** The root of the code routes of a project: the main checkout of each of its repos. */
+export function projectCodeBase(name: string): string {
+    return `/projects/${encodeURIComponent(name)}/code`;
+}
+
+function codePath(base: string, repo: string, route: string, path?: string): string {
     const query = path === undefined ? "" : `?path=${encodeURIComponent(path)}`;
-    return `/sessions/${dir}/code/${encodeURIComponent(repo)}/${route}${query}`;
+    return `${base}/${encodeURIComponent(repo)}/${route}${query}`;
 }
 
 /** The session's repos that have a worktree, and whether VS Code can be opened. */
 export function fetchCodeRepos(dir: string, signal: AbortSignal): Promise<CodeReposResponse> {
-    return getCode(`/sessions/${dir}/code`, signal);
+    return getCode(sessionCodeBase(dir), signal);
 }
 
-/** The entries of one directory of a worktree. */
-export function fetchCodeDir(dir: string, repo: string, path: string): Promise<CodeTreeResponse> {
-    return getCode(codePath(dir, repo, "tree", path));
+/** A project's repos with what is checked out in each, and whether VS Code can be opened. */
+export function fetchProjectCode(
+    name: string, signal: AbortSignal,
+): Promise<ProjectCodeResponse> {
+    return getCode(projectCodeBase(name), signal);
 }
 
-/** A file of a worktree, as its source. */
+/** The entries of one directory under a code root (`sessionCodeBase`, `projectCodeBase`). */
+export function fetchCodeDir(base: string, repo: string, path: string): Promise<CodeTreeResponse> {
+    return getCode(codePath(base, repo, "tree", path));
+}
+
+/** A file under a code root, as its source. */
 export function fetchCodeFile(
-    dir: string, repo: string, path: string, signal: AbortSignal,
+    base: string, repo: string, path: string, signal: AbortSignal,
 ): Promise<CodeFileResponse> {
-    return getCode(codePath(dir, repo, "file", path), signal);
+    return getCode(codePath(base, repo, "file", path), signal);
 }
 
 /** What the session changed in a worktree, against its base. */
 export function fetchCodeChanged(
     dir: string, repo: string, signal: AbortSignal,
 ): Promise<CodeChangedResponse> {
-    return getCode(codePath(dir, repo, "changed"), signal);
+    return getCode(codePath(sessionCodeBase(dir), repo, "changed"), signal);
 }
 
-/** The daemon's URL of an image of a worktree. */
-export function codeImageUrl(dir: string, repo: string, path: string): string {
-    return codePath(dir, repo, "image", path);
+/** The diff of one file a session changed, against the session's base. */
+export function fetchCodeDiff(
+    dir: string, repo: string, path: string, signal: AbortSignal,
+): Promise<CodeDiffResponse> {
+    return getCode(codePath(sessionCodeBase(dir), repo, "diff", path), signal);
+}
+
+/** The daemon's URL of an image under a code root. */
+export function codeImageUrl(base: string, repo: string, path: string): string {
+    return codePath(base, repo, "image", path);
 }
 
 /** A post to a code route. Both are quiet writes (`QUIET_WRITES`): looking is not a change. */
-async function postCode<T>(dir: string, route: "resolve" | "open", body: unknown): Promise<T> {
-    const path = `/sessions/${dir}/code/${route}`;
+async function postCode<T>(base: string, route: "resolve" | "open", body: unknown): Promise<T> {
+    const path = `${base}/${route}`;
     const response = await untilAnswered(fetch(path, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -446,12 +472,12 @@ async function postCode<T>(dir: string, route: "resolve" | "open", body: unknown
 
 /** Which of `candidates` name a place in a session repo. */
 export function resolveCode(dir: string, candidates: string[]): Promise<CodeResolveResponse> {
-    return postCode(dir, "resolve", { candidates });
+    return postCode(sessionCodeBase(dir), "resolve", { candidates });
 }
 
 /** Opens a file, or a repo's root for `""`, in VS Code on the daemon's machine. */
-export async function openInEditor(dir: string, request: CodeOpenRequest): Promise<void> {
-    await postCode(dir, "open", request);
+export async function openInEditor(base: string, request: CodeOpenRequest): Promise<void> {
+    await postCode(base, "open", request);
 }
 
 /** The comments on previews (s054) and on session files, newest first. */

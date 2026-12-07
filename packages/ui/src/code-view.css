@@ -1,13 +1,14 @@
-/* The Library's `Code` root: the tree of a worktree, the reader and the comment rail. The
-   tree is the Library's own (`.sf-tree`, `.sf-row`), the head is the reader's (`.sf-head`),
-   and the code is as dense and quiet as a code block of a document: the well, the mono face
-   at 12 px, the tokens of `markdown.css`. A pane under 640 px shows the tree or the file. */
+/* The Library's `Code` root: the tree of a worktree and the reader, with the comment threads
+   between its lines. The tree is the Library's own (`.sf-tree`, `.sf-row`), the head is the
+   reader's (`.sf-head`), and the code is as dense and quiet as a code block of a document:
+   the well, the mono face at 12 px, the tokens of `markdown.css`. A pane under 640 px shows
+   the tree or the file. */
 .cv {
     flex: 1; min-width: 0; min-height: 0; display: grid; column-gap: var(--space-3);
     row-gap: var(--space-2);
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr);
-    grid-template-areas: "head" "rail" "doc";
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas: "head" "doc";
 }
 .cv-tree {
     grid-area: doc; min-width: 0; min-height: 0; overflow: auto;
@@ -16,24 +17,27 @@
 @container sf (max-width: 639.98px) {
     .cv[data-file="true"] .cv-tree, .cv[data-file="false"] .cv-scroll { display: none; }
 }
-/* The default Library is about 700 px wide: the tree and the file fit side by side, and the
-   threads stay under the head until the pane has room for a third column. */
+/* The default Library is about 700 px wide: the tree and the file fit side by side. */
 @container sf (min-width: 640px) {
     .cv {
         grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
-        grid-template-rows: auto auto minmax(0, 1fr);
-        grid-template-areas: "head head" "tree rail" "tree doc";
+        grid-template-areas: "head head" "tree doc";
     }
     .cv-tree { grid-area: tree; border-right: 1px solid var(--line-soft); }
 }
-@container sf (min-width: 1000px) {
-    .cv[data-comments="true"] {
-        grid-template-columns: minmax(160px, 200px) minmax(0, 1fr) minmax(220px, 280px);
-        grid-template-rows: auto minmax(0, 1fr);
-        grid-template-areas: "head head head" "tree doc rail";
-    }
-    .cv .sf-rail { max-height: none; }
+/* The Library's pane scrolls as a whole, so the head stays at its top while the code moves
+   under it: the count of the file's comments and the steps to each thread stay in reach. */
+.cv > .sf-top {
+    position: sticky; top: calc(-1 * var(--space-2)); z-index: 4;
+    margin-top: calc(-1 * var(--space-2)); padding-top: var(--space-2); background: var(--bg-pane);
 }
+/* The count of the file's comments in the head, with the steps to each thread. */
+.cv-count {
+    flex: none; display: flex; align-items: center; gap: 1px; color: var(--text-2);
+    font-size: var(--text-meta); white-space: nowrap;
+}
+.cv-count > span { padding-right: var(--space-1); }
+.cv-previous svg { transform: rotate(180deg); }
 
 .cv-tree-head {
     position: sticky; top: 0; z-index: 2; display: flex; align-items: center;
@@ -41,10 +45,15 @@
 }
 .cv-repo { flex: 1; min-width: 0; padding: 0 var(--space-2); }
 select.cv-repo { height: var(--control-row); padding: 0 var(--space-1); }
-.cv-changed { flex: none; height: 22px; font-weight: 400; color: var(--text-2); }
-.cv-changed[aria-pressed="true"] {
+.cv-changed, .cv-mode > .ui-btn {
+    flex: none; height: 22px; font-weight: 400; color: var(--text-2);
+}
+:is(.cv-changed, .cv-mode > .ui-btn)[aria-pressed="true"] {
     background: var(--accent-select); border-color: var(--accent); color: var(--text);
 }
+/* `file / diff` on a file the session changed: two halves of one control. */
+.cv-mode { flex: none; display: flex; }
+.cv-mode > .ui-btn + .ui-btn { margin-left: -1px; }
 .cv-tree-note {
     margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-2);
     font-size: var(--text-meta);
@@ -75,10 +84,65 @@ select.cv-repo { height: var(--control-row); padding: 0 var(--space-1); }
 .cv-row[data-selected], .cv-row[data-selected] .cv-no { background: var(--accent-select); }
 .cv-row[data-selected] .cv-no { color: var(--text); }
 .cv-row.cv-flash, .cv-row.cv-flash .cv-no { background: var(--accent-select); }
+/* A comment thread stands in the code, under the last line of its range, and scrolls with
+   it. Its row is as wide as the longest line; what it holds is as wide as the reader that
+   shows (`cqw` of `.cv-scroll`) and stays in place while a long line scrolls sideways. It
+   is a part of the page: the pane's ground between two lines, no card, and the mark of its
+   lines carried down its edge. The text starts where the code's text starts. */
+.cv-scroll { container-type: inline-size; }
+.cv-block-in {
+    position: sticky; left: 0; width: 100cqw; box-sizing: border-box;
+    padding: var(--space-2) var(--space-3) var(--space-2) calc(5ch + 3 * var(--space-2));
+    background: var(--bg-pane); box-shadow: inset 2px 0 0 var(--accent);
+    border-top: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft);
+}
+.thread-list.cv-threads {
+    margin: 0; max-width: 720px; display: flex; flex-direction: column; gap: var(--space-2);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif; font-size: var(--text-body);
+    line-height: normal;
+}
+.cv-threads > li { list-style: none; margin: 0; }
+.cv-threads > .thread.ui-card { padding: 0; border: 0; border-radius: 0; background: none; }
+/* A hairline between two threads of one block; none between an opened thread and its fold. */
+.cv-threads > li + li:not(.cv-folded[data-open] + .thread) {
+    padding-top: var(--space-2); border-top: 1px solid var(--line-soft);
+}
+.cv-threads .thread-head { flex-wrap: wrap; }
+.cv-threads > .cv-flash { background: var(--accent-select); }
+/* The box of a new comment is a part of the page too: its text area is its only edge. */
+.cv-composer > .sf-composer.ui-card { padding: 0; border: 0; border-radius: 0; background: none; }
+/* A resolved thread is one quiet line. A block that holds nothing else is as low as a line
+   of text and has no mark, as its lines have none. */
+.cv-folded .sf-resolved {
+    display: block; max-width: 100%; height: auto; margin: 0; padding: 0; overflow: hidden;
+    text-overflow: ellipsis; white-space: nowrap; text-align: left; text-decoration: none;
+    font-weight: 400; line-height: 20px; color: var(--text-2);
+}
+.cv-folded .sf-resolved:hover { color: var(--text); }
+.cv-block-in:not(:has(.thread:not(.thread-resolved), .sf-composer)) { box-shadow: none; }
+.cv-block-in:not(:has(.thread, .sf-composer)) { padding-top: 2px; padding-bottom: 2px; }
+/* The diff of a changed file, drawn as the file is: a column for the sign after the number,
+   the tint and the hue of a pull request's `+` and `−` on an added and a removed line, and
+   git's hunk header as a quiet line between two runs. */
+.cv-sign { flex: none; width: 2ch; text-align: center; user-select: none; }
+.cv-diff .cv-text { padding-left: 0; }
+.cv-diff .cv-no { min-height: 1.5em; }
+.cv-row[data-kind="added"], .cv-row[data-kind="added"] .cv-no { background: var(--ok-tint); }
+.cv-row[data-kind="added"] .cv-sign { color: var(--ok); }
+.cv-row[data-kind="removed"], .cv-row[data-kind="removed"] .cv-no { background: var(--fail-tint); }
+.cv-row[data-kind="removed"] .cv-sign { color: var(--fail); }
+.cv-row[data-kind="removed"] .cv-no { cursor: default; }
+.cv-hunk {
+    padding: 2px var(--space-2) 2px calc(5ch + 2 * var(--space-2) + 2ch); color: var(--text-3);
+    background: var(--bg-pane); white-space: pre; user-select: none;
+}
 .cv-offer-row { position: absolute; left: 0; right: 0; height: 0; z-index: 3; }
 .cv-code .cv-offer {
     position: sticky; left: calc(5ch + var(--space-4)); margin-top: 2px;
     font-family: system-ui, sans-serif; box-shadow: var(--shadow);
+}
+.cv-block-in > .cv-offer {
+    position: static; margin-top: var(--space-2); box-shadow: none;
 }
 .comment-quote.comment-code {
     font-family: var(--font-mono); font-size: 12px; white-space: pre; overflow-x: hidden;
@@ -91,3 +155,11 @@ select.cv-repo { height: var(--control-row); padding: 0 var(--space-1); }
 .md a.code-link { text-decoration-style: dotted; cursor: pointer; }
 .md a.code-link:hover { text-decoration-style: solid; }
 .md a.code-link code { color: var(--accent); }
+
+/* The same view on a project's page (`ProjectCode.tsx`): the main checkout of a repo. The
+   view has the height of the page, so the tree and the code each scroll in their own column
+   under the head. */
+.pane.cv-page { height: 100%; display: flex; flex-direction: column; }
+.cv-ask a { color: inherit; }
+/* The `Code` section of a project's page: a repo that is cloned opens its checkout. */
+.hub-code td:first-child a { font-weight: 600; }

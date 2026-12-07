@@ -26,6 +26,7 @@ import {
     postComment,
     revealSessionFile,
     saveSessionFile,
+    sessionCodeBase,
     useLoaded,
 } from "./remote.ts";
 import { SessionCode } from "./SessionCode.tsx";
@@ -246,6 +247,8 @@ export function SessionFiles(props: SessionFilesProps) {
     const threads = useLoaded(`${dir}#${commentsRevision}#comments`, (signal) =>
         fetchComments(dir, signal));
     const comments = useMemo(() => threads.value?.comments ?? [], [threads.value]);
+    const codeSession = useMemo(() => ({ dir, comments, agents }), [dir, comments, agents]);
+    const repoNames = useMemo(() => repos.map((repo) => repo.key), [repos]);
     const counts = useMemo(() => openCommentCounts(comments), [comments]);
     const now = useMemo(() => new Date(), [tick]);
 
@@ -517,13 +520,13 @@ export function SessionFiles(props: SessionFilesProps) {
         >
             {code !== null && (
                 <SessionCode
-                    dir={dir}
-                    repos={repos}
+                    base={sessionCodeBase(dir)}
+                    session={codeSession}
+                    repos={repoNames}
                     vscode={codeRoot.value?.vscode === true}
                     target={code}
-                    comments={comments}
-                    agents={agents}
                     state={codeState}
+                    backLabel="Back to the Library"
                     onClose={() => {
                         setCode(null);
                         onCode?.(null);

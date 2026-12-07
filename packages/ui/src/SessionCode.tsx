@@ -1,32 +1,43 @@
 // The Library's `Code` root (a trial; the operator, 2026-12-07: "it makes me want to peak
 // into the code and see the repo structure and view the models"): a repo worktree of the
-// session, read-only, as it is on disk now. A tree that reads one directory per request, a
-// reader, and the comment threads beside it. Spinner shows the code and takes comments on
-// its lines; `Open in VS Code` is the way out for everything else. The tree and the changed
-// list are read on open, on Refresh, and when the session's own events say a worktree
-// changed (`worktreeState`); there is no timer. The pure rules are in `code-view.ts`.
-import { useEffect, useMemo, useRef, useState } from "react";
+// session, read-only, as it is on disk now. A tree that reads one directory per request and
+// a reader; a comment thread stands in the code, under the last line of its range (asked
+// whether a thread should be pinned at its lines and scroll with the code, he said: "yes").
+// Spinner shows the code and takes comments on its lines; `Open in VS Code` is the way out
+// for everything else. The tree and the changed list are read on open, on Refresh, and when
+// the session's own events say a worktree changed (`worktreeState`); there is no timer. The
+// same view shows a project's main checkout on the project's page (`ProjectCode.tsx`):
+// there it has no session, so it takes no comment and marks nothing as changed. The pure
+// rules are in `code-view.ts`.
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { CodeRepo, Comment } from "@spinner/protocol";
+import type { Comment } from "@spinner/protocol";
 
-import { CodeReader } from "./CodeReader.tsx";
+import { CodeDiff } from "./CodeDiff.tsx";
+import { CodeReader, FLASH_MS } from "./CodeReader.tsx";
+import { CodeThreads } from "./CodeThreads.tsx";
 import {
     changedRows,
     changedSummary,
     changeMarks,
     changeTitle,
+    codeBlocks,
     codeRows,
+    commentCount,
     commentsOnCode,
+    diffNote,
     dirsAbove,
     fileFacts,
     fileNote,
     lineInView,
+    markedLines,
     openCodeCounts,
     placeThreads,
     rangeOf,
-    selectionLabel,
     sourceLines,
-    threadPlace,
+    stepThread,
+    threadOrder,
+    type CodeBlock,
     type CodeRow,
     type CodeTarget,
     type LineRange,
@@ -37,32 +48,45 @@ import { IconButton } from "./PaneHead.tsx";
 import {
     codeImageUrl,
     fetchCodeChanged,
+    fetchCodeDiff,
     fetchCodeDir,
     fetchCodeFile,
     openInEditor,
     postComment,
     useLoaded,
 } from "./remote.ts";
-import { FileAside } from "./SessionFileAside.tsx";
-import { Composer } from "./SessionFileDoc.tsx";
 import { StateMark } from "./StateMark.tsx";
 
 import "./code-view.css";
 
-export interface SessionCodeProps {
+/** The session whose worktrees show: its comments stand in the code, and its changes are marked. */
+export interface CodeSession {
     dir: string;
-    /** The session's repos that have a worktree. */
-    repos: readonly CodeRepo[];
+    /** Every comment of the session. */
+    comments: readonly Comment[];
+    agents: string[];
+}
+
+export interface SessionCodeProps {
+    /** The root of the code routes that are read: `sessionCodeBase` or `projectCodeBase`. */
+    base: string;
+    /** Null for a project's main checkout: no comment is made there and nothing is marked. */
+    session: CodeSession | null;
+    /** The keys of the repos that can be shown. */
+    repos: readonly string[];
     /** True when the daemon's machine can open VS Code; the control is not drawn otherwise. */
     vscode: boolean;
     /** The place to show. `seq` moves with each ask, so the same place can be asked twice. */
     target: CodeTarget & { seq: number };
-    /** Every comment of the session. */
-    comments: readonly Comment[];
-    agents: string[];
-    /** `worktreeState` of the session's view. */
+    /** What moves when the code on disk may have changed: `worktreeState` of a session. */
     state: string;
-    /** Back to the Library. */
+    /** What the back control says: `Back to the Library`. */
+    backLabel: string;
+    /** What the line under the head says first of a repo; `""` in a session. */
+    lead?: ((repo: string) => string) | undefined;
+    /** One more line under the head for the place that shows; nothing in a session. */
+    foot?: ((target: CodeTarget) => ReactNode) | undefined;
+    /** Back to where the code was opened from. */
     onClose: () => void;
     /** He moved to another place here: the app's address follows. */
     onTarget: (target: CodeTarget) => void;
@@ -74,6 +98,10 @@ export interface SessionCodeProps {
 const NARROW_PX = 640;
 /** How long `opened in VS Code` stays in the head. */
 const NOTE_SHOWN_MS = 4000;
+/** A run of removed lines of a diff is searched this far for the line that follows it. */
+const DIFF_ROWS_AHEAD = 200;
+/** The comments of a view that has no session: none. One list, so nothing reads it as new. */
+const NO_COMMENTS: readonly Comment[] = [];
 
 function reason(failure: unknown): string {
     return failure instanceof Error ? failure.message : String(failure);
@@ -125,12 +153,12 @@ function TreeRow(props: {
 }
 
 /** The directories of one worktree read so far, and the reads that fill them. */
-function useCodeDirs(dir: string, repo: string, open: Record<string, boolean>, readKey: string) {
+function useCodeDirs(base: string, repo: string, open: Record<string, boolean>, readKey: string) {
     const [dirs, setDirs] = useState<Record<string, LoadedDir>>({});
     const asked = useRef<{ key: string; paths: Set<string> }>({ key: "", paths: new Set() });
-    useEffect(() => setDirs({}), [dir, repo]);
+    useEffect(() => setDirs({}), [base, repo]);
     useEffect(() => {
-        const key = `${dir}#${repo}#${readKey}`;
+        const key = `${base}#${repo}#${readKey}`;
         if (asked.current.key !== key) {
             asked.current = { key, paths: new Set() };
         }
@@ -147,17 +175,18 @@ function useCodeDirs(dir: string, repo: string, open: Record<string, boolean>, r
                     setDirs((old) => ({ ...old, [path]: loaded }));
                 }
             };
-            fetchCodeDir(dir, repo, path).then(
+            fetchCodeDir(base, repo, path).then(
                 (body) => put({ entries: body.entries, more: body.more }),
                 (failure: unknown) => put({ error: reason(failure) }),
             );
         }
-    }, [dir, repo, open, readKey]);
+    }, [base, repo, open, readKey]);
     return dirs;
 }
 
 export function SessionCode(props: SessionCodeProps) {
-    const { dir, repos, vscode, target, comments, agents, state } = props;
+    const { base, session, repos, vscode, target, state } = props;
+    const comments = session?.comments ?? NO_COMMENTS;
     const [repo, setRepo] = useState(target.repo);
     const [picked, setPicked] = useState<string | null>(null);
     const [focusDir, setFocusDir] = useState<string | null>(null);
@@ -168,6 +197,9 @@ export function SessionCode(props: SessionCodeProps) {
     const [composing, setComposing] = useState<LineRange | null>(null);
     const [reveal, setReveal] = useState<(LineRange & { seq: number }) | null>(null);
     const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+    const [opened, setOpened] = useState<Record<string, boolean>>({});
+    const [stepped, setStepped] = useState<string | null>(null);
+    const [mode, setMode] = useState<"file" | "diff">("file");
     const root = useRef<HTMLDivElement | null>(null);
     const scroller = useRef<HTMLElement | null>(null);
     const tree = useRef<HTMLElement | null>(null);
@@ -183,11 +215,13 @@ export function SessionCode(props: SessionCodeProps) {
         }
     }, [liveKey, frozen]);
 
-    const dirs = useCodeDirs(dir, repo, open, liveKey);
-    const changed = useLoaded(`${dir}#code-changed#${repo}#${liveKey}`, (signal) =>
-        fetchCodeChanged(dir, repo, signal));
-    const loaded = useLoaded(`${dir}#code-file#${repo}#${picked ?? ""}#${fileKey}`, (signal) =>
-        picked === null ? Promise.resolve(undefined) : fetchCodeFile(dir, repo, picked, signal));
+    const dirs = useCodeDirs(base, repo, open, liveKey);
+    const changed = useLoaded(`${base}#code-changed#${repo}#${liveKey}`, (signal) =>
+        (session === null
+            ? Promise.resolve(undefined)
+            : fetchCodeChanged(session.dir, repo, signal)));
+    const loaded = useLoaded(`${base}#code-file#${repo}#${picked ?? ""}#${fileKey}`, (signal) =>
+        picked === null ? Promise.resolve(undefined) : fetchCodeFile(base, repo, picked, signal));
     const held = loaded.value;
     const file = held?.repo === repo && held.path === picked ? held : undefined;
     const lines = useMemo(() => (file === undefined ? [] : sourceLines(file.text)), [file]);
@@ -202,16 +236,33 @@ export function SessionCode(props: SessionCodeProps) {
         () => placeThreads(picked === null ? [] : commentsOnCode(comments, repo, picked), lines),
         [comments, repo, picked, lines],
     );
-    const places = useMemo(
-        () => Object.fromEntries(threads.map((thread) => [thread.comment.id, threadPlace(thread)])),
-        [threads],
+    const blocks = useMemo(
+        () => codeBlocks(threads, composing, lines.length),
+        [threads, composing, lines.length],
     );
+    const order = useMemo(() => threadOrder(blocks), [blocks]);
+    // The diff is of a text file the session changed; any other file shows as itself.
+    const diffable = session !== null && file?.kind === "text"
+        && marks.files.get(file.path) !== undefined;
+    const diffing = diffable && mode === "diff";
+    const diffed = useLoaded(
+        `${base}#code-diff#${repo}#${picked ?? ""}#${fileKey}#${diffing}`,
+        (signal) => (session === null || picked === null || !diffing
+            ? Promise.resolve(undefined)
+            : fetchCodeDiff(session.dir, repo, picked, signal)),
+    );
+    const diff = diffed.value?.repo === repo && diffed.value.path === picked
+        ? diffed.value
+        : undefined;
+    const lineMarks = useMemo(() => markedLines(threads), [threads]);
 
     const show = (next: CodeTarget, seq: number) => {
         const sameRepo = next.repo === repo;
         setRepo(next.repo);
         setNote(null);
         setComposing(null);
+        setStepped(null);
+        setMode("file");
         setOpen((old) => {
             const above = dirsAbove(next.path);
             const opened = next.kind === "dir" && next.path !== "" ? [...above, next.path] : above;
@@ -281,21 +332,28 @@ export function SessionCode(props: SessionCodeProps) {
         );
     };
     const openEditor = (path: string) => {
-        const top = scroller.current?.scrollTop ?? 0;
-        const height = scroller.current?.querySelector(".cv-row")?.getBoundingClientRect().height;
+        // The pane scrolls under the head, so what shows starts where the head ends.
+        const top = root.current?.querySelector(".sf-top")?.getBoundingClientRect().bottom ?? 0;
+        const drawn = [...(scroller.current?.querySelectorAll(".cv-row") ?? [])];
+        const bottomOf = (at: number) => drawn[at - 1]?.getBoundingClientRect().bottom ?? 0;
+        // A row says its line: in the diff a removed line has none, and the next that has
+        // one is taken.
+        const from = lineInView(drawn.length, top, bottomOf) - 1;
+        const numbered = drawn.slice(from, from + DIFF_ROWS_AHEAD)
+            .find((row) => row.hasAttribute("data-line"));
         const line = selection === null
-            ? lineInView(top, height ?? 0, lines.length)
+            ? Number(numbered?.getAttribute("data-line") ?? 1)
             : rangeOf(selection).first;
         const request = path === "" ? { repo, path } : { repo, path, line };
-        act(openInEditor(dir, request), "opened in VS Code");
+        act(openInEditor(base, request), "opened in VS Code");
     };
     const compose = () => {
-        if (selection !== null && file?.kind === "text") {
+        if (session !== null && selection !== null && file?.kind === "text") {
             setComposing(rangeOf(selection));
         }
     };
     const sendComment = async (agent: string, text: string) => {
-        if (composing === null || picked === null) {
+        if (composing === null || picked === null || session === null) {
             return;
         }
         // The daemon reads the quote, the commit and the flag from the worktree itself.
@@ -303,34 +361,65 @@ export function SessionCode(props: SessionCodeProps) {
             kind: "code" as const, repo, path: picked, first: composing.first,
             last: composing.last, quote: "", commit: null, dirty: false,
         };
-        await postComment(dir, { agent, text, anchor });
+        await postComment(session.dir, { agent, text, anchor });
         setComposing(null);
         setSelection(null);
         window.getSelection()?.removeAllRanges();
     };
-    const showThread = (comment: Comment) => {
-        const place = threads.find((thread) => thread.comment.id === comment.id)?.place;
-        if (place == null) {
-            scroller.current?.scrollTo({ top: 0 });
-        } else {
-            setReveal({ ...place, seq: Date.now() });
+    const step = (by: -1 | 1) => {
+        const id = stepThread(order, stepped, by);
+        const thread = id === null
+            ? null
+            : scroller.current?.querySelector(`.cv-block [data-comment="${CSS.escape(id)}"]`);
+        setStepped(id);
+        if (thread == null) {
+            return;
         }
+        thread.scrollIntoView({ block: "center" });
+        thread.classList.add("cv-flash");
+        window.setTimeout(() => thread.classList.remove("cv-flash"), FLASH_MS);
     };
+    const showLine = (line: number) => {
+        setMode("file");
+        setSelection({ anchor: line, focus: line });
+        setReveal({ first: line, last: line, seq: Date.now() });
+    };
+    const drawBlock = (block: CodeBlock) => (session === null || picked === null ? null : (
+        <CodeThreads
+            dir={session.dir}
+            path={picked}
+            block={block}
+            agents={session.agents}
+            opened={opened}
+            onFold={(id, isOpen) => setOpened((old) => ({ ...old, [id]: isOpen }))}
+            onSend={sendComment}
+            onCancel={() => setComposing(null)}
+        />
+    ));
 
-    const railOn = picked !== null && (composing !== null || threads.length > 0);
+    const counted = commentCount(threads);
+    const lead = props.lead?.(repo) ?? "";
+    const shownTarget: CodeTarget = picked === null
+        ? { repo, path: "", kind: "dir", first: null, last: null }
+        : {
+            repo, path: picked, kind: "file",
+            first: selection === null ? null : rangeOf(selection).first,
+            last: selection === null ? null : rangeOf(selection).last,
+        };
     const crumbs = picked === null ? [] : dirsAbove(picked);
-    const facts = file === undefined
-        ? ""
-        : fileFacts(file, lines.length, marks.files.get(file.path) ?? null);
+    const facts = [
+        lead,
+        file === undefined ? "" : fileFacts(file, lines.length, marks.files.get(file.path) ?? null),
+    ].filter((part) => part !== "").join(" · ");
     const cut = file === undefined ? "" : fileNote(file, lines.length);
     const summary = changed.value === undefined
         ? ""
         : changedSummary(files, changed.value.truncated);
     return (
-        <div className="cv" ref={root} data-file={picked !== null} data-comments={railOn}>
+        <div className="cv" ref={root} data-file={picked !== null}>
             <div className="sf-top">
                 <header className="sf-head ui-toolbar">
-                    <IconButton icon="back" label="Back to the Library" onClick={back} />
+                    <IconButton icon="back" label={props.backLabel} onClick={back} />
                     <span className="sf-identity">
                         <span className="sf-crumbs">
                             <button
@@ -366,8 +455,50 @@ export function SessionCode(props: SessionCodeProps) {
                             {note.text}
                         </span>
                     )}
+                    {diffable && (
+                        <span className="cv-mode" role="group" aria-label="The file, or its diff">
+                            <button
+                                type="button"
+                                className="ui-btn"
+                                aria-pressed={!diffing}
+                                title="The file as it is now"
+                                onClick={() => setMode("file")}
+                            >
+                                file
+                            </button>
+                            <button
+                                type="button"
+                                className="ui-btn"
+                                aria-pressed={diffing}
+                                title="What this session changed in the file, against its base"
+                                onClick={() => {
+                                    setSelection(null);
+                                    setComposing(null);
+                                    setMode("diff");
+                                }}
+                            >
+                                diff
+                            </button>
+                        </span>
+                    )}
+                    {counted !== "" && !diffing && (
+                        <span className="cv-count">
+                            <span>{counted}</span>
+                            <IconButton
+                                icon="chevron"
+                                className="cv-previous"
+                                label="The previous comment"
+                                onClick={() => step(-1)}
+                            />
+                            <IconButton
+                                icon="chevron"
+                                label="The next comment"
+                                onClick={() => step(1)}
+                            />
+                        </span>
+                    )}
                     <span className="sf-actions">
-                        {file?.kind === "text" && (
+                        {session !== null && file?.kind === "text" && !diffing && (
                             <IconButton
                                 icon="comment"
                                 label={selection === null
@@ -398,6 +529,7 @@ export function SessionCode(props: SessionCodeProps) {
                     </span>
                 </header>
                 {facts !== "" && <p className="sf-facts">{facts}</p>}
+                {props.foot?.(shownTarget)}
             </div>
             <nav className="cv-tree" aria-label={`Code of ${repo}`} ref={tree}>
                 <div className="cv-tree-head">
@@ -411,25 +543,29 @@ export function SessionCode(props: SessionCodeProps) {
                                 first: null, last: null,
                             })}
                         >
-                            {repos.map((item) => <option key={item.key}>{item.key}</option>)}
+                            {repos.map((key) => <option key={key}>{key}</option>)}
                         </select>
                     ) : (
                         <span className="cv-repo ui-label">{repo}</span>
                     )}
-                    <button
-                        type="button"
-                        className="ui-btn cv-changed"
-                        aria-pressed={changedOnly}
-                        title={summary === ""
-                            ? "Show only what this session changed"
-                            : `Show only what this session changed: ${summary}`}
-                        onClick={() => setChangedOnly((old) => !old)}
-                    >
-                        changed only
-                    </button>
+                    {session !== null && (
+                        <button
+                            type="button"
+                            className="ui-btn cv-changed"
+                            aria-pressed={changedOnly}
+                            title={summary === ""
+                                ? "Show only what this session changed"
+                                : `Show only what this session changed: ${summary}`}
+                            onClick={() => setChangedOnly((old) => !old)}
+                        >
+                            changed only
+                        </button>
+                    )}
                     <IconButton
                         icon="reload"
-                        label="Refresh: read the tree and the changes again"
+                        label={session === null
+                            ? "Refresh: read the tree again"
+                            : "Refresh: read the tree and the changes again"}
                         onClick={() => {
                             setRefresh((old) => old + 1);
                             props.onRefresh();
@@ -453,27 +589,6 @@ export function SessionCode(props: SessionCodeProps) {
                     ))}
                 </ul>
             </nav>
-            {railOn && (
-                <div className="sf-rail">
-                    <FileAside
-                        dir={dir}
-                        comments={threads.map((thread) => thread.comment)}
-                        places={places}
-                        onShow={showThread}
-                    >
-                        {composing !== null && picked !== null && (
-                            <Composer
-                                passage={{
-                                    quote: selectionLabel(picked, composing), heading: null,
-                                }}
-                                agents={agents}
-                                onSend={sendComment}
-                                onCancel={() => setComposing(null)}
-                            />
-                        )}
-                    </FileAside>
-                </div>
-            )}
             <section className="sf-scroll cv-scroll" ref={scroller} aria-label={picked ?? repo}>
                 {picked === null && (
                     <p className="muted sf-empty">Pick a file to read it.</p>
@@ -483,25 +598,44 @@ export function SessionCode(props: SessionCodeProps) {
                         {loaded.error ?? `Loading ${picked}…`}
                     </p>
                 )}
-                {cut !== "" && <p className="cv-cut">{cut}</p>}
+                {cut !== "" && !diffing && <p className="cv-cut">{cut}</p>}
                 {file?.kind === "image" && (
                     <img
                         className="sf-image"
-                        src={codeImageUrl(dir, repo, file.path)}
+                        src={codeImageUrl(base, repo, file.path)}
                         alt={file.path}
                     />
                 )}
-                {file?.kind === "text" && (
+                {diffing && diff === undefined && (
+                    <p className={`${diffed.error === null ? "muted" : "needs-human"} sf-empty`}>
+                        {diffed.error ?? "Loading the diff…"}
+                    </p>
+                )}
+                {diffing && diff !== undefined && diffNote(diff) !== "" && (
+                    <p className="cv-cut">{diffNote(diff)}</p>
+                )}
+                {diffing && diff !== undefined && file?.kind === "text" && (
+                    <CodeDiff
+                        path={file.path}
+                        text={file.text}
+                        diff={diff}
+                        marks={lineMarks}
+                        onLine={showLine}
+                    />
+                )}
+                {file?.kind === "text" && !diffing && (
                     <CodeReader
                         path={file.path}
                         text={file.text}
                         count={lines.length}
                         threads={threads}
+                        blocks={blocks}
+                        block={drawBlock}
                         selection={selection}
                         composing={composing !== null}
                         reveal={reveal}
                         onSelection={setSelection}
-                        onComment={compose}
+                        onComment={session === null ? null : compose}
                     />
                 )}
             </section>

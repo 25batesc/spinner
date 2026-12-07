@@ -1,7 +1,7 @@
 // The reader's comment column, the session-wide comment list, and the file drawer.
 import { useState, type ReactNode, type RefObject } from "react";
 
-import { code_lines_label, type Comment, type SessionFileEntry } from "@spinner/protocol";
+import type { Comment, SessionFileEntry } from "@spinner/protocol";
 
 import { CommentThread } from "./CommentThreads.tsx";
 import { IconButton } from "./PaneHead.tsx";
@@ -11,9 +11,6 @@ import { Tree } from "./SessionFileTree.tsx";
 /** Where a comment sits inside its file: the heading above it, or its line. */
 function placeInFile(comment: Comment): string {
     const anchor = comment.anchor;
-    if (anchor.kind === "code") {
-        return `lines ${code_lines_label(anchor.first, anchor.last)}`;
-    }
     if (anchor.kind !== "doc") {
         return "";
     }
@@ -27,8 +24,6 @@ export function FileAside(props: {
     dir: string;
     comments: Comment[];
     onShow: (comment: Comment) => void;
-    /** Where each comment is now, by id, when the caller knows better than the anchor. */
-    places?: Readonly<Record<string, string>> | undefined;
     children: ReactNode;
 }) {
     const [resolvedShown, setResolvedShown] = useState(false);
@@ -39,7 +34,7 @@ export function FileAside(props: {
             key={comment.id}
             dir={props.dir}
             comment={comment}
-            place={props.places?.[comment.id] ?? placeInFile(comment)}
+            place={placeInFile(comment)}
             onShow={comment.state === "resolved" ? undefined : () => props.onShow(comment)}
         />
     );

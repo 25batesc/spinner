@@ -64,6 +64,19 @@ const ROUTES: [string, Route][] = [
         dir: "s201-refund-flow",
         open: { kind: "code", target: code("", "dir", null, null) },
     }],
+    // The main checkout of a project's repo, on the project's page.
+    ["#/projects/webshop/code/web/", {
+        show: "page",
+        page: { tab: "projects", project: "webshop", code: code("", "dir", null, null) },
+    }],
+    ["#/projects/webshop/code/web/src/domain/", {
+        show: "page",
+        page: { tab: "projects", project: "webshop", code: code("src/domain", "dir", null, null) },
+    }],
+    ["#/projects/my%20shop/code/web/src/a.ts:12-20", {
+        show: "page",
+        page: { tab: "projects", project: "my shop", code: code("src/a.ts", "file", 12, 20) },
+    }],
 ];
 
 describe("the window's route", () => {
@@ -98,6 +111,15 @@ describe("the window's route", () => {
             .toEqual({ show: "session", dir: "s201", open: undefined });
         expect(parseRoute("#/s/s201/prs"))
             .toEqual({ show: "session", dir: "s201", open: undefined });
+    });
+
+    it("reads a project's code address without a repo as the project's page", () => {
+        expect(parseRoute("#/projects/webshop/code"))
+            .toEqual({ show: "page", page: { tab: "projects", project: "webshop" } });
+        expect(parseRoute("#/projects/webshop/later"))
+            .toEqual({ show: "page", page: { tab: "projects", project: "webshop" } });
+        // A project cannot be named `import`: its code address is the import page too.
+        expect(parseRoute("#/projects/import/code/web/")).toEqual(parseRoute("#/projects/import"));
     });
 
     it("keeps a stray percent sign as written", () => {
@@ -171,6 +193,9 @@ describe("a renamed project", () => {
         const page = parseRoute("#/projects/webshop");
         expect(formatRoute(renamedRoute(page, "webshop", "storefront")))
             .toBe("#/projects/storefront");
+        const file = parseRoute("#/projects/webshop/code/web/src/a.ts:12");
+        expect(formatRoute(renamedRoute(file, "webshop", "storefront")))
+            .toBe("#/projects/storefront/code/web/src/a.ts:12");
         for (const hash of ["#/projects", "#/projects/atlas", "#/s/s201-refund-flow", "#/new"]) {
             const route = parseRoute(hash);
             expect(renamedRoute(route, "webshop", "storefront")).toBe(route);

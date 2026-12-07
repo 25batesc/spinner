@@ -20,7 +20,8 @@ change, and follows the feature's pull requests until they merge.
 - The **Library** shows the session's files. An agent leaves documents and HTML pages
   there; you read them, edit them and comment on a passage. Under `Code` it also shows
   the session's repo worktrees, read-only: you look at the code the agents write and
-  comment on its lines. This part is a trial.
+  comment on its lines. A comment's thread stands in the code, under its lines. A file
+  the session changed has a `file / diff` switch. This part is a trial.
 - An agent looks at the UI it builds. Its `screenshot` tool takes a picture of a service's
   page, an HTML file or a URL, at a size and a theme, and the agent sees the picture in
   the tool's answer. The pictures are kept in the session, under `artifacts/shots/`.
@@ -74,7 +75,9 @@ open http://localhost:7777     # the web UI
 In the UI, press **+ New session**, pick a project and say what you want. Spinner creates
 the session and starts its lead agent. A project is a codebase you come back to: its
 repos, and its stack spec, the `spinner.yaml` that says what must run. The Projects page
-makes one, and [docs/STACK_SPEC.md](docs/STACK_SPEC.md) describes the file.
+makes one, and [docs/STACK_SPEC.md](docs/STACK_SPEC.md) describes the file. A project's
+page also shows the main checkout of each repo under `Code`, read-only, with the branch
+that is checked out there.
 
 `pnpm spinner daemon status|stop|restart|logs` manage the daemon. `daemon install` starts
 it at login on macOS. The daemon finds `pi` on `PATH`; set `SPINNER_PI` when it is

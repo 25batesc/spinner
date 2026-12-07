@@ -1,7 +1,9 @@
 // One project's page: the spec the daemon already serves, read-only. A fact the detail
 // route does not carry (the git remote, Show in Finder) is left out. `Export…` shows the
 // project as one file to send; `This machine` is the check of what the machine lacks, which
-// runs when he presses its button, because it runs the project's own commands.
+// runs when he presses its button, because it runs the project's own commands. `Code` lists
+// the main checkout of each repo with what is checked out there; a row opens that checkout
+// in the Library's tree and reader (`ProjectCode.tsx`), as a page of the project.
 import { useState, type ReactNode } from "react";
 
 import type {
@@ -15,8 +17,9 @@ import { ProjectAccounts } from "./ProjectAccounts.tsx";
 import { ProjectCheck } from "./ProjectCheck.tsx";
 import { ProjectExport } from "./ProjectExport.tsx";
 import { ProjectRename } from "./ProjectRename.tsx";
+import { projectCodeRows } from "./project-code.ts";
 import { useLoaded } from "./remote.ts";
-import { fetchProjectDetail } from "./remote.ts";
+import { fetchProjectCode, fetchProjectDetail } from "./remote.ts";
 import "./hub-pages.css";
 
 export interface ProjectsProjectProps {
@@ -94,7 +97,11 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                     <p className="muted">Loading {props.name}…</p>
                 )}
                 {detail !== undefined && (
-                    <ProjectBody detail={detail} onSession={props.onSession}>
+                    <ProjectBody
+                        detail={detail}
+                        onSession={props.onSession}
+                        code={<ProjectCodeSection name={props.name} revision={props.revision} />}
+                    >
                         <ProjectAccounts name={props.name} />
                         <section className="hub-section">
                             <h3 className="ui-label">This machine</h3>
@@ -146,9 +153,48 @@ function BlockProblems({ problems }: { problems: readonly ProjectBlockProblem[] 
     );
 }
 
-function ProjectBody({ detail, onSession, children }: {
+/**
+ * `Code`: the main checkout of each repo, as it is on this machine now. The address of a
+ * row is a place of the window, so Back returns from the checkout to this page.
+ */
+function ProjectCodeSection({ name, revision }: { name: string; revision: string }) {
+    const loaded = useLoaded(`${name}#code#${revision}`, (signal) =>
+        fetchProjectCode(name, signal));
+    const rows = projectCodeRows(name, loaded.value?.repos ?? []);
+    if (loaded.error === null && rows.length === 0) {
+        return null;
+    }
+    return (
+        <section className="hub-section">
+            <h3 className="ui-label">Code</h3>
+            {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
+            <table className="hub-table ui-table hub-code">
+                <thead>
+                    <tr><th>Repo</th><th>Main checkout</th><th>Checked out</th></tr>
+                </thead>
+                <tbody>
+                    {rows.map((row) => (
+                        <tr key={row.key}>
+                            <td>
+                                {row.href === null ? row.key : <a href={row.href}>{row.key}</a>}
+                            </td>
+                            <td className="hub-path">{row.path}</td>
+                            <td className={row.href === null ? "muted" : undefined}>
+                                {row.checkout}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </section>
+    );
+}
+
+function ProjectBody({ detail, onSession, code, children }: {
     detail: ProjectDetailResponse;
     onSession: (dir: string) => void;
+    /** The `Code` section, after the repos it reads. */
+    code: ReactNode;
     /** The accounts and the check of the machine, after the stack they are about. */
     children: ReactNode;
 }) {
@@ -173,6 +219,7 @@ function ProjectBody({ detail, onSession, children }: {
                     </tbody>
                 </table>
             </section>
+            {code}
             <section className="hub-section">
                 <h3 className="ui-label">Stack</h3>
                 {summary.services.length === 0 && (

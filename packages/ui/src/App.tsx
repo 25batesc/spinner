@@ -49,6 +49,7 @@ import { SkillsPage } from "./SkillsPage.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { renameWatch } from "./project-rename.ts";
+import { ProjectCode } from "./ProjectCode.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
@@ -502,6 +503,8 @@ export function App() {
         app.beginStart(startBody(text, "", new Set(), []), titleOf(text), text);
     };
     const projectName = page?.tab === "projects" ? page.project : undefined;
+    const projectCode = page?.tab === "projects" ? page.code : undefined;
+    const liveSummaries = sessions.map(([, live]) => live.summary);
     const hub = projectName === undefined ? (
         <ProjectsHub
             projects={projects}
@@ -511,6 +514,16 @@ export function App() {
             onOpen={(name) => toPage({ tab: "projects", project: name })}
             onAsk={askForProject}
             onImport={toImport}
+        />
+    ) : projectCode !== undefined ? (
+        <ProjectCode
+            // A checkout per project: the tree of one is not the next's.
+            key={projectName}
+            name={projectName}
+            target={projectCode}
+            sessions={liveSummaries}
+            onTarget={(code) => toPage({ tab: "projects", project: projectName, code })}
+            onClose={() => toPage({ tab: "projects", project: projectName })}
         />
     ) : (
         <PluginSettings.Provider value={state.settings}>

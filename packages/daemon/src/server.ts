@@ -1266,8 +1266,9 @@ export function create_app(deps: AppDeps): Hono {
         files: deps.files,
         site_key: deps.site_key,
     });
-    // The Library's `Code` root (2026-12-07): the session's worktrees, read-only.
-    mount_code_routes(app, { home: deps.home, code: deps.code });
+    // The Library's `Code` root (2026-12-07): the session's worktrees, read-only, and the
+    // same reader on a project's main checkout for the project's page.
+    mount_code_routes(app, { home: deps.home, log: deps.log, code: deps.code });
     app.post("/sessions/:dir/setup/retry", (c) => {
         const dir = c.req.param("dir");
         if (find_session(deps.home, dir) === null) {

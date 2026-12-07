@@ -11,21 +11,29 @@ import {
     changedSummary,
     changeMarks,
     changeTitle,
+    codeBlocks,
     codeRows,
+    commentCount,
     commentsOnCode,
+    diffNote,
     dirsAbove,
     fileFacts,
     fileNote,
+    foldedLine,
     languageOf,
     lineInView,
+    markedLines,
     openCodeCounts,
     placeThreads,
     pressLine,
     rangeOf,
+    readerParts,
     selectionLabel,
     sourceLines,
     splitHighlighted,
     stepLine,
+    stepThread,
+    threadOrder,
     threadPlace,
     type LoadedDir,
 } from "./code-view.ts";
@@ -187,11 +195,16 @@ describe("the reader's lines", () => {
             .toBe("10 B · 2 lines · no commit yet");
     });
 
-    it("finds the first line in view from the scroll position", () => {
-        expect(lineInView(0, 18, 100)).toBe(1);
-        expect(lineInView(18 * 11 + 5, 18, 100)).toBe(12);
-        expect(lineInView(99_999, 18, 100)).toBe(100);
-        expect(lineInView(500, 0, 100)).toBe(1);
+    it("finds the first line in view from where each line ends", () => {
+        // 100 lines of 18 px; a block of 60 px stands under line 10.
+        const bottomOf = (line: number) => line * 18 + (line > 10 ? 60 : 0);
+        expect(lineInView(100, 0, bottomOf)).toBe(1);
+        expect(lineInView(100, 18 * 4 + 5, bottomOf)).toBe(5);
+        // Inside the block the line in view is the first under it.
+        expect(lineInView(100, 18 * 10 + 30, bottomOf)).toBe(11);
+        expect(lineInView(100, 60 + 18 * 20 + 5, bottomOf)).toBe(21);
+        expect(lineInView(100, 99_999, bottomOf)).toBe(100);
+        expect(lineInView(0, 50, bottomOf)).toBe(1);
     });
 });
 
@@ -253,5 +266,140 @@ describe("a thread's place", () => {
             ["c3", "lines 2"],
             ["c1", "lines 5-6"],
         ]);
+    });
+});
+
+describe("where a thread's block stands among the lines", () => {
+    const lines = ["zero", "one", "two", "three", "four", "five"];
+    const on = (comments: Comment[]) =>
+        placeThreads(commentsOnCode(comments, "web", "src/a.ts"), lines);
+    const stands = (comments: Comment[], composing: { first: number; last: number } | null) =>
+        codeBlocks(on(comments), composing, lines.length).map((block) => [
+            block.after,
+            block.items.map((item) => (item.kind === "thread" ? item.thread.comment.id : "box")),
+        ]);
+
+    it("puts a thread under the last line of its range", () => {
+        expect(stands([comment("c1", 3, 4, "two\nthree")], null)).toEqual([[4, ["c1"]]]);
+    });
+
+    it("moves it with its lines, and puts it at the top once they are not found", () => {
+        // `one` was line 1 and is line 2 now; `gone` is nowhere.
+        const comments = [comment("c1", 1, 1, "one"), comment("c2", 4, 5, "gone\nfour")];
+        expect(stands(comments, null)).toEqual([[0, ["c2"]], [2, ["c1"]]]);
+    });
+
+    it("keeps every lost thread in the one block at the top, the older first", () => {
+        const comments = [comment("c2", 5, 5, "lost"), comment("c1", 2, 2, "gone")];
+        expect(stands(comments, null)).toEqual([[0, ["c1", "c2"]]]);
+    });
+
+    it("stands two threads on one range in one block, the older first", () => {
+        const comments = [comment("c2", 3, 4, "two\nthree"), comment("c1", 3, 4, "two\nthree")];
+        expect(stands(comments, null)).toEqual([[4, ["c1", "c2"]]]);
+        // Two ranges that end on one line share its block too.
+        expect(stands([...comments, comment("c3", 4, 4, "three")], null))
+            .toEqual([[4, ["c1", "c2", "c3"]]]);
+    });
+
+    it("stands a thread at the last line after it, and a resolved one where it stood", () => {
+        const comments = [
+            comment("c1", 6, 6, "five"), comment("c2", 3, 3, "two", "resolved"),
+        ];
+        expect(stands(comments, null)).toEqual([[3, ["c2"]], [6, ["c1"]]]);
+    });
+
+    it("opens the box of a new comment under the selection, after the threads there", () => {
+        const comments = [comment("c1", 3, 4, "two\nthree")];
+        expect(stands(comments, { first: 2, last: 2 })).toEqual([[2, ["box"]], [4, ["c1"]]]);
+        expect(stands(comments, { first: 4, last: 4 })).toEqual([[4, ["c1", "box"]]]);
+        // A selection past the lines that show stands under the last of them.
+        expect(stands([], { first: 6, last: 9 })).toEqual([[6, ["box"]]]);
+    });
+
+    it("cuts the lines of the reader where a block stands", () => {
+        const comments = [
+            comment("c1", 1, 1, "gone"), comment("c2", 3, 4, "two\nthree"),
+            comment("c3", 6, 6, "five"),
+        ];
+        const parts = readerParts(lines.length, codeBlocks(on(comments), null, lines.length));
+        expect(parts.map((part) => (part.kind === "lines"
+            ? `${part.first}-${part.last}`
+            : `block after ${part.block.after}`))).toEqual([
+            "block after 0", "1-4", "block after 4", "5-6", "block after 6",
+        ]);
+        expect(readerParts(3, [])).toEqual([{ kind: "lines", first: 1, last: 3 }]);
+        expect(readerParts(0, [])).toEqual([]);
+    });
+});
+
+describe("the diff of a changed file", () => {
+    it("marks the lines of the threads that are not resolved, by their number now", () => {
+        const lines = ["zero", "one", "two", "three", "four", "five"];
+        const comments = [
+            comment("c1", 1, 1, "one"), comment("c2", 4, 5, "three\nfour"),
+            comment("c3", 6, 6, "five", "resolved"), comment("c4", 3, 3, "gone"),
+        ];
+        const placed = placeThreads(commentsOnCode(comments, "web", "src/a.ts"), lines);
+        const marked = markedLines(placed);
+        // `one` is line 2 now; the resolved thread and the lost one mark nothing.
+        expect([...marked]).toEqual([[2, "c1"], [4, "c2"], [5, "c2"]]);
+    });
+
+    it("says in one line when a diff is not all lines", () => {
+        const added = { kind: "added" as const, text: "x", line: 1 };
+        expect(diffNote({ lines: [added], binary: false, truncated: false })).toBe("");
+        expect(diffNote({ lines: [], binary: true, truncated: false }))
+            .toBe("A binary file: git compares no lines of it.");
+        expect(diffNote({ lines: [], binary: false, truncated: false }))
+            .toBe("This file does not differ from the session's base.");
+        expect(diffNote({ lines: [added], binary: false, truncated: true }))
+            .toBe("The first 5,000 lines of the diff are shown.");
+    });
+});
+
+describe("the count of a file's comments and the steps to each", () => {
+    const lines = ["zero", "one", "two", "three", "four", "five"];
+    const placed = (comments: Comment[]) =>
+        placeThreads(commentsOnCode(comments, "web", "src/a.ts"), lines);
+
+    it("counts the open and the resolved threads, and says nothing for none", () => {
+        expect(commentCount(placed([]))).toBe("");
+        expect(commentCount(placed([comment("c1", 1, 1, "zero")]))).toBe("1 comment");
+        const three = [
+            comment("c1", 1, 1, "zero"), comment("c2", 2, 2, "one"),
+            comment("c3", 3, 3, "two", "resolved"),
+        ];
+        expect(commentCount(placed(three))).toBe("2 comments, 1 resolved");
+        expect(commentCount(placed([comment("c1", 1, 1, "zero", "resolved")])))
+            .toBe("1 resolved");
+    });
+
+    it("steps through the threads in the order they stand, around the ends", () => {
+        const comments = [
+            comment("c1", 5, 5, "four"), comment("c2", 2, 2, "one"), comment("c3", 3, 3, "gone"),
+        ];
+        const order = threadOrder(codeBlocks(placed(comments), { first: 1, last: 1 }, 6));
+        expect(order).toEqual(["c3", "c2", "c1"]);
+        expect(stepThread(order, null, 1)).toBe("c3");
+        expect(stepThread(order, "c3", 1)).toBe("c2");
+        expect(stepThread(order, "c1", 1)).toBe("c3");
+        expect(stepThread(order, null, -1)).toBe("c1");
+        expect(stepThread(order, "c3", -1)).toBe("c1");
+        // A thread that left the file since the last step counts as none.
+        expect(stepThread(order, "c9", 1)).toBe("c3");
+        expect(stepThread(order, "c9", -1)).toBe("c1");
+        expect(stepThread([], null, 1)).toBeNull();
+    });
+
+    it("folds a resolved thread to one line of its first message", () => {
+        const saying = (id: string, text: string): Comment => ({
+            ...comment(id, 1, 1, "zero", "resolved"),
+            messages: [{ author: "operator", text, created: "2026-12-07T10:00:00Z" }],
+        });
+        expect(foldedLine(saying("c3", "Rock should cost 2,\n  as the design says.")))
+            .toBe("c3 resolved: Rock should cost 2, as the design says.");
+        expect(foldedLine(saying("c4", "word ".repeat(40))))
+            .toBe(`c4 resolved: ${"word ".repeat(12).trimEnd()}…`);
     });
 });

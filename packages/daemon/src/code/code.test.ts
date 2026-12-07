@@ -20,6 +20,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+    CODE_DIFF_LINES_MAX,
     CODE_DIR_ENTRIES_MAX,
     CODE_FILE_BYTES_MAX,
     CODE_FILE_LINES_MAX,
@@ -27,6 +28,7 @@ import {
     comment_where,
     type CodeAnchor,
     type CodeChangedResponse,
+    type CodeDiffResponse,
     type CodeFileResponse,
     type CodeReposResponse,
     type CodeResolveResponse,
@@ -427,6 +429,76 @@ describe("what the session changed", () => {
         ]);
         const web = await fetch(code_url("/web/changed"));
         expect(((await web.json()) as CodeChangedResponse).files).toEqual([]);
+    });
+});
+
+describe("the diff of a changed file", () => {
+    async function diff(repo: string, path: string): Promise<CodeDiffResponse> {
+        const response = await fetch(file_url(repo, path, "diff"));
+        expect([path, response.status]).toEqual([path, 200]);
+        return (await response.json()) as CodeDiffResponse;
+    }
+    const shape = (body: CodeDiffResponse) =>
+        body.lines.map((line) => `${line.kind} ${line.line ?? "-"} ${line.text}`);
+
+    it("compares a modified file with the session's base, uncommitted work included", async () => {
+        // One line changed in a commit on the session's branch, one more left uncommitted.
+        const committed = TILE.map((line, index) =>
+            (index === 4 ? "export const five = 5;" : line));
+        put("server", "src/domain/world/tile.ts", `${committed.join("\n")}\n`);
+        git("server", "commit", "--quiet", "-am", "work");
+        put("server", "src/domain/world/tile.ts", `${committed.join("\n")}\n// the end\n`);
+        const body = await diff("server", "src/domain/world/tile.ts");
+        expect([body.repo, body.path, body.binary, body.truncated])
+            .toEqual(["server", "src/domain/world/tile.ts", false, false]);
+        expect(body.base).toBe(git("server", "rev-parse", "main").trim());
+        expect(shape(body)).toEqual([
+            "hunk - @@ -2,7 +2,7 @@ export const tile1 = 1;",
+            "context 2 export const tile2 = 1;",
+            "context 3 export const tile3 = 1;",
+            "context 4 export const tile4 = 1;",
+            "removed - export const tile5 = 1;",
+            "added 5 export const five = 5;",
+            "context 6 export const tile6 = 1;",
+            "context 7 export const tile7 = 1;",
+            "context 8 export const tile8 = 1;",
+            "hunk - @@ -28,3 +28,4 @@ export const tile27 = 1;",
+            "context 28 export const tile28 = 1;",
+            "context 29 export const tile29 = 1;",
+            "context 30 export const tile30 = 1;",
+            "added 31 // the end",
+        ]);
+    });
+
+    it("shows a new untracked file as added lines, and an unchanged file as none", async () => {
+        const fog = "export const FOG = true;\nexport const MIST = 0;\n";
+        put("server", "src/domain/world/fog.ts", fog);
+        expect(shape(await diff("server", "src/domain/world/fog.ts"))).toEqual([
+            "hunk - @@ -0,0 +1,2 @@",
+            "added 1 export const FOG = true;",
+            "added 2 export const MIST = 0;",
+        ]);
+        const same = await diff("server", "README.md");
+        expect([same.lines, same.binary, same.truncated]).toEqual([[], false, false]);
+    });
+
+    it("says a changed binary file is one, and stops at its bound", async () => {
+        put("server", "assets/blob.bin", Buffer.from([9, 9, 0, 9]));
+        const binary = await diff("server", "assets/blob.bin");
+        expect([binary.lines, binary.binary]).toEqual([[], true]);
+        const long = Array.from({ length: CODE_DIFF_LINES_MAX + 50 }, (_, at) => `line ${at}`);
+        put("server", "src/long.ts", `${long.join("\n")}\n`);
+        const cut = await diff("server", "src/long.ts");
+        expect([cut.lines.length, cut.truncated]).toEqual([CODE_DIFF_LINES_MAX, true]);
+    });
+
+    it("refuses what a read of the file refuses", async () => {
+        put("server", ".env", "changed-secret\n");
+        expect((await refused(file_url("server", ".env", "diff")))[0]).toBe(403);
+        expect((await refused(file_url("server", "config/local.settings", "diff")))[0]).toBe(403);
+        expect((await refused(file_url("server", "../web/only-web.md", "diff")))[0]).toBe(400);
+        expect((await refused(file_url("server", "src/ghost.ts", "diff")))[0]).toBe(404);
+        expect((await refused(file_url("ghost", "README.md", "diff")))[0]).toBe(404);
     });
 });
 

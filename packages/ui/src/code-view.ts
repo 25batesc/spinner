@@ -1,12 +1,14 @@
 // The pure half of the Library's `Code` root (`SessionCode.tsx`): the tree of a worktree from
 // the directories read so far, the marks of what the session changed, the reader's lines and
-// the lines he selects, where a comment's thread sits in the file as it is now, and the
-// address of a place in the code. Nothing here touches the DOM or the network.
+// the lines he selects, where a comment's thread stands among the lines of the file as it
+// is now, and the address of a place in the code. Nothing here touches the DOM or the network.
 import {
+    CODE_DIFF_LINES_MAX,
     code_anchor_place,
     code_lines_label,
     type CodeChange,
     type CodeChangedFile,
+    type CodeDiff,
     type CodeEntry,
     type CodeFileResponse,
     type CodeRepo,
@@ -359,7 +361,8 @@ export function commentsOnCode(
 
 /**
  * Each comment with its place in the file as it is now (`code_anchor_place`). The order is
- * the rail's: the threads whose code has changed first, at the file's head, then by line.
+ * the one they stand in: the threads whose code has changed first, at the top of the file,
+ * then by line, and the older first among those of one line.
  */
 export function placeThreads(
     comments: readonly Comment[],
@@ -371,7 +374,146 @@ export function placeThreads(
             placed.push({ comment, place: code_anchor_place(lines, comment.anchor) });
         }
     }
-    return placed.sort((a, b) => (a.place?.first ?? 0) - (b.place?.first ?? 0));
+    return placed.sort((a, b) => (a.place?.last ?? 0) - (b.place?.last ?? 0));
+}
+
+/** What stands in the reader under a line: a thread, or the box a new comment is written in. */
+export type BlockItem =
+    | { kind: "thread"; thread: PlacedThread }
+    | { kind: "composer"; range: LineRange };
+
+/** The threads that stand under one line. `after` 0 is the top of the file, above line 1. */
+export interface CodeBlock {
+    after: number;
+    items: BlockItem[];
+}
+
+/**
+ * Where each thread stands among the `count` lines of the reader: under the last line of its
+ * range, and at the top of the file once its lines are not found (`code_anchor_place`).
+ * The box of a new comment stands under the last selected line, after the threads that are
+ * there, which is where its thread will stand. `threads` is in the order of `placeThreads`.
+ */
+export function codeBlocks(
+    threads: readonly PlacedThread[],
+    composing: LineRange | null,
+    count: number,
+): CodeBlock[] {
+    const blocks = new Map<number, BlockItem[]>();
+    const put = (line: number, item: BlockItem): void => {
+        const after = Math.min(Math.max(0, line), count);
+        blocks.set(after, [...(blocks.get(after) ?? []), item]);
+    };
+    for (const thread of threads) {
+        put(thread.place?.last ?? 0, { kind: "thread", thread });
+    }
+    if (composing !== null) {
+        put(composing.last, { kind: "composer", range: composing });
+    }
+    return [...blocks.entries()]
+        .sort(([a], [b]) => a - b)
+        .map(([after, items]) => ({ after, items }));
+}
+
+/** A run of lines of the reader, or the block that stands between two runs. */
+export type ReaderPart =
+    | { kind: "lines"; first: number; last: number }
+    | { kind: "block"; block: CodeBlock };
+
+/** The reader from top to bottom: the `count` lines, cut where a block stands. */
+export function readerParts(count: number, blocks: readonly CodeBlock[]): ReaderPart[] {
+    const parts: ReaderPart[] = [];
+    let next = 1;
+    for (const block of blocks) {
+        if (block.after >= next) {
+            parts.push({ kind: "lines", first: next, last: block.after });
+            next = block.after + 1;
+        }
+        parts.push({ kind: "block", block });
+    }
+    if (next <= count) {
+        parts.push({ kind: "lines", first: next, last: count });
+    }
+    return parts;
+}
+
+/** The ids of the threads in the order they stand in the file, from the top. */
+export function threadOrder(blocks: readonly CodeBlock[]): string[] {
+    const ids: string[] = [];
+    for (const block of blocks) {
+        for (const item of block.items) {
+            if (item.kind === "thread") {
+                ids.push(item.thread.comment.id);
+            }
+        }
+    }
+    return ids;
+}
+
+/**
+ * The thread `previous` and `next` of the head go to: the one before or after `current` in
+ * `order`, around the ends. From no thread, `next` is the first and `previous` the last.
+ */
+export function stepThread(
+    order: readonly string[],
+    current: string | null,
+    step: -1 | 1,
+): string | null {
+    if (order.length === 0) {
+        return null;
+    }
+    const at = current === null ? -1 : order.indexOf(current);
+    const from = at < 0 && step < 0 ? 0 : at;
+    return order[(from + step + order.length) % order.length] ?? null;
+}
+
+/** `2 comments`, `2 comments, 1 resolved` or `1 resolved`; `""` for a file without one. */
+export function commentCount(threads: readonly PlacedThread[]): string {
+    const resolved = threads.filter((thread) => thread.comment.state === "resolved").length;
+    const open = threads.length - resolved;
+    const said = [
+        open === 0 ? "" : `${open} ${open === 1 ? "comment" : "comments"}`,
+        resolved === 0 ? "" : `${resolved} resolved`,
+    ];
+    return said.filter((part) => part !== "").join(", ");
+}
+
+/** The characters of its first message a folded thread shows. */
+const FOLDED_CHARS_MAX = 60;
+
+/** `c3 resolved: Rock should cost 2…`: the one line of a resolved thread, where it stood. */
+export function foldedLine(comment: Comment): string {
+    const text = (comment.messages[0]?.text ?? "").replace(/\s+/g, " ").trim();
+    const shown = text.length > FOLDED_CHARS_MAX
+        ? `${text.slice(0, FOLDED_CHARS_MAX).trimEnd()}…`
+        : text;
+    return `${comment.id} resolved: ${shown}`;
+}
+
+/** The comment each line carries a mark for: the lines of the threads that are not resolved. */
+export function markedLines(threads: readonly PlacedThread[]): Map<number, string> {
+    const marked = new Map<number, string>();
+    for (const thread of threads) {
+        if (thread.place === null || thread.comment.state === "resolved") {
+            continue;
+        }
+        for (let line = thread.place.first; line <= thread.place.last; line += 1) {
+            marked.set(line, thread.comment.id);
+        }
+    }
+    return marked;
+}
+
+/** The one line a diff that is not all lines gets; `""` for a diff that is whole. */
+export function diffNote(diff: CodeDiff): string {
+    if (diff.binary) {
+        return "A binary file: git compares no lines of it.";
+    }
+    if (diff.lines.length === 0) {
+        return "This file does not differ from the session's base.";
+    }
+    const shown = CODE_DIFF_LINES_MAX.toLocaleString("en-US");
+    return diff.truncated ? `The first ${shown} lines of the diff are shown.` : "";
 }
 
 /** What a thread says in place of its lines once they are not found near where they were. */
@@ -422,10 +564,26 @@ export function worktreeState(view: SessionView): string {
     return [session.branch, session.change?.id ?? "", ...repos].join("|");
 }
 
-/** The first line a scrolled reader shows: `scrollTop` over the height of one line. */
-export function lineInView(scrollTop: number, lineHeight: number, count: number): number {
-    if (lineHeight <= 0 || count <= 0) {
-        return 1;
+/**
+ * The first line a scrolled reader shows: the first of `count` lines whose bottom edge is
+ * below `top`, the top edge of what shows. `bottomOf` reads the bottom edge of a line; the
+ * lines are in order, so a search by halves reads at most 15 of 20 000. The blocks between
+ * the lines need no account: a line under a block is lower by it.
+ */
+export function lineInView(
+    count: number,
+    top: number,
+    bottomOf: (line: number) => number,
+): number {
+    let low = 1;
+    let high = Math.max(1, count);
+    while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if (bottomOf(middle) > top) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
     }
-    return Math.min(count, Math.max(1, Math.floor(scrollTop / lineHeight) + 1));
+    return low;
 }

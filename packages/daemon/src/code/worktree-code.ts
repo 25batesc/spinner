@@ -4,7 +4,8 @@
 // `node_modules`, build output and ignored files do not. On top of that a fixed list of
 // names is never listed and never served (`code_path_hidden`). Every function here takes a
 // worktree and a path relative to it; a path that leaves the worktree through `..`, an
-// absolute form or a symbolic link is refused before any read. Nothing here writes.
+// absolute form or a symbolic link is refused before any read. Nothing here writes. The
+// project's page reads the primary checkout of a repo through the same functions.
 import assert from "node:assert/strict";
 import { closeSync, existsSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { extname, isAbsolute, join, relative, sep } from "node:path";
@@ -17,10 +18,12 @@ import {
     CODE_PATH_CHARS_MAX,
     CODE_RESOLVE_MAX,
     code_path_hidden,
+    parse_code_diff,
     parse_code_ref,
     type CodeChange,
     type CodeChangedFile,
     type CodeChangedResponse,
+    type CodeDiffResponse,
     type CodeEntry,
     type CodeFileResponse,
     type CodeRepo,
@@ -41,10 +44,13 @@ export class CodeRefusal extends Error {
     }
 }
 
-/** One repo worktree of a session, checked: it is a directory on disk. */
+/**
+ * One checkout that is shown, checked to be a directory on disk: a repo worktree of a
+ * session, or the primary checkout of a project's repo (`project-code.ts`).
+ */
 export interface CodeWorktree {
     repo: string;
-    /** The worktree's absolute path, with links resolved. */
+    /** The checkout's absolute path, with links resolved. */
     root: string;
     /** Files the project's spec copies in from the primary checkout; never shown. */
     seed_files: readonly string[];
@@ -97,10 +103,15 @@ export function code_worktree(summary: SessionSummary, repo: string): CodeWorktr
 
 /**
  * One git command in the worktree, bounded by `CODE_GIT_TIMEOUT_MS`. Pathspecs are literal,
- * so a `*` in a path names that file. Null when git exits non-zero; a 504 when it ran past
+ * so a `*` in a path names that file. Null when git exits with a code that is not in
+ * `accepted` (`git diff --no-index` exits 1 when the files differ); a 504 when it ran past
  * the bound.
  */
-async function git(worktree: CodeWorktree, args: string[]): Promise<string | null> {
+async function git(
+    worktree: CodeWorktree,
+    args: string[],
+    accepted: readonly number[] = [0],
+): Promise<string | null> {
     const result = await run("git", ["--literal-pathspecs", "-C", worktree.root, ...args], {
         timeout_ms: CODE_GIT_TIMEOUT_MS,
         // A read must not take the index lock from an agent's own git command.
@@ -110,7 +121,20 @@ async function git(worktree: CodeWorktree, args: string[]): Promise<string | nul
         const seconds = CODE_GIT_TIMEOUT_MS / 1000;
         throw new CodeRefusal(`git did not answer in ${seconds} s in ${worktree.repo}`, 504);
     }
-    return result.code === 0 ? String(result.stdout) : null;
+    return accepted.includes(result.code) ? String(result.stdout) : null;
+}
+
+/** The branch that is checked out (null for a detached HEAD) and the commit HEAD is at. */
+export async function checkout_head(
+    worktree: CodeWorktree,
+): Promise<{ branch: string | null; commit: string | null }> {
+    const [branch, commit] = await Promise.all([
+        git(worktree, ["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        git(worktree, ["rev-parse", "--verify", "--quiet", "HEAD"]),
+    ]);
+    const said = (out: string | null): string | null =>
+        out === null || out.trim() === "" ? null : out.trim();
+    return { branch: said(branch), commit: said(commit) };
 }
 
 /** The paths of a `-z` listing. */
@@ -408,6 +432,28 @@ export async function changed_code_files(worktree: CodeWorktree): Promise<CodeCh
         files: files.slice(0, CODE_CHANGED_MAX),
         truncated: files.length > CODE_CHANGED_MAX,
     };
+}
+
+/**
+ * The diff of one file against the commit the changed list compares with (`base_commit`,
+ * else HEAD), uncommitted work included: git's unified diff, read by `parse_code_diff` and
+ * cut at `CODE_DIFF_LINES_MAX` lines. A file git does not track yet is compared with
+ * nothing, so every line of it is added. The path is guarded as a read of the file is.
+ */
+export async function diff_code_file(
+    worktree: CodeWorktree,
+    path: string,
+): Promise<CodeDiffResponse> {
+    const guarded = await guard_code_file(worktree, path);
+    const base = await base_commit(worktree);
+    const options = ["diff", "--no-color", "--no-ext-diff", "--no-renames", "--unified=3"];
+    const untracked = await git(worktree, [
+        "ls-files", "--others", "--exclude-standard", "-z", "--", guarded.real,
+    ]).then(z_paths);
+    const out = untracked.includes(guarded.real)
+        ? await git(worktree, [...options, "--no-index", "--", "/dev/null", guarded.real], [0, 1])
+        : await git(worktree, [...options, base ?? "HEAD", "--", guarded.real]);
+    return { repo: worktree.repo, path, base, ...parse_code_diff(out ?? "") };
 }
 
 /** True when `path` is a regular file or a real directory of the worktree, not a link. */

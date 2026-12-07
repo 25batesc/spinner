@@ -9,6 +9,9 @@
 //   #/new                   Home: the start box of a new session
 //   #/projects              Projects
 //   #/projects/<name>       one project's page
+//   #/projects/<name>/code/<repo>/<path>[:<first>[-<last>]]
+//                           the project's page on that file of the repo's main checkout,
+//                           written as a session's code address is
 //   #/projects/import       the import of a project file (a project cannot have this page
 //                           under the name `import`; its card would open the import)
 //   #/skills                Skills
@@ -32,7 +35,12 @@ import type { CodeTarget } from "./code-view.ts";
 /** What the work area shows when it is not a session. */
 export type Page =
     | { tab: "home" }
-    | { tab: "projects"; project: string | undefined }
+    | {
+        tab: "projects";
+        project: string | undefined;
+        /** A place in the main checkout of one of the project's repos, in place of the page. */
+        code?: CodeTarget | undefined;
+    }
     | { tab: "import" }
     | { tab: "skills" }
     | { tab: "settings"; section: string | undefined }
@@ -123,9 +131,13 @@ export function parseRoute(hash: string): Route {
             : sessionRoute(second, raw.slice(2), hash.endsWith("/"));
     }
     if (head === "projects") {
-        return second === IMPORT_SEGMENT
-            ? { show: "page", page: { tab: "import" } }
-            : { show: "page", page: { tab: "projects", project: second } };
+        if (second === IMPORT_SEGMENT) {
+            return { show: "page", page: { tab: "import" } };
+        }
+        const code = raw[2] === "code" ? codeTarget(raw.slice(3), hash.endsWith("/")) : undefined;
+        return code === undefined
+            ? { show: "page", page: { tab: "projects", project: second } }
+            : { show: "page", page: { tab: "projects", project: second, code } };
     }
     if (head === "settings") {
         return { show: "page", page: { tab: "settings", section: second } };
@@ -170,13 +182,22 @@ export function liveRoute(route: Route, live: readonly string[]): Route {
  * of `to`, and every other place is itself.
  */
 export function renamedRoute(route: Route, from: string, to: string): Route {
-    const onPage = route.show === "page" && route.page.tab === "projects"
-        && route.page.project === from;
-    return onPage ? { show: "page", page: { tab: "projects", project: to } } : route;
+    if (route.show !== "page" || route.page.tab !== "projects" || route.page.project !== from) {
+        return route;
+    }
+    return { show: "page", page: { ...route.page, project: to } };
 }
 
 function path(...segments: string[]): string {
     return `#/${segments.map(encodeURIComponent).join("/")}`;
+}
+
+/** A code address: the segments before the repo, then the place as `codeTarget` reads it. */
+function codeHash(before: string[], target: CodeTarget): string {
+    const { repo, path: file, kind, first, last } = target;
+    const parts = file === "" ? [] : file.split("/");
+    const lines = first === null ? "" : `:${first}${last === first ? "" : `-${last}`}`;
+    return `${path(...before, "code", repo, ...parts)}${kind === "dir" ? "/" : lines}`;
 }
 
 function pageHash(page: Page): string {
@@ -184,7 +205,12 @@ function pageHash(page: Page): string {
         case "home":
             return "#/new";
         case "projects":
-            return page.project === undefined ? "#/projects" : path("projects", page.project);
+            if (page.project === undefined) {
+                return "#/projects";
+            }
+            return page.code === undefined
+                ? path("projects", page.project)
+                : codeHash(["projects", page.project], page.code);
         case "import":
             return path("projects", IMPORT_SEGMENT);
         case "skills":
@@ -211,10 +237,7 @@ export function formatRoute(route: Route): string {
         return path("s", dir, "prs", open.change);
     }
     if (open.kind === "code") {
-        const { repo, path: file, kind, first, last } = open.target;
-        const parts = file === "" ? [] : file.split("/");
-        const lines = first === null ? "" : `:${first}${last === first ? "" : `-${last}`}`;
-        return `${path("s", dir, "code", repo, ...parts)}${kind === "dir" ? "/" : lines}`;
+        return codeHash(["s", dir], open.target);
     }
     return path("s", dir, "file", ...open.path.split("/"));
 }
