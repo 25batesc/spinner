@@ -30,7 +30,9 @@ import {
 } from "./changes.ts";
 import { postAgent, sendJson } from "./events-client.ts";
 import { MachineMark } from "./MachineMark.tsx";
-import { mergedGroups, mergeSnapshot, type MergeSnapshot } from "./merge-moment.ts";
+import {
+    departedGroups, mergedGroups, mergeSnapshot, type MergeSnapshot,
+} from "./merge-moment.ts";
 import { agoText } from "./state.ts";
 import { StateMark } from "./StateMark.tsx";
 import { ApproveDialog, PIPELINE_TIPS, PostDialog } from "./PipelineActions.tsx";
@@ -540,24 +542,37 @@ function GroupHead({ dir, bucket, chips, shipping }: {
 /** The conveyor's one pass (`machines.css`), and a frame's room before the mark is still. */
 const SHIP_MS = 1300;
 
+/** The conveyors that play now: at the heads of `groups`, and at the fold line for `left`. */
+interface Shipping {
+    groups: readonly string[];
+    /** A change group left the panel with this merge: its pass plays where the ended count. */
+    left: boolean;
+}
+
+const NOT_SHIPPING: Shipping = { groups: [], left: false };
+
 /**
  * The groups whose conveyor plays now: those with a pull request that became merged since
- * the panel last drew this session (`merge-moment.ts`). The pass ends by the clock and not
- * by the animation's end, which never comes with motion off.
+ * the panel last drew this session (`merge-moment.ts`). `open` holds the groups that have a
+ * head; one that merged and has none plays its pass at the fold line. The pass ends by the
+ * clock and not by the animation's end, which never comes with motion off.
  */
-function useShipping(view: SessionView): readonly string[] {
-    const [shipping, setShipping] = useState<readonly string[]>([]);
+function useShipping(view: SessionView, open: readonly string[]): Shipping {
+    const [shipping, setShipping] = useState(NOT_SHIPPING);
     const before = useRef<MergeSnapshot | null>(null);
     const timer = useRef<number | undefined>(undefined);
+    const heads = useRef(open);
+    heads.current = open;
     useEffect(() => {
         const groups = mergedGroups(before.current, view);
+        const left = departedGroups(before.current, view, heads.current).length > 0;
         before.current = mergeSnapshot(view);
         if (groups.length === 0) {
             return;
         }
         window.clearTimeout(timer.current);
-        setShipping(groups);
-        timer.current = window.setTimeout(() => setShipping([]), SHIP_MS);
+        setShipping({ groups, left });
+        timer.current = window.setTimeout(() => setShipping(NOT_SHIPPING), SHIP_MS);
     }, [view]);
     useEffect(() => () => window.clearTimeout(timer.current), []);
     return shipping;
@@ -638,7 +653,7 @@ export function ChangesRail({
     const now = new Date();
     const rows = prTableRows(view, now);
     const groups = prTableGroups(view, now);
-    const shipping = useShipping(view);
+    const shipping = useShipping(view, groups.map((bucket) => bucket.key));
     const summary = prSummary(rows.open);
     const cut = finishedCut(rows.finished);
     // A headline is drawn once the session has a group; before that the list is flat.
@@ -699,7 +714,7 @@ export function ChangesRail({
                         <GroupHead
                             dir={dir}
                             bucket={bucket}
-                            shipping={shipping.includes(bucket.key)}
+                            shipping={shipping.groups.includes(bucket.key)}
                             chips={plugins.flatMap((plugin) =>
                                 plugin.groupChips?.(view, bucket.key) ?? [],
                             )}
@@ -716,6 +731,7 @@ export function ChangesRail({
                     onClick={() => setShowFinished(!showFinished)}
                 >
                     {showFinished ? "▾" : "▸"} {finishedLine(rows.finished)}
+                    {shipping.left && <MachineMark kind="conveyor" size={12} motion="run" />}
                 </button>
             )}
             {showFinished && finishedRows.map((row) => (

@@ -144,6 +144,75 @@ it("shows a compaction: the transcript says so, then the event ends it and the f
     expect(kinds).toEqual(["compaction_start", "compaction_end"]);
 });
 
+it("plays a turn in time: a message sent into it waits for the tool call, then is taken in",
+    async () => {
+    const port = await start();
+    const at = `http://127.0.0.1:${port}`;
+    const agent = `${at}/sessions/s17-refund-flow/agents/backend`;
+    const post = (path: string, body: Record<string, unknown>) =>
+        fetch(path, { method: "POST", body: JSON.stringify(body) });
+    const transcript = async () =>
+        (await (await fetch(`${agent}/transcript`)).json()) as AgentTranscriptResponse;
+    const view = async () => {
+        const found = await fetch(`${at}/sessions/s17-refund-flow`);
+        return ((await found.json()) as SessionResponse).session;
+    };
+    const before = (await transcript()).events.length;
+    expect((await post(`${at}/fixture/turn`, { session: "s17-refund-flow" })).status).toBe(400);
+    const played = await post(`${at}/fixture/turn`, {
+        session: "s17-refund-flow", agent: "backend", prompt: "run the tests",
+        steps: [
+            { say: "I run them.", tools: [{ name: "bash", command: "pnpm test", ms: 150 }] },
+            { say: "Hello." },
+        ],
+    });
+    expect(played.status).toBe(200);
+    // While the tool call runs, the session view says the agent works and what runs.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const during = await view();
+    expect(during.summary.session.agents["backend"]?.process).toBe("running");
+    expect(during.activity?.["backend"]).toMatchObject({
+        kind: "tool", tool: "bash", summary: "pnpm test",
+    });
+    // As pi: the message is kept until the running tool call ended.
+    const steered = await post(`${agent}/steer`, { text: "hello", source: "operator" });
+    expect(await steered.json()).toEqual({ ok: true, disposition: "queued" });
+    // A second turn of the same agent does not start over the first.
+    const twice = await post(`${at}/fixture/turn`, {
+        session: "s17-refund-flow", agent: "backend", steps: [{ say: "x" }],
+    });
+    expect(twice.status).toBe(400);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const texts = (await transcript()).events.slice(before).flatMap((event) =>
+        event.type === "message_end" && event.message.role === "user"
+            ? [String(event.message.content)]
+            : []);
+    expect(texts).toEqual(["run the tests", "hello"]);
+    const after = await view();
+    expect(after.summary.session.agents["backend"]?.process).toBe("idle");
+    expect(after.activity?.["backend"]).toBeUndefined();
+});
+
+it("saves a file attached in the chat box and answers where it is", async () => {
+    const port = await start();
+    const saved = await fetch(`http://127.0.0.1:${port}/sessions/s17-refund-flow/uploads`, {
+        method: "POST", body: JSON.stringify({ name: "orders.csv", data: "YQ==" }),
+    });
+    expect(await saved.json()).toEqual({ name: "orders.csv", path: "uploads/orders.csv" });
+});
+
+it("holds a message sent to an agent that compacts, and says so", async () => {
+    const port = await start();
+    const at = `http://127.0.0.1:${port}`;
+    const post = (path: string, body: Record<string, unknown>) =>
+        fetch(`${at}${path}`, { method: "POST", body: JSON.stringify(body) });
+    await post("/fixture/compacting", { session: "s17-refund-flow", agent: "backend", on: true });
+    const sent = await post("/sessions/s17-refund-flow/agents/backend/prompt", {
+        text: "one more thing", source: "operator",
+    });
+    expect(await sent.json()).toEqual({ ok: true, disposition: "held" });
+});
+
 it("merges the next open pull request of a group, one a call, until none is left", async () => {
     const port = await start();
     const at = `http://127.0.0.1:${port}`;

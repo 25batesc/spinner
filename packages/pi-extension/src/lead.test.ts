@@ -14,7 +14,7 @@ import type { SessionView } from "@spinner/protocol";
 import { read_env } from "./env.js";
 import { refuse_branch_change } from "./guard.js";
 import { register } from "./index.js";
-import { load_session_files, render_prompt_section } from "./prompt.js";
+import { LIVE_LINES, load_session_files, render_prompt_section } from "./prompt.js";
 import type {
     BeforeAgentStartEvent,
     ExtensionAPI,
@@ -207,6 +207,20 @@ describe("the lead role", () => {
         // He found a lead at 58 % of its context that had started no other agent.
         expect(section).toContain("Do not do all the work yourself.");
         expect(section).toContain("allows both without asking.");
+        // What it writes during a turn shows at once, and a message of his gets a word first.
+        expect(section).toContain(LIVE_LINES.join("\n"));
+        expect(LIVE_LINES.join(" ")).toContain("answer him first in one or two sentences");
+        // He pays for each token: three short lines and no more.
+        expect(LIVE_LINES).toHaveLength(3);
+        expect(LIVE_LINES.join("\n").length).toBeLessThanOrEqual(200);
+        // A worker's text is read by the lead when its turn ends: it does not get the lines.
+        const worker = fake_pi();
+        register(worker, { env: { ...env_for(""), SPINNER_ROLE: "worker" } });
+        const told: BeforeAgentStartEvent = { systemPromptOptions: { sections: {} } };
+        await worker.handlers.get("before_agent_start")?.[0]?.(told as never, {} as never);
+        const workers = told.systemPromptOptions.sections["spinner_session"] ?? "";
+        expect(workers).toContain("Session directory:");
+        expect(workers).not.toContain(LIVE_LINES[0]);
         expect(section).toContain("`mission_plan`");
         expect(section).toContain("You own it.");
         expect(section).toContain("The operator pushes, posts, approves");

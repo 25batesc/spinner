@@ -9,7 +9,7 @@ import {
     type WaitingOnOperator,
 } from "@spinner/protocol";
 
-import type { Entry } from "./transcript.ts";
+import type { Entry, SentState } from "./transcript.ts";
 
 /** The entries drawn when the tab opens, and how many `show earlier` adds. */
 export const CHAT_SHOWN_START = 150;
@@ -136,10 +136,30 @@ export type WorkItem =
     | { kind: "remark"; text: string }
     | { kind: "tool"; entry: ToolEntry };
 
+/**
+ * How the agent's text stands in its turn. `answer`: the turn's last text, with no tool call
+ * after it. `reply`: its first text after a message of the operator's that entered the running
+ * turn, with tool calls after it. `remark`: its newest text between tool calls while the turn
+ * runs. All three are drawn outside the fold; an older remark is inside it.
+ */
+export type AnswerRole = "answer" | "reply" | "remark";
+
+/** Where a running turn stands, for its working line. */
+export interface LiveTurn {
+    /** When the turn began, in ms; null without timestamps. */
+    began: number | null;
+    /** The turn's tool calls so far, those before a message that entered it included. */
+    steps: number;
+    /** The running tool call in `toolWords`; "" while the model thinks or writes. */
+    doing: string;
+    /** When the agent asked for that call, in ms; null without one or without its time. */
+    stepBegan: number | null;
+}
+
 /** What the chat draws, top to bottom. `key` is the index of the block's first entry. */
 export type ChatBlock =
     | { kind: "user"; key: number; entry: Extract<Entry, { kind: "user" }> }
-    | { kind: "answer"; key: number; entry: AssistantEntry }
+    | { kind: "answer"; key: number; entry: AssistantEntry; role: AnswerRole }
     | { kind: "note"; key: number; text: string }
     | {
           kind: "work";
@@ -151,8 +171,8 @@ export type ChatBlock =
           interrupted: number;
           /** From the turn's start to its answer, in seconds; null without timestamps. */
           seconds: number | null;
-          /** True for the last group of a turn that still runs. */
-          live: boolean;
+          /** The turn, on its last group while it runs; else null. */
+          live: LiveTurn | null;
       }
     | HandledBlock;
 
@@ -185,12 +205,6 @@ export interface HandledBlock {
 export const BRIEF_CHARS_MAX = 320;
 
 /**
- * The blocks of a transcript. Within a turn (the entries after one operator message), the
- * agent's last text with no tool call after it is the answer; every thought, earlier remark
- * and tool call before it is the turn's work, one folded block. A turn that still runs and
- * has no such text yet is work alone.
- */
-/**
  * A tool call with no result is running only while its agent is in a turn. Once the agent
  * is idle, stopped, or gone, the row is interrupted: the turn will not finish that call.
  */
@@ -202,31 +216,86 @@ export function interruptOpenTools(entries: readonly Entry[]): Entry[] {
     );
 }
 
+/**
+ * The blocks of a transcript. Within a turn, the agent's last text with no tool call after
+ * it is the answer; every thought, earlier remark and tool call before it is the turn's
+ * work, one folded block. Two texts stand outside the fold besides the answer (the operator,
+ * 2026-12-06: "the non responsiveness during a turn"): while the turn runs, its newest
+ * remark under the working line; and the first text after a message of his that entered the
+ * turn, as the reply to it, with the work after it folded under it. A message from Spinner
+ * or another agent that entered the turn gets no reply.
+ */
 export function chatBlocks(entries: readonly Entry[], running: boolean): ChatBlock[] {
     const source = running ? entries : interruptOpenTools(entries);
     const blocks: ChatBlock[] = [];
     let start = 0;
     // The message from Spinner or an agent that started the turn being collected, if one did.
     let opener: Opener | null = null;
+    // Where that turn began: a message that entered a running turn does not begin one.
+    let turn_from = 0;
     for (let index = 0; index <= source.length; index += 1) {
         const entry = source[index];
         if (index < source.length && entry?.kind !== "user") {
             continue;
         }
-        const live = running && index === source.length;
-        const turn = index > start ? turnBlocks(source, start, index, live) : [];
+        const live = running && index === source.length ? liveTurn(source, turn_from) : null;
+        const turn = index > start || live !== null ? turnBlocks(source, start, index, live) : [];
         if (opener === null) {
             blocks.push(...turn);
         } else {
-            blocks.push(handledBlock(opener, turn, live));
+            blocks.push(handledBlock(opener, turn, live !== null));
         }
         opener = entry?.kind === "user" ? turnOpener(source, index) : null;
         if (entry?.kind === "user" && opener === null) {
             blocks.push({ kind: "user", key: index, entry });
         }
+        if (entry?.kind === "user" && !entersTurn(source, index)) {
+            turn_from = index;
+        }
         start = index + 1;
     }
     return blocks;
+}
+
+/**
+ * True for the message at `index` when it entered a running turn. pi delivers such a message
+ * after the turn's tool calls, so it follows a tool entry, or another message that did.
+ */
+function entersTurn(entries: readonly Entry[], index: number): boolean {
+    let before = index - 1;
+    while (entries[before]?.kind === "user") {
+        before -= 1;
+    }
+    return entries[before]?.kind === "tool";
+}
+
+/** True when a message of the operator's that entered the running turn ends at `from`. */
+function steeredAt(entries: readonly Entry[], from: number): boolean {
+    for (let index = from - 1; entries[index]?.kind === "user"; index -= 1) {
+        const entry = entries[index];
+        if (entry?.kind === "user" && splitPendingNotices(entry.text).operator !== null) {
+            return entersTurn(entries, index);
+        }
+    }
+    return false;
+}
+
+/** The turn that began at `from` and still runs: one clock and one count for all of it. */
+function liveTurn(entries: readonly Entry[], from: number): LiveTurn {
+    const opened = entries[from];
+    let began = opened?.kind === "user" ? (opened.ts ?? null) : null;
+    let steps = 0;
+    for (let index = from; index < entries.length; index += 1) {
+        const entry = entries[index];
+        if (entry?.kind === "tool") {
+            steps += 1;
+        } else if (entry?.kind === "assistant") {
+            began ??= entry.ts ?? null;
+        }
+    }
+    const call = runningCall(entries.slice(from));
+    const doing = call === null ? "" : toolWords(call.name, toolSummary(call));
+    return { began, steps, doing, stepBegan: call?.ts ?? null };
 }
 
 interface Opener {
@@ -239,13 +308,12 @@ interface Opener {
 /**
  * The user entry at `index` as the start of a turn the operator did not ask for, or null.
  * It is one when the whole message is Spinner's or another agent's, and no turn ran when it
- * came. pi delivers a message into a running turn after that turn's tool calls, so such a
- * message follows a tool entry: the turn then stays whose it was, and the message shows as
- * its one line inside it.
+ * came (`entersTurn`): a message that entered a turn leaves the turn whose it was, and shows
+ * as its one line inside it.
  */
 function turnOpener(entries: readonly Entry[], index: number): Opener | null {
     const entry = entries[index];
-    if (entry?.kind !== "user" || entries[index - 1]?.kind === "tool") {
+    if (entry?.kind !== "user" || entersTurn(entries, index)) {
         return null;
     }
     const notice = noticeOf(entry.text);
@@ -256,7 +324,8 @@ function turnOpener(entries: readonly Entry[], index: number): Opener | null {
 }
 
 function handledBlock(opener: Opener, blocks: ChatBlock[], running: boolean): HandledBlock {
-    const answer = blocks.findLast((block) => block.kind === "answer");
+    // The brief is the turn's answer: a remark of a turn that runs is not one yet.
+    const answer = blocks.findLast((block) => block.kind === "answer" && block.role === "answer");
     // Blank lines go: the brief shows as three lines at most, and each one must say something.
     const whole = answer?.kind === "answer" ? answer.entry.text.trim() : "";
     const said = whole.replace(/\n\s*\n/g, "\n");
@@ -272,30 +341,81 @@ function handledBlock(opener: Opener, blocks: ChatBlock[], running: boolean): Ha
     };
 }
 
-/** The blocks of the entries `[from, to)`, which hold no operator message. */
+/** True for the agent's entry at `index` when it holds text. */
+function hasText(entries: readonly Entry[], index: number): boolean {
+    const entry = entries[index];
+    return entry?.kind === "assistant" && entry.text.trim() !== "";
+}
+
+/**
+ * The blocks of the entries `[from, to)`, which hold no message to the agent. `live` is the
+ * turn when these are its newest entries and it runs.
+ */
 function turnBlocks(
     entries: readonly Entry[],
     from: number,
     to: number,
-    live: boolean,
+    live: LiveTurn | null,
 ): ChatBlock[] {
-    let answer = -1;
-    for (let index = to - 1; index >= from; index -= 1) {
-        const entry = entries[index];
-        if (entry?.kind === "tool") {
-            break;
-        }
-        if (entry?.kind === "assistant" && entry.text.trim() !== "") {
-            answer = index;
-            break;
+    let first = -1;
+    let last = -1;
+    let tool_after = false;
+    for (let index = from; index < to; index += 1) {
+        if (hasText(entries, index)) {
+            first = first === -1 ? index : first;
+            last = index;
+            tool_after = false;
+        } else if (entries[index]?.kind === "tool") {
+            tool_after = true;
         }
     }
+    const answer = tool_after ? -1 : last;
+    const reply = steeredAt(entries, from) && first !== answer ? first : -1;
+    const remark = live !== null && answer === -1 && last !== reply ? last : -1;
+    const shown = answer === -1 ? remark : answer;
+    const work_end = answer === -1 ? to : answer + 1;
+    const blocks: ChatBlock[] = [];
+    if (reply !== -1) {
+        blocks.push(...workBlocks(entries, from, reply + 1, reply, null));
+        blocks.push(...textBlock(entries, reply, "reply"));
+    }
+    const rest = reply === -1 ? from : reply + 1;
+    blocks.push(...workBlocks(entries, rest, work_end, shown, live));
+    if (shown !== -1) {
+        blocks.push(...textBlock(entries, shown, answer === -1 ? "remark" : "answer"));
+    }
+    for (let index = work_end; index < to; index += 1) {
+        const entry = entries[index];
+        if (entry?.kind === "note") {
+            blocks.push({ kind: "note", key: index, text: entry.text });
+        }
+    }
+    return blocks;
+}
+
+/** The agent's text at `index` as a block outside the fold. */
+function textBlock(entries: readonly Entry[], index: number, role: AnswerRole): ChatBlock[] {
+    const entry = entries[index];
+    return entry?.kind === "assistant" ? [{ kind: "answer", key: index, entry, role }] : [];
+}
+
+/**
+ * The notes and the folded work of the entries `[from, to)`. The text of the entry at
+ * `shown` is drawn outside the fold and is no remark in it; -1 without one. A turn that runs
+ * and shows no text has its working line also when the fold is empty.
+ */
+function workBlocks(
+    entries: readonly Entry[],
+    from: number,
+    to: number,
+    shown: number,
+    live: LiveTurn | null,
+): ChatBlock[] {
     const blocks: ChatBlock[] = [];
     const items: WorkItem[] = [];
     let first_ts: number | null = null;
     let last_ts: number | null = null;
-    const work_end = answer === -1 ? to : answer + 1;
-    for (let index = from; index < work_end; index += 1) {
+    for (let index = from; index < to; index += 1) {
         const entry = entries[index];
         if (entry === undefined) {
             continue;
@@ -310,44 +430,36 @@ function turnBlocks(
             if (entry.thinking.trim() !== "") {
                 items.push({ kind: "thinking", text: entry.thinking.trim() });
             }
-            if (index !== answer && entry.text.trim() !== "") {
+            if (index !== shown && entry.text.trim() !== "") {
                 items.push({ kind: "remark", text: entry.text.trim() });
             }
         }
     }
+    if (items.length === 0 && (live === null || shown !== -1)) {
+        return blocks;
+    }
     const before = entries[from - 1];
-    const began = before?.kind === "user" ? (before.ts ?? first_ts) : first_ts;
-    if (items.length > 0) {
-        const tools = items.filter((item) => item.kind === "tool");
-        const seconds =
-            began === null || last_ts === null ? null : Math.max(0, (last_ts - began) / 1000);
-        const failed = tools.filter(
-            (item) => item.kind === "tool" && item.entry.state === "error",
-        ).length;
-        const interrupted = tools.filter(
-            (item) => item.kind === "tool" && item.entry.state === "interrupted",
-        ).length;
-        blocks.push({
-            kind: "work",
-            key: from,
-            items,
-            steps: tools.length,
-            failed,
-            interrupted,
-            seconds,
-            live: live && answer === -1,
-        });
-    }
-    const answered = entries[answer];
-    if (answered?.kind === "assistant") {
-        blocks.push({ kind: "answer", key: answer, entry: answered });
-    }
-    for (let index = work_end; index < to; index += 1) {
-        const entry = entries[index];
-        if (entry?.kind === "note") {
-            blocks.push({ kind: "note", key: index, text: entry.text });
-        }
-    }
+    const sent = before?.kind === "user" || before?.kind === "assistant" ? before.ts : undefined;
+    const began = sent ?? first_ts;
+    const tools = items.filter((item) => item.kind === "tool");
+    const seconds =
+        began === null || last_ts === null ? null : Math.max(0, (last_ts - began) / 1000);
+    const failed = tools.filter(
+        (item) => item.kind === "tool" && item.entry.state === "error",
+    ).length;
+    const interrupted = tools.filter(
+        (item) => item.kind === "tool" && item.entry.state === "interrupted",
+    ).length;
+    blocks.push({
+        kind: "work",
+        key: from,
+        items,
+        steps: tools.length,
+        failed,
+        interrupted,
+        seconds,
+        live,
+    });
     return blocks;
 }
 
@@ -469,28 +581,47 @@ export function durationText(seconds: number): string {
 
 type WorkBlock = Extract<ChatBlock, { kind: "work" }>;
 
-/**
- * The folded line of a turn's work: `Thought for 8s`, `Worked for 2m 29s · 14 steps`, and
- * while it runs `Working · <what the running tool acts on>`.
- */
+/** The folded line of a turn's work: `Thought for 8s`, `Worked for 2m 29s · 14 steps`. */
 export function workLabel(block: WorkBlock): string {
-    if (block.live) {
-        const running = block.items.findLast(
-            (item) => item.kind === "tool" && item.entry.state === "running",
-        );
-        if (running?.kind === "tool") {
-            const subject = toolSummary(running.entry);
-            return `Working · ${running.entry.name}${subject === "" ? "" : ` ${subject}`}`;
-        }
-        return block.steps === 0 ? "Thinking" : "Working";
-    }
     const verb = block.steps === 0 ? "Thought" : "Worked";
     const time = block.seconds === null ? "" : ` for ${durationText(block.seconds)}`;
-    const steps =
-        block.steps === 0 ? "" : ` · ${block.steps} step${block.steps === 1 ? "" : "s"}`;
     const failed = block.failed === 0 ? "" : ` · ${block.failed} failed`;
     const interrupted = block.interrupted === 0 ? "" : ` · ${block.interrupted} interrupted`;
-    return `${verb}${time}${steps}${failed}${interrupted}`;
+    return `${verb}${time}${stepsText(block.steps)}${failed}${interrupted}`;
+}
+
+/** ` · 14 steps`, ` · 1 step`; "" for none. */
+function stepsText(steps: number): string {
+    return steps === 0 ? "" : ` · ${steps} step${steps === 1 ? "" : "s"}`;
+}
+
+/** What a line says a turn does while no tool call runs: the model thinks or writes. */
+export const THINKING = "thinking";
+
+/**
+ * The line of a turn that runs: `Working 12 min · 31 steps · bash pnpm --filter api test`
+ * (the operator, 2026-12-06: "this i think is a great value add"). The clock and the count
+ * are the turn's, so a message of his that enters the turn restarts neither.
+ */
+export function workingLine(turn: LiveTurn, now: number): string {
+    const clock = turn.began === null ? "" : ` ${ageText(Math.max(0, now - turn.began))}`;
+    const doing = turn.doing === "" ? THINKING : turn.doing;
+    return `Working${clock}${stepsText(turn.steps)} · ${doing}`;
+}
+
+/** A tool call that has run this long is said with its own time, after the working line. */
+export const STEP_SHOWN_MS = 2 * 60_000;
+/** One that has run this long holds his messages back for long: the line says what he can do. */
+export const STEP_LONG_MS = 10 * 60_000;
+
+/**
+ * `this step 21 h 14 min` after the working line, once the running tool call is long; ""
+ * before. One command ran for 21 hours while the line named the command and no time
+ * (the operator, 2026-12-06: "this session seems stuck").
+ */
+export function stepNote(turn: LiveTurn, now: number): string {
+    const ran = turn.stepBegan === null ? 0 : now - turn.stepBegan;
+    return ran >= STEP_SHOWN_MS ? `this step ${ageText(ran)}` : "";
 }
 
 /**
@@ -686,6 +817,66 @@ export interface SentMessage {
     /** When the box sent it, in ms. */
     ts: number;
     images?: number;
+    /** True when the agent was in a turn as the box sent it. */
+    steer?: boolean;
+    /** The daemon's answer to the request (`AgentCommandResponse`); absent until it came. */
+    disposition?: string;
+}
+
+/**
+ * Where a sent message stands while the transcript lacks it, from what the daemon answered;
+ * null when there is nothing to say. `sent`: the request of a message into a running turn
+ * has not answered. `delivered`: pi answered `queued`, so it keeps the message until the
+ * running tool calls end. `held`: the daemon keeps it while pi compacts the context. A
+ * message that started a turn (`started`) says nothing: the working line under it does.
+ */
+export function sentState(message: SentMessage): SentState | null {
+    if (message.disposition === undefined) {
+        return message.steer === true ? "sent" : null;
+    }
+    if (message.disposition === "queued") {
+        return "delivered";
+    }
+    return message.disposition === "held" ? "held" : null;
+}
+
+/** A sent message as the entry the box draws until the transcript holds it. */
+export function echoEntry(message: SentMessage): Extract<Entry, { kind: "user" }> {
+    const entry: Extract<Entry, { kind: "user" }> = {
+        kind: "user", text: message.text, ts: message.ts,
+    };
+    if (message.images !== undefined) {
+        entry.images = message.images;
+    }
+    const state = sentState(message);
+    if (state !== null) {
+        entry.sent = state;
+    }
+    return entry;
+}
+
+/** What he can do about a message that waits on a tool call that does not end. */
+export const STOP_ADVICE = "Stop ends the turn and keeps your messages.";
+
+/**
+ * The line under his message while the transcript lacks it. `doing` is the running tool call
+ * in `toolWords` and `ranMs` how long it has run by the transcript; null when it has no
+ * time. A call that has run for long (`STEP_LONG_MS`) will not end soon, so the line says
+ * what ends the wait: pi takes the waiting messages in when the stopped call returns.
+ */
+export function sentLine(state: SentState, doing: string, ranMs: number | null): string {
+    if (state === "sent") {
+        return "sent";
+    }
+    if (state === "held") {
+        return "held while the context is compacted · sent when that ends";
+    }
+    if (doing === "") {
+        return `delivered · read after this step: ${THINKING}`;
+    }
+    const ran = ranMs === null ? "" : ` · running ${ageText(ranMs)}`;
+    const line = `delivered · read after this step: ${cutLine(doing)}${ran}`;
+    return ranMs !== null && ranMs >= STEP_LONG_MS ? `${line}. ${STOP_ADVICE}` : line;
 }
 
 /**
@@ -750,14 +941,45 @@ export function quietText(ms: number): string {
     return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
-/** The tool call that still runs, for the status line: `bash node play.mjs`; "" without. */
+/**
+ * A tool call in the words every line uses for it: the fold's row, the working line, the
+ * agent's row and the session row. `bash pnpm test`, `read src/app.ts`; the name alone
+ * when it acts on nothing, or when the daemon's summary is the name.
+ */
+export function toolWords(name: string, subject: string): string {
+    return subject === name ? name : `${name} ${subject}`.trim();
+}
+
+type RunningCall = Extract<Entry, { kind: "tool" }>;
+
+/**
+ * The tool call that runs now, or null: of the calls the agent's newest message asked for,
+ * the first that has not ended. The daemon's activity names the same one, so the chat and
+ * the rows say one call when a message asked for several.
+ */
+export function runningCall(entries: readonly Entry[]): RunningCall | null {
+    const asked = entries.findLastIndex((entry) => entry.kind === "assistant");
+    const call = entries
+        .slice(asked + 1)
+        .find((entry) => entry.kind === "tool" && entry.state === "running");
+    return call?.kind === "tool" ? call : null;
+}
+
+/** The tool call that still runs, in `toolWords`: `bash node play.mjs`; "" without. */
 export function runningTool(entries: readonly Entry[]): string {
-    const running = entries.findLast((entry) => entry.kind === "tool" && entry.state === "running");
-    if (running?.kind !== "tool") {
-        return "";
-    }
-    const subject = toolSummary(running);
-    return subject === "" ? running.name : `${running.name} ${subject}`;
+    const call = runningCall(entries);
+    return call === null ? "" : toolWords(call.name, toolSummary(call));
+}
+
+/**
+ * The status line of a turn that has been quiet for long. `quiet` is the time since the
+ * agent's last event as the daemon knows it, which starts again when the daemon does; `ran`
+ * is how long the running tool call has run by the transcript, which does not. The line says
+ * the longer one: the agent wrote nothing while its call ran.
+ */
+export function quietLine(who: string, quiet: number, ran: number | null, what: string): string {
+    const since = ageText(Math.max(quiet, ran ?? 0));
+    return `${who} has written nothing for ${since} (${what}). Stop to end the turn.`;
 }
 
 /** How long `since` has stood, or 0 when the clocks disagree. */
@@ -797,7 +1019,7 @@ export function agentSentence(
         return rosterDoing.trim();
     }
     const quiet = activity !== undefined && activityAge(now, activity.since) >= CARD_ACTIVITY_MS;
-    if (quiet && step === "thinking") {
+    if (quiet && step === THINKING) {
         step = "waiting on the model";
     }
     if (activity === undefined) {
@@ -812,30 +1034,25 @@ export function agentSentence(
 
 function stepSentence(activity: AgentActivity, rosterDoing: string): string {
     if (activity.kind === "tool") {
-        const what = activity.summary ?? activity.tool ?? "a tool";
-        const tool = activity.tool ?? "";
-        if (tool === "read") {
-            return `reading ${what}`;
-        }
-        if (tool === "edit" || tool === "write") {
-            return `editing ${what}`;
-        }
-        if (tool === "bash" || tool === "") {
-            return `running: ${what}`;
-        }
-        return `running: ${tool} ${what}`.trim();
+        const words = toolWords(activity.tool ?? "", activity.summary ?? "");
+        return words === "" ? "a tool" : words;
     }
     const stated = rosterDoing.trim();
     if (stated.length > 0 && stated !== "—") {
         return stated;
     }
     if (activity.kind === "model") {
-        return "thinking";
+        return THINKING;
     }
     return "";
 }
 
-function ageText(ms: number): string {
+/**
+ * A length of time in the words every line uses: `40 s`, `12 min`, `2 h 14 min`,
+ * `21 h 14 min`. The working line, a long step, the line under a waiting message, the quiet
+ * hint and the rows say it with this.
+ */
+export function ageText(ms: number): string {
     if (ms < 60_000) {
         return `${Math.max(1, Math.round(ms / 1000))} s`;
     }

@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { fetchBuildCommit } from "./events-client.ts";
 import {
-    AS_SAVED_ATTRIBUTE, BUILD_WATCH_MS, buildCheckMs, fieldHoldsText, newBuildStep,
-    reloadedFor, rememberReload, type Field,
+    AS_SAVED_ATTRIBUTE, BUILD_WATCH_MS, buildCheckMs, HOLDS_ATTRIBUTE, newBuildStep,
+    pageHolds, reloadedFor, rememberReload, type Field,
 } from "./new-build.ts";
 import { loadImportFile } from "./project-import.ts";
 import { writeInFlight } from "./session-writes.ts";
@@ -37,18 +37,15 @@ function fieldOf(element: Element): Field {
 
 /**
  * What the page alone knows: a field with text in it, on the page that shows or on one kept
- * under it (a chat keeps its box while Projects shows), or a dialog that is open.
+ * under it (a chat keeps its box while Projects shows), a file attached to a message that
+ * is not sent, or a dialog that is open.
  */
 function pageHoldsText(): boolean {
-    if (document.querySelector(OPEN_DIALOG) !== null) {
-        return true;
-    }
-    for (const element of document.querySelectorAll(FIELDS)) {
-        if (fieldHoldsText(fieldOf(element))) {
-            return true;
-        }
-    }
-    return false;
+    return pageHolds({
+        dialog: document.querySelector(OPEN_DIALOG) !== null,
+        fields: [...document.querySelectorAll(FIELDS)].map(fieldOf),
+        holders: document.querySelectorAll(`[${HOLDS_ATTRIBUTE}]`).length,
+    });
 }
 
 export interface NewBuild {

@@ -1,7 +1,8 @@
 // The moment a pull request becomes merged while the PRs panel is on screen: the conveyor at
 // the head of its group plays once (docs/DESIGN.md, "The machine marks"). The panel keeps what it
 // last drew and asks which groups had a merge since. A first load, another session and a pull
-// request that was merged before the panel saw it are no moment.
+// request that was merged before the panel saw it are no moment. A group whose last pull
+// request merged has no head left, so its pass plays at the line that counts the ended ones.
 import type { PrState, SessionView } from "@spinner/protocol";
 
 /** What the panel last drew: the session, and each pull request's state by change and key. */
@@ -42,4 +43,19 @@ export function mergedGroups(before: MergeSnapshot | null, view: SessionView): s
         })
         .map((pr) => pr.group);
     return [...new Set(groups)];
+}
+
+/**
+ * The change groups that left the panel by a merge: a pull request of theirs became merged
+ * since the panel last drew this session, and none of their changes is open now, so their
+ * head went with their last row. `open` holds the groups that still have a head. A group
+ * whose last pull request was closed without a merge is none, and neither are the changes
+ * in no group.
+ */
+export function departedGroups(
+    before: MergeSnapshot | null,
+    view: SessionView,
+    open: readonly string[],
+): string[] {
+    return mergedGroups(before, view).filter((group) => group !== "" && !open.includes(group));
 }

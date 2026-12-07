@@ -11,6 +11,7 @@
     --chat-turn-gap: var(--space-5);
     --chat-block-gap: var(--space-3);
     --chat-work-gap: var(--space-1);
+    --chat-remark-lines: 6;
 }
 .agent-chat {
     flex: 1 1 0; min-height: 260px; display: flex; flex-direction: column; min-width: 0;
@@ -44,6 +45,12 @@
 .chat-user-images {
     display: block; font-size: var(--text-meta); margin-top: 2px; color: var(--text-2);
 }
+/* What became of a message he sent into a running turn: one line under its box, at the
+   box's edge, until the transcript holds the message. */
+.chat-sent {
+    align-self: flex-end; max-width: 100%; font-size: var(--text-meta); text-align: right;
+}
+.chat-list > .chat-user + .chat-sent { margin-top: var(--space-1); }
 
 .chat-notice { display: flex; flex-direction: column; min-width: 0; }
 .chat-from-icon { display: inline-flex; color: var(--text-2); flex: none; }
@@ -72,6 +79,13 @@
 .chat-answer > :first-child { margin-top: 0; }
 .chat-answer > :last-child { margin-bottom: 0; }
 .chat-answer pre { overflow-x: auto; }
+/* The newest remark of a turn that runs stands under the working line. A long one shows
+   its first lines; `show all` opens it. */
+.md.chat-answer[data-cut="true"] {
+    display: -webkit-box; -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--chat-remark-lines); overflow: hidden;
+}
+.chat-remark-all { align-self: flex-start; font-size: var(--text-body); }
 /* The chat's text is one step over the body size, so a heading must not be under it. */
 .md.chat-answer :is(h1, h2) { font-size: var(--text-heading); }
 .md.chat-answer :is(h3, h4, h5, h6) { font-size: 1em; }
@@ -94,6 +108,8 @@
 }
 .chat-work-head:hover { color: var(--text); }
 .chat-work-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+/* The running step's own time, once it is long: it keeps its room when the label is cut. */
+.chat-work-step { flex: none; white-space: nowrap; }
 .chat-work[data-failed="true"] .chat-work-label { text-decoration: underline dotted var(--fail); }
 .chat-fold {
     flex: none; width: 12px; font-size: 14px; line-height: 1; text-align: center;

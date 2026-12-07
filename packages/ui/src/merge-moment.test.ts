@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChangePr, ChangeView, PrState, SessionView } from "@spinner/protocol";
 
-import { mergeSnapshot, mergedGroups } from "./merge-moment.ts";
+import { departedGroups, mergeSnapshot, mergedGroups } from "./merge-moment.ts";
 
 function pr(number: number, state: PrState): ChangePr {
     return { repo: "webshop", number, url: null, state };
@@ -68,5 +68,29 @@ describe("the merge moment", () => {
         ]);
         expect(mergedGroups(before, arrived)).toEqual([]);
         expect(mergedGroups(before, after({ 412: "closed" }))).toEqual([]);
+    });
+
+    it("names a group that left the panel when its last pull request merged", () => {
+        const before = mergeSnapshot(BEFORE);
+        // g2's one pull request merged: no change of g2 is open, so its head is gone.
+        expect(departedGroups(before, after({ 90: "merged" }), ["g1"])).toEqual(["g2"]);
+        // One of g1's two merged: the group stays, and its own head plays the pass.
+        expect(departedGroups(before, after({ 412: "merged" }), ["g1", "g2"])).toEqual([]);
+        // Both merged in one read: the group left.
+        const both = after({ 412: "merged", 87: "merged" });
+        expect(departedGroups(before, both, ["g2"])).toEqual(["g1"]);
+    });
+
+    it("names none for a close without a merge, a first load, or another session", () => {
+        const before = mergeSnapshot(BEFORE);
+        expect(departedGroups(before, after({ 90: "closed" }), ["g1"])).toEqual([]);
+        expect(departedGroups(null, after({ 90: "merged" }), ["g1"])).toEqual([]);
+        const other = view("s18-gift-cards", [change("c2", "g2", [pr(90, "merged")])]);
+        expect(departedGroups(before, other, [])).toEqual([]);
+        // The changes in no group are no change group.
+        expect(departedGroups(before, after({ 77: "merged" }), ["g1", "g2"])).toEqual([]);
+        // The same view again: the pass played once.
+        const merged = after({ 90: "merged" });
+        expect(departedGroups(mergeSnapshot(merged), merged, ["g1"])).toEqual([]);
     });
 });

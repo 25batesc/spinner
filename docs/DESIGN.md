@@ -271,7 +271,7 @@ state.
 | --- | --- | --- | --- |
 | blade | work that runs | a session row, after the title; the pending row; an agent's face in its turn; the chat's running tool line; the check of a project, the import and the start box | one tooth (72°) in 0.38 s with `cubic-bezier(0.3, 0, 0.1, 1)`, then 0.62 s of rest |
 | press | an agent compacts its context | the chat's status line, before the words; the agent's row, before its context figure | the platen comes down 4 px on three lines and leaves one slab, 2.8 s a cycle |
-| conveyor | a group of pull requests on its way to the merge | the head of a group in the PRs panel | still; one pass of 1.2 s at a merge |
+| conveyor | a group of pull requests on its way to the merge | the head of a group in the PRs panel; the line that counts the ended ones, for the pass of a group that left | still; one pass of 1.2 s at a merge |
 | gear | setting up | Settings in the status strip; a row's `setting up` line; the Services panel's setup line | still |
 | stack | a session's stack | before `stack up` and `spinning up` in a row and the title bar; the Services panel's first line | `stack starting`: two plates land on the first, 2.4 s a cycle; `stack up`: still |
 
@@ -299,6 +299,11 @@ once when a pull request of the group becomes merged while the panel shows it:
 the boxes ride off the belt's end and the next ones ride in. `merge-moment.ts`
 compares the states the panel last drew with the new ones. A first load, a
 switch to another session and a pull request first seen as merged play nothing.
+When the merge was the last of its change group, the group's head leaves the
+panel with its last row, so the pass plays once at the line that counts the
+ended ones (`10 shipped · 4 closed`) and the mark leaves with it
+(`departedGroups`). A group whose last pull request was closed without a merge
+plays nothing.
 
 **The gear and the stack.** The gear is still: two gears that tick in the list
 beside the blades were more motion than the state is worth. The style guide
@@ -778,6 +783,68 @@ row over the tabs. The Context tab's list is the column too. A file with a table
 needs more room widens the list, up to the panel's width; prose does not. A subagent's
 transcript stands in the same column.
 
+**A turn that runs** shows what the agent says and does (the operator, 2026-12-06, after
+a turn of 29 minutes that showed him nothing and answered his "hello" when it ended:
+"the non responsiveness during a turn"). The rules are `chatBlocks` in `chat.ts`.
+
+| What is in the transcript | What the chat draws |
+|---|---|
+| His message, then a turn that runs | His message, the working line, and under it the agent's newest remark: its newest text that has a tool call after it. Older remarks are in the fold. |
+| A turn that has written or done nothing yet | The working line alone. |
+| The turn's last text, with no tool call after it | The answer, under the working line while the turn runs. A turn of text alone has no working line. |
+| The turn ended | The work folded to `Worked for 29m 44s · 51 steps`, then the answer. |
+| A message of his that entered the running turn | His message; the agent's first text after it as the reply under it, also while tool calls follow; then the work after it, folded, or the working line. |
+| Two such messages in a row | Both, then one reply. |
+| Such a message, and no text before the turn's last | The work, then the answer: the answer is the reply. |
+| A message from Spinner or another agent in the turn | Its one line. No reply: the agent's next text is a remark. |
+
+The text that turns out to be the answer is the node that stood there as the turn's
+newest text, so nothing moves and nothing is drawn twice when the turn ends: the working
+line becomes the folded line in its place, and the measured shift is 0 px. A remark
+longer than 6 lines (`--chat-remark-lines`) shows its first 6 and `show all`; the answer
+and a reply are never cut. A turn that Spinner or another agent started stays folded to
+its one line and the brief of its answer, as before. In a finished transcript one thing
+reads differently from before: the first text after a message of his that entered a turn
+now stands under that message, where it was inside the fold.
+
+**The working line** of a turn that runs reads `Working 12 min · 31 steps · bash pnpm
+--filter api test` after the turning cutter ("this i think is a great value add"). The
+time counts from the turn's start and the steps are the turn's tool calls; a message of
+his that enters the turn restarts neither, because it is one turn. The time is `40 s`
+under a minute, then `12 min`, then `2 h 14 min` (`ageText`, which every line with a
+time uses). The line reads the clock itself each second, so the chat around it is not
+drawn again, and it ticks with motion off: it is text. What the turn does now is the
+running tool call in the words of the fold's rows (`toolWords`: the tool's name, then
+what it acts on), cut by the line's width, or `thinking` while no call runs. The agent's
+row and a session row's second line say the same words: they said `running: pnpm test`,
+`reading src/app.ts` and `editing src/app.ts` before, and now say `bash pnpm test`,
+`read src/app.ts` and `edit src/app.ts`. When a message asks for several calls, the line
+names the first that has not ended, as the daemon's activity does. A tool call that has
+run for 2 minutes or more is said with its own time after the line: `· this step 21 h 14
+min`. That time is the time of the message that asked for the call, which the transcript
+holds; the daemon's `since` starts again when the daemon does, and after a restart a
+command of 21 hours read as 11 minutes. The quiet hint of the status row (`has written
+nothing for …`) says the longer of the two for the same reason, and the agent's row says
+the call's own time once its chat has the transcript. A session row has the daemon's
+figure alone. The finished line did not change.
+
+**The line under his message** says what became of a message he sent into a running
+turn, in the hint tone at the box's right edge, until the transcript holds the message.
+It reads `sent` until the daemon answers; then `delivered · read after this step: bash
+pnpm test · running 40 s`, because pi keeps a message until the running tool calls end
+(the daemon answers `queued`); then it goes, and the agent's reply follows. When the
+call has run for 10 minutes or more the line adds `Stop ends the turn and keeps your
+messages.` It does not promise an answer: in the one real case (a call that ran 21 hours)
+the messages were in the transcript after the stop, and the agent answered after his next
+message. A message sent while the agent compacts reads `held while the context is
+compacted · sent when that ends` (the daemon answers `held`). A message to an agent at
+rest has no line: the working line appears under it. A session paused at its spending
+limit takes no message; its box is off and says `Paused at the spending limit`. The
+states come from the daemon's answer to the request and from the transcript; nothing
+was added to the protocol. The lead is told that he sees what it writes during a turn at
+once, to answer a message of his first in one or two sentences, and to write one
+sentence when a stage of long work ends (`LIVE_LINES` in the extension's `prompt.ts`).
+
 **The Needs-you box** marks the question that waits on him (the operator, 2026-12-03:
 "lets go with B for all choices in the page"). It shows at the end of the last answer
 when three things are true: the session view names this agent in `waiting_on_operator`,
@@ -1032,7 +1099,9 @@ no toast and no dialog, and it covers nothing.
 
 The page waits for text he typed: the start box, a chat box, a comment, a rename, a search
 field, a form in Settings or in a project's Accounts, an import that has its file, and any
-open dialog. A field that shows what is saved says so (`data-as-saved`) and does not
+open dialog. It waits for a file attached in a chat box too, also when the box holds no
+text: the chips are the chat's own state, in no field, and say so with
+`data-holds-reload`. A field that shows what is saved says so (`data-as-saved`) and does not
 count; a terminal does not count, since its shell outlives the page. A job, an agent's
 turn and a stack are the daemon's and hold nothing back. Once the text is sent or cleared
 and no write has been out for 2 seconds, the page reloads. Pressed, the control reloads

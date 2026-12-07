@@ -30,7 +30,7 @@ export interface NewBuildFacts {
     loaded: string | null;
     /** The commit the daemon names now; null from a daemon outside a git checkout. */
     current: string | null;
-    /** Something holds text he typed, or a dialog is open. */
+    /** Something holds text he typed or a file he attached, or a dialog is open. */
     textHeld: boolean;
     /** A write waits for the daemon's answer. */
     writeInFlight: boolean;
@@ -97,6 +97,27 @@ export interface Field {
 export function fieldHoldsText(field: Field): boolean {
     return !field.terminal && !field.asSaved && !NOT_TEXT.has(field.kind)
         && field.value.trim() !== "";
+}
+
+/**
+ * An element says with this attribute that it holds something of his that is no text and
+ * that a reload loses: the files attached to a chat message he has not sent. Their list is
+ * the chat's own state (`attached` in `AgentChat.tsx`) and is in no field.
+ */
+export const HOLDS_ATTRIBUTE = "data-holds-reload";
+
+/** What the page shows that a reload would lose. */
+export interface PageHeld {
+    /** A dialog is open. */
+    dialog: boolean;
+    fields: readonly Field[];
+    /** The elements that carry `HOLDS_ATTRIBUTE`. */
+    holders: number;
+}
+
+/** True when a reload would lose something he made: a dialog, typed text, an attached file. */
+export function pageHolds(page: PageHeld): boolean {
+    return page.dialog || page.holders > 0 || page.fields.some(fieldHoldsText);
 }
 
 /**

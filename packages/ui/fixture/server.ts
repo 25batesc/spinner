@@ -49,6 +49,7 @@ import { FixtureTerminals } from "./terminals.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
 import { FIXTURE_UI_ENV, serveBuiltUi } from "./built-ui.ts";
+import { parseTurnScript, PlayedTurn, type TurnScript } from "./turn.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import { previewPage } from "./preview-page.ts";
@@ -62,7 +63,7 @@ import {
     initialProjects, initialSessions, machineUsage, PROJECT_EXAMPLE_TEXT, PROJECTS,
     fixtureProject, pr, session, stackView, view, withContext, type FixtureProject,
 } from "./data.ts";
-import type { AgentTranscriptResponse, ApprovalView } from "@spinner/protocol";
+import type { AgentActivity, AgentTranscriptResponse, ApprovalView } from "@spinner/protocol";
 
 /** An agent's context figure after the fixture's compaction: pi's summary and the brief. */
 export const COMPACTED_PCT = 6;
@@ -92,14 +93,17 @@ const USAGE = {
     cost: { input: 0.001, output: 0.002, cacheRead: 0, cacheWrite: 0, total: 0.003 },
 };
 
-/** The events pi sends for one prompt: a user message, a streamed answer and one tool call. */
-export function replyScript(prompt: string): PiEvent[] {
+/**
+ * The events pi sends for one prompt: a user message, a streamed answer and one tool call.
+ * `at` is the messages' time: the chat knows a message it sent by a time at or after its own.
+ */
+export function replyScript(prompt: string, at: number): PiEvent[] {
     const answer: PiAssistantMessage = {
         role: "assistant", content: [{ type: "text", text: `Done: ${prompt}` }],
         api: "fixture", provider: "fixture", model: "fixture", usage: USAGE,
-        stopReason: "stop", timestamp: 0,
+        stopReason: "stop", timestamp: at,
     };
-    const user = { role: "user" as const, content: prompt, timestamp: 0 };
+    const user = { role: "user" as const, content: prompt, timestamp: at };
     const delta = (text: string): PiEvent => ({
         type: "message_update", usage: USAGE,
         assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: text },
@@ -196,6 +200,10 @@ class FixtureDaemon {
 
     /** The agents that compact now, as `<dir>/<agent>`, set by `POST /fixture/compacting`. */
     compacting = new Set<string>();
+    /** The messages sent to an agent that compacts, by `<dir>/<agent>`: its end sends them. */
+    held = new Map<string, string[]>();
+    /** The turns `POST /fixture/turn` plays now, by `<dir>/<agent>`: a steer enters its one. */
+    turns = new Map<string, PlayedTurn>();
 
     /** The built UI's directory, or null: the fixture then serves no page of the UI. */
     uiDir: string | null = null;
@@ -249,7 +257,81 @@ class FixtureDaemon {
         this.compacting.delete(key);
         emit({ type: "compaction_end", reason: "manual", aborted: false, willRetry: false });
         this.update(withContext(current, { [agent]: COMPACTED_PCT }));
+        for (const text of this.held.get(key) ?? []) {
+            this.reply(dir, agent, text);
+        }
+        this.held.delete(key);
         return true;
+    }
+
+    /** One event of an agent's pi: kept for the transcript's page when it ends a message. */
+    agentEvent(dir: string, agent: string, event: PiEvent): void {
+        const key = `${dir}/${agent}`;
+        if (event.type === "message_end") {
+            this.history.set(key, [...(this.history.get(key) ?? []), event]);
+        }
+        const seq = (this.seqs.get(key) ?? 0) + 1;
+        this.seqs.set(key, seq);
+        const ts = new Date().toISOString();
+        this.emit({ type: "agent.event", ts, session: dir, agent, event, seq });
+    }
+
+    /** The agent's short answer to one prompt (`replyScript`), an event every step. */
+    reply(dir: string, agent: string, text: string): void {
+        replyScript(text, Date.now()).forEach((event, index) =>
+            setTimeout(() => this.agentEvent(dir, agent, event), index * STEP_DELAY_MS));
+    }
+
+    /** The agent's process and what it does, as the session view says them. */
+    agentState(dir: string, agent: string, activity: AgentActivity | null): void {
+        const current = this.sessions.get(dir);
+        const spec = current?.summary.session.agents[agent];
+        if (current === undefined || spec === undefined) {
+            return;
+        }
+        const process = activity === null ? "idle" as const : "running" as const;
+        const base = current.summary.session;
+        const agents = { ...base.agents, [agent]: { ...spec, process } };
+        const doing = { ...current.activity };
+        if (activity === null) {
+            delete doing[agent];
+        } else {
+            doing[agent] = activity;
+        }
+        const summary = { ...current.summary, session: { ...base, agents } };
+        this.update({ ...current, summary, activity: doing });
+    }
+
+    /**
+     * `POST /fixture/turn` `{ session, agent, …script }` (`turn.ts`): the agent's pi plays a
+     * turn in time. Its process reads `running` and its activity names each tool call until
+     * the turn ends; a `…/steer` enters it when the running tool calls ended. Answers why
+     * not, or null once the turn began.
+     */
+    playTurn(dir: string, agent: string, script: TurnScript): string | null {
+        const key = `${dir}/${agent}`;
+        const current = this.sessions.get(dir);
+        if (current === undefined || !current.agents_running.includes(agent)) {
+            return `no hosted agent ${agent} in ${dir}`;
+        }
+        if (this.turns.has(key)) {
+            return `${agent} already plays a turn`;
+        }
+        if (script.prompt !== "" && (current.waiting_on_operator ?? null) !== null) {
+            this.update({ ...current, waiting_on_operator: null });
+        }
+        this.counter += 1;
+        const turn = new PlayedTurn({
+            emit: (event) => this.agentEvent(dir, agent, event),
+            activity: (now) => this.agentState(dir, agent, now),
+            sleep: async (ms) => {
+                await sleep(ms);
+            },
+            now: Date.now,
+        }, `p${this.counter}`);
+        this.turns.set(key, turn);
+        void turn.play(script).finally(() => this.turns.delete(key));
+        return null;
     }
 
     /**
@@ -762,16 +844,7 @@ class FixtureDaemon {
         }
         const dir = current.summary.dir;
         const name = match[2] ?? String(body["name"]);
-        const emit = (event: PiEvent) => {
-            const ts = new Date().toISOString();
-            const key = `${dir}/${name}`;
-            if (event.type === "message_end") {
-                this.history.set(key, [...(this.history.get(key) ?? []), event]);
-            }
-            const seq = (this.seqs.get(key) ?? 0) + 1;
-            this.seqs.set(key, seq);
-            this.emit({ type: "agent.event", ts, session: dir, agent: name, event, seq });
-        };
+        const emit = (event: PiEvent) => this.agentEvent(dir, name, event);
         if (match[3] === undefined) {
             const base = current.summary.session;
             const agents = {
@@ -802,13 +875,23 @@ class FixtureDaemon {
                 this.update({ ...current, waiting_on_operator: null });
             }
             await sleep(this.promptHoldMs);
-            if (match[3] === "steer") {
+            const key = `${dir}/${name}`;
+            const text = String(body["text"]);
+            const playing = this.turns.get(key);
+            if (this.compacting.has(key)) {
+                // As the daemon: pi takes no message while it compacts, so it is held.
+                this.held.set(key, [...(this.held.get(key) ?? []), text]);
+                sendJson(response, { ok: true, disposition: "held" });
+            } else if (playing !== undefined) {
+                // As pi: a message into a running turn waits for the end of its tool calls.
+                playing.steer(text);
+                sendJson(response, { ok: true, disposition: "queued" });
+            } else if (match[3] === "steer") {
                 sendJson(response, { ok: true });
-                return true;
+            } else {
+                this.reply(dir, name, text);
+                sendJson(response, { ok: true, disposition: "started" });
             }
-            const script = replyScript(String(body["text"]));
-            script.forEach((event, index) => setTimeout(() => emit(event), index * STEP_DELAY_MS));
-            sendJson(response, { ok: true, disposition: "started" });
         } else if (match[3] === "stop") {
             // As the daemon: the agent leaves `agents_running` and its process reads `idle`.
             const base = current.summary.session;
@@ -1297,6 +1380,22 @@ class FixtureDaemon {
                 this.promptHoldMs = ms;
                 sendJson(response, { ok: true });
             }
+        } else if (method === "POST" && /^\/sessions\/[^/]+\/(uploads|attachments)$/.test(path)) {
+            // As the daemon: the file is saved under the session, and the box gets its chip.
+            const body = await readBody(request);
+            const name = path.endsWith("/uploads") ? String(body["name"]) : "pasted.png";
+            sendJson(response, { name, path: `${path.split("/").at(-1)}/${name}` });
+        } else if (method === "POST" && path === "/fixture/turn") {
+            const body = await readBody(request);
+            const script = parseTurnScript(body);
+            const refused = typeof script === "string"
+                ? script
+                : this.playTurn(String(body["session"]), String(body["agent"]), script);
+            sendJson(
+                response,
+                refused === null ? { ok: true } : { error: refused },
+                refused === null ? 200 : 400,
+            );
         } else if (method === "POST" && path === "/fixture/merge-next") {
             const done = this.mergeNext(String((await readBody(request))["session"]));
             sendJson(

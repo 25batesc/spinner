@@ -753,13 +753,15 @@ export function initialSessions(): SessionView[] {
                 tool: "bash", summary: "pnpm --filter api test export",
             },
         },
-        groups: [{
-            id: "g1", name: "Refund flow", purpose: "A buyer can ask for money back",
-        }],
+        // The second group has one pull request: its merge takes the group out of the panel.
+        groups: [
+            { id: "g1", name: "Refund flow", purpose: "A buyer can ask for money back" },
+            { id: "g2", name: "Export button", purpose: "The label says what it exports" },
+        ],
         changes: (refundView.changes ?? []).map((change) =>
             change.state === "merged" || change.state === "closed"
                 ? change
-                : { ...change, group: "g1" },
+                : { ...change, group: change.title === "Export button label" ? "g2" : "g1" },
         ),
     };
     return [

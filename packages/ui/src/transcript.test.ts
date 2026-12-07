@@ -9,7 +9,7 @@ import { postFailure } from "./events-client.ts";
 import { compactionNote, emptyTranscript, foldEvent, foldPage } from "./transcript.ts";
 
 function play(prompt: string, upTo = Infinity) {
-    return replyScript(prompt)
+    return replyScript(prompt, 0)
         .slice(0, upTo)
         .reduce(foldEvent, emptyTranscript);
 }

@@ -154,6 +154,32 @@ describe("agentRows", () => {
         expect(reloaded.find((row) => row.name === "engine")?.doing).toBe("#5 filters.ts");
     });
 
+    it("says a tool call's own time, not the time since the daemon started again", () => {
+        const now = Date.now();
+        const asked = now - (21 * 60 + 14) * 60_000 - 30_000;
+        const view: SessionView = {
+            ...seeded(),
+            activity: {
+                engine: {
+                    kind: "tool", since: new Date(now - 11 * 60_000).toISOString(),
+                    tool: "bash", summary: "node look.mjs",
+                },
+            },
+        };
+        const call: Transcript = {
+            ...emptyTranscript,
+            entries: [{
+                kind: "tool", id: "t1", name: "bash", args: { command: "node look.mjs" },
+                state: "running", ts: asked,
+            }],
+        };
+        const row = (transcripts: Record<string, Transcript>) =>
+            agentRows(view, transcripts, [])[0]?.rows.find((one) => one.name === "engine")?.doing;
+        expect(row({ engine: call })).toBe("bash node look.mjs · 21 h 14 min");
+        // A chat nobody opened has no transcript: the row has the daemon's figure alone.
+        expect(row({})).toBe("bash node look.mjs · 11 min");
+    });
+
     it("says an agent compacts only while its transcript does and the daemon hosts it", () => {
         const compacting = (transcripts: Record<string, Transcript>) => Object.fromEntries(
             agentRows(seeded(), transcripts, [])

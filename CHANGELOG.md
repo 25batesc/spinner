@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+**The chat while a turn runs**
+
+- While an agent's turn runs, the chat shows what it says: its newest remark stands under the working line, and older ones are in the fold. Before, everything it wrote was folded until the turn ended.
+- A message you send while a turn runs gets its reply at once: the agent's first text after it is drawn under your message, and the work after it folds under the reply.
+- Under such a message one line says what became of it: `sent`, then `delivered · read after this step: bash pnpm test · running 40 s`, and it goes when the agent takes the message in. A message sent during a compaction says `held while the context is compacted · sent when that ends`.
+- The working line reads `Working 12 min · 31 steps · bash pnpm --filter api test`. The time and the steps are the turn's, and the time ticks by itself.
+- A tool call that has run for 2 minutes or more shows its own time: `· this step 21 h 14 min`. The time comes from the transcript, so a restart of the daemon does not reset it; the quiet hint (`has written nothing for …`) uses it too. After 10 minutes the line under a waiting message adds `Stop ends the turn and keeps your messages.`
+- A session row and an agent's row name a running tool call as the chat does: `bash pnpm test`, `read src/app.ts`, where they said `running: pnpm test` and `reading src/app.ts`.
+- The lead is told that you see what it writes during a turn at once, to answer a message of yours first, and to say one sentence when a stage of long work ends.
+
+**Small**
+
+- The conveyor plays once at the line that counts the ended pull requests when the last pull request of a change group merges. Before, nothing played then, because the group's head left the panel.
+- A file attached in a chat box holds an automatic reload back, as text does. Before, a new build reloaded the page and the attached files were lost.
+
 **A stack without a project**
 
 - A session with no project can have a stack. The lead writes the session's own stack spec with its `stack` tool and spins the stack up; the services run from the session's `artifacts/` directory, and each has a preview at its own hostname. A demo that needs a server no longer needs a project.

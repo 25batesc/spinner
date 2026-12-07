@@ -317,7 +317,7 @@ describe("card activity", () => {
                 },
             },
         }, NOW);
-        expect(running.activity?.text).toBe("running: pytest -q · 12 min");
+        expect(running.activity?.text).toBe("bash pytest -q · 12 min");
         expect(running.activity?.warn).toBe(false);
         const quiet = cardFace(listed("s009-bare", "Bare").view, NOW);
         expect(quiet.activity).toBeNull();
@@ -375,7 +375,7 @@ describe("setup on the card", () => {
             },
         };
         const text = cardFace(working, NOW).activity?.text;
-        expect(text).toBe("reading src/app.ts · 1 min · setting up web");
+        expect(text).toBe("read src/app.ts · 1 min · setting up web");
     });
 
     it("hides the elapsed time before a minute and yields to waiting on you", () => {

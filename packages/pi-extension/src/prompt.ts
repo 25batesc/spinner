@@ -175,6 +175,7 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
             // agent just got to work without acknowleding me".
             "Begin your answer to a new ask from the operator with one or two sentences: what",
             "you will do and what you will bring back. Then start the work.",
+            ...LIVE_LINES,
         );
         lines.push(
             "You are the lead (MISSION.md s014): you own the mission. `session_title` sets the",
@@ -235,6 +236,19 @@ export const DELEGATE_LINES = [
     "search, a long read or a review to a subagent, when you have that tool. The operator",
     "allows both without asking. Keep the chat with him, and check their work before you",
     "report it.",
+];
+
+/**
+ * What the lead writes during a turn shows in the chat at once. The operator, 2026-12-06,
+ * after a turn of 29 minutes that showed him nothing and answered his "hello" at its end:
+ * "the non responsiveness during a turn". He pays for each token of these lines, so they
+ * are three and short (`lead.test.ts` holds their number and their length). A worker's
+ * text is read by the lead at the turn's end, so a worker does not get them.
+ */
+export const LIVE_LINES = [
+    "He sees what you write during a turn at once. When he writes during a turn, answer",
+    "him first in one or two sentences, then go on. In long work, write one sentence when",
+    "a stage ends.",
 ];
 
 /** How the agent keeps up with MISSION.md without re-reading it every turn. */

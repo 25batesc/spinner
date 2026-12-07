@@ -13,7 +13,7 @@ import {
 import {
     agentLabel, agentState, contextLabel, contextTitle, contextTone, type ContextTone,
 } from "./agent-view.ts";
-import { agentSentence, toolSummary } from "./chat.ts";
+import { agentSentence, runningCall, runningTool, toolSummary } from "./chat.ts";
 import { chipLabel } from "./goldfish.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
@@ -204,8 +204,6 @@ export function avatarOf(name: string, role: RowRole): Avatar {
     return { initials };
 }
 
-type ToolEntry = Extract<Entry, { kind: "tool" }>;
-
 /** A session agent's role by its name, as the extension gives it. */
 function sessionRole(name: string): RowRole {
     return role_of_agent(name);
@@ -238,6 +236,19 @@ function fishState(state: GoldfishState): RowState {
     return state === "running" ? "working" : state;
 }
 
+/**
+ * The activity of a tool call with the call's own time, when the chat's transcript has it.
+ * The daemon's `since` starts again when the daemon does: a command of 21 hours read
+ * `11 min` after a restart. A row whose chat was not opened has the daemon's figure alone.
+ */
+function sinceCall(activity: AgentActivity, transcript: Transcript | undefined): AgentActivity {
+    const began = runningCall(transcript?.entries ?? [])?.ts;
+    if (activity.kind !== "tool" || began === undefined) {
+        return activity;
+    }
+    return { ...activity, since: new Date(began).toISOString() };
+}
+
 /** The running tool call of a working agent, else its Roster line, else `—` and why. */
 function doingOf(
     state: RowState,
@@ -247,19 +258,15 @@ function doingOf(
     now: number,
 ): { doing: string; doingTitle: string } {
     if (activity !== undefined) {
-        const doing = agentSentence(activity, roster?.doing ?? "", now);
+        const known = sinceCall(activity, transcript);
+        const doing = agentSentence(known, roster?.doing ?? "", now);
         if (doing !== "") {
             return { doing, doingTitle: "What this agent is doing" };
         }
     }
-    const tool = state === "working"
-        ? transcript?.entries.findLast(
-              (entry): entry is ToolEntry => entry.kind === "tool" && entry.state === "running",
-          )
-        : undefined;
-    if (tool !== undefined) {
-        const doing = `${tool.name} ${toolSummary(tool)}`.trim();
-        return { doing, doingTitle: "The running tool call" };
+    const tool = state === "working" ? runningTool(transcript?.entries ?? []) : "";
+    if (tool !== "") {
+        return { doing: tool, doingTitle: "The running tool call" };
     }
     const stated = roster?.doing.trim() ?? "";
     if (stated.length > 0) {

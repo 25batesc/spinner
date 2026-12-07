@@ -3,6 +3,7 @@
 import {
     EVENT_TYPES,
     EVENTS_PATH,
+    type AgentCommandResponse,
     type AgentTranscriptResponse,
     type HealthResponse,
     type Job,
@@ -207,6 +208,24 @@ export async function postAgent(path: string, body: unknown): Promise<void> {
         throw new Error(postFailure(path, response.status, await response.text()));
     }
     reportWrite("POST", path);
+}
+
+/**
+ * A message to an agent (`…/prompt`, `…/steer`). Answers what became of it, in the daemon's
+ * word: `started` (it began a turn), `queued` (pi keeps it until the running tool calls
+ * end), `held` (it waits for a compaction's end); "" when the daemon names none.
+ */
+export async function postAgentMessage(path: string, body: unknown): Promise<string> {
+    const response = await untilAnswered(fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+    }));
+    if (!response.ok) {
+        throw new Error(postFailure(path, response.status, await response.text()));
+    }
+    reportWrite("POST", path);
+    return ((await response.json()) as AgentCommandResponse).disposition ?? "";
 }
 
 /** A `PUT` or a `DELETE` whose answer the page does not need: the event stream brings it. */

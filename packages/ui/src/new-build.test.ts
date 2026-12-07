@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     BUILD_CHECK_MS, BUILD_CHECK_MS_MIN, BUILD_CLEAR_MS, buildCheckMs, fieldHoldsText,
-    newBuildStep, RELOADED_KEY, reloadedFor, rememberReload,
+    newBuildStep, pageHolds, RELOADED_KEY, reloadedFor, rememberReload,
     type Field, type NewBuildFacts, type ReloadStorage,
 } from "./new-build.ts";
 
@@ -153,6 +153,30 @@ describe("a field that holds text he typed", () => {
 
     it("is not a terminal's hidden textarea: the shell outlives the page", () => {
         expect(fieldHoldsText({ ...typed, terminal: true })).toBe(false);
+    });
+});
+
+describe("what the page holds that a reload would lose", () => {
+    const typed: Field = { kind: "textarea", value: "refund the", asSaved: false, terminal: false };
+    const empty: Field = { ...typed, value: "" };
+
+    it("is text in a field, or an open dialog", () => {
+        expect(pageHolds({ dialog: false, fields: [empty, typed], holders: 0 })).toBe(true);
+        expect(pageHolds({ dialog: true, fields: [], holders: 0 })).toBe(true);
+        expect(pageHolds({ dialog: false, fields: [empty], holders: 0 })).toBe(false);
+    });
+
+    it("is a file attached to a chat message, also when its box holds no text", () => {
+        expect(pageHolds({ dialog: false, fields: [empty], holders: 1 })).toBe(true);
+        // The reload waits for it as for text: the control, and no reload.
+        const facts = {
+            loaded: "9f2c1ab", current: "b7d9c20", writeInFlight: false, clearMs: Infinity,
+            reloadedForCurrent: false, dev: false,
+        };
+        const held = pageHolds({ dialog: false, fields: [empty], holders: 1 });
+        expect(newBuildStep({ ...facts, textHeld: held })).toBe("offer");
+        const sent = pageHolds({ dialog: false, fields: [empty], holders: 0 });
+        expect(newBuildStep({ ...facts, textHeld: sent })).toBe("reload");
     });
 });
 

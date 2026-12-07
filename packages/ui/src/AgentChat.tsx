@@ -32,6 +32,7 @@ import {
     boxRows,
     chatBlocks,
     dragsFiles,
+    echoEntry,
     foldClickCloses,
     imagesLabel,
     noticeOf,
@@ -40,11 +41,14 @@ import {
     splitPendingNotices,
     messageWithFiles,
     modelLabel,
+    quietLine,
     quietMs,
-    quietText,
     restingLine,
+    runningCall,
     runningTool,
     sendsOnKey,
+    sentLine,
+    stepNote,
     slashMatches,
     slashQuery,
     toolSummary,
@@ -54,8 +58,10 @@ import {
     type SentMessage,
     withDictation,
     workLabel,
+    workingLine,
     type ChatBlock,
     type HandledBlock,
+    type LiveTurn,
     type OperatorAsk,
     type SlashCommand,
     type WorkItem,
@@ -64,7 +70,12 @@ import { agentLabel } from "./agent-view.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
 import { MachineMark, usePress } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
-import { fetchProjects, fetchTranscript, postAgent } from "./events-client.ts";
+import {
+    fetchProjects,
+    fetchTranscript,
+    postAgent,
+    postAgentMessage,
+} from "./events-client.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import "./chat.css";
@@ -79,7 +90,7 @@ import {
 import type { RunAction } from "./SessionsPane.tsx";
 import { SessionApprovals } from "./Approval.tsx";
 import { emptyChat, needsPage, type ChatState } from "./transcript-sync.ts";
-import type { Entry, Transcript } from "./transcript.ts";
+import type { Entry, SentState, Transcript } from "./transcript.ts";
 
 /**
  * The session whose agents write the chat: where its files are, and how the pane opens one
@@ -97,7 +108,11 @@ export const SessionFileLinksContext = createContext<SessionFileLinks | null>(nu
  * The agent's answer as markdown. A session file it names is a link that opens the file in
  * the Files view. Memoized: only the message that streams renders again.
  */
-const Answer = memo(function Answer({ text }: { text: string }) {
+const Answer = memo(function Answer({ text, cut = false }: {
+    text: string;
+    /** Shows the first lines only (`--chat-remark-lines`): a remark under the working line. */
+    cut?: boolean;
+}) {
     const links = useContext(SessionFileLinksContext);
     const html = useMemo(() => renderChatMarkdown(text, links?.path), [text, links?.path]);
     const onClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -112,6 +127,7 @@ const Answer = memo(function Answer({ text }: { text: string }) {
     return (
         <div
             className="md chat-answer"
+            data-cut={cut}
             onClick={onClick}
             dangerouslySetInnerHTML={{ __html: html }}
         />
@@ -224,14 +240,33 @@ function WorkItemView({ item }: { item: WorkItem }) {
     );
 }
 
+/** How often a line with a clock in it reads the time. */
+const CLOCK_TICK_MS = 1000;
+
+/**
+ * The line of a turn that runs (`workingLine`). It reads the clock itself, each second, so
+ * the time passes without the chat around it being drawn again.
+ */
+function WorkingLine({ turn }: { turn: LiveTurn }) {
+    const now = useClock(true, CLOCK_TICK_MS);
+    const step = stepNote(turn, now);
+    return (
+        <>
+            <span className="chat-work-label">{workingLine(turn, now)}</span>
+            {step !== "" && <span className="chat-work-step">· {step}</span>}
+        </>
+    );
+}
+
 /**
  * A turn's work, folded to one line (`Worked for 2m 29s · 14 steps`); a click opens the
- * thoughts and the tool calls. The group of a turn that runs shows what it does now.
+ * thoughts and the tool calls. The group of a turn that runs is its working line.
  */
 function WorkGroup({ block }: { block: WorkBlock }) {
     const [open, setOpen] = useState(false);
+    const live = block.live;
     return (
-        <li className="chat-work" data-live={block.live} data-failed={block.failed > 0}>
+        <li className="chat-work" data-live={live !== null} data-failed={block.failed > 0}>
             <button
                 type="button"
                 className="chat-work-head"
@@ -239,8 +274,10 @@ function WorkGroup({ block }: { block: WorkBlock }) {
                 onClick={() => setOpen(!open)}
             >
                 <span className="chat-fold" data-open={open}>›</span>
-                {block.live && <StateMark state="working" />}
-                <span className="chat-work-label">{workLabel(block)}</span>
+                {live !== null && <StateMark state="working" />}
+                {live === null
+                    ? <span className="chat-work-label">{workLabel(block)}</span>
+                    : <WorkingLine turn={live} />}
             </button>
             {open && (
                 <ul className="chat-work-items" onClick={foldOnClick(() => setOpen(false))}>
@@ -363,6 +400,64 @@ function NeedsYou({ question }: { question: string }) {
     );
 }
 
+/**
+ * The running tool call, for the line under a message that waits for its end: `doing` in
+ * `toolWords`, and `began` as the transcript has it, in ms; null without that time.
+ */
+export interface RunningStep {
+    doing: string;
+    began: number | null;
+}
+
+export const RunningStepContext = createContext<RunningStep>({ doing: "", began: null });
+
+/** The line under his message while the transcript lacks it (`sentLine`), in the hint tone. */
+function SentLine({ state }: { state: SentState }) {
+    const step = useContext(RunningStepContext);
+    const now = useClock(state === "delivered", CLOCK_TICK_MS);
+    const ran = step.began === null ? null : Math.max(0, now - step.began);
+    return (
+        <li className="chat-sent muted" role="status">{sentLine(state, step.doing, ran)}</li>
+    );
+}
+
+type AnswerBlock = Extract<ChatBlock, { kind: "answer" }>;
+
+/**
+ * The agent's text outside the fold: its answer, its reply to a message that entered the
+ * turn, or its newest remark while the turn runs. A remark shows its first lines and
+ * `show all`; the text that turns out to be the answer is the same node and is never cut.
+ */
+function AgentText({ block, ask }: { block: AnswerBlock; ask: OperatorAsk | null }) {
+    const [whole, setWhole] = useState(false);
+    const [long, setLong] = useState(false);
+    const item = useRef<HTMLLIElement>(null);
+    const cut = block.role === "remark" && !whole;
+    const body = ask === null ? block.entry.text : ask.body;
+    useLayoutEffect(() => {
+        const text = item.current?.firstElementChild ?? null;
+        setLong(cut && text !== null && text.scrollHeight > text.clientHeight);
+    }, [cut, body]);
+    return (
+        <li className="chat-assistant" data-role={block.role} ref={item}>
+            {body !== "" && <Answer text={body} cut={cut} />}
+            {long && (
+                <button
+                    type="button"
+                    className="link chat-remark-all"
+                    onClick={() => setWhole(true)}
+                >
+                    show all
+                </button>
+            )}
+            {ask !== null && <NeedsYou question={ask.question} />}
+            {block.entry.error !== undefined && (
+                <div className="needs-human chat-error">ended: {block.entry.error}</div>
+            )}
+        </li>
+    );
+}
+
 function BlockView({
     block,
     who,
@@ -391,21 +486,12 @@ function BlockView({
                             )}
                         </li>
                     )}
+                    {block.entry.sent !== undefined && <SentLine state={block.entry.sent} />}
                 </>
             );
         }
-        case "answer": {
-            const body = ask === null ? block.entry.text : ask.body;
-            return (
-                <li className="chat-assistant">
-                    {body !== "" && <Answer text={body} />}
-                    {ask !== null && <NeedsYou question={ask.question} />}
-                    {block.entry.error !== undefined && (
-                        <div className="needs-human chat-error">ended: {block.entry.error}</div>
-                    )}
-                </li>
-            );
-        }
+        case "answer":
+            return <AgentText block={block} ask={ask} />;
         case "work":
             return <WorkGroup block={block} />;
         case "note":
@@ -517,17 +603,17 @@ function useTranscriptPages(
     }, [base, needed, since, retry]);
 }
 
-/** The time now, read again every `QUIET_TICK_MS` while `on`, so a quiet turn shows as one. */
-function useClock(on: boolean): number {
+/** The time now, read again every `everyMs` while `on`; the timer ends with the component. */
+function useClock(on: boolean, everyMs: number): number {
     const [now, setNow] = useState(() => Date.now());
     useEffect(() => {
         if (!on) {
             return;
         }
         setNow(Date.now());
-        const timer = setInterval(() => setNow(Date.now()), QUIET_TICK_MS);
+        const timer = setInterval(() => setNow(Date.now()), everyMs);
         return () => clearInterval(timer);
-    }, [on]);
+    }, [on, everyMs]);
     return now;
 }
 
@@ -687,12 +773,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     const held = chat.transcript;
     const transcript = useMemo(() => {
         const pending = sent.base === base ? unconfirmedSent(sent.messages, held.entries) : [];
-        const echoed = pending.map((message) => ({
-            kind: "user" as const,
-            text: message.text,
-            ts: message.ts,
-            ...(message.images === undefined ? {} : { images: message.images }),
-        }));
+        const echoed = pending.map(echoEntry);
         return { ...held, entries: [...held.entries, ...echoed], running: working };
     }, [held, working, sent, base]);
     // A confirmed or stale sent message leaves the list, so it cannot show twice later.
@@ -707,7 +788,8 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
             setSent({ base, messages: kept });
         }
     }, [held, sent, base]);
-    const now = useClock(working);
+    // The quiet hint needs the time twice a minute; a line with a clock in it ticks itself.
+    const now = useClock(working, QUIET_TICK_MS);
     // The agent's skills and prompt templates, for the completion after `/`.
     const context = useLoaded(`${base}#${hosted ? "hosted" : "stopped"}`, (signal) =>
         fetchContext(base, signal),
@@ -798,12 +880,20 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         const echo: SentMessage = {
             text: message,
             ts: Date.now(),
+            steer: working,
             ...(images.length === 0 ? {} : { images: images.length }),
         };
         setSent((old) => ({ base, messages: [...(old.base === base ? old.messages : []), echo] }));
         const body = { text: message, source: "operator", ...withImages };
-        postAgent(`${base}/${working ? "steer" : "prompt"}`, body).then(
-            () => setError(null),
+        postAgentMessage(`${base}/${working ? "steer" : "prompt"}`, body).then(
+            (disposition) => {
+                setError(null);
+                // What the daemon answered is what the line under the message says (5.2).
+                setSent((old) => ({
+                    ...old,
+                    messages: old.messages.map((m) => (m === echo ? { ...m, disposition } : m)),
+                }));
+            },
             (failure: unknown) => {
                 // Not sent: the echo goes, so the chat does not show a message the agent
                 // lacks. The words go back into the box when nothing was typed since: what
@@ -934,6 +1024,8 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     // few minutes without an event from the agent's pi the line says so, with the facts.
     const live = view.activity?.[agent];
     const quiet = working ? quietMs(now, live?.since ?? chat.active) : 0;
+    // The daemon's `since` starts again when the daemon does; the call's own time does not.
+    const callBegan = working ? (runningCall(held.entries)?.ts ?? null) : null;
     if (live?.kind === "stalled") {
         status = `${who} stalled: the model stopped answering`;
     } else if (quiet >= QUIET_HINT_MS && prompt === null) {
@@ -943,15 +1035,18 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         const what = live?.kind === "model"
             ? "waiting on the model"
             : tool === "" ? "no tool call runs" : `still running: ${tool}`;
-        const since = quietText(quiet);
-        status = `${who} has written nothing for ${since} (${what}). Stop to end the turn.`;
+        status = quietLine(who, quiet, callBegan === null ? null : now - callBegan, what);
     }
+    const step = useMemo(
+        () => ({ doing: runningTool(held.entries), began: callBegan }),
+        [held.entries, callBegan],
+    );
     const spendPaused = view.summary.session.paused?.reason === "spend";
     let placeholder = `Ask ${who} to build features, fix bugs, or work on your code`;
     if (spendPaused) {
         placeholder = "Paused at the spending limit";
     } else if (working) {
-        placeholder = `Tell ${who} something now (it interrupts the turn)`;
+        placeholder = `Tell ${who} something now (read after the running step)`;
     } else if (!hosted) {
         placeholder = `Send a message to wake ${who} up`;
     }
@@ -970,7 +1065,9 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         >
             <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
                 <div className="chat-column">
-                    <TranscriptView transcript={transcript} who={who} ask={ask} />
+                    <RunningStepContext.Provider value={step}>
+                        <TranscriptView transcript={transcript} who={who} ask={ask} />
+                    </RunningStepContext.Provider>
                     <SessionApprovals approvals={view.approvals ?? []} />
                     <div
                         className="chat-status"
@@ -1037,7 +1134,8 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                     }}
                 >
                     {(attached.length > 0 || uploading > 0) && (
-                        <div className="chat-attached">
+                        // A reload would lose the chips: the page waits for them as for text.
+                        <div className="chat-attached" data-holds-reload="">
                             {attached.map((file) => (
                                 <span key={file.path} className="badge chat-chip" title={file.path}>
                                     {file.name}

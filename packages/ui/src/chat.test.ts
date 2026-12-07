@@ -19,11 +19,19 @@ import {
     operatorAsk,
     splitPendingNotices,
     unconfirmedSent,
+    agentSentence,
+    echoEntry,
+    sentLine,
+    sentState,
+    toolWords,
     messageWithFiles,
     modelLabel,
+    quietLine,
     quietMs,
     quietText,
+    runningCall,
     runningTool,
+    stepNote,
     sendsOnKey,
     slashMatches,
     slashQuery,
@@ -32,6 +40,8 @@ import {
     windowed,
     withDictation,
     workLabel,
+    workingLine,
+    type ChatBlock,
 } from "./chat.ts";
 import {
     emptyTranscript,
@@ -249,7 +259,9 @@ describe("the chat's turns", () => {
         const live = chatBlocks([u(1000, ping), a(2000, "On it."), t("1", "running")], true);
         expect(live).toHaveLength(1);
         expect(live[0]).toMatchObject({ kind: "handled", live: true, brief: "", steps: 1 });
-        expect(chatBlocks([u(1000, ping)], true)[0]).toMatchObject({ kind: "handled", blocks: [] });
+        // Before its first event the turn is its working line alone, inside the fold.
+        const begun = chatBlocks([u(1000, ping)], true)[0];
+        expect(begun).toMatchObject({ kind: "handled", live: true, blocks: [{ kind: "work" }] });
     });
 
     it("folds a turn's thoughts, remarks and tool calls; the last text is the answer", () => {
@@ -268,7 +280,7 @@ describe("the chat's turns", () => {
         const kinds = blocks.map((block) => block.kind);
         expect(kinds).toEqual(["user", "work", "answer", "user", "work"]);
         const work = blocks[1];
-        expect(work).toMatchObject({ steps: 2, failed: 1, seconds: 149, live: false });
+        expect(work).toMatchObject({ steps: 2, failed: 1, seconds: 149, live: null });
         expect(work?.kind === "work" && work.items.map((item) => item.kind)).toEqual([
             "thinking", "remark", "tool", "tool", "thinking",
         ]);
@@ -299,7 +311,7 @@ describe("the chat's turns", () => {
             kind: "tool",
             entry: { state: "interrupted", id: "t1" },
         });
-        expect(work?.kind === "work" && work.live).toBe(false);
+        expect(work?.kind === "work" && work.live).toBeNull();
         expect(work?.kind === "work" && work.interrupted).toBe(1);
         expect(work?.kind === "work" && workLabel(work)).toBe("Worked · 1 step · 1 interrupted");
         // Still in the turn: the same call stays running.
@@ -343,16 +355,159 @@ describe("the chat's turns", () => {
         );
     });
 
-    it("shows a running turn as work, with what the running tool acts on", () => {
-        const blocks = chatBlocks([u(1000, "go"), a(2000, "On it."), t("1", "running")], true);
-        expect(blocks.map((block) => block.kind)).toEqual(["user", "work"]);
+    /** `user`, `work*` (a live group), `answer`, `reply`, `remark`: the blocks in a word each. */
+    const words = (blocks: readonly ChatBlock[]): string[] =>
+        blocks.map((block) => {
+            if (block.kind === "answer") {
+                return block.role;
+            }
+            return block.kind === "work" && block.live !== null ? "work*" : block.kind;
+        });
+    const textOf = (block: ChatBlock | undefined): string =>
+        block?.kind === "answer" ? block.entry.text : "";
+    const NOW = 61_000;
+
+    it("shows a running turn's newest remark under its working line, older ones folded", () => {
+        const first = [u(1000, "go"), a(2000, "On it."), t("1", "running")];
+        const blocks = chatBlocks(first, true);
+        expect(words(blocks)).toEqual(["user", "work*", "remark"]);
+        expect(textOf(blocks[2])).toBe("On it.");
         const work = blocks[1];
-        expect(work?.kind === "work" && work.live).toBe(true);
-        expect(work?.kind === "work" && workLabel(work)).toBe("Working · bash run 1");
-        // A text that streams with no tool after it is the answer, also while the turn runs.
-        const streaming = chatBlocks([u(1000, "go"), t("1"), a(3000, "Almost")], true);
-        expect(streaming.map((block) => block.kind)).toEqual(["user", "work", "answer"]);
+        // The remark that shows under the line is not said again inside the fold.
+        expect(work?.kind === "work" && work.items.map((item) => item.kind)).toEqual(["tool"]);
+        expect(work?.kind === "work" && work.live).toEqual({
+            began: 1000, steps: 1, doing: "bash run 1", stepBegan: null,
+        });
+        expect(work?.kind === "work" && work.live !== null && workingLine(work.live, NOW)).toBe(
+            "Working 1 min · 1 step · bash run 1",
+        );
+        // A newer remark takes its place; the older one is in the fold with the tool calls.
+        const later = chatBlocks(
+            [u(1000, "go"), a(2000, "On it."), t("1"), a(3000, "Tests next."), t("2")], true,
+        );
+        expect(words(later)).toEqual(["user", "work*", "remark"]);
+        expect(textOf(later[2])).toBe("Tests next.");
+        expect(later[1]?.kind === "work" && later[1].items.map((item) => item.kind)).toEqual([
+            "remark", "tool", "tool",
+        ]);
+        expect(later[1]?.kind === "work" && later[1].live !== null
+            && workingLine(later[1].live, NOW)).toBe("Working 1 min · 2 steps · thinking");
         expect(chatBlocks([], false)).toEqual([]);
+    });
+
+    it("keeps the text that turns out to be the answer where it stood as a remark", () => {
+        // A text that streams with no tool after it is the answer, also while the turn runs;
+        // the working line stays over it until the turn ends.
+        const streaming = chatBlocks([u(1000, "go"), t("1"), a(3000, "Almost")], true);
+        expect(words(streaming)).toEqual(["user", "work*", "answer"]);
+        const ended = chatBlocks([u(1000, "go"), t("1"), a(3000, "Almost done.")], false);
+        expect(words(ended)).toEqual(["user", "work", "answer"]);
+        // The same keys: the chat keeps both nodes, so nothing moves and nothing is doubled.
+        expect(ended.map((block) => block.key)).toEqual(streaming.map((block) => block.key));
+        // A tool call after it makes it a remark, under the same key.
+        const went_on = chatBlocks([u(1000, "go"), t("1"), a(3000, "Almost"), t("2")], true);
+        expect(words(went_on)).toEqual(["user", "work*", "remark"]);
+        expect(went_on.map((block) => block.key)).toEqual(streaming.map((block) => block.key));
+    });
+
+    it("shows the working line alone until the turn has written or done something", () => {
+        expect(words(chatBlocks([u(1000, "go")], true))).toEqual(["user", "work*"]);
+        const line = chatBlocks([u(1000, "go")], true)[1];
+        expect(line?.kind === "work" && line.live !== null && workingLine(line.live, 9000)).toBe(
+            "Working 8 s · thinking",
+        );
+        // A turn of text alone has no working line over it: none is left when it ends.
+        expect(words(chatBlocks([u(1000, "hi"), a(2000, "Hel")], true))).toEqual([
+            "user", "answer",
+        ]);
+        expect(words(chatBlocks([u(1000, "hi"), a(2000, "Hello.")], false))).toEqual([
+            "user", "answer",
+        ]);
+        // Without a timestamp the line has no clock.
+        const bare: Entry = { kind: "tool", id: "9", name: "read", args: {}, state: "running" };
+        const untimed = chatBlocks([bare], true)[0];
+        expect(untimed?.kind === "work" && untimed.live !== null
+            && workingLine(untimed.live, NOW)).toBe("Working · 1 step · read");
+    });
+
+    it("draws the first text after his mid-turn message as the reply, then the work", () => {
+        const turn = [
+            u(1000, "fix it"), a(2000, "Looking."), t("1"), t("2"),
+            // He writes while the turn runs: pi takes the message in after the tool calls.
+            u(60_000, "hello"), a(61_000, "Hello. I am on the tests."), t("3"), t("4"),
+        ];
+        const live = chatBlocks([...turn, t("5", "running")], true);
+        expect(words(live)).toEqual(["user", "work", "user", "reply", "work*"]);
+        expect(textOf(live[3])).toBe("Hello. I am on the tests.");
+        // One turn, one clock and one count: his message restarts neither.
+        expect(live[4]?.kind === "work" && live[4].live).toEqual({
+            began: 1000, steps: 5, doing: "bash run 5", stepBegan: null,
+        });
+        // A later remark shows under the working line; the reply stays under his message.
+        const remarked = chatBlocks([...turn, a(90_000, "Two fail."), t("5", "running")], true);
+        expect(words(remarked)).toEqual(["user", "work", "user", "reply", "work*", "remark"]);
+        // The turn ends: the work folds under the reply and the last text is the answer.
+        const ended = chatBlocks([...turn, a(120_000, "Fixed.")], false);
+        expect(words(ended)).toEqual(["user", "work", "user", "reply", "work", "answer"]);
+        expect(ended[4]?.kind === "work" && workLabel(ended[4])).toBe("Worked for 59s · 2 steps");
+        expect(ended[1]?.kind === "work" && workLabel(ended[1])).toBe("Worked for 1s · 2 steps");
+        // Work before the reply folds between his message and the reply.
+        const late = chatBlocks(
+            [u(1000, "go"), t("1"), u(2000, "hello"), a(3000, ""), t("2"), a(4000, "Hi."), t("3")],
+            false,
+        );
+        expect(words(late)).toEqual(["user", "work", "user", "work", "reply", "work"]);
+    });
+
+    it("gives two messages in a row one reply, and each of two apart its own", () => {
+        const both = chatBlocks(
+            [
+                u(1000, "go"), t("1"), u(2000, "hello"), u(2500, "are you there"),
+                a(3000, "Yes, here."), t("2"), a(4000, "Done."),
+            ],
+            false,
+        );
+        expect(words(both)).toEqual(["user", "work", "user", "user", "reply", "work", "answer"]);
+        const apart = chatBlocks(
+            [
+                u(1000, "go"), t("1"), u(2000, "hello"), a(3000, "Hello."), t("2"),
+                u(4000, "how long"), a(5000, "Ten minutes."), t("3"), a(6000, "Done."),
+            ],
+            false,
+        );
+        expect(words(apart)).toEqual([
+            "user", "work", "user", "reply", "work", "user", "reply", "work", "answer",
+        ]);
+    });
+
+    it("makes the final answer the reply when the agent wrote nothing before it", () => {
+        const unanswered = chatBlocks(
+            [u(1000, "go"), t("1"), u(2000, "hello"), a(3000, ""), t("2"), a(4000, "Done.")],
+            false,
+        );
+        expect(words(unanswered)).toEqual(["user", "work", "user", "work", "answer"]);
+        // His message while its echo waits: the working line stands under it.
+        const waiting = chatBlocks([u(1000, "go"), t("1", "running"), u(2000, "hello")], true);
+        expect(words(waiting)).toEqual(["user", "work", "user", "work*"]);
+        expect(waiting[3]?.kind === "work" && waiting[3].live?.doing).toBe("bash run 1");
+    });
+
+    it("draws no reply to a message from Spinner or another agent that entered the turn", () => {
+        const ping = "Spinner autopilot: your pull request needs you.";
+        const noted = chatBlocks(
+            [u(1000, "go"), t("1"), u(2000, ping), a(3000, "Noted."), t("2"), a(4000, "Done.")],
+            false,
+        );
+        expect(words(noted)).toEqual(["user", "work", "user", "work", "answer"]);
+        expect(noted[3]?.kind === "work" && noted[3].items.map((item) => item.kind)).toEqual([
+            "remark", "tool",
+        ]);
+        // A ping right after his message entered the turn too: the reply is still his.
+        const mixed = chatBlocks(
+            [u(1000, "go"), t("1"), u(2000, "hello"), u(2100, ping), a(3000, "Hello."), t("2")],
+            false,
+        );
+        expect(words(mixed)).toEqual(["user", "work", "user", "user", "reply", "work"]);
     });
 
     it("says a duration in a few characters", () => {
@@ -487,6 +642,114 @@ it("keeps a sent message until the transcript holds it", () => {
     expect(unconfirmedSent(sent, [user("something else", 12_000)])).toEqual(sent);
 });
 
+it("says under a sent message what became of it, from the daemon's answer", () => {
+    const steer = { text: "hello", ts: 10_000, steer: true };
+    // The request has not answered.
+    expect(sentState(steer)).toBe("sent");
+    expect(echoEntry(steer)).toEqual({ kind: "user", text: "hello", ts: 10_000, sent: "sent" });
+    // pi keeps it until the running tool calls end.
+    expect(sentState({ ...steer, disposition: "queued" })).toBe("delivered");
+    // The daemon holds it while pi compacts.
+    expect(sentState({ ...steer, disposition: "held" })).toBe("held");
+    // A message to an idle agent, and one that started a turn, say nothing.
+    expect(sentState({ text: "hi", ts: 1 })).toBeNull();
+    expect(sentState({ ...steer, disposition: "started" })).toBeNull();
+    expect(echoEntry({ text: "hi", ts: 1, images: 2 })).toEqual({
+        kind: "user", text: "hi", ts: 1, images: 2,
+    });
+    expect(sentLine("sent", "bash pnpm test", 40_000)).toBe("sent");
+    expect(sentLine("delivered", "bash pnpm test", 40_000)).toBe(
+        "delivered · read after this step: bash pnpm test · running 40 s",
+    );
+    // A call that has run for long will not end soon: the line says what ends the wait.
+    expect(sentLine("delivered", "bash pnpm test", 9 * 60_000)).toBe(
+        "delivered · read after this step: bash pnpm test · running 9 min",
+    );
+    expect(sentLine("delivered", "bash pnpm test", 10 * 60_000)).toBe(
+        "delivered · read after this step: bash pnpm test · running 10 min. "
+            + "Stop ends the turn and keeps your messages.",
+    );
+    expect(sentLine("delivered", "bash pnpm test", null)).toBe(
+        "delivered · read after this step: bash pnpm test",
+    );
+    expect(sentLine("delivered", "", 40_000)).toBe("delivered · read after this step: thinking");
+    expect(sentLine("held", "", null)).toBe(
+        "held while the context is compacted · sent when that ends",
+    );
+});
+
+it("says how long a tool call has run by the transcript, not by the daemon's restart", () => {
+    // One command ran for 21 hours; the daemon had started again 11 minutes before, and
+    // the status line said `has written nothing for 11 min`.
+    const now = Date.parse("2026-12-06T20:14:00Z");
+    const asked = now - (21 * 60 + 14) * 60_000;
+    const since = new Date(now - 11 * 60_000).toISOString();
+    const command = "cd /Users/x/site && node serve.mjs & node look.mjs";
+    // The page the chat gets after the restart: pi's messages, each with its own time.
+    const page = foldPage([
+        end(user(asked - 60_000, "look at the page")),
+        end({
+            role: "assistant", api: "a", provider: "p", model: "m", usage: USAGE,
+            stopReason: "toolUse", timestamp: asked,
+            content: [{ type: "toolCall", id: "c1", name: "bash", arguments: { command } }],
+        }),
+    ]);
+    expect(runningCall(page.entries)?.ts).toBe(asked);
+    const blocks = chatBlocks(page.entries, true);
+    const work = blocks.at(-1);
+    const turn = work?.kind === "work" ? work.live : null;
+    expect(turn).not.toBeNull();
+    if (turn === null) {
+        return;
+    }
+    expect(workingLine(turn, now)).toBe(`Working 21 h 15 min · 1 step · bash ${command}`);
+    expect(stepNote(turn, now)).toBe("this step 21 h 14 min");
+    // The daemon's figure is the restart's; the line says the call's.
+    expect(quietText(quietMs(now, since))).toBe("11 min");
+    const ran = now - asked;
+    expect(quietLine("Spinner", quietMs(now, since), ran, "still running: cd /Users/x")).toBe(
+        "Spinner has written nothing for 21 h 14 min (still running: cd /Users/x). "
+            + "Stop to end the turn.",
+    );
+    expect(quietLine("Spinner", 4 * 60_000, null, "waiting on the model")).toBe(
+        "Spinner has written nothing for 4 min (waiting on the model). Stop to end the turn.",
+    );
+    expect(sentLine("delivered", `bash ${command}`, ran)).toBe(
+        `delivered · read after this step: bash ${command} · running 21 h 14 min. `
+            + "Stop ends the turn and keeps your messages.",
+    );
+    // A short call has no time of its own on the working line; from two minutes it has.
+    expect(stepNote({ ...turn, stepBegan: now - 119_000 }, now)).toBe("");
+    expect(stepNote({ ...turn, stepBegan: now - 120_000 }, now)).toBe("this step 2 min");
+    expect(stepNote({ ...turn, stepBegan: null }, now)).toBe("");
+    // A call seen live has the time of the message that asks for it.
+    const live = [
+        start({ ...assistant(5000, ""), content: [] }),
+        { type: "tool_execution_start", toolCallId: "c2", toolName: "bash", args: {} } as PiEvent,
+    ].reduce(foldEvent, emptyTranscript);
+    expect(runningCall(live.entries)?.ts).toBe(5000);
+});
+
+it("names a running tool call in the same words on every line", () => {
+    const call: Entry = {
+        kind: "tool", id: "1", name: "bash", args: { command: "pnpm test" }, state: "running",
+    };
+    const now = Date.parse("2026-12-06T10:00:30Z");
+    const since = "2026-12-06T10:00:00Z";
+    // The chat reads the transcript; the rows read the daemon's activity.
+    const row = agentSentence({ kind: "tool", since, tool: "bash", summary: "pnpm test" }, "", now);
+    expect(row).toBe(runningTool([call]));
+    expect(row).toBe("bash pnpm test");
+    expect(agentSentence({ kind: "tool", since, tool: "read", summary: "a.ts" }, "", now)).toBe(
+        "read a.ts",
+    );
+    // The daemon's summary of a call without arguments is the tool's name: said once.
+    expect(toolWords("mission_log", "mission_log")).toBe("mission_log");
+    expect(toolWords("mission_log", "")).toBe("mission_log");
+    expect(agentSentence({ kind: "tool", since }, "", now)).toBe("a tool");
+    expect(agentSentence({ kind: "model", since }, "", now)).toBe("thinking");
+});
+
 it("splits the notices the daemon queued before the operator's words", () => {
     const notices =
         "MISSION.md changed by unknown: Log (+1).\nRe-read it.\n\n" +
@@ -530,6 +793,13 @@ it("says how long a working agent has been quiet and which tool call still runs"
     };
     expect(runningTool([{ ...call, state: "ok" }, call])).toBe("bash node play.mjs");
     expect(runningTool([{ ...call, state: "ok" }])).toBe("");
+    // A message that asked for two calls: the first that has not ended is the one that runs,
+    // as the daemon's activity names it. A call an older message left open is not.
+    const asked: Entry = { kind: "assistant", text: "", thinking: "", done: true };
+    const lint: Entry = { ...call, id: "2", args: { command: "pnpm lint" } };
+    expect(runningTool([call, asked, call, lint])).toBe("bash node play.mjs");
+    expect(runningTool([call, asked, { ...call, state: "ok" }, lint])).toBe("bash pnpm lint");
+    expect(runningTool([call, asked, { ...call, state: "ok" }])).toBe("");
 });
 
 describe("the part of an answer that asks the operator", () => {

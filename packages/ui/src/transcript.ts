@@ -27,8 +27,22 @@ type AssistantEntry = {
     error?: string;
 };
 
+/**
+ * Where a message the box sent stands while the transcript lacks it: the request has not
+ * answered, pi keeps it until the running tool calls end, or the daemon holds it while pi
+ * compacts.
+ */
+export type SentState = "sent" | "delivered" | "held";
+
 export type Entry =
-    | { kind: "user"; text: string; ts?: number; images?: number }
+    | {
+          kind: "user";
+          text: string;
+          ts?: number;
+          images?: number;
+          /** On the box's own echo of a sent message, while it has something to say. */
+          sent?: SentState;
+      }
     | AssistantEntry
     | {
           kind: "tool";
@@ -37,6 +51,12 @@ export type Entry =
           args: unknown;
           state: "running" | "ok" | "error" | "interrupted";
           result?: unknown;
+          /**
+           * When the agent asked for the call, in ms: the time of its message. It is in the
+           * transcript, so it is the same after the daemon started again, which the
+           * activity's `since` is not.
+           */
+          ts?: number;
       }
     | { kind: "note"; text: string };
 
@@ -142,8 +162,8 @@ function startMessage(state: Transcript, message: PiMessage): Transcript {
     return state;
 }
 
-function toolEntry(id: string, name: string, args: unknown): Entry {
-    return { kind: "tool", id, name, args, state: "running" };
+function toolEntry(id: string, name: string, args: unknown, at: { ts?: number }): Entry {
+    return { kind: "tool", id, name, args, state: "running", ...at };
 }
 
 /**
@@ -178,7 +198,7 @@ function endMessage(state: Transcript, message: PiMessage): Transcript {
     const shown = new Set(ids);
     const tools: Entry[] = assistant.content.flatMap((part) =>
         part.type === "toolCall" && !shown.has(part.id)
-            ? [toolEntry(part.id, part.name, part.arguments)]
+            ? [toolEntry(part.id, part.name, part.arguments, tsOf(assistant))]
             : [],
     );
     const before = opened
@@ -278,7 +298,10 @@ export function foldEvent(state: Transcript, event: PiEvent): Transcript {
             const shown = state.entries.some(
                 (entry) => entry.kind === "tool" && entry.id === event.toolCallId,
             );
-            const entry = toolEntry(event.toolCallId, event.toolName, event.args);
+            // The message that asks for it is the newest one of the agent's, still open.
+            const asked = state.entries.findLast((entry) => entry.kind === "assistant");
+            const at = asked?.ts === undefined ? {} : { ts: asked.ts };
+            const entry = toolEntry(event.toolCallId, event.toolName, event.args, at);
             next = shown ? state : { ...state, entries: [...state.entries, entry] };
             break;
         }
@@ -326,7 +349,7 @@ export function foldPage(events: readonly PiEvent[]): Transcript {
             for (const part of assistant.content) {
                 if (part.type === "toolCall" && !tools.has(part.id)) {
                     tools.set(part.id, entries.length);
-                    entries.push(toolEntry(part.id, part.name, part.arguments));
+                    entries.push(toolEntry(part.id, part.name, part.arguments, tsOf(assistant)));
                 }
             }
         } else if (message.role === "toolResult") {
