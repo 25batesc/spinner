@@ -4,8 +4,10 @@
 // place without a `session.updated`.
 import type { ServiceStatus, ServiceUsage, ServiceView, SessionView } from "@spinner/protocol";
 
+import { otherAddressTitle } from "./address.ts";
 import { commandBrief } from "./command-text.ts";
 import { MachineMark } from "./MachineMark.tsx";
+import { ShortName } from "./ShortName.tsx";
 import { stackOwnerLine } from "./stack-owner.ts";
 import { StateMark, wordMark } from "./StateMark.tsx";
 
@@ -55,6 +57,7 @@ export function ServiceTable({ view, usage }: {
     const ownerLine = stackOwnerLine(view);
     return (
         <>
+            <ShortName view={view} />
             {ownerLine !== null && (
                 <p className="usage-share" aria-label="Stack spec">{ownerLine}</p>
             )}
@@ -93,7 +96,12 @@ export function ServiceTable({ view, usage }: {
                             <td>
                                 {service.name}
                                 {service.url !== null && (
-                                    <span className="service-url"> {service.url}</span>
+                                    <span
+                                        className="service-url"
+                                        title={otherAddressTitle(service.other_hosts)}
+                                    >
+                                        {" "}{service.url}
+                                    </span>
                                 )}
                             </td>
                             <td>

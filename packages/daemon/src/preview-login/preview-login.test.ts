@@ -478,6 +478,31 @@ describe("GET /__spinner/login/<token>", () => {
         expect([again.status, JSON.parse(again.text)]).toEqual([403, { error: LOGIN_REFUSED }]);
     });
 
+    it("answers on both addresses of a session with a short name, and on no third", async () => {
+        await enter();
+        const dir = session_up();
+        const read = read_session(home, dir);
+        if (!read.ok) {
+            throw new Error(read.error);
+        }
+        read.summary.session.short_name = "shop";
+        read.summary.session.stack.hosts = { web: "web.shop.acme.localhost" };
+        write_session(read.summary);
+        // The address is on the shown host; the gate lets the page through on that one and
+        // on the one with the id, and on no other host of the project or the machine.
+        const first = await login_url(dir);
+        expect(first.host).toBe("web.shop.acme.localhost");
+        for (const third of ["web.other.acme.localhost", "web.shop.localhost", "acme.localhost"]) {
+            const refused = await page(first, third);
+            expect([refused.status, JSON.parse(refused.text)]).toEqual([
+                403, { error: LOGIN_REFUSED },
+            ]);
+        }
+        expect((await page(first)).status).toBe(200);
+        const second = await login_url(dir);
+        expect((await page(second, WEB_HOST)).status).toBe(200);
+    });
+
     it("answers 403 and the same sentence to every other request", async () => {
         await enter();
         const dir = session_up();

@@ -67,9 +67,9 @@ export function list_sessions(home: SpinnerHome): ListResult {
  */
 const SESSION_KEYS: Record<keyof Session, true> = {
     version: true, kind: true, id: true, slug: true, title: true, title_pinned: true,
-    project: true, created: true, last_interaction: true, change: true, changes: true,
-    groups: true, stage: true, needs_human: true, branch: true, base: true, round: true,
-    rounds: true, repos: true, pipeline: true, stack: true, agents: true, diff: true,
+    short_name: true, project: true, created: true, last_interaction: true, change: true,
+    changes: true, groups: true, stage: true, needs_human: true, branch: true, base: true,
+    round: true, rounds: true, repos: true, pipeline: true, stack: true, agents: true, diff: true,
     review: true, setup: true, spend_limit_usd: true, paused: true,
     spend_warned_limit_usd: true, design: true, outcomes: true, comments: true,
 };

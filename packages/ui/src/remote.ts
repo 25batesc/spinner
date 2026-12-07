@@ -37,6 +37,8 @@ import type {
     InboxMessageRequest,
     InboxMessageResponse,
     SessionResponse,
+    SessionView,
+    ShortNameRequest,
     MissionView,
     MissionViewResponse,
     PiEvent,
@@ -91,6 +93,13 @@ async function send<T>(method: "PUT" | "POST", path: string, body: unknown): Pro
     }
     reportWrite(method, path);
     return (await response.json()) as T;
+}
+
+/** `PUT /sessions/:dir/short-name`; rejects with the daemon's sentence when refused. */
+export async function putShortName(dir: string, shortName: string): Promise<SessionView> {
+    const path = `/sessions/${encodeURIComponent(dir)}/short-name`;
+    const body: ShortNameRequest = { short_name: shortName };
+    return (await send<SessionResponse>("PUT", path, body)).session;
 }
 
 /**

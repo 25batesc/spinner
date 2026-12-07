@@ -1,6 +1,10 @@
 // Canned data for the fixture server. It uses the real protocol types, so a change to
 // `@spinner/protocol` that breaks the fixture also breaks `pnpm --filter ui typecheck`.
 import {
+    ID_ADDRESS_TEXT,
+    session_hosts,
+    short_name_from_title,
+    shown_address,
     type BoardView,
     type ChangeView,
     type MachineUsage,
@@ -397,13 +401,46 @@ export function stackView(id: string, state: "none" | keyof typeof STACK_STATUS)
     };
 }
 
+/** The fixture's project whose stack spec writes `${SESSION_ID}.localhost`, until its fix. */
+export const ID_ADDRESS_PROJECT = "arcade";
+
+/**
+ * The session and its stack with the addresses the daemon gives: a session with a stack has
+ * a short name from its title, and its services show the address with it. A stack that
+ * comes with `shown_address: "id"` is one whose stack spec writes the id: it keeps that.
+ */
+function withAddresses(base: Session, stack: StackView): { base: Session; stack: StackView } {
+    if (stack.services.length === 0) {
+        return { base, stack };
+    }
+    const short_name = base.short_name
+        ?? short_name_from_title(base.title, base.project, base.id);
+    const named: Session = { ...base, short_name };
+    const env = stack.shown_address === "id" ? { API_URL: `http://api.${ID_ADDRESS_TEXT}` } : {};
+    const spec = { services: { web: { env } } };
+    const parts = session_hosts(named, spec);
+    const services = stack.services.map((service) => {
+        if (service.host === null || service.url === null) {
+            return service;
+        }
+        const label = service.host.split(".")[0] ?? service.name;
+        const [host = service.host, ...other_hosts] = parts.map((part) => `${label}.${part}`);
+        return { ...service, host, other_hosts, url: service.url.replace(service.host, host) };
+    });
+    return {
+        base: named,
+        stack: { ...stack, services, shown_address: shown_address(named, spec) },
+    };
+}
+
 export function view(
     dir: string,
-    base: Session,
-    stack: StackView,
+    session_: Session,
+    stack_: StackView,
     prs: PrFacts[] = [],
     agentsRunning: string[] = [],
 ): SessionView {
+    const { base, stack } = withAddresses(session_, stack_);
     const board: BoardView | null =
         prs.length === 0
             ? null
@@ -765,7 +802,8 @@ export function initialSessions(): SessionView[] {
         ),
     };
     return [
-        view("s001-bootstrap", boot, stackView("s001", "down")),
+        // Its project's stack spec writes the id, so its addresses keep the id.
+        view("s001-bootstrap", boot, { ...stackView("s001", "down"), shown_address: "id" }),
         // The hosted backend's figure shows plain; the stopped frontend's is unknown.
         withContext(grouped, { lead: 38, backend: 45, frontend: null, worker: 12 }),
     ];

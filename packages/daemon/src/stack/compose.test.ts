@@ -32,6 +32,7 @@ function sample_input(): RenderInput {
             branch: "feat/try-it",
             dir: "/home/me/.spinner/sessions/s17-try-it",
             db: "spinner_s17",
+            hosts: ["try-it.sample.localhost", "s17.localhost"],
         },
         worktrees: { app: "/home/me/.spinner/sessions/s17-try-it/worktrees/app" },
         deps: {
@@ -63,15 +64,15 @@ describe("render_compose on examples/sample-stack", () => {
             const labels = service["labels"] as Record<string, string> | undefined;
             if (name === "api") {
                 expect(labels?.["traefik.http.routers.spinner-s17-api.rule"]).toBe(
-                    "Host(`api.s17.localhost`)",
+                    "Host(`api.try-it.sample.localhost`) || Host(`api.s17.localhost`)",
                 );
                 expect(labels?.["traefik.docker.network"]).toBe("spinner-s17");
             }
         }
         expect(rendered.hosts).toEqual({
-            api: "api.s17.localhost",
-            web: "web.s17.localhost",
-            temporal: "temporal.s17.localhost",
+            api: "api.try-it.sample.localhost",
+            web: "web.try-it.sample.localhost",
+            temporal: "temporal.try-it.sample.localhost",
         });
     });
 
@@ -101,6 +102,9 @@ describe("render_compose on examples/sample-stack", () => {
         const env = document.services["api"]?.["environment"] as Record<string, string>;
         expect(env["DATABASE_URL"]).toBe("postgres://postgres:postgres@postgres:5432/spinner_s17");
         expect(env["SESSION_ID"]).toBe("s17");
+        // The example writes its API's address with `${SESSION_HOST}`: the shown address.
+        const web = document.services["web"]?.["environment"] as Record<string, string>;
+        expect(web["PUBLIC_API_URL"]).toBe("http://api.try-it.sample.localhost");
         expect(document.networks["default"]).toEqual({ name: "spinner-s17", external: true });
     });
 
@@ -276,7 +280,7 @@ describe("render_compose with a host service", () => {
         expect(rendered.host_ports).toEqual({ backend: 21700 });
         expect(rendered.published).toEqual({ "temporal:7233": 21750 });
         expect(document.services["temporal"]?.["ports"]).toEqual(["127.0.0.1:21750:7233"]);
-        expect(rendered.hosts["backend"]).toBe("backend.s17.localhost");
+        expect(rendered.hosts["backend"]).toBe("backend.try-it.sample.localhost");
         expect(rendered.env_files[0]?.content).toContain("# spinner-replaced: TEMPORAL_HOST=old");
         expect(rendered.env_files[0]?.content).toContain("\nTEMPORAL_HOST=127.0.0.1:21750\n");
     });

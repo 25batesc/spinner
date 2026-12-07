@@ -17,8 +17,9 @@ import type {
     StackSpec,
 } from "@spinner/protocol";
 import { write_session_field } from "../store/session-store.js";
+import { spec_hosts } from "./addresses.js";
 import { compose_project } from "./compose.js";
-import { SESSION_SPEC, read_session_spec, session_db, spec_hosts } from "./runner.js";
+import { SESSION_SPEC, read_session_spec, session_db } from "./runner.js";
 import { check_spec_shape } from "./spec.js";
 
 /** Why the write is refused; the route answers `status` (400 a bad spec, 409 a conflict). */
@@ -94,7 +95,7 @@ export function write_stack_spec(summary: SessionSummary, text: string): Session
     session.stack = {
         project: compose_project(session.id),
         state: "down",
-        hosts: spec_hosts(spec, session.id),
+        hosts: spec_hosts(spec, session),
         db: session_db(session.id),
     };
     write_session_field(summary, "stack");

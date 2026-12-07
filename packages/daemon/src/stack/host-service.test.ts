@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { parse } from "yaml";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { create_session } from "../store/session-store.js";
 import { stack_down } from "./runner.js";
@@ -159,6 +160,32 @@ describe("host services", () => {
         `);
         const with_none = write_proxy_routes(home, "s17", routes, [], "/home/op/.spinner", []);
         expect(readFileSync(with_none, "utf8")).toBe(readFileSync(path, "utf8"));
+    });
+
+    it("routes both addresses of a session that has a short name, in every rule", () => {
+        const home = mkdtempSync(join(tmpdir(), "spinner-proxy-"));
+        const path = write_proxy_routes(
+            home,
+            "s17",
+            [{ name: "api", host: "api", port: 21700 }],
+            [{ name: "web", host: "web", prefix: "/upstream/legacy", url: "https://api.acme.example" }],
+            "/home/op/.spinner",
+            [{ name: "web", host: "web", port: 7833 }],
+            ["evals.atlas.localhost", "s17.localhost"],
+        );
+        const file = parse(readFileSync(path, "utf8")) as {
+            http: { routers: Record<string, { rule: string }> };
+        };
+        const api = "Host(`api.evals.atlas.localhost`) || Host(`api.s17.localhost`)";
+        const web = "(Host(`web.evals.atlas.localhost`) || Host(`web.s17.localhost`))";
+        // The file's name and its routers' names are the session's id still.
+        expect(readdirSync(home)).toEqual(["spinner-s17.yaml"]);
+        expect(Object.entries(file.http.routers).map(([key, router]) => [key, router.rule]))
+            .toEqual([
+                ["spinner-s17-api", api],
+                ["spinner-s17-web-upstream-legacy", `${web} && PathPrefix(\`/upstream/legacy\`)`],
+                ["spinner-s17-web-login", `${web} && PathPrefix(\`/__spinner/\`)`],
+            ]);
     });
 
     it("routes /__spinner/ on a login service's host to the daemon, above its own route", () => {

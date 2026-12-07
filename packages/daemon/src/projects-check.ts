@@ -3,10 +3,12 @@
 // repos, the files a worktree copies from them, the `pass_env` names, the accounts a
 // service signs in with, Docker, the proxy's port, the database and its template, the
 // images. The author's `requires` lines follow, and then the lines of the plugins that are
-// on, each under the id `<plugin>.<id>`.
+// on, each under the id `<plugin>.<id>`. A project whose stack spec writes its addresses
+// with the session's id has one more line, a note with an offer: that state is supported,
+// so the line is never `missing`.
 // A built-in line only reads; a `requires` check is the author's command. A line that has a
 // fix says so, and `fix` runs it as a job.
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { dirname, join } from "node:path";
 import type {
@@ -18,16 +20,19 @@ import type {
     StackRequirement,
     StackSpec,
 } from "@spinner/protocol";
-import { spec_accounts } from "@spinner/protocol";
+import {
+    ID_ADDRESS_TEXT, SESSION_HOST_TEXT, id_address_count, project_label, spec_accounts,
+} from "@spinner/protocol";
 import { account_views } from "./accounts.js";
 import { checkout_origin, same_repo_url } from "./git/clones.js";
 import type { SpinnerHome } from "./home.js";
-import { ProjectRefusal, find_project } from "./projects.js";
+import { ProjectRefusal, REPLACED_MARK, find_project } from "./projects.js";
 import { PROXY_CONTAINER, build_image, find_dev_dockerfile } from "./stack/docker.js";
 import { DatabaseServer, server_address } from "./stack/postgres.js";
 import { PROXY_PORT_DEFAULT, seed_rebuild, template_name } from "./stack/runner.js";
 import { run } from "./stack/shell.js";
-import { load_spec, type LoadedSpec } from "./stack/spec.js";
+import { SPEC_FILE, load_spec, type LoadedSpec } from "./stack/spec.js";
+import { list_sessions } from "./store/session-store.js";
 
 /** One `requires` check may run this long; then the line is `unknown: timed out`. */
 export const REQUIRE_CHECK_MS = 20_000;
@@ -131,6 +136,11 @@ interface CheckItem {
     help?: string;
     look: () => Promise<Found>;
     fix?: { label: string; run: (log: Log) => Promise<void> };
+    /**
+     * True for a note: the line is `ok` and its fix is a choice the person may never make,
+     * so its `help` and its `fix` show on the `ok` line.
+     */
+    offer?: true;
 }
 
 /** Runs checks and fixes. One check runs at a time, whoever asks. */
@@ -191,6 +201,7 @@ export class ProjectChecker {
             proxy_item(loaded.spec, this.probes),
             ...database_items(loaded, this.probes),
             ...image_items(loaded.spec, this.probes, docker_once),
+            ...address_items(loaded, this.home),
             ...require_items(loaded, this.probes),
             ...(plugin_checks ?? []).map(plugin_item),
         ];
@@ -201,15 +212,16 @@ async function look_at(items: readonly CheckItem[]): Promise<ProjectCheckLine[]>
     const lines: ProjectCheckLine[] = [];
     for (const item of items) {
         const found = await item.look();
+        const offer = item.offer === true;
+        const helps = offer || found.state !== "ok";
+        const fixes = offer || found.state === "missing";
         lines.push({
             id: item.id,
             name: item.name,
             state: found.state,
             detail: found.detail,
-            ...(found.state === "ok" || item.help === undefined ? {} : { help: item.help }),
-            ...(found.state !== "missing" || item.fix === undefined
-                ? {}
-                : { fix: { label: item.fix.label } }),
+            ...(helps && item.help !== undefined ? { help: item.help } : {}),
+            ...(fixes && item.fix !== undefined ? { fix: { label: item.fix.label } } : {}),
         });
     }
     return lines;
@@ -402,6 +414,74 @@ function image_items(
         });
     }
     return [...items.values()];
+}
+
+/** The label of the offer on the addresses line: a choice, not a repair. */
+export const READABLE_ADDRESSES_FIX = "use readable addresses";
+
+/** How a session comes to the rewritten file: nothing changes under a running stack. */
+const TAKES_IT =
+    "A new session has it from the start; a session that exists takes it when its project " +
+    "is attached again (its lead's `project` `attach`), at its next spin up.";
+
+/**
+ * The note of a project whose stack spec writes its own services' addresses with the id
+ * (`${SESSION_ID}.localhost` in an `env`): its sessions show the address with the id, which
+ * works as it always has. The offer rewrites that text to `${SESSION_HOST}` in the
+ * project's file and keeps the file as it was, the way a replaced project is kept.
+ */
+function address_items(loaded: LoadedSpec, home: SpinnerHome): CheckItem[] {
+    const places = id_address_count(loaded.spec);
+    if (places === 0) {
+        return [];
+    }
+    const name = loaded.spec.name;
+    const hosted = Object.values(loaded.spec.services).find((entry) => entry.host !== undefined);
+    const label = hosted?.host ?? "<service>";
+    const live = list_sessions(home).sessions.find((entry) => entry.session.project === name);
+    const id = live?.session.id ?? "<session id>";
+    const where = places === 1 ? "1 place" : `${places} places`;
+    const kept_dir = join(home.root, "projects", `${name}${REPLACED_MARK}`);
+    const readable = project_label(name) === null
+        ? `${label}.<short name>.localhost`
+        : `${label}.<short name>.${name}.localhost`;
+    return [{
+        id: "addresses",
+        name: "addresses use the session's id",
+        offer: true,
+        help:
+            `That works as it is. For readable ones (${readable}), ` +
+            `\`${READABLE_ADDRESSES_FIX}\` writes ${SESSION_HOST_TEXT} in place of ` +
+            `${ID_ADDRESS_TEXT} in ${where} of ${loaded.path} and keeps the file as it was ` +
+            `under ${kept_dir}<time>/. ${TAKES_IT}`,
+        look: async () =>
+            ok(`${label}.${id}.localhost: the stack spec writes ${ID_ADDRESS_TEXT} in ${where}`),
+        fix: {
+            label: READABLE_ADDRESSES_FIX,
+            run: async (log) => use_session_host(loaded.path, `${kept_dir}${stamp()}`, log),
+        },
+    }];
+}
+
+function stamp(): string {
+    return new Date().toISOString().replace(/[-:.]/g, "");
+}
+
+/**
+ * Rewrites exactly `${SESSION_ID}.localhost` to `${SESSION_HOST}` in the project's file.
+ * The file as it was is written to `kept_dir` first; the new text arrives by a rename.
+ */
+function use_session_host(path: string, kept_dir: string, log: Log): void {
+    const text = readFileSync(path, "utf8");
+    const places = text.split(ID_ADDRESS_TEXT).length - 1;
+    mkdirSync(kept_dir, { recursive: true });
+    writeFileSync(join(kept_dir, SPEC_FILE), text);
+    log(`kept the file as it was: ${join(kept_dir, SPEC_FILE)}`);
+    const next = `${path}.rewriting`;
+    writeFileSync(next, text.replaceAll(ID_ADDRESS_TEXT, SESSION_HOST_TEXT));
+    renameSync(next, path);
+    log(`wrote ${SESSION_HOST_TEXT} in place of ${ID_ADDRESS_TEXT} in ${places} places of ${path}`);
+    log(TAKES_IT);
 }
 
 function require_items(loaded: LoadedSpec, probes: MachineProbes): CheckItem[] {

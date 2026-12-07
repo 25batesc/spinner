@@ -157,7 +157,8 @@ function CheckRow({ project, line, job, refused, onFix }: {
 }) {
     const detail = detailParts(line.detail);
     const running = job?.state === "running";
-    const failed = job?.state === "failed" && line.state !== "ok";
+    // A line that is `ok` and has a fix is a note with an offer: its failed job shows too.
+    const failed = job?.state === "failed" && (line.state !== "ok" || line.fix !== undefined);
     return (
         <li className="pc-row" data-line={line.id} data-state={line.state}>
             <span className="pc-mark" role="img" aria-label={stateWord(line.state)}>

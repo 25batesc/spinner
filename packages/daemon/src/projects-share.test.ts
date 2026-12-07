@@ -747,7 +747,13 @@ describe("POST /projects/import", () => {
             const { spec } = load_spec(join(on.home.root, "projects", "acme", "spinner.yaml"));
             const rendered = render_compose({
                 spec,
-                session: { id: "s17", branch: "feat/x", dir: "/sessions/s17", db: "spinner_s17" },
+                session: {
+                    id: "s17",
+                    branch: "feat/x",
+                    dir: "/sessions/s17",
+                    db: "spinner_s17",
+                    hosts: ["s17.localhost"],
+                },
                 worktrees: { web: "/sessions/s17/worktrees/web", api: "/sessions/s17/api" },
                 deps: {},
             });
@@ -930,6 +936,67 @@ describe("GET /projects/:name/check and its fixes", () => {
         expect(job).toMatchObject({ state: "failed", error: "the fix failed: exit code 2" });
         expect(job.log).toContain("cannot install");
         expect(a.logged.join("\n")).not.toContain("cannot install");
+    });
+});
+
+describe("a project whose stack spec writes its addresses with the id", () => {
+    const WRITES_ID = [
+        "      API_URL: http://api.${SESSION_ID}.localhost   # the API of this session",
+        "      WEB_URL: http://web.${SESSION_ID}.localhost/app",
+        "      SESSION: ${SESSION_ID}",
+    ].join("\n");
+
+    it("has a note that is never missing, with an offer that rewrites the file", async () => {
+        const a = await machine("a");
+        const acme = acme_on(a);
+        const spec_path = join(acme.dir, "spinner.yaml");
+        const before = readFileSync(spec_path, "utf8")
+            .replace(`      API_DIR: ${acme.api}`, `      API_DIR: ${acme.api}\n${WRITES_ID}`);
+        writeFileSync(spec_path, before);
+        const lines = await check(a, "acme");
+        const line = lines.find((entry) => entry.id === "addresses");
+        const kept_dir = join(a.home.root, "projects", "acme.replaced-");
+        expect(line).toEqual({
+            id: "addresses",
+            name: "addresses use the session's id",
+            state: "ok",
+            detail:
+                "web.<session id>.localhost: the stack spec writes ${SESSION_ID}.localhost " +
+                "in 2 places",
+            help:
+                "That works as it is. For readable ones (web.<short name>.acme.localhost), " +
+                "`use readable addresses` writes ${SESSION_HOST} in place of " +
+                `\${SESSION_ID}.localhost in 2 places of ${spec_path} and keeps the file as it ` +
+                `was under ${kept_dir}<time>/. A new session has it from the start; a session ` +
+                "that exists takes it when its project is attached again (its lead's " +
+                "`project` `attach`), at its next spin up.",
+            fix: { label: "use readable addresses" },
+        });
+
+        const job = await finished(a, await send(a, "POST", "/projects/acme/check/addresses/fix"));
+        expect(job.state).toBe("ok");
+        const after = readFileSync(spec_path, "utf8");
+        expect(after).toBe(before.replaceAll("${SESSION_ID}.localhost", "${SESSION_HOST}"));
+        // Every other character is as it was: the comments, and `${SESSION_ID}` alone.
+        expect(after).toContain("API_URL: http://api.${SESSION_HOST}   # the API of this session");
+        expect(after).toContain("      SESSION: ${SESSION_ID}\n");
+        const kept = readdirSync(join(a.home.root, "projects"))
+            .filter((name) => name.startsWith("acme.replaced-"));
+        expect(kept).toHaveLength(1);
+        expect(readFileSync(join(a.home.root, "projects", kept[0] ?? "", "spinner.yaml"), "utf8"))
+            .toBe(before);
+        // The kept file is not a project, and the line is gone: the next check has no offer.
+        const projects = await json<{ projects: { name: string }[] }>(
+            await send(a, "GET", "/projects"),
+        );
+        expect(projects.projects.filter((project) => project.name === "acme")).toHaveLength(1);
+        expect((await check(a, "acme")).some((entry) => entry.id === "addresses")).toBe(false);
+    });
+
+    it("has no such line when the stack spec does not write that text", async () => {
+        const a = await machine("a");
+        acme_on(a);
+        expect((await check(a, "acme")).some((entry) => entry.id === "addresses")).toBe(false);
     });
 });
 

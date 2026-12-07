@@ -180,7 +180,11 @@ export interface StackState {
     state: StackStateName;
     /** ISO 8601 time `state` became `starting`, so the UI can say how long the start has run. */
     started?: string;
-    /** Service name to hostname, for example `admin` to `admin.s17.localhost`. */
+    /**
+     * Service name to the hostname Spinner shows (`shown_address`), for example `admin` to
+     * `admin.evals.atlas.localhost`, or to `admin.s17.localhost` for a session with no short
+     * name yet. The service answers on the hostname with the id as well.
+     */
     hosts?: Record<string, string>;
     /** Database name cloned from the seed template. */
     db?: string;
@@ -355,6 +359,13 @@ export interface Session {
      * is refused until the operator unpins it. Absent means false.
      */
     title_pinned?: boolean;
+    /**
+     * The session's name in its addresses (`web.<short name>.<project>.localhost`): one
+     * DNS label, given once at the first spin up from the title of that moment
+     * (`short_name_from_title`), and changed by the operator only, while the stack is
+     * down. Absent before the first spin up and in a file an older build wrote.
+     */
+    short_name?: string;
     /** Project name whose `spinner.yaml` configures the stack and the pipeline tracker. */
     project?: string;
     /** ISO 8601 date or timestamp. */

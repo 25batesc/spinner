@@ -73,6 +73,7 @@ describe("build_stack", () => {
                 where: "container",
                 status: "healthy",
                 host: "api.s017.localhost",
+                other_hosts: [],
                 url: "http://api.s017.localhost:8080",
                 process: null,
                 preview: "top-level",
@@ -83,6 +84,7 @@ describe("build_stack", () => {
                 where: "container",
                 status: "unknown",
                 host: null,
+                other_hosts: [],
                 url: null,
                 process: null,
                 preview: "frame",
@@ -93,12 +95,52 @@ describe("build_stack", () => {
                 where: "host",
                 status: "starting",
                 host: "backend.s017.localhost",
+                other_hosts: [],
                 url: "http://backend.s017.localhost:8080",
                 process: { pid: 42, port: 65501, log: "log/backend.log" },
                 preview: "frame",
                 usage: null,
             },
         ]);
+    });
+
+    it("shows the address a session without a short name has: the one with its id", () => {
+        const hosts = { api: "api.s017.localhost", backend: "backend.s017.localhost" };
+        const view = build_stack(summary({ state: "up", hosts }), spec, null);
+        expect(view.shown_address).toBe("id");
+    });
+
+    it("names the other address of a service of a session that has a short name", () => {
+        const hosts = { api: "api.evals.atlas.localhost" };
+        const named = summary({ state: "up", hosts });
+        named.session.short_name = "evals";
+        named.session.project = "atlas";
+        const view = build_stack(named, spec, null);
+        expect(view.shown_address).toBe("name");
+        expect(view.services[0]).toMatchObject({
+            host: "api.evals.atlas.localhost",
+            other_hosts: ["api.s017.localhost"],
+            url: "http://api.evals.atlas.localhost:8080",
+        });
+        expect(view.services[1]?.other_hosts).toEqual([]);
+    });
+
+    it("says the id address is the shown one for a stack spec that writes it", () => {
+        const with_id: StackSpec = {
+            ...spec,
+            services: {
+                api: { port: 3000, host: "api", env: { WEB: "http://web.${SESSION_ID}.localhost" } },
+            },
+        };
+        const named = summary({ state: "up", hosts: { api: "api.s017.localhost" } });
+        named.session.short_name = "evals";
+        named.session.project = "atlas";
+        const view = build_stack(named, with_id, null);
+        expect(view.shown_address).toBe("id");
+        expect(view.services[0]).toMatchObject({
+            host: "api.s017.localhost",
+            other_hosts: ["api.evals.atlas.localhost"],
+        });
     });
 
     it("reports every service stopped once the stack is down, whatever was observed", () => {

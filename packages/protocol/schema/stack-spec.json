@@ -152,14 +152,14 @@
                 },
                 "host": {
                     "type": "string",
-                    "description": "Hostname label: `<host>.<session>.localhost`. Services without one are internal only."
+                    "description": "Hostname label: the service's address is `<host>.<short name>.<project>.localhost`, and `<host>.<session id>.localhost` reaches it too. Services without one are internal only."
                 },
                 "env": {
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     },
-                    "description": "Environment for the process. Values may use `${SESSION_ID}` and the other variables."
+                    "description": "Environment for the process. Values may use `${SESSION_HOST}`, `${SESSION_ID}` and the other variables."
                 },
                 "env_file": {
                     "type": "string",
@@ -194,7 +194,7 @@
                     "additionalProperties": {
                         "type": "string"
                     },
-                    "description": "Path prefix on this service's hostname to an outside URL, proxied by Traefik with the prefix stripped: `/upstream/legacy: https://api.acme.example` makes `http://<host>.<id>.localhost/upstream/legacy/x` fetch `https://api.acme.example/x` from the page's own origin, for an API whose CORS allows only fixed origins."
+                    "description": "Path prefix on this service's hostname to an outside URL, proxied by Traefik with the prefix stripped: `/upstream/legacy: https://api.acme.example` makes `http://<host>.${SESSION_HOST}/upstream/legacy/x` fetch `https://api.acme.example/x` from the page's own origin, for an API whose CORS allows only fixed origins."
                 },
                 "publish": {
                     "type": "array",

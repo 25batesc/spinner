@@ -19,7 +19,7 @@ import type {
     SpecCommand,
 } from "@spinner/protocol";
 
-import { fixtureProject, type FixtureProject } from "./data.ts";
+import { ID_ADDRESS_PROJECT, fixtureProject, type FixtureProject } from "./data.ts";
 
 /** The part of the fixture daemon these routes use. */
 export interface ShareHost {
@@ -280,6 +280,24 @@ function serviceSummary(service: Entry): ProjectServiceSummary {
     };
 }
 
+/** The note of a project whose stack spec writes its addresses with the id, as the daemon's. */
+function addressLine(name: string, path: string): ProjectCheckLine {
+    return {
+        id: "addresses",
+        name: "addresses use the session's id",
+        state: "ok",
+        detail: "web.s001.localhost: the stack spec writes ${SESSION_ID}.localhost in 14 places",
+        help:
+            `That works as it is. For readable ones (web.<short name>.${name}.localhost), `
+            + "`use readable addresses` writes ${SESSION_HOST} in place of "
+            + `\${SESSION_ID}.localhost in 14 places of ${path} and keeps the file as it was `
+            + `under ${HOME}/.spinner/projects/${name}.replaced-<time>/. A new session has it `
+            + "from the start; a session that exists takes it when its project is attached "
+            + "again (its lead's `project` `attach`), at its next spin up.",
+        fix: { label: "use readable addresses" },
+    };
+}
+
 export class ShareFixture {
     /**
      * The `requires` lines of a project, by its name. A project without them has none;
@@ -288,6 +306,8 @@ export class ShareFixture {
     private readonly requires = new Map([["webshop", readFile(ACME_FILE).requires]]);
     /** `<project>/<line id>` of each line a fix turned ok. */
     private readonly fixed = new Set<string>();
+    /** The projects whose stack spec writes `${SESSION_ID}.localhost`, until the offer runs. */
+    private readonly idAddresses = new Set([ID_ADDRESS_PROJECT]);
     /** The file an imported project came from, which is what its export answers. */
     private readonly texts = new Map<string, string>();
 
@@ -521,11 +541,19 @@ export class ShareFixture {
             { id: "proxy-port", name: "port 80 for the proxy", state: "ok",
               detail: "port 80 is free" },
         );
+        if (this.idAddresses.has(name)) {
+            lines.push(addressLine(name, project.project.path));
+        }
         for (const [index, item] of (this.requires.get(name) ?? []).entries()) {
             lines.push(this.requireLine(name, index, item.fields));
         }
         lines.push(...this.host.pluginChecks(name));
         return lines;
+    }
+
+    /** True while the project's stack spec writes its addresses with the session's id. */
+    writesIdAddresses(name: string): boolean {
+        return this.idAddresses.has(name);
     }
 
     private requireLine(
@@ -566,6 +594,19 @@ export class ShareFixture {
         if (plugin_log !== null) {
             return this.host.start("fix", null, async (log) => {
                 plugin_log.forEach(log);
+                return null;
+            });
+        }
+        if (id === "addresses") {
+            return this.host.start("fix", null, async (log) => {
+                const kept = `${HOME}/.spinner/projects/${name}.replaced-20261206T101500000Z`;
+                log(`kept the file as it was: ${kept}/spinner.yaml`);
+                await sleep(this.stepMs);
+                this.idAddresses.delete(name);
+                log(
+                    "wrote ${SESSION_HOST} in place of ${SESSION_ID}.localhost in 14 places "
+                        + `of ${project.project.path}`,
+                );
                 return null;
             });
         }

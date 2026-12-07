@@ -1,7 +1,7 @@
 // The capability in a preview's sign-in address. The page it opens is the one thing the
 // daemon serves to a Host that is not its own, so the token is random, bound to one session
-// and one service host, good for one load within a minute, and kept in memory only: a
-// restart of the daemon ends every open one.
+// and the hosts of one service, good for one load within a minute, and kept in memory only:
+// a restart of the daemon ends every open one.
 import { randomBytes } from "node:crypto";
 
 /** Random bytes of a token; the address carries them as hex. */
@@ -22,8 +22,11 @@ export interface LoginGrant {
     /** The session directory. */
     dir: string;
     service: string;
-    /** The Host header the page must be asked with: the service host, with a port unless 80. */
-    host: string;
+    /**
+     * The Host headers the page may be asked with: each address of the service (the one with
+     * the short name and the one with the id), with a port unless 80.
+     */
+    hosts: string[];
 }
 
 interface Entry extends LoginGrant {
@@ -58,7 +61,8 @@ export class LoginTokens {
 
     /**
      * The grant, once per step: the page while the token is fresh, then one report. A token
-     * past its time, of another host, or already used for the step answers null.
+     * past its time, asked on a host that is not the service's, or already used for the step
+     * answers null.
      */
     take(step: LoginStep, token: string, host: string | undefined): LoginGrant | null {
         const entry = this.live(step, token, host);
@@ -70,7 +74,7 @@ export class LoginTokens {
         } else {
             this.entries.delete(token);
         }
-        return { dir: entry.dir, service: entry.service, host: entry.host };
+        return { dir: entry.dir, service: entry.service, hosts: entry.hosts };
     }
 
     get size(): number {
@@ -82,7 +86,7 @@ export class LoginTokens {
             return null;
         }
         const entry = this.entries.get(token);
-        if (entry === undefined || entry.host !== host) {
+        if (entry === undefined || host === undefined || !entry.hosts.includes(host)) {
             return null;
         }
         const now = this.now_ms();

@@ -144,6 +144,13 @@ export const ROUTES = {
      * 409 for an agent's write while the title is pinned (dogfood #27).
      */
     "PUT /sessions/:dir/title": "SessionResponse",
+    /**
+     * The operator changes the session's short name, the session's name in its addresses.
+     * Body: ShortNameRequest. 400 with the rule's sentence for a name that is not one; 409
+     * with a sentence while the stack is up or spinning up, and for a name another live
+     * session of the same project has.
+     */
+    "PUT /sessions/:dir/short-name": "SessionResponse",
     /** The structured mission (s014): the sections of MISSION.md parsed, derived on each read. */
     "GET /sessions/:dir/mission/view": "MissionViewResponse",
     /** Adopt PRs opened outside Spinner. Body: AdoptRequest. The job creates the session. */
@@ -751,7 +758,10 @@ export interface ProjectCheckLine {
     state: ProjectCheckState;
     /** What was found. For a failed `requires` check, the end of its output. */
     detail: string;
-    /** One sentence on what to do, for a line that is not `ok`. */
+    /**
+     * One sentence on what to do, for a line that is not `ok`. On an `ok` line it says what
+     * the line's `fix` would change: the line is then a note with an offer, not a lack.
+     */
     help?: string;
     /** Present when `POST /projects/:name/check/:id/fix` can run a fix for this line. */
     fix?: { label: string };
@@ -816,8 +826,13 @@ export interface ServiceView {
     name: string;
     where: ServiceWhere;
     status: ServiceStatus;
-    /** `<host>.<id>.localhost`, or null for an internal service. */
+    /**
+     * The hostname Spinner shows: `<host>.<short name>.<project>.localhost`, or
+     * `<host>.<id>.localhost` (`StackView.shown_address`). Null for an internal service.
+     */
     host: string | null;
+    /** The other hostnames that reach the service; none for an internal service. */
+    other_hosts?: string[];
     /** Full URL of the service through the proxy, or null for an internal service. */
     url: string | null;
     /** For `where: host`: the process `spinner up` started, while the stack is up. */
@@ -913,6 +928,12 @@ export interface StackView {
     database: string | null;
     /** Every service of the spec, in spec order. Empty when the session has no stack. */
     services: ServiceView[];
+    /**
+     * Which address the services' `host` and `url` are: `name`, with the session's short
+     * name, or `id`, with its id. `id` for a session with no short name yet and for a stack
+     * spec that writes `${SESSION_ID}.localhost`. Absent when the session has no stack.
+     */
+    shown_address?: "name" | "id";
     /** ISO 8601 time of the last docker observation, or null before the first one. */
     observed: string | null;
     /**
@@ -1381,6 +1402,11 @@ export interface SessionAdoptRequest {
  */
 export interface SpendLimitRequest {
     limit_usd: number | null;
+}
+
+/** `PUT /sessions/:dir/short-name`: the operator's new short name (`short_name_problem`). */
+export interface ShortNameRequest {
+    short_name: string;
 }
 
 export interface SessionTitleRequest {

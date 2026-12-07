@@ -18,6 +18,7 @@ import {
     SETTINGS_DEFAULT,
     THEME_SYSTEM,
     plugin_enabled,
+    short_name_problem,
     validate_palette,
     type IntegrationView,
     type Job,
@@ -556,6 +557,36 @@ class FixtureDaemon {
         return { settings: this.settings, path: "/home/fixture/.spinner/settings.yaml" };
     }
 
+    /** `PUT /sessions/:dir/short-name`, with the daemon's sentences. */
+    putShortName(dir: string, body: Record<string, unknown>, response: ServerResponse): void {
+        const current = this.sessions.get(dir);
+        if (current === undefined) {
+            sendJson(response, { error: `no session ${dir}` }, 404);
+            return;
+        }
+        const { session } = current.summary;
+        const name = String(body["short_name"] ?? "").trim();
+        const state = current.stack.state;
+        if (state === "up" || state === "starting") {
+            const word = state === "up" ? "up" : "spinning up";
+            const error = `The stack of ${session.id} is ${word}, and its addresses carry the `
+                + "short name; spin it down, then change the short name.";
+            sendJson(response, { error }, 409);
+            return;
+        }
+        const problem = short_name_problem(name, session.id);
+        if (problem !== null) {
+            sendJson(response, { error: problem }, 400);
+            return;
+        }
+        const keep = current.board?.prs ?? [];
+        const next = view(
+            dir, { ...session, short_name: name }, current.stack, keep, current.agents_running,
+        );
+        this.update(next);
+        sendJson(response, { session: next });
+    }
+
     /** `PUT /settings`: the theme must be `system`, a built-in or a listed custom theme. */
     putSettings(body: Record<string, unknown>, response: ServerResponse): void {
         const theme = body["theme"];
@@ -976,6 +1007,15 @@ class FixtureDaemon {
             const job = this.start("attach", attached.summary.dir, async (log) => {
                 await sleep(STEP_DELAY_MS);
                 log(`project ${project} attached; the session's copy of the spec is new`);
+                const now = this.sessions.get(attached.summary.dir);
+                // The new copy says which address the session shows from here on.
+                if (now !== undefined && !this.share.writesIdAddresses(project)) {
+                    const stack = { ...now.stack, shown_address: "name" as const };
+                    const keep = now.board?.prs ?? [];
+                    this.update(view(
+                        now.summary.dir, now.summary.session, stack, keep, now.agents_running,
+                    ));
+                }
                 return null;
             });
             return this.accepted(response, job);
@@ -1117,8 +1157,11 @@ class FixtureDaemon {
         const dir = current.summary.dir;
         const base = current.summary.session;
         const keep = { prs: current.board?.prs ?? [], agents: current.agents_running };
+        // A stack whose stack spec writes the id keeps the address with the id.
+        const shown = current.stack.shown_address === "id" ? { shown_address: "id" as const } : {};
         const put = (next: typeof base, state: "up" | "down" | "starting") => {
-            this.update(view(dir, next, stackView(base.id, state), keep.prs, keep.agents));
+            const stack = { ...stackView(base.id, state), ...shown };
+            this.update(view(dir, next, stack, keep.prs, keep.agents));
         };
         return this.start(action, dir, async (log) => {
             log(`${action} ${dir}`);
@@ -1464,6 +1507,8 @@ class FixtureDaemon {
             sendJson(response, { job: this.jobs.get(jobId) });
         } else if (method === "GET" && path === "/settings") {
             sendJson(response, this.settingsResponse());
+        } else if (method === "PUT" && /^\/sessions\/[^/]+\/short-name$/.test(path)) {
+            this.putShortName(path.split("/")[2] ?? "", await readBody(request), response);
         } else if (method === "PUT" && path === "/settings") {
             this.putSettings(await readBody(request), response);
         } else if (method === "GET" && path === "/themes") {

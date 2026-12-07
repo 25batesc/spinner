@@ -8,6 +8,7 @@ export const PROTOCOL_VERSION = 1 as const;
 export * from "./session.js";
 export * from "./setup.js";
 export * from "./stack-spec.js";
+export * from "./address.js";
 export * from "./stack-share.js";
 export * from "./stack-login.js";
 export * from "./session-stack-spec.js";

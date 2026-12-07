@@ -290,13 +290,15 @@ One `docker compose` project per session, generated from the stack spec the sess
 **No host ports per service.** A single Traefik container (`spinner-proxy`) listens on `:80` and routes by hostname using Docker labels that the runner puts on every service:
 
 ```
-admin.s17.localhost     → spinner-s17 / admin:5173
-web.s17.localhost       → spinner-s17 / web:5173
-api.s17.localhost       → spinner-s17 / backend:3000
-temporal.s17.localhost  → spinner-s17 / temporal:8233
+admin.refunds.acme.localhost     admin.s17.localhost     → spinner-s17 / admin:5173
+web.refunds.acme.localhost       web.s17.localhost       → spinner-s17 / web:5173
+api.refunds.acme.localhost       api.s17.localhost       → spinner-s17 / backend:3000
+temporal.refunds.acme.localhost  temporal.s17.localhost  → spinner-s17 / temporal:8233
 ```
 
-This solves three things at once: port collisions vanish (only Traefik binds a host port); **cookies stop colliding** (browsers scope cookies by host, not port, so two branches on `localhost:3000` and `localhost:3001` share a cookie jar and log each other out; `admin.s17.localhost` and `admin.s18.localhost` do not; checked on 2026-10-27 with two sessions of a stack whose auth service is shared: each origin keeps its own token); and URLs become predictable enough to put in agent briefs and PR descriptions. Traefik middleware also strips `X-Frame-Options` / `frame-ancestors` from any service we want to embed, so third-party UIs like Temporal's work in a preview without changes.
+Each service has two addresses and both are routed: the readable one, with the session's short name and its project, and the one with the session's id ([STACK_SPEC.md](STACK_SPEC.md#addresses)). The names of the routers, the compose project, the network and the route file keep the id.
+
+This solves three things at once: port collisions vanish (only Traefik binds a host port); **cookies stop colliding** (browsers scope cookies by host, not port, so two branches on `localhost:3000` and `localhost:3001` share a cookie jar and log each other out; `admin.s17.localhost` and `admin.s18.localhost` do not, and neither do `admin.refunds.acme.localhost` and `admin.exports.acme.localhost` for a cookie with no `Domain`; checked on 2026-10-27 with two sessions of a stack whose auth service is shared: each origin keeps its own token); and URLs become predictable enough to put in agent briefs and PR descriptions. Traefik middleware also strips `X-Frame-Options` / `frame-ancestors` from any service we want to embed, so third-party UIs like Temporal's work in a preview without changes.
 
 `*.localhost` resolves to loopback without configuration in Chromium and Firefox. Safari and `curl` use the system resolver, which on macOS does not resolve subdomains of `localhost`; `spinner doctor` offers to add `/etc/hosts` entries per session (or a `dnsmasq` resolver) for those.
 

@@ -19,11 +19,12 @@ import {
 import { lookup } from "node:dns/promises";
 import { request as http_request } from "node:http";
 import { dirname, join } from "node:path";
+import { id_session_host } from "@spinner/protocol";
 import type { HostProcess, StackService } from "@spinner/protocol";
 import { stringify } from "yaml";
 import { SPINNER_PATH_PREFIX } from "../gate.js";
 import { terminal_protected_pids } from "../terminals/record.js";
-import { compose_project, hostname } from "./compose.js";
+import { compose_project, host_rule } from "./compose.js";
 import { run } from "./shell.js";
 
 export interface HostServiceInput {
@@ -822,6 +823,18 @@ export interface LoginRoute {
  */
 export const LOGIN_ROUTE_PRIORITY = 100_000;
 
+/** A rule for a path under a service's label, on every address of the session. */
+function host_path_rule(host: string, session_hosts: readonly string[], prefix: string): string {
+    const hosts = host_rule(host, session_hosts);
+    // `&&` binds before `||` in the proxy's rules, so several hosts go in brackets.
+    return `${session_hosts.length > 1 ? `(${hosts})` : hosts} && PathPrefix(\`${prefix}\`)`;
+}
+
+/**
+ * `session_hosts` is the part after the service's label of every address of the session
+ * (`session_hosts` of the protocol); the address with the id alone when absent, which is
+ * what a session without a short name has.
+ */
 export function write_proxy_routes(
     proxy_dir: string,
     session_id: string,
@@ -829,6 +842,7 @@ export function write_proxy_routes(
     upstreams: UpstreamRoute[] = [],
     home_root = "",
     logins: LoginRoute[] = [],
+    session_hosts: readonly string[] = [id_session_host(session_id)],
 ): string {
     const project = compose_project(session_id);
     const routers: Record<string, unknown> = {};
@@ -837,7 +851,7 @@ export function write_proxy_routes(
     for (const route of routes) {
         const key = `${project}-${route.name}`;
         routers[key] = {
-            rule: `Host(\`${hostname(route.host, session_id)}\`)`,
+            rule: host_rule(route.host, session_hosts),
             entryPoints: ["web"],
             service: key,
         };
@@ -852,11 +866,9 @@ export function write_proxy_routes(
         const key = `${project}-${upstream.name}-${slug}`;
         // The longer rule wins over the service's plain Host() router by Traefik's default
         // priority, so only requests under the prefix go outside. The Host header is not
-        // passed: the outside server must see its own name, not `<host>.<id>.localhost`.
+        // passed: the outside server must see its own name, not the service's address.
         routers[key] = {
-            rule:
-                `Host(\`${hostname(upstream.host, session_id)}\`) && ` +
-                `PathPrefix(\`${upstream.prefix}\`)`,
+            rule: host_path_rule(upstream.host, session_hosts, upstream.prefix),
             entryPoints: ["web"],
             middlewares: [`${key}-strip`],
             service: key,
@@ -869,11 +881,9 @@ export function write_proxy_routes(
     for (const login of logins) {
         const key = `${project}-${login.name}-login`;
         // The Host header is passed on (Traefik's default): the daemon's gate lets the
-        // sign-in page through for the service's own hostname only.
+        // sign-in page through for the service's own hostnames only.
         routers[key] = {
-            rule:
-                `Host(\`${hostname(login.host, session_id)}\`) && ` +
-                `PathPrefix(\`${SPINNER_PATH_PREFIX}\`)`,
+            rule: host_path_rule(login.host, session_hosts, SPINNER_PATH_PREFIX),
             entryPoints: ["web"],
             priority: LOGIN_ROUTE_PRIORITY,
             service: key,

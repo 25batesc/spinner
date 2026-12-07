@@ -86,6 +86,7 @@ WebSockets below.
 | `POST /sessions/:dir/setup/retry` | | `JobResponse` | Runs the failed and skipped setup steps again. 409 when a setup job already runs, or when setup did not fail. One setup job per session. |
 | `POST /sessions/:dir/up` | `UpRequest`, optional | `JobResponse` | `build: true` rebuilds the dev images. |
 | `GET /sessions/:dir/stack-spec` | | `SessionStackSpecResponse` | Who owns the stack spec the session's stack runs from: `owner` is `session`, `project` or null. `spec` is the session's own stack spec as YAML text, null unless `owner` is `session`. 404 for an unknown session. |
+| `PUT /sessions/:dir/short-name` | `ShortNameRequest` | `SessionResponse` | The operator changes the session's short name, its name in its addresses ([STACK_SPEC.md](STACK_SPEC.md#addresses)). 400 with the rule's sentence for a text that is not a short name. 409 with a sentence while the stack is up or spinning up, and for a name another live session of the same project has. No agent tool calls it. |
 | `PUT /sessions/:dir/stack-spec` | `SessionStackSpecRequest` | `SessionStackSpecResponse` | Writes the session's own stack spec ([STACK_SPEC.md](STACK_SPEC.md#a-sessions-own-stack-spec)): `spec` is the YAML text. The lead's `stack` `define`. 400 with one sentence per problem, one per line, for a text that is not the subset; 409 for a session that has a project and while the stack is up or starting; 404 for an unknown session. The stack is then `down`, and `up` spins it up. |
 | `POST /sessions/:dir/down` | | `JobResponse` | Volumes and the database stay. |
 | `POST /sessions/:dir/close` | | `JobResponse` | Containers, database, worktrees; the session is archived. Terminals of the session are ended first. It does not refuse on a running agent, an open pull request, or uncommitted work. |
@@ -359,6 +360,12 @@ removed when a setup starts. `log/setup.failed` is written when it ends badly. A
 tells an idle lead one line with the repo and the last error line, through the spend-pause
 gate. A success sends no message. A daemon start that finds `setup.state: running` marks
 the running step failed with `interrupted by a daemon restart` and does not re-run it.
+
+## A service's addresses in the views
+
+`ServiceView.host` and `ServiceView.url` are the address Spinner shows ([STACK_SPEC.md](STACK_SPEC.md#addresses)): `web.feasbot-evals.atlas.localhost` for a session that has a short name, `web.s039.localhost` for one that has none yet and for a stack spec that writes `${SESSION_ID}.localhost`. `ServiceView.other_hosts` lists the other hostname that reaches the service, and is empty for a session with one address. `StackView.shown_address` is `name` or `id`, and says which of the two `host` is. `session.yaml` keeps the shown hostnames in `stack.hosts` and the short name in `short_name`; a file without `short_name` loads as before. The pi extension's prompt, `stack` `show`, the session's `AGENTS.md`, the `screenshot` tool and the CLI's `show` read these, so each gives the shown address.
+
+`PUT /sessions/:dir/short-name` answers these sentences: `The stack of s039 is up, and its addresses carry the short name; spin it down, then change the short name.` (409), `the session s041 has the short name evals; pick another.` (409), and for a text that is not a short name (400) `A short name is lower-case letters, digits and dashes; it starts with a letter and does not end with a dash.`, `A short name has 1 to 30 characters.` or `s7 reads as a session's id; pick another short name.`
 
 ## Stack jobs: `stack.last_job` and the notice to the agent
 
@@ -1090,7 +1097,7 @@ The spec keys are in [STACK_SPEC.md](STACK_SPEC.md#signing-in-to-previews); the 
 
 - The path is exactly `/__spinner/login/<64 hex>` with `GET`, or that path plus `/done` with `POST`.
 - The token is one the daemon made: 32 random bytes, kept in memory only (at most 256; the oldest is dropped; a restart ends them all).
-- `Host` is exactly the host of that session's service, with the proxy's port unless it is 80 (`web.s17.localhost`, `web.s17.localhost:8080`).
+- `Host` is exactly one of the two hosts of that session's service, with the proxy's port unless it is 80 (`web.refunds.acme.localhost`, `web.s17.localhost`, `web.s17.localhost:8080`). The address the daemon answers is on the shown one. Any third host is refused, another session of the same project included.
 - For the page: the token is less than 60 seconds old and the page was not served before. For the report: the page was served, less than 60 seconds ago, and no report came before.
 
 Every other request under `/__spinner/`, from any `Host`, the daemon's own included, is 403 and one sentence that does not say which rule failed: `This sign-in address is not valid; open the preview from Spinner again.` `Origin` and `Sec-Fetch-Site` are not asked on these two routes: the token is the proof, as on the site route. Every other route still refuses a service's `Host`.
@@ -1138,9 +1145,10 @@ The types are in `@spinner/protocol` (`packages/protocol/src/api.ts`); the bound
 | `database` | Only with `server: external`: the server answers. | |
 | `template` | Only with `mode: template`: the template database exists. A server that does not answer is `missing`. | The seed rebuild, when the spec has `database.seed`. |
 | `image.<service>` | An image Spinner builds (the spec's `dockerfile`, else the repo's `Dockerfile.dev`) is built; one line per image. `unknown` while Docker does not answer. | The build. |
+| `addresses` | Only when the stack spec writes `${SESSION_ID}.localhost` in an `env`: a note, always `ok`, that the sessions' addresses use the session's id, with the number of places ([STACK_SPEC.md](STACK_SPEC.md#addresses)). | An offer, `use readable addresses`: it writes `${SESSION_HOST}` in place of that text in the project's file and keeps the file as it was in `<home>/projects/<name>.replaced-<time>/`. |
 | `requires.<n>` | The n-th `requires` line: its `check` exits 0. | Its `fix`. |
 
-`help` is present on a line that is not `ok` and has a sentence; `fix` (`{label}`) on a `missing` line that has a fix. A `requires` check runs through `sh -c` in the project directory or the named repo's primary checkout, with the daemon's environment without `PI_*` and `SPINNER_*`, for at most 20 seconds (then `unknown`, `timed out`); on a failure `detail` is the end of its output, at most 4 KB. The built-in lines only read. Checks run one at a time, in order. 404 for an unknown project.
+`help` is present on a line that is not `ok` and has a sentence; `fix` (`{label}`) on a `missing` line that has a fix. The `addresses` line is the one `ok` line with both: its `help` says what its `fix` would change, and it never counts as a lack. A `requires` check runs through `sh -c` in the project directory or the named repo's primary checkout, with the daemon's environment without `PI_*` and `SPINNER_*`, for at most 20 seconds (then `unknown`, `timed out`); on a failure `detail` is the end of its output, at most 4 KB. The built-in lines only read. Checks run one at a time, in order. 404 for an unknown project.
 
 **Fix.** 404 for an unknown project or line, 409 for a line without a fix. The job has `action: "fix"` and `session: null`; a `requires` fix's output is in the job's log, and a non-zero exit fails the job. Call the check again for the result.
 

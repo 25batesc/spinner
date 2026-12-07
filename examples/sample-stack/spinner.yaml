@@ -34,7 +34,7 @@ services:
     env:
       API_URL: http://api:3000
       SESSION_ID: ${SESSION_ID}
-      PUBLIC_API_URL: http://api.${SESSION_ID}.localhost
+      PUBLIC_API_URL: http://api.${SESSION_HOST}
     healthcheck: GET /
     depends_on: [api]
     # How a preview of this service is signed in: Spinner opens `page`, fills the account's

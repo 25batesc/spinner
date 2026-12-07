@@ -49,6 +49,7 @@ Four nouns carry the domain. A **project** owns a **stack spec**. A **stack** ru
 
 | Term | Meaning | Not |
 |---|---|---|
+| **address** | The URL of one service of a stack: `http://web.feasbot-evals.atlas.localhost`. | "URL" or "hostname" for it in the UI; the hash of the window (the window's address) |
 | **agent** | One coding-agent process attached to a session. | "thread", "worker", "bot" (a bot is a GitHub review bot) |
 | **board** | The pipeline board: every session with its stage and `needs_human`. `spinner board`. | the roster |
 | **brief** | `BRIEF.md`: what one agent owns and must do. | "prompt" |
@@ -85,6 +86,7 @@ Four nouns carry the domain. A **project** owns a **stack spec**. A **stack** ru
 | **session** | The unit of work. | "task", "ticket", "workspace"; "pi session" (say "pi transcript"), a sign-in, a shell |
 | **session directory** | The directory of one session under `~/.spinner/sessions/`. | "session dir", "workspace" |
 | **setup** | The setup steps of a session: the installs that run beside the lead. | "set up a project" for the making of one ("create a project") |
+| **short name** | The session's name in its addresses, given once. | "slug" (the session directory's), "title", "alias" |
 | **skill** | A pi skill: a directory with a `SKILL.md`, loaded from user, project or session scope. | "plugin" (an extension is an extension) |
 | **spin up**, **spin down** | Start and stop a stack. Nothing else spins. | "start", "stop", "run" for a stack |
 | **Spinner** | The product. | the daemon ("the daemon"); the lead agent in a doc ("the lead"; its name on screen stays Spinner) |

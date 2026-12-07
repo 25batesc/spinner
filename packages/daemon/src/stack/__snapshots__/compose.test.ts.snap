@@ -34,7 +34,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: spinner-s17
-      traefik.http.routers.spinner-s17-api.rule: Host(\`api.s17.localhost\`)
+      traefik.http.routers.spinner-s17-api.rule: Host(\`api.try-it.sample.localhost\`) || Host(\`api.s17.localhost\`)
       traefik.http.routers.spinner-s17-api.entrypoints: web
       traefik.http.services.spinner-s17-api.loadbalancer.server.port: "3000"
   web:
@@ -44,7 +44,7 @@ services:
     environment:
       API_URL: http://api:3000
       SESSION_ID: s17
-      PUBLIC_API_URL: http://api.s17.localhost
+      PUBLIC_API_URL: http://api.try-it.sample.localhost
     volumes:
       - /home/me/.spinner/sessions/s17-try-it/worktrees/app:/app
     healthcheck:
@@ -64,7 +64,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: spinner-s17
-      traefik.http.routers.spinner-s17-web.rule: Host(\`web.s17.localhost\`)
+      traefik.http.routers.spinner-s17-web.rule: Host(\`web.try-it.sample.localhost\`) || Host(\`web.s17.localhost\`)
       traefik.http.routers.spinner-s17-web.entrypoints: web
       traefik.http.services.spinner-s17-web.loadbalancer.server.port: "8080"
   temporal:
@@ -75,7 +75,7 @@ services:
     labels:
       traefik.enable: "true"
       traefik.docker.network: spinner-s17
-      traefik.http.routers.spinner-s17-temporal.rule: Host(\`temporal.s17.localhost\`)
+      traefik.http.routers.spinner-s17-temporal.rule: Host(\`temporal.try-it.sample.localhost\`) || Host(\`temporal.s17.localhost\`)
       traefik.http.routers.spinner-s17-temporal.entrypoints: web
       traefik.http.services.spinner-s17-temporal.loadbalancer.server.port: "8233"
       traefik.http.middlewares.spinner-s17-temporal-frames.headers.customresponseheaders.X-Frame-Options: ""
@@ -96,6 +96,7 @@ volumes:
 exports[`render_compose on examples/sample-stack > matches the snapshot 2`] = `
 "COMPOSE_PROJECT_NAME=spinner-s17
 SESSION_ID=s17
+SESSION_HOST=try-it.sample.localhost
 SESSION_DB=spinner_s17
 SESSION_BRANCH=feat/try-it
 SESSION_DIR=/home/me/.spinner/sessions/s17-try-it

@@ -23,7 +23,7 @@ import type {
     StackSpec,
     StackView,
 } from "@spinner/protocol";
-import { setup_or_done } from "@spinner/protocol";
+import { session_hosts, setup_or_done, shown_address } from "@spinner/protocol";
 import { site_token } from "../files/site-key.js";
 import type { SpinnerHome } from "../home.js";
 import { derive_stage } from "../pipeline/derive-stage.js";
@@ -31,6 +31,7 @@ import { config_for } from "../pipeline/poller.js";
 import { facts_from_session, session_prs } from "../pipeline/tracker.js";
 import { changes_view } from "../pipeline/changes.js";
 import { login_views, session_logins } from "../preview-login/live.js";
+import { hostname } from "../stack/compose.js";
 import { SESSION_SPEC, read_session_spec } from "../stack/runner.js";
 
 /** What the stack observer saw last for one session. */
@@ -160,8 +161,13 @@ export function build_stack(
     }
     const http_port = spec.proxy?.http_port ?? PROXY_PORT_DEFAULT;
     const services: ServiceView[] = [];
+    const parts = session_hosts(summary.session, spec);
     for (const [name, service] of Object.entries(spec.services)) {
         const host = stack.hosts?.[name] ?? null;
+        const label = service.host;
+        const other_hosts = host === null || label === undefined
+            ? []
+            : parts.map((part) => hostname(label, part)).filter((other) => other !== host);
         const process = stack.processes?.[name] ?? null;
         const login = logins[name];
         services.push({
@@ -169,6 +175,7 @@ export function build_stack(
             where: service.runtime === "host" ? "host" : "container",
             status: service_status(stack.state, observation?.statuses[name]),
             host,
+            other_hosts,
             url: host === null ? null : service_url(host, http_port),
             process,
             preview: service.preview ?? "frame",
@@ -181,6 +188,7 @@ export function build_stack(
         project: stack.project ?? null,
         database: stack.db ?? null,
         services,
+        shown_address: shown_address(summary.session, spec),
         observed: observation?.observed ?? null,
         last_job: stack.last_job ?? null,
         usage: usage?.stack ?? null,

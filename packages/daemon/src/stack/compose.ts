@@ -18,6 +18,12 @@ export interface RenderSession {
     dir: string;
     /** Name of the session's database. */
     db: string;
+    /**
+     * The part of an address after the service's label, for every address of the session's
+     * services (`session_hosts` of the protocol): the shown one first, which is
+     * `${SESSION_HOST}`. One or two entries.
+     */
+    hosts: string[];
 }
 
 export interface DepsInfo {
@@ -67,7 +73,7 @@ export interface Rendered {
     published: Record<string, number>;
     /** The `.env` text next to it, so a hand-run `docker compose` sees the same variables. */
     env: string;
-    /** Service name to hostname, for `session.yaml` and the printed URLs. */
+    /** Service name to the shown hostname, for `session.yaml` and the printed URLs. */
     hosts: Record<string, string>;
     /** Names of the shared dependency volumes the runner must create before `up`. */
     deps_volumes: string[];
@@ -88,8 +94,25 @@ export function compose_network(session_id: string): string {
     return compose_project(session_id);
 }
 
-export function hostname(host: string, session_id: string): string {
-    return `${host}.${session_id}.localhost`;
+/** A service's hostname: its label before the session's part (`session_hosts`). */
+export function hostname(host: string, session_host: string): string {
+    return `${host}.${session_host}`;
+}
+
+/** The session's part of the shown address: `${SESSION_HOST}`. */
+function shown_host(session_hosts: readonly string[]): string {
+    const [shown] = session_hosts;
+    assert.ok(shown !== undefined, "a session has at least the address with its id");
+    return shown;
+}
+
+/**
+ * The proxy's rule for a service's label: one `Host()` per address of the session. One
+ * address gives the rule an older build wrote, byte for byte.
+ */
+export function host_rule(host: string, session_hosts: readonly string[]): string {
+    assert.ok(session_hosts.length > 0, "a session has at least the address with its id");
+    return session_hosts.map((part) => `Host(\`${hostname(host, part)}\`)`).join(" || ");
 }
 
 export function render_compose(input: RenderInput): Rendered {
@@ -104,7 +127,7 @@ export function render_compose(input: RenderInput): Rendered {
     const deps_volumes: string[] = [];
     for (const [name, service] of Object.entries(spec.services)) {
         if (service.host !== undefined) {
-            hosts[name] = hostname(service.host, session.id);
+            hosts[name] = hostname(service.host, shown_host(session.hosts));
         }
         if (service.runtime === "host") {
             // The runner starts it on the host; the proxy file provider routes to it.
@@ -142,6 +165,7 @@ export function render_compose(input: RenderInput): Rendered {
     const env = [
         `COMPOSE_PROJECT_NAME=${compose_project(session.id)}`,
         `SESSION_ID=${session.id}`,
+        `SESSION_HOST=${shown_host(session.hosts)}`,
         `SESSION_DB=${session.db}`,
         `SESSION_BRANCH=${session.branch}`,
         `SESSION_DIR=${session.dir}`,
@@ -326,6 +350,7 @@ function service_workdir(service: StackService): string {
 export function session_variables(session: RenderSession): Record<string, string> {
     return {
         SESSION_ID: session.id,
+        SESSION_HOST: shown_host(session.hosts),
         SESSION_DB: session.db,
         SESSION_BRANCH: session.branch,
         SESSION_DIR: session.dir,
@@ -559,7 +584,7 @@ function render_labels(
     const labels: Record<string, string> = {
         "traefik.enable": "true",
         "traefik.docker.network": compose_network(session.id),
-        [`traefik.http.routers.${router}.rule`]: `Host(\`${hostname(host, session.id)}\`)`,
+        [`traefik.http.routers.${router}.rule`]: host_rule(host, session.hosts),
         [`traefik.http.routers.${router}.entrypoints`]: "web",
         [`traefik.http.services.${router}.loadbalancer.server.port`]: String(port),
     };

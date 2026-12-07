@@ -92,6 +92,8 @@ version: 1
 id: s17
 slug: refund-flow
 title: "Payments: refund flow"
+short_name: refunds         # the session's name in its addresses; given at the first spin up
+project: acme
 created: 2026-10-20T11:40:00-04:00
 stage: fixing               # derived, see "Pipeline stages" below
 needs_human: null           # or the single next action: "approve backend#412", "T3 on backend#412 flagged"
@@ -146,11 +148,11 @@ pipeline:
 stack:
   project: spinner-s17        # docker compose -p
   state: up                   # up | down | starting | failed
-  hosts:
-    admin:    admin.s17.localhost
-    web:      web.s17.localhost
-    api:      api.s17.localhost
-    temporal: temporal.s17.localhost
+  hosts:                      # the address Spinner shows; <host>.s17.localhost answers too
+    admin:    admin.refunds.acme.localhost
+    web:      web.refunds.acme.localhost
+    api:      api.refunds.acme.localhost
+    temporal: temporal.refunds.acme.localhost
   db: spinner_s17             # cloned from the seed template on `up`
 agents:
   backend-api:
@@ -299,8 +301,8 @@ Role: backend engineer for session s17.
 - `admin/**` and `web/**`. The admin-ui agent owns them. Send a message if you need a change there.
 
 ## Stack
-- API: http://api.s17.localhost
-- Temporal UI: http://temporal.s17.localhost
+- API: http://api.refunds.acme.localhost
+- Temporal UI: http://temporal.refunds.acme.localhost
 - Database: `spinner_s17`, seeded.
 - Logs: `spinner logs s17 api`.
 

@@ -552,6 +552,17 @@ button.context-title {
     color: var(--text-2);
 }
 .usage-share { color: var(--text-2); }
+/* The short name's control in the Services panel's head: a label, the field, its button and
+   one line that says where the name is or why the field is off. */
+.short-name {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+    margin: 0 0 var(--space-2); font-size: var(--text-meta); color: var(--text-2);
+}
+.short-name .ui-input { width: 22em; max-width: 100%; font-family: var(--font-mono); }
+.short-name .ui-input:disabled { color: var(--text-2); }
+.short-name-note {
+    min-width: 0; overflow-wrap: anywhere; display: flex; flex-direction: column;
+}
 /* A job the operator started: a quiet notice while it runs, a fail notice when it fails. */
 .job-notice {
     flex: none; margin: 0; font-size: var(--text-dense); align-items: baseline; min-width: 0;
@@ -576,7 +587,22 @@ button.context-title {
 /* The browser bar above the preview content. */
 .browser-bar { position: relative; gap: 2px; }
 .browser-bar .icon-button:disabled { opacity: 0.25; cursor: default; background: none; }
-.url-form { flex: 1; display: flex; min-width: 0; }
+.url-form {
+    flex: 1; display: flex; min-width: 0; position: relative; container-type: inline-size;
+}
+/* A service's address over the field while nobody types in it: the path gives way first and
+   the session's part after it, so the service and `.localhost` stay in a narrow bar. A bar
+   too narrow for that leaves the scheme out; the field and the tooltip hold it. */
+.url-form[data-cut] .url-field { opacity: 0; }
+.url-cut.ui-input {
+    position: absolute; inset: 0; margin: 0 var(--space-1); display: flex; align-items: center;
+    min-width: 0; font-size: var(--text-dense); white-space: nowrap; pointer-events: none;
+    overflow: hidden;
+}
+.url-cut > span { flex: none; overflow: hidden; text-overflow: ellipsis; }
+.url-cut > .url-cut-mid { flex: 0 1 auto; min-width: 2ch; }
+.url-cut > .url-cut-rest { flex: 0 1000 auto; min-width: 0; }
+@container (max-width: 280px) { .url-cut > .url-cut-scheme { display: none; } }
 .url-field {
     flex: 1; min-width: 0; margin: 0 var(--space-1); font-size: var(--text-dense);
     border-radius: var(--radius-control);

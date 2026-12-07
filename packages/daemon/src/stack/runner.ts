@@ -31,10 +31,11 @@ import type {
     StackService,
     StackSpec,
 } from "@spinner/protocol";
-import { SESSION_FILES_DIR, SETUP_STEPS_MAX } from "@spinner/protocol";
+import { SESSION_FILES_DIR, SETUP_STEPS_MAX, session_hosts } from "@spinner/protocol";
 import { add_worktree, fetch_base, remove_worktree } from "../git/worktree.js";
 import type { SpinnerHome } from "../home.js";
 import { write_session, write_session_field } from "../store/session-store.js";
+import { give_short_name, spec_hosts } from "./addresses.js";
 import {
     compose_network,
     compose_project,
@@ -288,7 +289,7 @@ export async function attach_project(
     session.stack = {
         project: compose_project(session.id),
         state: "down",
-        hosts: spec_hosts(spec, session.id),
+        hosts: spec_hosts(spec, session),
         db: session_db(session.id),
     };
     if (options.begin_setup !== undefined) {
@@ -504,16 +505,6 @@ function write_spec_copy(copy: string, spec: StackSpec): void {
     writeFileSync(copy, `${header}${stringify(spec, { lineWidth: 0 })}`);
 }
 
-export function spec_hosts(spec: StackSpec, session_id: string): Record<string, string> {
-    const hosts: Record<string, string> = {};
-    for (const [name, service] of Object.entries(spec.services)) {
-        if (service.host !== undefined) {
-            hosts[name] = hostname(service.host, session_id);
-        }
-    }
-    return hosts;
-}
-
 export interface UpOptions {
     /** Rebuild dev images even when they exist. */
     build?: boolean;
@@ -542,6 +533,8 @@ export async function stack_up(
     log: Log,
 ): Promise<UpResult> {
     const started = Date.now();
+    // Before anything starts: the routes and the services' environment carry the name.
+    give_short_name(home, summary);
     set_stack_state(summary, "starting");
     try {
         const { hosts, processes } = await start_stack(home, summary, options, log);
@@ -644,7 +637,7 @@ async function start_stack(
     );
     await wait_healthy(summary, target, spec, processes, log);
     const http_port = spec.proxy?.http_port ?? PROXY_PORT_DEFAULT;
-    await wait_routes(route_probes(spec, rendered.hosts), http_port);
+    await wait_routes(route_probes(spec, session_hosts(session, spec)), http_port);
     return { hosts: rendered.hosts, processes };
 }
 
@@ -665,7 +658,13 @@ async function start_host_services(
     const processes: Record<string, HostProcess> = {};
     const db = session_db(session.id);
     const variables = {
-        ...session_variables({ id: session.id, branch: session.branch, dir: summary.path, db }),
+        ...session_variables({
+            id: session.id,
+            branch: session.branch,
+            dir: summary.path,
+            db,
+            hosts: session_hosts(session, spec),
+        }),
         ...port_variables(rendered.published),
     };
     for (const [name, service] of Object.entries(spec.services)) {
@@ -747,7 +746,8 @@ export function write_session_routes(
     }
     if (routes.length > 0 || upstreams.length > 0 || logins.length > 0) {
         const id = summary.session.id;
-        write_proxy_routes(proxy_dir, id, routes, upstreams, summary.path, logins);
+        const hosts = session_hosts(summary.session, spec);
+        write_proxy_routes(proxy_dir, id, routes, upstreams, summary.path, logins, hosts);
     }
 }
 
@@ -805,12 +805,19 @@ interface RouteProbe {
     any_status: boolean;
 }
 
-function route_probes(spec: StackSpec, hosts: Record<string, string>): RouteProbe[] {
+/** One probe per address of each service that has a host: every name must reach it. */
+function route_probes(spec: StackSpec, session_hosts: readonly string[]): RouteProbe[] {
     const probes: RouteProbe[] = [];
-    for (const [name, host] of Object.entries(hosts)) {
-        const check = spec.services[name]?.healthcheck;
+    for (const service of Object.values(spec.services)) {
+        if (service.host === undefined) {
+            continue;
+        }
+        const check = service.healthcheck;
         const path = check === undefined ? "/" : health_path(check);
-        probes.push({ host, path, any_status: check === undefined });
+        for (const part of session_hosts) {
+            const host = hostname(service.host, part);
+            probes.push({ host, path, any_status: check === undefined });
+        }
     }
     return probes;
 }
@@ -974,7 +981,13 @@ function render_stack(summary: SessionSummary, spec: StackSpec, db: string): Ren
     }
     const input: RenderInput = {
         spec,
-        session: { id: session.id, branch: session.branch, dir: summary.path, db },
+        session: {
+            id: session.id,
+            branch: session.branch,
+            dir: summary.path,
+            db,
+            hosts: session_hosts(session, spec),
+        },
         worktrees,
         deps,
         env_file_current,

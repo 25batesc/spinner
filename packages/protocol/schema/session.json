@@ -27,6 +27,10 @@
                     "type": "boolean",
                     "description": "True after the operator renamed the session (dogfood #27): the lead's `session_title` is refused until the operator unpins it. Absent means false."
                 },
+                "short_name": {
+                    "type": "string",
+                    "description": "The session's name in its addresses (`web.<short name>.<project>.localhost`): one DNS label, given once at the first spin up from the title of that moment (`short_name_from_title`), and changed by the operator only, while the stack is down. Absent before the first spin up and in a file an older build wrote."
+                },
                 "project": {
                     "type": "string",
                     "description": "Project name whose `spinner.yaml` configures the stack and the pipeline tracker."
@@ -772,7 +776,7 @@
                     "additionalProperties": {
                         "type": "string"
                     },
-                    "description": "Service name to hostname, for example `admin` to `admin.s17.localhost`."
+                    "description": "Service name to the hostname Spinner shows (`shown_address`), for example `admin` to `admin.evals.atlas.localhost`, or to `admin.s17.localhost` for a session with no short name yet. The service answers on the hostname with the id as well."
                 },
                 "db": {
                     "type": "string",

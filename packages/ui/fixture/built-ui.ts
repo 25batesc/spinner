@@ -19,7 +19,7 @@ const TYPES = new Map([
     [".woff2", "font/woff2"],
 ]);
 
-/** A session's preview is `<service>.<id>.localhost`; the UI's own host has one label less. */
+/** A session's preview is `<service>.<…>.localhost`; the UI's own host is one label or an IP. */
 function fixtureHost(host: string | undefined): boolean {
     const name = (host ?? "").split(":")[0] ?? "";
     return name === "localhost" || /^[0-9.]+$/.test(name);

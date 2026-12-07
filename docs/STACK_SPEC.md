@@ -41,11 +41,11 @@ services:
     workdir: .                               # optional: directory inside the worktree where `command` runs
     command: pnpm dev                        # TODO
     port: 3000                               # the port the dev server listens on
-    host: api                                # → api.<session>.localhost
+    host: api                                # → api.<short name>.acme.localhost
     env:
       DATABASE_URL: postgres://postgres:postgres@postgres:5432/${SESSION_DB}
       TEMPORAL_ADDRESS: temporal:7233
-      PUBLIC_URL: http://api.${SESSION_ID}.localhost
+      PUBLIC_URL: http://api.${SESSION_HOST}
     healthcheck: GET /health
     depends_on: [postgres, temporal]
     deps_volume: pnpm-store                  # named volume keyed by lockfile hash
@@ -66,7 +66,7 @@ services:
     port: 5173
     host: admin
     env:
-      VITE_API_URL: http://api.${SESSION_ID}.localhost
+      VITE_API_URL: http://api.${SESSION_HOST}
     depends_on: [backend]
 
   web:
@@ -76,14 +76,14 @@ services:
     port: 5173
     host: web
     env:
-      VITE_API_URL: http://api.${SESSION_ID}.localhost
+      VITE_API_URL: http://api.${SESSION_HOST}
     depends_on: [backend]
 
   temporal:
     image: temporalio/temporal:1.3.0         # pin a version
     command: server start-dev --ip 0.0.0.0 --db-filename /data/temporal.db
     port: 8233                               # Temporal web UI
-    host: temporal                           # → temporal.<session>.localhost
+    host: temporal                           # → temporal.<short name>.acme.localhost
     volumes: [temporal-data:/data]
 
 database:
@@ -119,9 +119,9 @@ A monorepo needs one entry under `repos` and `path: .`. A single-service project
 
 **Repos.** Each entry becomes a git worktree per session at `worktrees/<name>` on the session branch. Seed links and seed file copies happen then. When a `seed_links` lockfile differs from the primary checkout, `install:` runs in a `setup` job beside the lead, not before the lead starts. See [stacks/worktree-dependencies.md](stacks/worktree-dependencies.md). A repo with no commits ahead of its base at `spinner pr` time gets no PR. The base is `repos.<name>.base` when set, otherwise the top-level `base`; worktrees start from it, PRs target it, and the pipeline watches merges into it.
 
-**Services.** Each becomes a compose service in project `spinner-<id>`. If `repo` is set, the worktree is bind-mounted at `/app` and `command` runs there (in `workdir` when set), so edits hot-reload. `runtime: python` selects a Python dev image base and a `venv` dependency volume instead of a package-manager store; the lockfile hash that keys the volume comes from `uv.lock`, `poetry.lock` or `requirements*.txt`. `wrapper` is a command prefix that runs every `command` of that service, for a secrets injector such as Doppler; Spinner never reads or stores the secrets it injects. `spinner build` builds `image` from the repo's dev Dockerfile and caches it; it rebuilds when the Dockerfile or lockfile changes. `port` + `host` produce Traefik labels (`Host(\`<host>.<id>.localhost\`)`); services without `host` are internal only. `healthcheck` gates the previews and the `up` command's exit. `preview: top-level` marks a service whose app needs its own top-level page, for example one with a `SameSite=Lax` login cookie: the desktop app shows it in a `WebContentsView`, and the browser UI keeps the iframe but says to open it in a tab. The default, `frame`, is an iframe in both.
+**Services.** Each becomes a compose service in project `spinner-<id>`. If `repo` is set, the worktree is bind-mounted at `/app` and `command` runs there (in `workdir` when set), so edits hot-reload. `runtime: python` selects a Python dev image base and a `venv` dependency volume instead of a package-manager store; the lockfile hash that keys the volume comes from `uv.lock`, `poetry.lock` or `requirements*.txt`. `wrapper` is a command prefix that runs every `command` of that service, for a secrets injector such as Doppler; Spinner never reads or stores the secrets it injects. `spinner build` builds `image` from the repo's dev Dockerfile and caches it; it rebuilds when the Dockerfile or lockfile changes. `port` + `host` produce Traefik labels, one `Host()` for each address of the service (see [Addresses](#addresses)); services without `host` are internal only. `healthcheck` gates the previews and the `up` command's exit. `preview: top-level` marks a service whose app needs its own top-level page, for example one with a `SameSite=Lax` login cookie: the desktop app shows it in a `WebContentsView`, and the browser UI keeps the iframe but says to open it in a tab. The default, `frame`, is an iframe in both.
 
-**Variables available in `env`.** `${SESSION_ID}` (e.g. `s17`), `${SESSION_DB}` (`spinner_s17`), `${SESSION_BRANCH}`, `${SESSION_DIR}`, plus anything in the host environment allow-listed under a `pass_env:` key (API keys for third-party services the backend needs).
+**Variables available in `env`.** `${SESSION_HOST}` (the address after the service's label, e.g. `evals.atlas.localhost`; write `http://api.${SESSION_HOST}`), `${SESSION_ID}` (e.g. `s17`), `${SESSION_DB}` (`spinner_s17`), `${SESSION_BRANCH}`, `${SESSION_DIR}`, plus anything in the host environment allow-listed under a `pass_env:` key (API keys for third-party services the backend needs).
 
 **No database.** A spec without a `database` block has no database: `up` starts no Postgres container, clones no template and joins none to the session network; `close` and `reset` drop nothing; `${SESSION_DB}` still names `spinner_<id>` and nothing uses it. This is the shape of a project whose checks are its own tests, such as Spinner itself.
 
@@ -140,6 +140,41 @@ A monorepo needs one entry under `repos` and `path: .`. A single-service project
 **Designs.** Where the design doc of a design-track session lives ([designs/egm-adoption.md](history/designs/egm-adoption.md), D3). `repo` is a key of `repos` and defaults to the first repo. `dir` is relative to that repo and defaults to `docs/designs`. The lead's `design_doc` tool accepts only a `.md` file directly in that directory of the repo's worktree. `spinner.yaml` is refused when `designs` is not a mapping, when a key is not a non-empty string, or when `repo` is not a key of `repos`.
 
 **A plugin's block.** A plugin owns the top-level key named by its id ([PLUGINS.md](PLUGINS.md#the-data-rule)). The base carries such a block and reads nothing inside it: the loader keeps it, the project's page shows it with the file, and export writes it out. While the plugin is on, the plugin checks its block, and a problem is one sentence with the key and the line, as for a base key. Such a problem does not fail the load, as a problem in a base key does: the project is listed, opens and starts sessions, its page and `spinner project check` show the problem as a warning, and the plugin refuses its own work for the project until the block is corrected. While the plugin is off, and in a Spinner without the plugin, the block is carried and not checked. A top-level key that neither the base nor a plugin owns is carried too.
+
+## Addresses
+
+An address is the URL of one service of a stack. A service with a `host` has two, and both reach it for as long as the stack is up:
+
+| Session | Address | Also |
+|---|---|---|
+| A session of the project `atlas`, short name `feasbot-evals` | `http://web.feasbot-evals.atlas.localhost` | `http://web.s039.localhost` |
+| A session of the project `arena`, short name `gear-drops` | `http://console.gear-drops.arena.localhost` | `http://console.s073.localhost` |
+| A session with no project, short name `platformer` | `http://play.platformer.localhost` | `http://play.s081.localhost` |
+
+The readable one is `<host>.<short name>.<project>.localhost`, or `<host>.<short name>.localhost` for a session with no project. The other is `<host>.<session id>.localhost`, which is what every stack had before 2026-12-06. It is never taken away, so a bookmark and a file that names it keep working. The proxy listens on `proxy.http_port`; an address has that port unless it is 80.
+
+**The short name** is the session's name in its addresses. It is one DNS label: lower-case letters, digits and dashes, a letter first, at most 30 characters, and never of the form `s<digits>`, which is an id. A session gets it once, at the first spin up of its stack, from its title at that moment: the words in lower-case ASCII, without filler words (`the`, `of`, `for`) and without the project's own words, the first three, joined by dashes. `Feasbot evals` in `atlas` gives `feasbot-evals`; `Fix the refund flow in checkout` gives `fix-refund-flow`; a title that leaves no word gives the session's id. A name that another live session of the same project has gets `-2`, `-3`. A new title does not change it. You change it in the Services panel while the stack is down (`PUT /sessions/:dir/short-name`); while the stack is up or spinning up the change is refused with a sentence, because the routes and the services' environment carry the name. The lead has no tool for it. The name is kept as `short_name` in `session.yaml`.
+
+**The project in the address** is the project's name, which is already lower-case letters, digits and dashes. A name that is not a DNS label (a dash first or last, more than 63 characters) or that reads as a session id (`s3`) is left out, and the sessions of that project have the address with the id only.
+
+**`${SESSION_HOST}`** in a service's `env` is the address after the service's label: `feasbot-evals.atlas.localhost`, or `platformer.localhost`. A stack spec writes `http://api.${SESSION_HOST}` for the address of its `api` service. `${SESSION_ID}` means what it always meant.
+
+**Which address Spinner shows.** Spinner shows, opens and gives to the agents the readable address. There is one exception: a stack spec that writes its own services' addresses with the id (the text `${SESSION_ID}.localhost` in an `env`). A page opened at one name that calls its API at the other can fail the app's own origin rules, so for such a stack the address with the id stays the shown one, and `${SESSION_HOST}` is `s039.localhost` there. This is a supported state and nothing asks you to leave it. The rule is one function, `shown_address` in the protocol's `address.ts`.
+
+**From `${SESSION_ID}.localhost` to `${SESSION_HOST}`.** The check of such a project (`This machine` on the project's page) has one line, a note and not a lack: `addresses use the session's id`, with the number of places. Its button, `use readable addresses`, says what it will do before it runs: it writes `${SESSION_HOST}` in place of exactly `${SESSION_ID}.localhost` in the project's file, and keeps the file as it was in `<home>/projects/<name>.replaced-<time>/spinner.yaml`, the way a replaced project is kept. Nothing rewrites a project's file by itself. A new session has the new file from the start. A session that exists keeps its copy until its project is attached again (the lead's `project` `attach`, `POST /sessions/:dir/attach`), and shows the readable address from its next spin up.
+
+**A stack that is up when a build with readable addresses starts** keeps the addresses it has. Its session gets a short name at its next spin up, and nothing changes under it before that: its route file is not rewritten.
+
+**What shares a name in the browser.** A browser separates pages by host and by site, and the site of `web.feasbot-evals.atlas.localhost` is `atlas.localhost`. Checked in Chrome 145 on 2026-12-06 with two hosts under one parent:
+
+- A cookie with no `Domain` stays with its host. One session's login is never sent to another session's service, with or without a project in the address.
+- A cookie with `Domain=feasbot-evals.atlas.localhost` is shared by the services of that one session, as `Domain=s039.localhost` is.
+- A cookie with `Domain=atlas.localhost` is kept by the browser and sent to every session of the project. With the id in the address the like of it (`Domain=localhost`) is refused by the browser. An app must not set a cookie's `Domain` to the project's part of the address; `${SESSION_HOST}` is the widest it may name.
+- Two sessions of one project are one site. A request from a page of one to a service of the other is `same-site`, so `SameSite=Lax` and `SameSite=Strict` cookies of the other session go with it. With the id in the address they are two sites and those cookies stay behind. An app must not rely on `SameSite` to keep the page of one session from acting on another session of the same project; it checks `Origin`, which still differs.
+- `localStorage` and the other storage are per origin and do not change.
+- The browser may put two sessions of one project in one process; two sites get a process each.
+
+Sessions with no project, and sessions of different projects, are separate sites, as two sessions always were.
 
 ## Sharing a project
 
@@ -255,7 +290,7 @@ services:
     runtime: host
     command: python3 -m http.server $PORT    # Spinner gives the port
     workdir: demo                            # artifacts/demo
-    host: web                                # → web.<session>.localhost
+    host: web                                # → web.<short name>.localhost
     healthcheck: GET /
 ```
 
@@ -269,8 +304,8 @@ services:
 | `services.<name>.command` | What runs. Required for `runtime: host`. At most 2000 characters. |
 | `services.<name>.workdir` | A folder under `artifacts/` where `command` runs. A path that leaves `artifacts/` is refused. |
 | `services.<name>.port` | The port a container listens on, 1 to 65535. A host service has none: it listens on `$PORT`. |
-| `services.<name>.host` | The label of the preview address `<host>.<session>.localhost`. A container with a `host` needs a `port`. |
-| `services.<name>.env` | At most 64 names; a value is text, a number, `true` or `false`, at most 2000 characters. `${SESSION_ID}`, `${SESSION_DIR}` and `${PORT}` expand as in a project's stack spec. |
+| `services.<name>.host` | The label of the service's address, `<host>.<short name>.localhost` ([Addresses](#addresses)). A container with a `host` needs a `port`. |
+| `services.<name>.env` | At most 64 names; a value is text, a number, `true` or `false`, at most 2000 characters. `${SESSION_HOST}`, `${SESSION_ID}`, `${SESSION_DIR}` and `${PORT}` expand as in a project's stack spec. |
 | `services.<name>.healthcheck` | `GET /path`. `up` waits for it. A container needs a `port` for it. |
 | `services.<name>.depends_on` | A list of services of this spec. |
 | `proxy.http_port` | The port the machine's proxy listens on, when it is not 80. |

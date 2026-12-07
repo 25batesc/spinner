@@ -89,7 +89,8 @@ pnpm spinner up s001               # the proxy, three containers, a database clo
 ```
 
 The session now shows in the UI with its services, and the preview shows
-`web.s001.localhost`. Browsers resolve `*.localhost`; `curl` on macOS needs
+`web.try-it.sample.localhost`: the service, the session's short name and the project.
+`web.s001.localhost` reaches it too. Browsers resolve `*.localhost`; `curl` on macOS needs
 `curl -H 'Host: api.s001.localhost' http://127.0.0.1/items`. `pnpm spinner close s001`
 removes the containers, the database clone and the worktree; the branch stays.
 

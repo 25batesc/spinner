@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**Readable addresses**
+
+- A service's address names its session and its project: `http://web.feasbot-evals.atlas.localhost`, where it was `http://web.s039.localhost`. A session with no project has `http://play.platformer.localhost`. The address with the session's id still reaches every service, always, so a bookmark and a project file that names it keep working.
+- A session has a short name, its name in its addresses. It is given once, at the first spin up, from the session's title of that moment, and a new title does not change it. You change it in the Services panel while the stack is down; while the stack is up the field is off and says why.
+- A stack spec writes `http://api.${SESSION_HOST}` for the address of one of its services. `${SESSION_ID}` means what it meant.
+- A project whose stack spec writes its addresses with the id (`${SESSION_ID}.localhost`) keeps the addresses with the id, and works as before. That is a supported state: its check has a note, not a lack, with the offer `use readable addresses`, which rewrites that text in the project's file and keeps the file as it was.
+- A stack that is up when this build starts keeps the addresses it has; its session gets a short name at its next spin up.
+- The preview bar cuts a long address in its middle, so the service and `.localhost` stay in a narrow panel. The tooltip and a copy give the whole address.
+- Two sessions of one project now share the project's part of the address. A cookie with no `Domain` still stays with its session. An app must not set a cookie's `Domain` to `<project>.localhost`, and must not rely on `SameSite` between two sessions of one project (docs/STACK_SPEC.md, "Addresses").
+
 **The chat while a turn runs**
 
 - While an agent's turn runs, the chat shows what it says: its newest remark stands under the working line, and older ones are in the fold. Before, everything it wrote was folded until the turn ended.

@@ -13,7 +13,7 @@ export interface ServiceRow {
     /** `host :20100` for a host service, `container` otherwise. */
     where: string;
     state: ServiceState;
-    /** `http://<host>.<id>.localhost`, or empty for an internal service. */
+    /** The service's address as Spinner shows it, or empty for an internal service. */
     url: string;
 }
 

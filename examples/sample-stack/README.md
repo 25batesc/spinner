@@ -26,13 +26,16 @@ node packages/cli/dist/main.js new --project examples/sample-stack "try it"
 node packages/cli/dist/main.js seed rebuild s001      # once per machine; starts spinner-postgres
 node packages/cli/dist/main.js up s001                # prints the URLs and the elapsed time
 curl -H 'Host: api.s001.localhost' http://127.0.0.1/items
-open http://web.s001.localhost                        # browsers resolve *.localhost
+open http://web.try-it.sample.localhost               # browsers resolve *.localhost
 node packages/cli/dist/main.js close s001             # containers, network, DB, worktree gone
 node packages/cli/dist/main.js down --shared          # removes spinner-proxy and spinner-postgres
 ```
 
 `curl` and Node do not resolve `*.localhost` on macOS; pass a `Host` header to `127.0.0.1`
-instead. Chromium and Firefox resolve it without configuration.
+instead. Chromium and Firefox resolve it without configuration. Each service has two
+addresses: the readable one that `up` prints (`web.<short name>.sample.localhost`) and
+`web.<session id>.localhost`. The spec writes the API's address as
+`http://api.${SESSION_HOST}`, which is the readable one (docs/STACK_SPEC.md, "Addresses").
 
 The first `up` builds the dev image and installs the API's dependencies into the shared
 volume. After that, `up` for a new session takes about 4 s on a laptop: clone the template

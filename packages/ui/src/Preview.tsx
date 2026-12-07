@@ -7,6 +7,7 @@ import {
     useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent,
 } from "react";
 
+import { addressParts, addressTitle } from "./address.ts";
 import { DOCK_LAYOUT_EVENT } from "./dock-drag.ts";
 import type {
     Comment,
@@ -361,9 +362,10 @@ function BrowserMenu({
 
 /**
  * The browser bar above the preview content: back, forward, reload, the URL field (Enter
- * navigates; the page title is its tooltip), open in the external browser, devtools, and the
- * ellipsis menu. A path that cannot do a thing passes no handler and the button is not drawn;
- * back and forward are drawn disabled so the bar keeps its shape.
+ * navigates; the whole address and the page title are its tooltip), open in the external
+ * browser, devtools, and the ellipsis menu. A path that cannot do a thing passes no handler
+ * and the button is not drawn; back and forward are drawn disabled so the bar keeps its
+ * shape.
  */
 export function BrowserBar(props: BrowserBarProps) {
     const { nav, onNavigate, onReload, onOpenExternal, onBack, onForward, onDevtools } = props;
@@ -385,6 +387,9 @@ export function BrowserBar(props: BrowserBarProps) {
         }
         setEditing(false);
     };
+    // A narrow bar cuts a service's address in its middle: the field holds the whole
+    // address (what a copy gives), and these parts lie over it while nobody types in it.
+    const cut = editing || draft !== nav.url ? null : addressParts(nav.url);
     return (
         <div className="browser-bar ui-toolbar">
             <button
@@ -408,18 +413,27 @@ export function BrowserBar(props: BrowserBarProps) {
                 <Icon name="forward" />
             </button>
             <IconButton icon="reload" label="Reload" onClick={onReload} />
-            <form className="url-form" onSubmit={submit}>
+            <form className="url-form" onSubmit={submit} data-cut={cut === null ? undefined : ""}>
                 <input
                     className="url-field ui-input"
                     value={draft}
                     data-as-saved={draft === nav.url ? "" : undefined}
-                    title={nav.title}
+                    title={addressTitle(nav.url, nav.title)}
                     aria-label="Address"
                     spellCheck={false}
                     onFocus={() => setEditing(true)}
                     onBlur={() => setEditing(false)}
                     onChange={(event) => setDraft(event.target.value)}
                 />
+                {cut !== null && (
+                    <span className="url-cut ui-input" aria-hidden="true">
+                        <span className="url-cut-scheme">{cut.scheme}</span>
+                        <span>{cut.label}</span>
+                        <span className="url-cut-mid">{cut.middle}</span>
+                        <span>{cut.end}</span>
+                        <span className="url-cut-rest">{cut.rest}</span>
+                    </span>
+                )}
             </form>
             {onSignIn !== undefined && (
                 <button type="button" className="browser-signin ui-btn" onClick={onSignIn}>

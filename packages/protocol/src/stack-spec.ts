@@ -76,9 +76,16 @@ export interface StackService {
     preflight?: string;
     /** The port the process listens on inside the container. A host service gets one assigned. */
     port?: number;
-    /** Hostname label: `<host>.<session>.localhost`. Services without one are internal only. */
+    /**
+     * Hostname label: the service's address is `<host>.<short name>.<project>.localhost`,
+     * and `<host>.<session id>.localhost` reaches it too. Services without one are internal
+     * only.
+     */
     host?: string;
-    /** Environment for the process. Values may use `${SESSION_ID}` and the other variables. */
+    /**
+     * Environment for the process. Values may use `${SESSION_HOST}`, `${SESSION_ID}` and the
+     * other variables.
+     */
     env?: Record<string, string>;
     /**
      * Path inside the worktree where the runner writes `env` before start, for frontends that
@@ -100,7 +107,7 @@ export interface StackService {
     /**
      * Path prefix on this service's hostname to an outside URL, proxied by Traefik with the
      * prefix stripped: `/upstream/legacy: https://api.acme.example` makes
-     * `http://<host>.<id>.localhost/upstream/legacy/x` fetch `https://api.acme.example/x` from the
+     * `http://<host>.${SESSION_HOST}/upstream/legacy/x` fetch `https://api.acme.example/x` from the
      * page's own origin, for an API whose CORS allows only fixed origins.
      */
     upstreams?: Record<string, string>;

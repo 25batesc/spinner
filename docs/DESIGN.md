@@ -1203,6 +1203,18 @@ clipboard.
 
 A sign-in that worked says nothing. A service marked `preview: top-level` is not signed in inside a frame of the browser UI, where its cookie cannot be kept; the tab and the desktop app's view are.
 
+## Addresses
+
+The operator asked, at a preview's address `http://console.s073.localhost`: "are we able to make the server links more like 'spinner.{project_name}/session name.play or some shit like that?" The answer he approved ("the examples above look good") is "project in the address when there is one, a stable short session name, and the old `s073` address kept working beside it so existing project files do not break", with "a short name given once when the session starts, which you can change only while the stack is down."
+
+**Where an address shows.** The preview bar's field and the Services panel show the address Spinner opens: `http://web.feasbot-evals.atlas.localhost`, or the one with the session's id for a stack whose stack spec writes `${SESSION_ID}.localhost` ([STACK_SPEC.md](STACK_SPEC.md#addresses)). In the Services panel the address's tooltip names the other one: `Also answers at web.s039.localhost`.
+
+**A narrow preview bar** cuts the address in its middle, not at its end. The path gives way first and the session's part after it, with an ellipsis: `web.feasbot-ev….localhost:8080`. The service's label and `.localhost` with the port stay whole. A bar under 280 px leaves `http://` out. The field itself holds the whole address: the tooltip shows it over the page's title, a click shows it for editing, and a copy gives it.
+
+**The short name's control** is the first line of the Services panel: the label `Short name`, a field, and `change`. Beside it one line says where the name is (`In the addresses: web.feasbot-evals.atlas.localhost`), or `Given from the title at the first spin up.` before a session has one. While the stack is up or spinning up the field and the button are off, and the line and both tooltips say why: `The stack is up and its addresses carry the name: spin it down to change it.` A text that is not a short name keeps `change` off and the line says the rule; the daemon's refusal (a name another session has) shows in the same place. It is the one place the name changes.
+
+**A stack that keeps the id in its addresses** is a supported state, in his words: "its ok to keep [the project's] original names so that it works well". The control then says `The addresses use the session's id; web.gear-drops.arena.localhost answers too.` in the same quiet tone. No notice, no mark on a row and no line in an agent's instructions asks for a change. On the project's page the check has the note `addresses use the session's id` with a check mark, counted as present, and the offer `use readable addresses`, which reads as a choice and says under the line what it will change.
+
 ## How to check a change
 
 Open `/#style`. No tab leads to it. It draws every component on each layer, a group in a

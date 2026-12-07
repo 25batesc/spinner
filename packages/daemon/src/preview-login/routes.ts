@@ -3,7 +3,9 @@
 // `/__spinner/login/` are reached through the proxy from that host; the gate admits them by
 // the token alone (`gate.ts`), and they answer the same one sentence for every refusal.
 import type { Context, Hono } from "hono";
-import { PREVIEW_LOGIN_REASONS, PREVIEW_LOGIN_RESULTS, is_site_path } from "@spinner/protocol";
+import {
+    PREVIEW_LOGIN_REASONS, PREVIEW_LOGIN_RESULTS, is_site_path, session_hosts,
+} from "@spinner/protocol";
 import type {
     ErrorResponse,
     PreviewLoginReason,
@@ -16,6 +18,7 @@ import { LOGIN_REFUSED, SPINNER_PATH_PREFIX } from "../gate.js";
 import type { SpinnerHome } from "../home.js";
 import { find_session, read_session } from "../store/session-store.js";
 import { service_url, session_spec_or_null } from "../views/session-view.js";
+import { hostname } from "../stack/compose.js";
 import { PROXY_PORT_DEFAULT } from "../stack/runner.js";
 import { session_login_routes, session_logins } from "./live.js";
 import { login_nonce, login_page, login_page_headers } from "./page.js";
@@ -89,7 +92,8 @@ async function issue_login(
         );
     }
     const host = summary.session.stack.hosts?.[service];
-    if (summary.session.stack.state !== "up" || host === undefined) {
+    const label = spec.services[service]?.host;
+    if (summary.session.stack.state !== "up" || host === undefined || label === undefined) {
         throw new Refused(
             `The stack of ${summary.session.id} is not up; start it, then sign in.`,
             409,
@@ -97,13 +101,17 @@ async function issue_login(
     }
     const http_port = spec.proxy?.http_port ?? PROXY_PORT_DEFAULT;
     const base = service_url(host, http_port);
-    const grant: LoginGrant = { dir: summary.dir, service, host: new URL(base).host };
+    // The page is opened at the shown address; the other address of the service is the
+    // same service, so a page a person reloads there is answered too.
+    const hosts = session_hosts(summary.session, spec)
+        .map((part) => new URL(service_url(hostname(label, part), http_port)).host);
+    const grant: LoginGrant = { dir: summary.dir, service, hosts };
     // A stack that an older build brought up has no sign-in route yet: it gets it here.
     const refused = await ensure_login_route(deps.proxy, {
         summary,
         spec,
         logins: session_login_routes(logins, spec, deps.daemon_port()),
-        host: grant.host,
+        host: new URL(base).host,
         http_port,
     });
     if (refused !== null) {

@@ -12,6 +12,7 @@ import type {
     SessionAdoptRequest,
     SessionStackSpecRequest,
     SessionTitleRequest,
+    ShortNameRequest,
     UpRequest,
 } from "@spinner/protocol";
 import {
@@ -135,6 +136,19 @@ export function parse_session_title(input: unknown): SessionTitleRequest | strin
         return `\`title\` must be one line of at most ${SESSION_TITLE_MAX} characters`;
     }
     return pinned === undefined ? { title: title.trim() } : { title: title.trim(), pinned };
+}
+
+/** `PUT /sessions/:dir/short-name`: the text; the route checks it against the rule. */
+export function parse_short_name(input: unknown): ShortNameRequest | string {
+    const record = as_record(input);
+    if (typeof record === "string") {
+        return record;
+    }
+    const short_name = record["short_name"];
+    if (typeof short_name !== "string") {
+        return "`short_name` must be a string";
+    }
+    return { short_name: short_name.trim() };
 }
 
 export function parse_adopt(input: unknown): AdoptRequest | string {
