@@ -207,8 +207,12 @@ describe("the lead role", () => {
         // He must see that his ask was heard before the lead goes quiet into its tools.
         expect(section).toContain("Begin your answer to a new ask");
         // He found a lead at 58 % of its context that had started no other agent.
-        expect(section).toContain("Do not do all the work yourself.");
-        expect(section).toContain("allows both without asking.");
+        // The lead delegates all building: it plans, briefs, reviews and integrates.
+        expect(section).toContain("you do not write the code");
+        expect(section).toContain("agent `builder`, no `model` argument");
+        expect(section).toContain("what done means and how to check it");
+        expect(section).not.toContain("Do not do all the work yourself.");
+        expect(section).not.toContain("Build the change, verify it yourself");
         // What it writes during a turn shows at once, and a message of his gets a word first.
         expect(section).toContain(LIVE_LINES.join("\n"));
         expect(LIVE_LINES.join(" ")).toContain("answer him first in one or two sentences");

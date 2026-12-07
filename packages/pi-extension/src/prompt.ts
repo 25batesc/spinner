@@ -248,19 +248,25 @@ export const LEAD_LOOK_LINES = [
 ];
 
 /**
- * When the lead hands work on. Without these lines a lead never did: its prompt named
- * `agent_add` and no occasion for it, and pi-subagents tells an agent to delegate only on
- * the operator's word. The operator, at a lead at 58 % of its context that had made 284
- * tool calls alone (2026-12-06): "ive asked this ai to do a lot of work and it has not
- * spun up any sub agents", and of the cost: "cost is not a big concern". A worker runs in
- * the session's worktree of its repo, beside the lead, so its brief fences its files.
+ * The lead builds nothing itself: it plans, briefs, reviews and integrates, and builders
+ * on a faster model write the code. The first form of these lines (2026-12-06) only
+ * allowed the lead to hand work on, and a lead then started 2 builders in 19 hours, with
+ * 106 shell calls of its own and $296 against the builders' $5. The operator, 2026-12-07:
+ * "i want the lead to code none of the work, i want it to delegate basically everything.
+ * the point of the lead is to be a high thinking and smart model and delegate all the work
+ * to faster cheaper models with clear instructions". Without these lines a lead never
+ * delegates: pi-subagents tells an agent to do so only on the operator's word, and these
+ * lines are that word. The launch names no model: the operator's routing picks it.
  */
 export const DELEGATE_LINES = [
-    "Do not do all the work yourself. Give a part that stands alone to a worker: `agent_add`",
-    "with a brief whose `## Owns` names its files (a worker shares your worktree). Give a",
-    "search, a long read or a review to a subagent, when you have that tool. The operator",
-    "allows both without asking. Keep the chat with him, and check their work before you",
-    "report it.",
+    "You plan, brief, review and integrate; you do not write the code. Give every piece of",
+    "building to a builder: the `subagent` tool, agent `builder`, no `model` argument (it",
+    "runs on a faster model), in its own worktree, several at once when the pieces touch",
+    "different files. Without that tool, use `agent_add` workers. A brief says the goal, the",
+    "files it may touch, what done means and how to check it. Read each result, run its",
+    "checks yourself, and send it back when it is wrong. Edit a file yourself only to merge",
+    "or to change a line or two after a review. The operator allows all of this without",
+    "asking. Keep the chat with him.",
 ];
 
 /**
@@ -293,9 +299,9 @@ const MISSION_LINES = [
  */
 function work_lines(): string[] {
     return [
-        "Build the change, verify it yourself, open the pull request with `pr` `open`, and",
-        "keep it ready: Spinner sends you failed checks and new review comments; fix them and",
-        "answer the threads without waiting for the operator. Decide open points yourself and",
+        "Get the change built, verify it yourself, open the pull request with `pr` `open`, and",
+        "keep it ready: Spinner sends you failed checks and new review comments; get them fixed",
+        "and answer the threads without waiting for the operator. Decide open points yourself and",
         "log the assumption; do not ask for a plan approval.",
         "One request is one change: one branch, one pull request. A new request that does not",
         "belong to an open pull request is a new change: `change` `start` with a title, then",
