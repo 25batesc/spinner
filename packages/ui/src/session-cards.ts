@@ -7,7 +7,7 @@ import type { ChangeView, SessionSetup, SessionView, SetupStep } from "@spinner/
 import { compareChanged, type Changed } from "./changed.ts";
 import { changeStatus } from "./changes.ts";
 import {
-    agentSentence, idleStepMs, lineOf, wakeSentence, type ActivityLine,
+    agentSentence, gaveUp, idleStepMs, lineOf, wakeSentence, type ActivityLine,
 } from "./chat.ts";
 import { commandBrief } from "./command-text.ts";
 import { formatUsd } from "./costs.ts";
@@ -128,6 +128,12 @@ export function cardActivityLine(view: SessionView, now: Date): ActivityLine | n
     }
     if (view.summary.session.paused?.reason === "spend") {
         return lineOf("paused at the spending limit", true, false);
+    }
+    // A turn that ended on a model error is a warning too; it is his turn once Spinner
+    // has stopped trying after the two hours.
+    const refused = Object.values(view.activity ?? {}).find((row) => row.kind === "refused");
+    if (refused !== undefined) {
+        return lineOf(agentSentence(refused, "", at), true, gaveUp(refused));
     }
     const lead = view.activity?.lead;
     const leadTurn = view.summary.session.agents?.lead?.process === "running"

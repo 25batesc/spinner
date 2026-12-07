@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import {
     EVENTS_PATH,
+    MODEL_RETRY_PROMPT,
     type AgentTranscriptResponse,
     type CodeChangedResponse,
     type CodeFileResponse,
@@ -196,6 +197,46 @@ it("plays a turn in time: a message sent into it waits for the tool call, then i
     const after = await view();
     expect(after.summary.session.agents["backend"]?.process).toBe("idle");
     expect(after.activity?.["backend"]).toBeUndefined();
+});
+
+it("plays a turn that ends on a model error, the wait after it, and its end", async () => {
+    const port = await start();
+    const at = `http://127.0.0.1:${port}`;
+    const agent = `${at}/sessions/s211-solo-note/agents/lead`;
+    const post = (url: string, body: unknown) =>
+        fetch(url, { method: "POST", body: JSON.stringify(body) });
+    const lead = async () => {
+        const found = await fetch(`${at}/sessions/s211-solo-note`);
+        const session = ((await found.json()) as SessionResponse).session;
+        return {
+            process: session.summary.session.agents["lead"]?.process,
+            error: session.activity?.["lead"]?.model_error,
+        };
+    };
+    const then = { try_in_ms: 60_000, steps: [{ say: "Yes." }] };
+    const refused = { fails: 2, wait_ms: 10, then };
+    const played = await post(`${at}/fixture/turn`, {
+        session: "s211-solo-note", agent: "lead", prompt: "are you there?",
+        steps: [{ refuse: refused }],
+    });
+    expect(played.status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    // As the daemon: the agent is in no turn, and the view says when the next try is.
+    expect(await lead()).toMatchObject({ process: "idle", error: { state: "scheduled" } });
+    expect((await post(`${agent}/model-retry`, { command: "stop" })).status).toBe(200);
+    expect((await lead()).error).toMatchObject({ state: "ended", why: "stopped" });
+    expect((await post(`${agent}/model-retry`, { command: "now" })).status).toBe(200);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(await lead()).toEqual({ process: "idle", error: undefined });
+    const page = (await (await fetch(`${agent}/transcript`)).json()) as AgentTranscriptResponse;
+    const said = page.events.flatMap((event) =>
+        event.type === "message_end" && event.message.role !== "toolResult"
+            ? [JSON.stringify(event.message.content)]
+            : []);
+    expect(said.slice(-5)).toEqual([
+        '"are you there?"', "[]", "[]", `"${MODEL_RETRY_PROMPT}"`,
+        '[{"type":"text","text":"Yes."}]',
+    ]);
 });
 
 it("saves a file attached in the chat box and answers where it is", async () => {

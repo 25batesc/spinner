@@ -38,6 +38,7 @@ import {
     chatBlocks,
     dragsFiles,
     echoEntry,
+    endsRefused,
     foldClickCloses,
     idleStepLine,
     idleStepMs,
@@ -53,7 +54,10 @@ import {
     modelLabel,
     quietLine,
     quietMs,
+    refusedLine,
+    refusedStatus,
     restingLine,
+    retryWaitSentence,
     runningCall,
     runningTool,
     sendsOnKey,
@@ -76,6 +80,7 @@ import {
     type HandledBlock,
     type LiveTurn,
     type OperatorAsk,
+    type RefusedBlock,
     type SlashCommand,
     type WorkItem,
 } from "./chat.ts";
@@ -393,7 +398,9 @@ const CLOCK_TICK_MS = 1000;
 function WorkingLine({ turn }: { turn: LiveTurn }) {
     const now = useClock(true, CLOCK_TICK_MS);
     const { activity } = useContext(RunningStepContext);
-    const shown = turnWithActivity(turn, activity);
+    const known = turnWithActivity(turn, activity);
+    // pi waits before it tries a failed model call again: the line says that, not `thinking`.
+    const shown = { ...known, doing: retryWaitSentence(activity, now) ?? known.doing };
     const step = stepNote(shown, now);
     return (
         <>
@@ -625,6 +632,59 @@ function AgentText({ block, ask }: { block: AnswerBlock; ask: OperatorAsk | null
 }
 
 /**
+ * What he can do at the line of a turn that ended on a model error. Each answers whether
+ * the daemon took it. Null where it does not apply: `tryAgain` while a turn runs or no
+ * turn can start, `stopTrying` while Spinner has no try of its own ahead.
+ */
+export interface RefusalControls {
+    tryAgain: (() => Promise<boolean>) | null;
+    stopTrying: (() => Promise<boolean>) | null;
+}
+
+export const RefusalControlsContext = createContext<RefusalControls | null>(null);
+
+/**
+ * The end of a turn that ended on a failed model call: the failed mark, the sentence, the
+ * whole error in its title, and `try again` beside it on the chat's last line. `try again`
+ * rests once pressed until the turn has gone on, so a second press starts no second try.
+ */
+function RefusedLine({ block, ends }: { block: RefusedBlock; ends: boolean }) {
+    const controls = useContext(RefusalControlsContext);
+    const [pressed, setPressed] = useState(-1);
+    const again = (start: () => Promise<boolean>) => {
+        setPressed(block.tries);
+        void start().then((taken) => {
+            if (!taken) {
+                setPressed(-1);
+            }
+        });
+    };
+    const tryAgain = ends ? (controls?.tryAgain ?? null) : null;
+    const stopTrying = ends ? (controls?.stopTrying ?? null) : null;
+    return (
+        <li className="chat-refused">
+            <StateMark state="failed" />
+            <span className="chat-refused-text" title={block.error}>{refusedLine(block)}</span>
+            {tryAgain !== null && (
+                <button
+                    type="button"
+                    className="link"
+                    disabled={pressed === block.tries}
+                    onClick={() => again(tryAgain)}
+                >
+                    try again
+                </button>
+            )}
+            {stopTrying !== null && (
+                <button type="button" className="link" onClick={() => void stopTrying()}>
+                    stop trying
+                </button>
+            )}
+        </li>
+    );
+}
+
+/**
  * A passage of the agent he replies to, in the box and in his bubble: the Library's quiet
  * block with a rail (`.comment-quote`), cut to three lines, with the whole in its title.
  */
@@ -647,11 +707,14 @@ function BlockView({
     block,
     who,
     ask = null,
+    ends = false,
 }: {
     block: ChatBlock;
     who: string;
     /** Set on the answer that waits on the operator: its asking part is drawn as the box. */
     ask?: OperatorAsk | null;
+    /** True for the chat's last block: the line of a failed turn has its controls there. */
+    ends?: boolean;
 }) {
     switch (block.kind) {
         case "handled":
@@ -679,6 +742,8 @@ function BlockView({
             return <AgentText block={block} ask={ask} />;
         case "work":
             return <WorkGroup block={block} />;
+        case "refused":
+            return <RefusedLine block={block} ends={ends} />;
         case "note":
             return <li className="chat-note muted">{block.text}</li>;
     }
@@ -733,6 +798,7 @@ export function TranscriptView({
                     block={block}
                     who={who}
                     ask={block.kind === "answer" && asked?.key === block.key ? asked : null}
+                    ends={block === blocks.at(-1)}
                 />
             ))}
         </ol>
@@ -1051,6 +1117,17 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
             () => setError(null),
             (failure: unknown) => setError(failureText(failure)),
         );
+    const retry = (command: "now" | "stop") =>
+        postAgent(`${base}/model-retry`, { command }).then(
+            () => {
+                setError(null);
+                return true;
+            },
+            (failure: unknown) => {
+                setError(failureText(failure));
+                return false;
+            },
+        );
     const send = () => {
         const images = attached.filter((file) => file.image).map((file) => file.path);
         const paths = attached.map((file) => `${view.summary.path}/${file.path}`);
@@ -1205,6 +1282,14 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     if (hosted) {
         status = working ? `${who} is on it` : "Idle. Ready for work.";
     }
+    // "Idle" was what the line said of a turn that ended on a failed model call, with no
+    // answer and no word of it. The daemon's fact says when Spinner tries next; a
+    // transcript that ends on the failure says the rest without one.
+    const live = view.activity?.[agent];
+    const refused = live?.kind === "refused" || endsRefused(held.entries);
+    if (hosted && !working && refused) {
+        status = refusedStatus(live?.kind === "refused" ? live.model_error : undefined);
+    }
     // pi waits on a prompt in its terminal (a damage-control confirm): the turn is not stuck,
     // it waits for the operator, and the card on the box answers it.
     const prompt = transcript.prompt ?? null;
@@ -1219,7 +1304,6 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     }
     // "On it" is what pi reports, and pi can be wrong or stuck in one tool call. After a
     // few minutes without an event from the agent's pi the line says so, with the facts.
-    const live = view.activity?.[agent];
     const quiet = working ? quietMs(now, live?.since ?? chat.active) : 0;
     // Every event of the agent's pi moves `since`; the call's own start stays.
     const callBegan = working ? stepBegan(live, runningCall(held.entries)?.ts ?? null) : null;
@@ -1256,6 +1340,11 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     const thinking = spec?.thinking ?? "";
     const stops = working && text.trim() === "" && attached.length === 0;
     const ask = { agent, waiting: view.waiting_on_operator ?? null };
+    const scheduled = live?.model_error?.state === "scheduled";
+    const controls: RefusalControls = {
+        tryAgain: hosted && !working && !spendPaused ? () => retry("now") : null,
+        stopTrying: hosted && !working && scheduled ? () => retry("stop") : null,
+    };
     return (
         <div
             className="agent-chat"
@@ -1268,7 +1357,9 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
             <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
                 <div className="chat-column" ref={column}>
                     <RunningStepContext.Provider value={step}>
-                        <TranscriptView transcript={transcript} who={who} ask={ask} />
+                        <RefusalControlsContext.Provider value={controls}>
+                            <TranscriptView transcript={transcript} who={who} ask={ask} />
+                        </RefusalControlsContext.Provider>
                     </RunningStepContext.Provider>
                     <SessionApprovals approvals={view.approvals ?? []} />
                     <div

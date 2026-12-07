@@ -2,11 +2,14 @@
 // which entries are drawn, what Enter does in the message box, and the text of a message
 // with its attached images. `AgentChat.tsx` draws them.
 import {
+    MODEL_RETRY_PROMPT,
+    MODEL_RETRY_SPAN_MS,
     PENDING_PROMPT_SEPARATOR,
     SPINNER_TEXT_STARTS,
     STEP_IDLE_NOTICE_MS,
     type AgentActivity,
     type AgentEnded,
+    type ModelError,
     type WaitingOnOperator,
 } from "@spinner/protocol";
 
@@ -145,7 +148,8 @@ export type WorkItem =
  * How the agent's text stands in its turn. `answer`: the turn's last text, with no tool call
  * after it. `reply`: its first text after a message of the operator's that entered the running
  * turn, with tool calls after it. `remark`: its newest text between tool calls while the turn
- * runs. All three are drawn outside the fold; an older remark is inside it.
+ * runs, and the last text of a turn that ended with no answer: its last words. All three are
+ * drawn outside the fold; an older remark is inside it.
  */
 export type AnswerRole = "answer" | "reply" | "remark";
 
@@ -179,7 +183,24 @@ export type ChatBlock =
           /** The turn, on its last group while it runs; else null. */
           live: LiveTurn | null;
       }
+    | RefusedBlock
     | HandledBlock;
+
+/**
+ * The end of a turn that ended because the model call failed: one line outside the fold.
+ * The failed messages hold no text, so without it the turn showed its work and nothing
+ * else (the operator, 2026-12-07: "it just worked and then went idle").
+ */
+export interface RefusedBlock {
+    kind: "refused";
+    key: number;
+    /** The model calls that failed in a row at the turn's end, later tries of it included. */
+    tries: number;
+    /** From the first of them to the last, in ms; null without their times. */
+    ms: number | null;
+    /** pi's whole text for the last failure. */
+    error: string;
+}
 
 /**
  * A turn the operator did not ask for: a message from Spinner or from another agent started
@@ -228,10 +249,13 @@ export function interruptOpenTools(entries: readonly Entry[]): Entry[] {
  * 2026-12-06: "the non responsiveness during a turn"): while the turn runs, its newest
  * remark under the working line; and the first text after a message of his that entered the
  * turn, as the reply to it, with the work after it folded under it. A message from Spinner
- * or another agent that entered the turn gets no reply.
+ * or another agent that entered the turn gets no reply. A turn that ended with no answer (on
+ * a tool call, on a `wake`, on a model error, by his Stop) shows its last text the same way,
+ * and one that ended on a failed model call says so in a line after it.
  */
 export function chatBlocks(entries: readonly Entry[], running: boolean): ChatBlock[] {
     const source = running ? entries : interruptOpenTools(entries);
+    const said = lastWords(source, running);
     const blocks: ChatBlock[] = [];
     let start = 0;
     // The message from Spinner or an agent that started the turn being collected, if one did.
@@ -244,17 +268,22 @@ export function chatBlocks(entries: readonly Entry[], running: boolean): ChatBlo
             continue;
         }
         const live = running && index === source.length ? liveTurn(source, turn_from) : null;
-        const turn = index > start || live !== null ? turnBlocks(source, start, index, live) : [];
+        const turn = index > start || live !== null
+            ? turnBlocks(source, start, index, live, said)
+            : [];
         if (opener === null) {
             blocks.push(...turn);
         } else {
             blocks.push(handledBlock(opener, turn, live !== null));
         }
+        if (live === null && turnEndsAt(source, index)) {
+            blocks.push(...refusedBlock(source, turn_from, index));
+        }
         opener = entry?.kind === "user" ? turnOpener(source, index) : null;
         if (entry?.kind === "user" && opener === null) {
             blocks.push({ kind: "user", key: index, entry });
         }
-        if (entry?.kind === "user" && !entersTurn(source, index)) {
+        if (entry?.kind === "user" && !continuesTurn(source, index)) {
             turn_from = index;
         }
         start = index + 1;
@@ -264,14 +293,89 @@ export function chatBlocks(entries: readonly Entry[], running: boolean): ChatBlo
 
 /**
  * True for the message at `index` when it entered a running turn. pi delivers such a message
- * after the turn's tool calls, so it follows a tool entry, or another message that did.
+ * after the turn's tool calls, so it follows a tool entry, or another message that did. A
+ * call that was interrupted ended its turn (his Stop, a pi that exited): a message after it
+ * begins the next one.
  */
 function entersTurn(entries: readonly Entry[], index: number): boolean {
     let before = index - 1;
     while (entries[before]?.kind === "user") {
         before -= 1;
     }
-    return entries[before]?.kind === "tool";
+    const call = entries[before];
+    return call?.kind === "tool" && call.state !== "interrupted";
+}
+
+/** True for the message with which Spinner starts a turn again after a model error. */
+function isRetryNote(entry: Entry | undefined): boolean {
+    return entry?.kind === "user" && entry.text.trim() === MODEL_RETRY_PROMPT;
+}
+
+/**
+ * True for the message at `index` when the turn before it goes on with it: it entered the
+ * running turn, or it is a new try of a turn that ended on a model error. What the agent
+ * then says is the answer to the message that began the turn.
+ */
+function continuesTurn(entries: readonly Entry[], index: number): boolean {
+    return entersTurn(entries, index) || isRetryNote(entries[index]);
+}
+
+/** True when a turn ends before `index`: the transcript ends there, or a new turn begins. */
+function turnEndsAt(entries: readonly Entry[], index: number): boolean {
+    return index === entries.length || !continuesTurn(entries, index);
+}
+
+/**
+ * The last words of each turn that ended: the index of its last text, whatever ended the
+ * turn. A turn that runs has none yet; its newest remark is drawn by the rule of a live turn.
+ */
+function lastWords(entries: readonly Entry[], running: boolean): ReadonlySet<number> {
+    const said = new Set<number>();
+    let last = -1;
+    for (let index = 0; index <= entries.length; index += 1) {
+        const boundary = index === entries.length || entries[index]?.kind === "user";
+        if (boundary && turnEndsAt(entries, index)) {
+            const ended = index < entries.length || !running;
+            if (ended && last !== -1) {
+                said.add(last);
+            }
+            last = -1;
+        } else if (hasText(entries, index)) {
+            last = index;
+        }
+    }
+    return said;
+}
+
+/**
+ * The line of a turn that ended on a failed model call, for the entries `[from, to)` of
+ * the turn; none for a turn that ended another way. It counts the failed calls back from
+ * the turn's end, over the messages that started a new try, so the figures are the
+ * transcript's own.
+ */
+function refusedBlock(entries: readonly Entry[], from: number, to: number): RefusedBlock[] {
+    let tries = 0;
+    let first = -1;
+    let last = -1;
+    for (let index = to - 1; index >= from; index -= 1) {
+        const entry = entries[index];
+        if (entry?.kind === "assistant" && entry.refused === true) {
+            tries += 1;
+            first = index;
+            last = last === -1 ? index : last;
+        } else if (entry?.kind !== "note" && !isRetryNote(entry)) {
+            break;
+        }
+    }
+    const began = entries[first];
+    const ended = entries[last];
+    if (began?.kind !== "assistant" || ended?.kind !== "assistant") {
+        return [];
+    }
+    const ms = tries > 1 && began.ts !== undefined && ended.ts !== undefined
+        ? Math.max(0, ended.ts - began.ts)
+        : null;
+    return [{ kind: "refused", key: first, tries, ms, error: ended.error ?? "" }];
 }
 
 /** True when a message of the operator's that entered the running turn ends at `from`. */
@@ -318,7 +422,7 @@ interface Opener {
  */
 function turnOpener(entries: readonly Entry[], index: number): Opener | null {
     const entry = entries[index];
-    if (entry?.kind !== "user" || entersTurn(entries, index)) {
+    if (entry?.kind !== "user" || continuesTurn(entries, index)) {
         return null;
     }
     const notice = noticeOf(entry.text);
@@ -329,8 +433,10 @@ function turnOpener(entries: readonly Entry[], index: number): Opener | null {
 }
 
 function handledBlock(opener: Opener, blocks: ChatBlock[], running: boolean): HandledBlock {
-    // The brief is the turn's answer: a remark of a turn that runs is not one yet.
-    const answer = blocks.findLast((block) => block.kind === "answer" && block.role === "answer");
+    // The brief is the turn's answer, or the last words of a turn that ended without one:
+    // a remark of a turn that runs is neither yet.
+    const answer = blocks.findLast((block) =>
+        block.kind === "answer" && (block.role === "answer" || !running));
     // Blank lines go: the brief shows as three lines at most, and each one must say something.
     const whole = answer?.kind === "answer" ? answer.entry.text.trim() : "";
     const said = whole.replace(/\n\s*\n/g, "\n");
@@ -354,13 +460,15 @@ function hasText(entries: readonly Entry[], index: number): boolean {
 
 /**
  * The blocks of the entries `[from, to)`, which hold no message to the agent. `live` is the
- * turn when these are its newest entries and it runs.
+ * turn when these are its newest entries and it runs. `said` holds the last words of the
+ * turns that ended (`lastWords`).
  */
 function turnBlocks(
     entries: readonly Entry[],
     from: number,
     to: number,
     live: LiveTurn | null,
+    said: ReadonlySet<number>,
 ): ChatBlock[] {
     let first = -1;
     let last = -1;
@@ -376,7 +484,8 @@ function turnBlocks(
     }
     const answer = tool_after ? -1 : last;
     const reply = steeredAt(entries, from) && first !== answer ? first : -1;
-    const remark = live !== null && answer === -1 && last !== reply ? last : -1;
+    const stands = live !== null || said.has(last);
+    const remark = stands && answer === -1 && last !== reply ? last : -1;
     const shown = answer === -1 ? remark : answer;
     const work_end = answer === -1 ? to : answer + 1;
     const blocks: ChatBlock[] = [];
@@ -1071,6 +1180,146 @@ export function sleepingSentence(activity: AgentActivity | undefined): string | 
     return `sleeping until ${clockText(until)} (${activity.summary ?? activity.tool ?? "sleep"})`;
 }
 
+/** The reason's characters at most, for an error that is none of the known ones. */
+export const REFUSAL_REASON_MAX = 120;
+
+/**
+ * Why a model call failed, in plain words, from pi's text for it: one of three reasons that
+ * pass by themselves, else the start of the text. pi's text begins with the provider's
+ * status code; the code stays in a line's title and is not said.
+ */
+export function refusalReason(error: string): string {
+    if (/^\s*429\b|rate.?limit|too many requests/i.test(error)) {
+        return "rate limited by the provider";
+    }
+    if (/^\s*5\d\d\b|overloaded/i.test(error)) {
+        return "the provider is overloaded";
+    }
+    if (/ENOTFOUND|EAI_AGAIN|ECONNRESET|ECONNREFUSED|ETIMEDOUT|timed out|connection error/i
+        .test(error)) {
+        return "no connection to the provider";
+    }
+    const line = error.replace(/\s+/g, " ").trim();
+    if (line === "") {
+        return "the provider gave no reason";
+    }
+    return line.length > REFUSAL_REASON_MAX ? `${line.slice(0, REFUSAL_REASON_MAX)}…` : line;
+}
+
+/**
+ * The line at the end of a turn that ended on a failed model call: `The model refused 9
+ * times in 4 min: rate limited by the provider. Nothing was answered.` The count and the
+ * span are the transcript's; one failure has neither.
+ */
+export function refusedLine(block: RefusedBlock): string {
+    const count = block.tries > 1 ? ` ${block.tries} times` : "";
+    const span = block.ms === null ? "" : ` in ${ageText(block.ms)}`;
+    const reason = refusalReason(block.error);
+    // An error's own text may end its sentence already, or be cut.
+    const stop = /[.…]$/.test(reason) ? "" : ".";
+    return `The model refused${count}${span}: ${reason}${stop} Nothing was answered.`;
+}
+
+/** True when the transcript ends on a failed model call: the turn stopped on that error. */
+export function endsRefused(entries: readonly Entry[]): boolean {
+    const last = entries.findLast((entry) => entry.kind !== "note");
+    return last?.kind === "assistant" && last.refused === true;
+}
+
+type RetryWait = Extract<ModelError, { state: "retrying" }>;
+
+/** pi's wait before it tries a failed model call again; null when it does not wait. */
+function retryWait(activity: AgentActivity | undefined): RetryWait | null {
+    const error = activity?.model_error;
+    return error?.state === "retrying" ? error : null;
+}
+
+/**
+ * `rate limited by the provider · try 5 of 8`: a row's words for that wait. A row renews
+ * its time once a minute, so it names the try and not the seconds left.
+ */
+function retryTrySentence(wait: RetryWait): string {
+    return `${refusalReason(wait.error)} · try ${wait.attempt} of ${wait.attempts}`;
+}
+
+/**
+ * `rate limited by the provider · try 5 of 8 in 32 s`: the same wait on the working line,
+ * which reads the clock each second; null when pi does not wait. It stands where the line
+ * says what the turn does, and goes when the try starts.
+ */
+export function retryWaitSentence(
+    activity: AgentActivity | undefined,
+    now: number,
+): string | null {
+    const wait = retryWait(activity);
+    if (wait === null) {
+        return null;
+    }
+    const at = Date.parse(wait.at);
+    const left = Number.isNaN(at) ? 0 : Math.max(0, at - now);
+    return `${retryTrySentence(wait)} in ${ageText(left)}`;
+}
+
+/** `2 h`: for how long Spinner starts a turn again after a model error. */
+const RETRY_SPAN = `${MODEL_RETRY_SPAN_MS / 3_600_000} h`;
+
+/** What a session that Spinner stopped trying for needs him for; the notification's words. */
+export const REFUSED_FOR_SPAN = `the model has refused for ${RETRY_SPAN}`;
+
+/** True for an agent that Spinner tried for the whole span and then stopped trying. */
+export function gaveUp(activity: AgentActivity | undefined): boolean {
+    const error = activity?.model_error;
+    return error?.state === "ended" && error.why === "gave_up";
+}
+
+/**
+ * A row's words for an agent whose turn ended on a model error: `the model refused: rate
+ * limited by the provider · next try 14:25`, or that Spinner stopped trying. An error that
+ * does not pass by itself was never tried again, so the row says the reason alone.
+ */
+function refusedSentence(error: ModelError | undefined): string {
+    if (error === undefined) {
+        return "the model refused";
+    }
+    if (error.state === "ended" && error.why === "gave_up") {
+        return `${REFUSED_FOR_SPAN} · stopped trying`;
+    }
+    const said = `the model refused: ${refusalReason(error.error)}`;
+    if (error.state === "scheduled") {
+        return `${said} · next try ${clockText(Date.parse(error.at))}`;
+    }
+    return error.state === "ended" && error.why !== "not_retried"
+        ? `${said} · stopped trying`
+        : said;
+}
+
+/**
+ * The status line under the chat of a turn that stopped on a model error: when Spinner
+ * tries next, or that it does not and why. `error` is the daemon's fact; without one (an
+ * older daemon, a turn he stopped) the transcript alone says that the turn stopped so.
+ */
+export function refusedStatus(error: ModelError | undefined): string {
+    const stopped = "The turn stopped on a model error.";
+    if (error?.state === "scheduled") {
+        return `${stopped} Spinner tries again at ${clockText(Date.parse(error.at))}.`;
+    }
+    const why = error?.state === "ended" ? error.why : undefined;
+    if (why === "gave_up") {
+        return `${stopped} Spinner tried for ${RETRY_SPAN} and has stopped trying.`;
+    }
+    if (why === "paused") {
+        return `${stopped} Spinner has stopped trying: the session is paused at its `
+            + "spending limit.";
+    }
+    if (why === "stopped") {
+        return `${stopped} Spinner has stopped trying.`;
+    }
+    if (why === "not_retried") {
+        return `${stopped} This error does not pass by itself, so Spinner does not try again.`;
+    }
+    return `${stopped} Spinner does not try again.`;
+}
+
 export interface ActivityLine {
     text: string;
     /** The sentence before the one-line cut. The card uses it as the tooltip. */
@@ -1091,6 +1340,13 @@ export function agentSentence(
 ): string {
     if (activity?.kind === "stalled") {
         return "stalled: the model stopped answering";
+    }
+    if (activity?.kind === "refused") {
+        return refusedSentence(activity.model_error);
+    }
+    const waiting = retryWait(activity);
+    if (waiting !== null) {
+        return retryTrySentence(waiting);
     }
     const idle = idleStepMs(activity, now);
     if (activity !== undefined && idle !== null) {

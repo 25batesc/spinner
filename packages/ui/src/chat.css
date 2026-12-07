@@ -194,6 +194,11 @@
 }
 .chat-tool-args { color: var(--text-2); }
 .chat-note { font-size: var(--text-dense); color: var(--text-2); }
+/* The end of a turn that ended on a model error: the failed mark and plain words, with
+   what he can do beside them. The words wrap; the mark stays on their first line. */
+.chat-refused { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }
+.chat-refused-text { min-width: 0; }
+.chat-refused .link { flex: none; margin-left: 0; }
 
 .chat-status {
     display: flex; align-items: center; gap: var(--space-2); margin-top: var(--space-3);

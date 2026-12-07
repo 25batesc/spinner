@@ -32,6 +32,15 @@
 // real shell below this process, as pi's bash tool does: a `tool_execution_update` when
 // the shell writes, the end and the run's end when the shell exits. An abort, or the end
 // of stdin, ends the shell's process group, as pi's own abort does.
+// A model call can fail the way pi reports it (docs/json.md, "Retry events"): an assistant
+// message with `stopReason: "error"`, empty `content` and an `errorMessage`, then
+// `auto_retry_start`, a wait, and the next try in a new low-level run; after
+// FAKE_PI_RETRIES tries (3) `auto_retry_end` with `success: false`, and the run settles.
+// A `prompt` of `outage <n>` makes the next n model calls fail with a rate limit, so a
+// small n ends in an answer and a large one in pi giving up, and the calls left over fail
+// in the next run. `bad-request` fails one call with an error pi does not try again.
+// While the file FAKE_PI_OUTAGE_FILE names exists, every model call fails with its text.
+// FAKE_PI_RETRY_MS is the wait between tries (20).
 // Plain TypeScript that Node 24 runs directly, like the UI's fixture server.
 import { spawn } from "node:child_process";
 import {
@@ -132,6 +141,40 @@ function update(args: string[]): void {
     }
     process.stdout.write("Model catalogs refreshed\n");
     process.exit(0);
+}
+
+/** The errors the next model calls fail with, oldest first: `outage <n>`, `bad-request`. */
+const failures: string[] = [];
+const outage_file = process.env["FAKE_PI_OUTAGE_FILE"] ?? "";
+const RETRIES = Number(process.env["FAKE_PI_RETRIES"] ?? "3");
+const RETRY_MS = Number(process.env["FAKE_PI_RETRY_MS"] ?? "20");
+const RATE_LIMITED = '429 {"type":"error","error":{"type":"rate_limit_error","message":'
+    + '"Too many requests; try again later."},"retry_after_seconds":36}';
+const BAD_REQUEST = '400 {"type":"error","error":{"type":"invalid_request_error","message":'
+    + '"messages: text content blocks must be non-empty"}}';
+/** The errors pi tries again: a rate limit, an overload, a 5xx, a lost connection. */
+const PASSING = /\b(429|5\d\d)\b|rate.?limit|overloaded|ECONNRESET|ENOTFOUND|timed out/i;
+/** The try pi waits for (`auto_retry_start`), or 0. */
+let retrying = 0;
+
+/** `bad-request` and `outage <n>`: the failures of the model calls to come. */
+function plan_failures(prompt: string): void {
+    if (prompt === "bad-request") {
+        failures.push(BAD_REQUEST);
+    }
+    const outage = /^outage (\d+)$/.exec(prompt);
+    for (let count = Number(outage?.[1] ?? 0); count > 0; count -= 1) {
+        failures.push(RATE_LIMITED);
+    }
+}
+
+/** What the next model call fails with, or null when it answers. */
+function next_failure(): string | null {
+    if (outage_file !== "" && existsSync(outage_file)) {
+        const text = readFileSync(outage_file, "utf8").trim();
+        return text === "" ? RATE_LIMITED : text;
+    }
+    return failures.shift() ?? null;
 }
 
 const out = (record: unknown): void => {
@@ -298,6 +341,7 @@ function handle(command: Command): void {
                     return;
                 }
             }
+            plan_failures(command.message ?? "");
             run(`${command.message ?? ""}${images_suffix(command)}`);
             return;
         case "steer":
@@ -326,6 +370,11 @@ function handle(command: Command): void {
                 running = false;
                 asked.clear();
                 end_shells();
+                if (retrying > 0) {
+                    const finalError = "Retry cancelled";
+                    out({ type: "auto_retry_end", success: false, attempt: retrying, finalError });
+                    retrying = 0;
+                }
                 out({ type: "agent_end", messages: [], willRetry: false });
                 out({ type: "agent_settled", aborted: true });
             }
@@ -412,7 +461,65 @@ function run(text: string): void {
         }, 400);
         return;
     }
-    finish(text);
+    model_call(text, 0);
+}
+
+const NO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
+
+/**
+ * One model call of a run after `attempt` failed ones: it answers, or it fails. pi tries
+ * a failure that may pass again after a wait, up to `RETRIES` times; then, and for an
+ * error it does not try again, the run settles with no answer.
+ */
+function model_call(text: string, attempt: number): void {
+    const error = next_failure();
+    if (error === null) {
+        finish(text, attempt);
+        return;
+    }
+    const again = PASSING.test(error) && attempt < RETRIES;
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+        cost: NO_COST };
+    const message = {
+        role: "assistant", content: [], api: "fake", provider: "fake", model: "fake", usage,
+        stopReason: "error", errorMessage: error, timestamp: Date.now(),
+    };
+    out({ type: "turn_start" });
+    out({ type: "message_start", message });
+    out({ type: "message_end", message });
+    out({ type: "turn_end", message, toolResults: [] });
+    out({ type: "agent_end", messages: [message], willRetry: again });
+    if (!again) {
+        if (attempt > 0) {
+            out({ type: "auto_retry_end", success: false, attempt, finalError: error });
+        }
+        settled();
+        return;
+    }
+    retrying = attempt + 1;
+    out({
+        type: "auto_retry_start", attempt: retrying, maxAttempts: RETRIES, delayMs: RETRY_MS,
+        errorMessage: error,
+    });
+    const gen = generation;
+    setTimeout(() => {
+        if (gen === generation) {
+            out({ type: "agent_start" });
+            model_call(text, attempt + 1);
+        }
+    }, RETRY_MS);
+}
+
+/** The run is over and pi does nothing more by itself; a waiting follow-up starts. */
+function settled(): void {
+    out({ type: "agent_settled", aborted: false });
+    running = false;
+    retrying = 0;
+    runs += 1;
+    const next = follow_ups.shift();
+    if (next !== undefined) {
+        run(next);
+    }
 }
 
 /** The value of a flag of the command line, or null. */
@@ -506,10 +613,11 @@ function said(text: string): void {
     out({ type: "message_end", message });
 }
 
-function finish(text: string): void {
+/** The answer of a run, after `retried` failed tries of its model call. */
+function finish(text: string, retried = 0): void {
     const echoed = text === "steers?" ? `steers: ${JSON.stringify(steers)}` : text;
-    const cost = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 };
-    const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2, cost };
+    const usage = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2,
+        cost: NO_COST };
     const message = {
         role: "assistant",
         content: [{ type: "text", text: `echo: ${echoed}` }],
@@ -525,15 +633,12 @@ function finish(text: string): void {
     const delta = { type: "text_delta", contentIndex: 0, delta: `echo: ${echoed}` };
     out({ type: "message_update", usage, assistantMessageEvent: delta });
     out({ type: "message_end", message });
+    if (retried > 0) {
+        out({ type: "auto_retry_end", success: true, attempt: retried });
+    }
     out({ type: "turn_end", message, toolResults: [] });
     out({ type: "agent_end", messages: [message], willRetry: false });
-    out({ type: "agent_settled", aborted: false });
-    running = false;
-    runs += 1;
-    const next = follow_ups.shift();
-    if (next !== undefined) {
-        run(next);
-    }
+    settled();
 }
 
 function serve(): void {

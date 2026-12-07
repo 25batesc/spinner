@@ -18,11 +18,13 @@ import type {
     AgentTranscriptResponse,
     AgentActivity,
     AgentSpec,
+    PiEvent,
     SessionSummary,
     Settings,
     ThinkingLevel,
 } from "@spinner/protocol";
 import {
+    MODEL_RETRY_PROMPT,
     PENDING_PROMPT_SEPARATOR,
     SETTINGS_DEFAULT,
     STEP_IDLE_NOTICE_MS,
@@ -45,6 +47,23 @@ import { read_settings } from "../settings.js";
 import { list_sessions, read_session, write_session } from "../store/session-store.js";
 import { agent_brief_path, type AgentHandle, type AgentHarness } from "./harness.js";
 import { inherited_context } from "./inherited-context.js";
+import {
+    after_failure,
+    empty_calls,
+    end_tries,
+    gave_up_message,
+    model_call_answered,
+    note_model_call,
+    read_refusal,
+    refusal_activity,
+    retry_due,
+    tried,
+    waiting_error,
+    write_refusal,
+    MODEL_RETRY_MINUTE_MS,
+    type ModelCalls,
+    type Refusal,
+} from "./model-retry.js";
 import { read_pending, write_pending } from "./pending-disk.js";
 import {
     activity_of,
@@ -116,6 +135,8 @@ export interface AgentManagerOptions {
     step_minute_ms?: number;
     /** Reads the process table; `ps` when absent. Tests pass their own rows. */
     sample_processes?: ProcessSampler;
+    /** How long a minute of the model retry lasts; `MODEL_RETRY_MINUTE_MS` when absent. */
+    retry_minute_ms?: number;
 }
 
 /** The minutes a step does nothing before the operator is told. */
@@ -198,6 +219,12 @@ export class AgentManager {
     /** True while `ps` runs: one table at a time. */
     private sampling = false;
     private step_timer: ReturnType<typeof setInterval> | null = null;
+    private readonly retry_minute_ms: number;
+    /** The model calls of each agent since its last answer, by `dir/name`. */
+    private readonly calls = new Map<string, ModelCalls>();
+    /** The agents whose last turn ended on a model error, by `dir/name`. */
+    private readonly refusals = new Map<string, Refusal>();
+    private retry_timer: ReturnType<typeof setInterval> | null = null;
     private blocks_wake: (dir: string) => boolean = () => false;
     private on_activity: ((dir: string) => void) | null = null;
     private on_settled: ((dir: string, name: string, aborted: boolean) => void) | null = null;
@@ -219,15 +246,20 @@ export class AgentManager {
         this.step_minute_ms = options.step_minute_ms ?? STEP_MINUTE_MS;
         this.sample_processes = options.sample_processes ?? read_process_table;
         assert.ok(this.step_minute_ms > 0, "a minute of the step watch must be positive");
+        this.retry_minute_ms = options.retry_minute_ms ?? MODEL_RETRY_MINUTE_MS;
+        assert.ok(this.retry_minute_ms > 0, "a minute of the model retry must be positive");
         const watch_ms = options.watch_ms ?? WATCH_TICK_MS;
         if (watch_ms > 0) {
             this.watch_timer = setInterval(() => void this.tick_watch(), watch_ms);
             const every_ms = STEP_SAMPLE_EVERY_MINUTES * this.step_minute_ms;
             this.step_timer = setInterval(() => void this.tick_steps(), every_ms);
+            // One timer for every agent's wait. A shortened minute needs a shorter look.
+            const retry_ms = Math.min(watch_ms, this.retry_minute_ms);
+            this.retry_timer = setInterval(() => void this.tick_retries(), retry_ms);
         }
     }
 
-    /** Stops the two watch timers. The daemon calls this on close, before `stop_all`. */
+    /** Stops the watch timers. The daemon calls this on close, before `stop_all`. */
     close_watch(): void {
         if (this.watch_timer !== null) {
             clearInterval(this.watch_timer);
@@ -236,6 +268,10 @@ export class AgentManager {
         if (this.step_timer !== null) {
             clearInterval(this.step_timer);
             this.step_timer = null;
+        }
+        if (this.retry_timer !== null) {
+            clearInterval(this.retry_timer);
+            this.retry_timer = null;
         }
     }
 
@@ -259,11 +295,150 @@ export class AgentManager {
         this.on_consumed = listener;
     }
 
-    /** The operator aborted or stopped the agent. A hang must not restart that turn. */
+    /**
+     * The operator aborted or stopped the agent. A hang must not restart that turn, and
+     * nothing starts one again after a model error: stop means stop.
+     */
     operator_hold(dir: string, name: string): void {
         const state = this.silence_of(dir, name);
         state.hold = true;
         state.restarting = false;
+        this.stop_retry(dir, name);
+    }
+
+    /** Ends the daemon's own tries for the agent: his Stop, or the line's `stop trying`. */
+    stop_retry(dir: string, name: string): void {
+        const held = this.refusals.get(key_of(dir, name));
+        if (held !== undefined && "next_at" in held) {
+            this.set_refusal(dir, name, end_tries(held, "stopped"));
+        }
+    }
+
+    /** The operator sent the agent a message: it is the next turn, and the tries end. */
+    operator_spoke(dir: string, name: string): void {
+        this.set_refusal(dir, name, null);
+    }
+
+    /**
+     * `try again`: starts the turn again now with `MODEL_RETRY_PROMPT` and nothing else,
+     * and answers pi's disposition. Throws when no turn can start: the daemon does not
+     * host the agent, a turn runs, or the session is paused at its spending limit.
+     */
+    async retry_now(dir: string, name: string): Promise<string> {
+        const handle = this.get(dir, name);
+        if (handle === null) {
+            throw new Error(`agent ${name} is not running in ${dir}`);
+        }
+        if (this.is_busy(dir, name)) {
+            throw new Error(`${name} is in a turn`);
+        }
+        if (this.blocks_wake(dir)) {
+            throw new Error("the session is paused at its spending limit");
+        }
+        const held = this.refusals.get(key_of(dir, name));
+        if (held !== undefined && "next_at" in held) {
+            const now = this.now().getTime();
+            this.set_refusal(dir, name, tried(held, now, this.retry_minute_ms));
+        }
+        // He starts this turn himself, so the watchdog may restart a hang in it again.
+        this.silence_of(dir, name).hold = false;
+        return handle.notify(MODEL_RETRY_PROMPT);
+    }
+
+    /**
+     * Looks at every agent whose turn ended on a model error that may pass: starts the
+     * turn again when its wait is over, and tells the operator once when the two hours
+     * are. A paused session ends the tries. Nothing is stopped here.
+     */
+    async tick_retries(): Promise<void> {
+        for (const key of [...this.refusals.keys()]) {
+            const entry = this.hosted.get(key);
+            // Read again: a try of another agent was awaited since the keys were listed.
+            const held = this.refusals.get(key);
+            const waits = held !== undefined && "next_at" in held;
+            if (entry === undefined || entry.busy || !waits) {
+                continue;
+            }
+            const { dir, name } = entry;
+            if (this.blocks_wake(dir)) {
+                this.set_refusal(dir, name, end_tries(held, "paused"));
+                continue;
+            }
+            const now = this.now().getTime();
+            const due = retry_due(held, now);
+            if (due === "give_up") {
+                this.set_refusal(dir, name, { ...end_tries(held, "gave_up"), notified: true });
+                this.log(`model retry ${key}: ${gave_up_message()}; stopped trying`);
+                if (!held.notified) {
+                    this.notifier?.(this.title_of(dir), gave_up_message(), dir);
+                }
+            } else if (due === "try") {
+                this.set_refusal(dir, name, tried(held, now, this.retry_minute_ms));
+                this.log(`model retry ${key}: try ${held.tries + 1} of the turn`);
+                await this.start_again(entry);
+            }
+        }
+    }
+
+    /** The daemon's own try. A try that pi does not take is logged; the next one stands. */
+    private async start_again(entry: Hosted): Promise<void> {
+        try {
+            await entry.handle.notify(MODEL_RETRY_PROMPT);
+        } catch (error) {
+            this.log(`model retry ${entry.dir}/${entry.name}: ${String(error)}`);
+        }
+    }
+
+    /**
+     * Folds one pi event into the agent's model calls. A call that answers ends the row
+     * of failures. Returns true when pi's wait between tries changed.
+     */
+    private note_calls(dir: string, name: string, event: PiEvent): boolean {
+        const key = key_of(dir, name);
+        const calls = this.calls.get(key) ?? empty_calls();
+        this.calls.set(key, calls);
+        if (model_call_answered(event)) {
+            this.set_refusal(dir, name, null);
+        }
+        return note_model_call(calls, event, this.now().getTime());
+    }
+
+    /** Takes the agent's record, writes or removes its file, and publishes the session. */
+    private set_refusal(dir: string, name: string, refusal: Refusal | null): void {
+        const key = key_of(dir, name);
+        if (refusal === null && !this.refusals.has(key)) {
+            return;
+        }
+        if (refusal === null) {
+            this.refusals.delete(key);
+        } else {
+            this.refusals.set(key, refusal);
+        }
+        const read = read_session(this.home, dir);
+        if (read.ok) {
+            write_refusal(read.summary.path, name, refusal);
+        }
+        this.on_activity?.(dir);
+    }
+
+    /**
+     * A turn ended. One that ended on a failed model call leaves its record: tried again
+     * on the schedule, or not, by `after_failure`. His Stop of a turn whose calls failed
+     * leaves the record of a turn nobody tries again.
+     */
+    private settle_model_calls(dir: string, name: string, aborted: boolean): void {
+        const key = key_of(dir, name);
+        const calls = this.calls.get(key);
+        this.calls.delete(key);
+        // The watchdog aborts a hung call and continues the turn: that is no end of it.
+        const stopped = aborted && this.silence_of(dir, name).hold;
+        if (calls === undefined || calls.failed === 0 || (aborted && !stopped)) {
+            return;
+        }
+        const held = this.refusals.get(key) ?? null;
+        const now = this.now().getTime();
+        const next = after_failure(held, calls, now, this.retry_minute_ms, process.env);
+        this.set_refusal(dir, name, stopped ? end_tries(next, "stopped") : next);
     }
 
     /** Looks for a hung model call. A clock jump restarts a model wait at once. */
@@ -380,7 +555,21 @@ export class AgentManager {
             const watch = this.steps.get(key);
             const of_call = row.kind === "tool" && watch?.call === state.tools[0]?.id;
             const step = watch !== undefined && of_call ? step_state_of(watch) : null;
-            out[key.slice(dir.length + 1)] = step === null ? row : { ...row, step };
+            const calls = this.calls.get(key);
+            const waiting = row.kind === "model" && calls !== undefined
+                ? waiting_error(calls, process.env)
+                : null;
+            const shown: AgentActivity = step === null ? row : { ...row, step };
+            if (waiting !== null) {
+                shown.model_error = waiting;
+            }
+            out[key.slice(dir.length + 1)] = shown;
+        }
+        // An agent that is in no turn and whose last one ended on a model error.
+        for (const [key, refusal] of this.refusals) {
+            if (key.startsWith(`${dir}/`)) {
+                out[key.slice(dir.length + 1)] ??= refusal_activity(refusal);
+            }
         }
         return out;
     }
@@ -719,7 +908,7 @@ export class AgentManager {
                 this.now().getTime(),
                 process.env,
             );
-            if (changed) {
+            if (this.note_calls(dir, agent, event) || changed) {
                 this.on_activity?.(dir);
             }
             if (event.type === "agent_start") {
@@ -733,6 +922,7 @@ export class AgentManager {
                     entry.busy = false;
                 }
                 this.record(dir, agent, { process: "idle" });
+                this.settle_model_calls(dir, agent, event.aborted);
                 this.bus.publish({ type: "agent.settled", ts, session: dir, agent });
                 this.on_settled?.(dir, agent, event.aborted);
                 if (event.aborted) {
@@ -751,6 +941,11 @@ export class AgentManager {
             unsubscribe,
         });
         this.load_pending(summary.path, summary.dir, request.name);
+        // A record the previous daemon left: its schedule goes on from the first failure.
+        const refusal = read_refusal(summary.path, request.name);
+        if (refusal !== null) {
+            this.refusals.set(key, refusal);
+        }
         this.bus.publish({
             type: "agent.spawned",
             ts: this.now().toISOString(),
@@ -965,11 +1160,14 @@ export class AgentManager {
         entry.unsubscribe();
         this.publish_interrupted(entry.dir, entry.name, entry.log);
         this.hosted.delete(key);
+        this.calls.delete(key);
         remove_agent_pid(join(this.home.sessions, entry.dir), entry.name);
         if (this.shutting_down) {
+            // The record's file stays: the next daemon goes on with the schedule.
             this.log(`agent ${entry.name} in ${entry.dir} stopped with the daemon`);
             return;
         }
+        this.set_refusal(entry.dir, entry.name, null);
         const at = this.now().toISOString();
         const ended = entry.stopped_by === undefined
             ? { code, at }

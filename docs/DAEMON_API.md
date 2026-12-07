@@ -139,6 +139,7 @@ WebSockets below.
 | `POST /sessions/:dir/agents/:name/steer` | `AgentMessageRequest` | `AgentCommandResponse` | Enters after the current turn. A steer to `lead` with `source: "operator"` adds 1 to `outcomes.operator_steers`; below. |
 | `POST /sessions/:dir/agents/:name/abort` | | `AgentCommandResponse` | |
 | `POST /sessions/:dir/agents/:name/stop` | | `AgentCommandResponse` | The transcript stays. |
+| `POST /sessions/:dir/agents/:name/model-retry` | `ModelRetryRequest` | `AgentCommandResponse` | `{ "command": "now" }` starts the turn again at once after it ended on a model error, with pi's disposition in the answer. `{ "command": "stop" }` ends the daemon's own tries. 409 with the process state for a listed agent that is not running. 409 for `now` while a turn runs or the session is paused at its spending limit. Neither stops anything. |
 | `POST /sessions/:dir/agents/:name/compact` | | `AgentCommandResponse` | Starts pi's compaction and answers `started` at once; writes the `spinner` Log line `compacted <agent> at NN %`. 409 with the process state for a listed agent that is not running. |
 | `POST /sessions/:dir/agents/:name/model` | `AgentModelRequest` | `OkResponse` | `{ "model": "provider/id" }`. 200 once pi took the model; then `agents.<name>.model` holds it and `session.updated` follows. 400 with pi's error when pi does not know the model or has no key for it, or when `model` is not `provider/id`; 404 for an unknown session or agent; 409 with `AgentNotRunningResponse` when it is not running. A tty agent gets `set_model` through its extension, an rpc agent pi's `set_model`. |
 | `POST /sessions/:dir/agents/:name/thinking` | `AgentThinkingRequest` | `OkResponse` | `{ "level": ThinkingLevel }`, one of `THINKING_LEVELS` (`off minimal low medium high xhigh max`), else 400. Records `agents.<name>.thinking`; the other answers as `model`. pi clamps the level to the model; a tty agent's extension then reports the clamped one. |
@@ -1194,7 +1195,7 @@ The PR view is a table. Each pull request is one line at every width of the pane
 
 ## What is running, notes, and `wake`
 
-`SessionView.activity` is one `AgentActivity` per agent the card or the row can show without a transcript fetch. `kind` is `model`, `tool`, `waiting` or `stalled`. `since` is ISO 8601: the time of the agent's last event of any kind. A message queued for the turn moves it, and so does a line of output. `tool` and `summary` name a running tool. `summary` is at most 80 characters and secret values are redacted. An idle agent with a pending wake sets `wake_note` and `wake_at`.
+`SessionView.activity` is one `AgentActivity` per agent the card or the row can show without a transcript fetch. `kind` is `model`, `tool`, `waiting`, `stalled` or `refused`. `since` is ISO 8601: the time of the agent's last event of any kind. A message queued for the turn moves it, and so does a line of output. `tool` and `summary` name a running tool. `summary` is at most 80 characters and secret values are redacted. An idle agent with a pending wake sets `wake_note` and `wake_at`.
 
 With `kind: "tool"` the activity has two more fields, both optional. `step_since` (ISO 8601) is when the running tool call started, by pi's `tool_execution_start`. No later event moves it. `step` is what the call does, when the daemon knows:
 
@@ -1205,6 +1206,16 @@ With `kind: "tool"` the activity has two more fields, both optional. `step_since
 | `{ "kind": "sleeping", "until": "<ISO>" }` | The call is idle and only shells and plain `sleep` commands run. `until` is when the last `sleep` ends. |
 
 The daemon reads one `ps` table a minute for the agents with a tool call older than 2 minutes, and for no other agent. It sends no signal to any process: a step that does nothing is told to the operator and never stopped ([the decision](SESSION_PROTOCOL.md#decisions), 2026-12-06). When a call has been `idle` for `STEP_IDLE_NOTICE_MS` (15 minutes), the daemon sends one `notify` event for that call: the session's title, and `a step has done nothing for 15 min`. A `sleeping` call sends none. A client shows the warning from the same bound. A reader that does not know the two fields loses nothing: `kind`, `since`, `tool` and `summary` are as before.
+
+A failed model call is the optional `model_error`, with `error`: pi's text for the failure, 300 characters at most (`MODEL_ERROR_MAX`), with secret values redacted. Every time is ISO 8601.
+
+| `model_error.state` | With `kind` | Meaning |
+|---|---|---|
+| `retrying` | `model` | pi waits and tries the call again by itself. Try `attempt` of `attempts` starts at `at`. The field goes when the try starts. |
+| `scheduled` | `refused` | pi gave up and the turn ended. The agent is in no turn, and the daemon starts the turn again at `at`. |
+| `ended` | `refused` | The turn ended on the error and nothing starts it again. `why` is `not_retried` (pi did not find the error worth a try), `stopped` (the operator said so), `paused` (the session is paused at its spending limit) or `gave_up` (2 hours passed, `MODEL_RETRY_SPAN_MS`). |
+
+With `kind: "refused"`, `since` is the time of the first failure. The daemon waits 5, 10, 20 and 30 minutes and then 30 minutes before each try, for 2 hours from the first failure and 5 tries at most. A machine that slept through the 2 hours gets one last try when it wakes, and the end comes after that try fails. A try is the one message `MODEL_RETRY_PROMPT`, sent as a notice: it carries none of the texts that wait for the agent's next prompt. A model call that answers removes the field. So does a prompt or a steer with `source: "operator"`, and an operator's comment or reply to that agent. `POST …/abort` and `POST …/model-retry` with `stop` set `why: "stopped"`. At the 2 hours the daemon sends one `notify` event: the session's title, and `the model has refused for 2 h`. The record of one agent is `agents/<name>/model-retry.json` (`error`, `first_at`, `tries`, `notified`, and `next_at` or `why`), so a restart of the daemon keeps it. The daemon sends no signal for any of this. A reader that does not know `model_error` or the kind `refused` loses the lines about the error and nothing else. `SPINNER_TEST_RETRY_MINUTE_MS` in the daemon's environment sets how long a minute of the schedule lasts, in ms, for a proof.
 
 `SessionView.waiting_on_operator` is `{ since, agent, excerpt }` when the lead's last message asks the operator and nothing else will start a turn. It is null otherwise. An operator prompt or steer clears it.
 

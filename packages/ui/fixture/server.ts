@@ -51,7 +51,7 @@ import { CODE_ROUTE, CodeFixture } from "./code.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
 import { FIXTURE_UI_ENV, serveBuiltUi } from "./built-ui.ts";
-import { parseTurnScript, PlayedTurn, type TurnScript } from "./turn.ts";
+import { parseTurnScript, PlayedTurn, TurnRetries, type TurnScript } from "./turn.ts";
 import { handleGoldfish } from "./goldfish.ts";
 import { PipelineFixture } from "./pipeline.ts";
 import { previewPage } from "./preview-page.ts";
@@ -216,6 +216,11 @@ class FixtureDaemon {
     held = new Map<string, string[]>();
     /** The turns `POST /fixture/turn` plays now, by `<dir>/<agent>`: a steer enters its one. */
     turns = new Map<string, PlayedTurn>();
+    /** The daemon's later tries of turns that ended on a model error (`turn.ts`). */
+    retries = new TurnRetries({
+        activity: (dir, agent, now) => this.agentState(dir, agent, now),
+        play: (dir, agent, script) => void this.playTurn(dir, agent, script),
+    });
 
     /** The built UI's directory, or null: the fixture then serves no page of the UI. */
     uiDir: string | null = null;
@@ -301,7 +306,9 @@ class FixtureDaemon {
         if (current === undefined || spec === undefined) {
             return;
         }
-        const process = activity === null ? "idle" as const : "running" as const;
+        // An agent whose turn ended on a model error is in no turn.
+        const resting = activity === null || activity.kind === "refused";
+        const process = resting ? "idle" as const : "running" as const;
         const base = current.summary.session;
         const agents = { ...base.agents, [agent]: { ...spec, process } };
         const doing = { ...current.activity };
@@ -332,6 +339,10 @@ class FixtureDaemon {
         if (script.prompt !== "" && (current.waiting_on_operator ?? null) !== null) {
             this.update({ ...current, waiting_on_operator: null });
         }
+        if (script.prompt !== "") {
+            // As the daemon: his message is the next turn, and its own tries end.
+            this.retries.clear(dir, agent);
+        }
         this.counter += 1;
         const turn = new PlayedTurn({
             emit: (event) => this.agentEvent(dir, agent, event),
@@ -342,7 +353,10 @@ class FixtureDaemon {
             now: Date.now,
         }, `p${this.counter}`);
         this.turns.set(key, turn);
-        void turn.play(script).finally(() => this.turns.delete(key));
+        void turn.play(script).then((end) => {
+            this.turns.delete(key);
+            this.retries.plan(dir, agent, end, Date.now());
+        });
         return null;
     }
 
@@ -877,7 +891,7 @@ class FixtureDaemon {
         path: string,
         body: Record<string, unknown>,
     ): Promise<boolean> {
-        const commands = "prompt|steer|abort|stop|compact|model";
+        const commands = "prompt|steer|abort|stop|compact|model|model-retry";
         const route = new RegExp(`^/sessions/([^/]+)/agents(?:/([^/]+)/(${commands}))?$`);
         const match = route.exec(path);
         const current = this.sessions.get(match?.[1] ?? "");
@@ -919,6 +933,8 @@ class FixtureDaemon {
             await sleep(this.promptHoldMs);
             const key = `${dir}/${name}`;
             const text = String(body["text"]);
+            // As the daemon: his message is the next turn, and its own tries end.
+            this.retries.clear(dir, name);
             const playing = this.turns.get(key);
             if (this.compacting.has(key)) {
                 // As the daemon: pi takes no message while it compacts, so it is held.
@@ -945,6 +961,14 @@ class FixtureDaemon {
             const running = current.agents_running.filter((item) => item !== name);
             this.update({ ...current, summary, agents_running: running });
             sendJson(response, { ok: true });
+        } else if (match[3] === "model-retry") {
+            // As the daemon: `try again` starts the turn now, `stop trying` ends its tries.
+            if (body["command"] === "stop") {
+                this.retries.stop(dir, name);
+            } else {
+                this.retries.now(dir, name);
+            }
+            sendJson(response, { ok: true });
         } else if (match[3] === "compact") {
             this.update(withContext(current, { [name]: COMPACTED_PCT }));
             sendJson(response, { ok: true });
@@ -959,7 +983,14 @@ class FixtureDaemon {
             sendJson(response, { ok: true });
         } else {
             if (match[3] === "abort") {
-                emit({ type: "agent_settled", aborted: true });
+                // As the daemon: his Stop ends the turn that plays, and its own tries.
+                const playing = this.turns.get(`${dir}/${name}`);
+                if (playing === undefined) {
+                    emit({ type: "agent_settled", aborted: true });
+                } else {
+                    playing.stop();
+                }
+                this.retries.stop(dir, name);
             }
             sendJson(response, { ok: true });
         }

@@ -8,6 +8,8 @@
 // pipeline routes.
 import type { Context, Hono } from "hono";
 import type {
+    AgentCommandResponse,
+    AgentNotRunningResponse,
     AttachRequest,
     ContextFileRequest,
     ContextFileResponse,
@@ -16,6 +18,7 @@ import type {
     ErrorResponse,
     InboxMessageRequest,
     InboxMessageResponse,
+    ModelRetryRequest,
     WakeRequest,
     JobResponse,
     MissionItemRequest,
@@ -166,6 +169,40 @@ export function mount_agent_routes(app: Hono, deps: AgentRouteDeps): void {
         }
     });
 
+    // `try again` and `stop trying` beside the chat's line of a turn that ended on a model
+    // error. Neither stops anything: one starts a turn, the other ends the daemon's tries.
+    app.post("/sessions/:dir/agents/:name/model-retry", async (c) => {
+        const request = parse_model_retry(await json_body(c));
+        if (typeof request === "string") {
+            return c.json(error_body(request), 400);
+        }
+        const name = c.req.param("name");
+        const summary = find_session(deps.home, c.req.param("dir"));
+        const listed = summary?.session.agents?.[name];
+        if (summary === null || listed === undefined) {
+            return c.json(error_body(`no agent ${name} in ${c.req.param("dir")}`), 404);
+        }
+        if (deps.agents.get(summary.dir, name) === null) {
+            const body: AgentNotRunningResponse = {
+                error: `agent ${name} is not running (${listed.process})`,
+                process: listed.process,
+            };
+            return c.json(body, 409);
+        }
+        if (request.command === "stop") {
+            deps.agents.stop_retry(summary.dir, name);
+            const body: AgentCommandResponse = { ok: true };
+            return c.json(body);
+        }
+        try {
+            const disposition = await deps.agents.retry_now(summary.dir, name);
+            const body: AgentCommandResponse = { ok: true, disposition };
+            return c.json(body);
+        } catch (error) {
+            return c.json(error_body(describe_error(error)), 409);
+        }
+    });
+
     app.post("/sessions/:dir/attach", async (c) => {
         const request = parse_attach(await json_body(c));
         if (typeof request === "string") {
@@ -303,6 +340,18 @@ export function parse_inbox(input: unknown): InboxMessageRequest | string {
     const request = fields as InboxMessageRequest;
     const reason = validate_inbox_message(request);
     return reason ?? request;
+}
+
+export function parse_model_retry(input: unknown): ModelRetryRequest | string {
+    const record = as_record(input);
+    if (typeof record === "string") {
+        return record;
+    }
+    const command = record["command"];
+    if (command !== "now" && command !== "stop") {
+        return "command must be now or stop";
+    }
+    return { command };
 }
 
 export function parse_wake(input: unknown): WakeRequest | string {

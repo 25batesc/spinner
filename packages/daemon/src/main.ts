@@ -4,8 +4,9 @@
 // SPINNER_SLACK_CHANNEL, SPINNER_UI_DIR, SPINNER_POLL_SECONDS, SPINNER_NOTIFY,
 // SPINNER_GITHUB_FIXTURE, SPINNER_BROWSER (the browser that takes the agents' pictures,
 // read when the first one is taken), SPINNER_BROWSER_IDLE_SECONDS (how long that browser
-// stays without a picture; 60) and SPINNER_TEST_STEP_MINUTE_MS (a proof's shorter minute
-// for the step watch, `agents/step-watch.ts`; not a setting). Writes `<home>/daemon.pid`
+// stays without a picture; 60), SPINNER_TEST_STEP_MINUTE_MS (a proof's shorter minute
+// for the step watch, `agents/step-watch.ts`; not a setting) and SPINNER_TEST_RETRY_MINUTE_MS
+// (the same for the model retry, `agents/model-retry.ts`). Writes `<home>/daemon.pid`
 // once it listens, so `spinner daemon status|stop` find it, and refuses to start while
 // another daemon holds that file. Stops on SIGINT or SIGTERM.
 import { AssertionError } from "node:assert";
@@ -25,6 +26,7 @@ import {
 } from "./config.js";
 import { check_home_build, refusal_exit_code, stamp_of } from "./home-build.js";
 import { resolve_home } from "./home.js";
+import { retry_minute_of } from "./agents/model-retry.js";
 import { step_minute_of } from "./agents/step-watch.js";
 import { github_fixture } from "./pipeline/github-fixture.js";
 import { silent_notifier } from "./pipeline/notify.js";
@@ -102,6 +104,10 @@ if (process.env["SPINNER_NOTIFY"] === "off") {
 const step_minute_ms = step_minute_of(process.env);
 if (step_minute_ms !== undefined) {
     options.step_minute_ms = step_minute_ms;
+}
+const retry_minute_ms = retry_minute_of(process.env);
+if (retry_minute_ms !== undefined) {
+    options.retry_minute_ms = retry_minute_ms;
 }
 // The plugins of this checkout (docs/PLUGINS.md). One that fails to load is listed as
 // failed and the daemon runs on; a checkout without `plugins/` has none.

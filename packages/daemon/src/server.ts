@@ -298,6 +298,8 @@ export interface DaemonOptions {
     watch_ms?: number;
     /** How long a minute of the step watch lasts (`agents/step-watch.ts`); a proof's. */
     step_minute_ms?: number;
+    /** How long a minute of the model retry lasts (`agents/model-retry.ts`); a proof's. */
+    retry_minute_ms?: number;
     /** Wake checker interval. 0 disables it; tests call `tick`. */
     wake_tick_ms?: number;
     /** Kill bound for a wake command. Tests shorten it. */
@@ -977,6 +979,7 @@ export function create_app(deps: AppDeps): Hono {
             if (request.source === "operator") {
                 touch_interaction(deps.home, summary.dir, new Date());
                 deps.waits?.clear(summary.dir);
+                deps.agents.operator_spoke(summary.dir, name);
             }
             try {
                 // An agent resumed a moment ago has no turn to steer: the message starts one.
@@ -1738,6 +1741,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             ...(options.step_minute_ms === undefined
                 ? {}
                 : { step_minute_ms: options.step_minute_ms }),
+            ...(options.retry_minute_ms === undefined
+                ? {}
+                : { retry_minute_ms: options.retry_minute_ms }),
         },
     );
     const writer = new MissionWriter(home, bus);

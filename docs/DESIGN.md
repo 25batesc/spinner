@@ -808,6 +808,9 @@ a turn of 29 minutes that showed him nothing and answered his "hello" when it en
 | A turn that has written or done nothing yet | The working line alone. |
 | The turn's last text, with no tool call after it | The answer, under the working line while the turn runs. A turn of text alone has no working line. |
 | The turn ended | The work folded to `Worked for 29m 44s · 51 steps`, then the answer. |
+| The turn ended with no answer: on a tool call, on a `wake`, on a model error, by his Stop | The work folded, then the agent's last words: the turn's last text, drawn as a remark. |
+| The turn ended on a failed model call | After the last words, one line with the failed mark: `The model refused 9 times in 4 min: rate limited by the provider. Nothing was answered.` |
+| Spinner's message that starts such a turn again | Its one line as a notice of Spinner's. The turn goes on: what the agent then writes is the answer to his message. |
 | A message of his that entered the running turn | His message; the agent's first text after it as the reply under it, also while tool calls follow; then the work after it, folded, or the working line. |
 | Two such messages in a row | Both, then one reply. |
 | Such a message, and no text before the turn's last | The work, then the answer: the answer is the reply. |
@@ -818,7 +821,8 @@ newest text, so nothing moves and nothing is drawn twice when the turn ends: the
 line becomes the folded line in its place, and the measured shift is 0 px. A remark
 longer than 6 lines (`--chat-remark-lines`) shows its first 6 and `show all`; the answer
 and a reply are never cut. A turn that Spinner or another agent started stays folded to
-its one line and the brief of its answer, as before. In a finished transcript one thing
+its one line and the brief of its answer, as before; when it ended with no answer, the
+brief is its last words. In a finished transcript one thing
 reads differently from before: the first text after a message of his that entered a turn
 now stands under that message, where it was inside the fold.
 
@@ -859,6 +863,42 @@ works again the lines read as before, with no action of his. A call whose only w
 plain `sleep` is a wait on purpose: the rows and the working line read `sleeping until
 14:20 (sleep 7200)` in the plain tone, with no warn mark, no quiet hint and no
 notification. A step the daemon could not look at reads as any other call.
+
+**A turn that ends on a model error** says so, and Spinner tries it again (the operator,
+2026-12-07: "i asked for something and it just worked and then went idle, i asked again
+and it just worked and then went idle"). pi records a failed model call as a message
+with no text, and such a message drew nothing: the turn showed `Worked for 1m 6s · 1
+step` and the status line said `Idle. Ready for work.` Now the turn's end is one line
+outside the fold, with the failed mark: `The model refused 9 times in 4 min: rate limited
+by the provider. Nothing was answered.` The count and the span are the transcript's; one
+failure has neither. The reason is `rate limited by the provider`, `the provider is
+overloaded` or `no connection to the provider`, else the first 120 characters of the
+error. The status code is not said in the line; the whole error is the line's title.
+The agent's last text of the turn stands over the line, outside the fold, as it does
+for every turn that ended with no answer.
+
+While pi waits between its own tries, the working line reads `Working 1 min · 1 step ·
+rate limited by the provider · try 5 of 8 in 32 s`, and reads as before when the try
+starts. A try that answers leaves no line. The agent's row and a session row's second
+line read `rate limited by the provider · try 5 of 8`. The rows renew once a minute, so
+they name the try and not the seconds. For the same reason a row says a time of day to
+the minute for a later try (`next try 14:25`), and never a count of seconds.
+
+When pi has given up, the status line under the chat reads `The turn stopped on a model
+error. Spinner tries again at 14:25.` The rows read `the model refused: rate limited by
+the provider · next try 14:25` in the warn tone with the dimmed warn mark, also for a
+chat he never opened. Two controls stand beside the line of the chat's last turn. `try
+again` starts the turn now. `stop trying` ends Spinner's own tries, and the lines then
+read `Spinner has stopped trying.` and `· stopped trying`. His Stop does the same, and
+so does a pause at the spending limit. A message of his is the next turn and ends the
+tries too. An error that does not pass by itself (a bad request, a refused key) is
+never tried again by Spinner: the status line says so, and `try again` is the only
+way. After 2 hours Spinner stops: the status line reads `Spinner tried for 2 h and has
+stopped trying.`, the rows read `the model has refused for 2 h · stopped trying`, the
+session is in Needs you, and one notification says `<session title>: the model has
+refused for 2 h`. A Mac that slept through the 2 hours gets one last try when it wakes,
+and Spinner stops only after that try fails. Nothing is stopped by any of this; a turn is
+only started.
 
 **The line under his message** says what became of a message he sent into a running
 turn, in the hint tone at the box's right edge, until the transcript holds the message.

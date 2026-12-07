@@ -338,6 +338,13 @@ export const ROUTES = {
      */
     "POST /sessions/:dir/agents/:name/wake": "WakeResponse",
     /**
+     * Start the turn again now after it ended on a model error (`now`), or end the daemon's
+     * own tries (`stop`). Body: ModelRetryRequest. 409 with an AgentNotRunningResponse when
+     * the daemon does not host the agent; 409 for `now` while a turn runs or the session is
+     * paused at its spending limit.
+     */
+    "POST /sessions/:dir/agents/:name/model-retry": "AgentCommandResponse",
+    /**
      * Answer the prompt pi waits on (`ui_prompt_start` without its end). Body:
      * AgentAnswerRequest. 409 when no prompt with that id waits; 400 when the answer does not
      * fit the prompt's kind.
@@ -1088,8 +1095,11 @@ export interface SessionView {
     files_site_token?: string;
 }
 
-/** What an in-turn agent is waiting on, or that the watchdog gave up. */
-export type AgentActivityKind = "model" | "tool" | "waiting" | "stalled";
+/**
+ * What an in-turn agent is waiting on, that the watchdog gave up, or (`refused`) that the
+ * agent's last turn ended on a failed model call and it is not in a turn.
+ */
+export type AgentActivityKind = "model" | "tool" | "waiting" | "stalled" | "refused";
 
 /** First characters of a tool command kept on the card. */
 export const ACTIVITY_SUMMARY_MAX = 80;
@@ -1109,6 +1119,36 @@ export const STEP_IDLE_NOTICE_MS = 15 * 60_000;
  */
 export type StepState = { kind: "idle"; since: string } | { kind: "sleeping"; until: string };
 
+/** The first characters of a failed model call's error that the activity keeps. */
+export const MODEL_ERROR_MAX = 300;
+
+/**
+ * For how long after the first failure the daemon starts a turn again that ended on a
+ * model error. The daemon stops and notifies at this bound and the UI says it in words,
+ * so it lives here.
+ */
+export const MODEL_RETRY_SPAN_MS = 2 * 60 * 60_000;
+
+/**
+ * Why nothing starts a turn again that ended on a model error. `not_retried`: pi did not
+ * find the error worth a retry (a bad request, a refused key). `stopped`: the operator
+ * said so. `paused`: the session is paused at its spending limit. `gave_up`:
+ * `MODEL_RETRY_SPAN_MS` passed since the first failure.
+ */
+export type ModelErrorEnd = "not_retried" | "stopped" | "paused" | "gave_up";
+
+/**
+ * A failed model call. `error` is pi's text for it, cut to `MODEL_ERROR_MAX` and redacted;
+ * every time is ISO 8601. `retrying`, with `kind: "model"`: pi waits and tries by itself,
+ * and try `attempt` of `attempts` starts at `at`. `scheduled`, with `kind: "refused"`: pi
+ * gave up, the turn ended, and the daemon starts it again at `at`. `ended`, with
+ * `kind: "refused"`: the turn ended on the error and nothing starts it again.
+ */
+export type ModelError =
+    | { state: "retrying"; error: string; attempt: number; attempts: number; at: string }
+    | { state: "scheduled"; error: string; at: string }
+    | { state: "ended"; error: string; why: ModelErrorEnd };
+
 /**
  * Live facts for one agent. `since` is ISO 8601: the time of the agent's last event of any
  * kind, so a message queued for the turn or a line of output moves it. `summary` is the
@@ -1116,6 +1156,9 @@ export type StepState = { kind: "idle"; since: string } | { kind: "sleeping"; un
  * (ISO, the latest fire). With `kind: "tool"`, `step_since` is when the running call
  * started, which no later event moves, and `step` is what the call does when the daemon
  * knows it; absent means not known. Both are absent from a daemon before they existed.
+ * `model_error` is a failed model call that pi or the daemon tries again, or that ended
+ * the turn; with `kind: "refused"`, `since` is the time of the first failure. A daemon
+ * before the field sends neither it nor that kind.
  */
 export interface AgentActivity {
     kind: AgentActivityKind;
@@ -1126,6 +1169,7 @@ export interface AgentActivity {
     wake_at?: string;
     step_since?: string;
     step?: StepState;
+    model_error?: ModelError;
 }
 
 /** The lead asked the operator, and nothing will start the next turn. */
@@ -1805,6 +1849,15 @@ export const PENDING_PROMPT_SEPARATOR = "\n\n---\n\n";
  * messages did, 2026-12-01).
  */
 export const SPINNER_TEXT_PREFIX = "Spinner: ";
+
+/**
+ * The message that starts a turn again after it ended on a model error. pi's RPC has no
+ * command that continues a turn without a message (pi 1.5.2, `docs/rpc-commands.md`), so
+ * this short one is what a new try costs. The chat does not read it as the start of a new
+ * turn: what the agent answers is the answer to the message before it.
+ */
+export const MODEL_RETRY_PROMPT =
+    `${SPINNER_TEXT_PREFIX}the model call failed; continue where you stopped.`;
 export const SPINNER_TEXT_STARTS: readonly string[] = [
     "MISSION.md changed by",
     "Spinner autopilot:",
@@ -1878,6 +1931,11 @@ export interface AgentCommandResponse {
     ok: true;
     /** pi's answer to a `prompt` or `steer`, for example `started` or `queued`. */
     disposition?: string;
+}
+
+/** `POST …/agents/:name/model-retry`: start the turn again now, or end the daemon's tries. */
+export interface ModelRetryRequest {
+    command: "now" | "stop";
 }
 
 /** `POST …/agents/:name/wake`. `command` is `when`, `list` or `cancel`. */

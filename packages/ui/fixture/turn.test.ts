@@ -1,12 +1,14 @@
 // Goal: a turn the fixture plays reads in the chat as a turn of pi's does, a message sent into
 // it included. Method: play a script with a clock that does not wait, fold the events as the
 // chat does, and read the blocks at chosen moments.
-import type { AgentActivity, PiEvent } from "@spinner/protocol";
-import { describe, expect, it } from "vitest";
+import { MODEL_RETRY_PROMPT, type AgentActivity, type PiEvent } from "@spinner/protocol";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { chatBlocks, workingLine, type ChatBlock } from "../src/chat.ts";
+import { chatBlocks, refusedLine, workingLine, type ChatBlock } from "../src/chat.ts";
 import { emptyTranscript, foldEvent } from "../src/transcript.ts";
-import { parseTurnScript, PlayedTurn, type TurnHost, type TurnScript } from "./turn.ts";
+import {
+    parseTurnScript, PlayedTurn, TurnRetries, type TurnHost, type TurnScript,
+} from "./turn.ts";
 
 /** The blocks in a word each: an answer by its role, the live work group with a star. */
 function words(blocks: readonly ChatBlock[]): string[] {
@@ -150,6 +152,22 @@ describe("a turn the fixture plays", () => {
         expect(results.filter((text) => text !== "")).toEqual(["1 passed\n2 passed", "ok"]);
     });
 
+    it("ends where his Stop comes: the call has no result, and the last words show", async () => {
+        const turn: { played?: PlayedTurn } = {};
+        const { made, events, doing } = host((event) => {
+            if (event.type === "tool_execution_start" && event.toolName === "bash") {
+                turn.played?.stop();
+            }
+        });
+        turn.played = new PlayedTurn(made, "p1");
+        await turn.played.play(script({ prompt: "add a reason", steps: STEPS }));
+        expect(events.at(-1)).toEqual({ type: "agent_settled", aborted: true });
+        expect(doing.at(-1)).toBeNull();
+        const blocks = chatBlocks(events.reduce(foldEvent, emptyTranscript).entries, false);
+        expect(words(blocks)).toEqual(["user", "work", "remark"]);
+        expect(blocks[1]).toMatchObject({ steps: 2, interrupted: 1 });
+    });
+
     it("refuses a script it cannot play, with the reason", () => {
         expect(parseTurnScript({})).toBe("steps is a list of 1 to 200");
         expect(parseTurnScript({ steps: ["x"] })).toContain("step 0 is not a message");
@@ -159,5 +177,108 @@ describe("a turn the fixture plays", () => {
         expect(parseTurnScript({ steps: [{ say: "hi" }], started_ago_ms: -1 })).toBe(
             "started_ago_ms is 0 or more",
         );
+    });
+});
+
+describe("a model call the fixture fails", () => {
+    const FIRST = { say: "I check the route.", tools: [{ name: "read", path: "a.ts", ms: 50 }] };
+
+    it("says pi's wait before each try, and leaves no line when a try answers", async () => {
+        const { made, events, doing } = host();
+        const end = await new PlayedTurn(made, "p1").play(script({
+            prompt: "why does it fail?",
+            steps: [
+                FIRST, { refuse: { fails: 2, wait_ms: 4_000 } }, { say: "It lacks a reason." },
+            ],
+        }));
+        expect(end).toBeNull();
+        const waits = doing.flatMap((now) => (now?.model_error === undefined ? [] : [now]));
+        expect(waits.map((now) => now.model_error)).toMatchObject([
+            { state: "retrying", attempt: 1, attempts: 8 },
+            { state: "retrying", attempt: 2, attempts: 8 },
+        ]);
+        const first = waits[0]?.model_error;
+        const since = Date.parse(waits[0]?.since ?? "");
+        expect(first?.state === "retrying" && Date.parse(first.at) - since).toBe(4_000);
+        const blocks = chatBlocks(events.reduce(foldEvent, emptyTranscript).entries, false);
+        expect(words(blocks)).toEqual(["user", "work", "answer"]);
+        expect(doing.at(-1)).toBeNull();
+    });
+
+    it("ends the turn on the error with true figures; the tries say the row", async () => {
+        const { made, events, doing } = host();
+        const then = { try_in_ms: 5_000, steps: [{ say: "It lacks a reason." }] };
+        const end = await new PlayedTurn(made, "p1").play(script({
+            prompt: "why does it fail?",
+            steps: [FIRST, { refuse: { fails: 9, wait_ms: 10, span_ms: 242_000, then } }],
+        }));
+        expect(end?.after).toMatchObject({ kind: "try", inMs: 5_000 });
+        const blocks = chatBlocks(events.reduce(foldEvent, emptyTranscript).entries, false);
+        expect(words(blocks)).toEqual(["user", "work", "remark", "refused"]);
+        const refused = blocks.at(-1);
+        expect(refused?.kind === "refused" && refusedLine(refused)).toBe(
+            "The model refused 9 times in 4 min: rate limited by the provider. "
+                + "Nothing was answered.",
+        );
+        // Eight waits of pi's, and no word that the agent is idle after them.
+        expect(doing.filter((now) => now?.model_error?.state === "retrying")).toHaveLength(8);
+        expect(doing.at(-1)).not.toBeNull();
+    });
+
+    it("refuses a refusal it cannot play", () => {
+        expect(parseTurnScript({ steps: [{ refuse: { fails: 0 } }] })).toContain("step 0");
+        expect(parseTurnScript({ steps: [{ refuse: { then: { try_in_ms: 5 } } }] }))
+            .toContain("step 0");
+    });
+});
+
+describe("the fixture's tries after a turn that ended on a model error", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    function tries() {
+        const rows: (AgentActivity | null)[] = [];
+        const played: TurnScript[] = [];
+        const retries = new TurnRetries({
+            activity: (_dir, _agent, now) => rows.push(now),
+            play: (_dir, _agent, turn) => played.push(turn),
+        });
+        return { rows, played, retries };
+    }
+
+    const END = { error: "503 overloaded", since: "2026-12-07T10:00:00.000Z" };
+    const ANSWER = script({ steps: [{ say: "It lacks a reason." }] }).steps;
+
+    it("waits, then plays the try with Spinner's one message first", () => {
+        vi.useFakeTimers();
+        const { rows, played, retries } = tries();
+        const after = { kind: "try" as const, inMs: 5_000, steps: ANSWER };
+        retries.plan("s17", "lead", { ...END, after }, 0);
+        expect(rows.at(-1)).toMatchObject({
+            kind: "refused", model_error: { state: "scheduled", at: "1970-01-01T00:00:05.000Z" },
+        });
+        vi.advanceTimersByTime(5_000);
+        expect(played).toHaveLength(1);
+        expect(played[0]?.steps[0]).toEqual({ kind: "note", text: MODEL_RETRY_PROMPT });
+    });
+
+    it("gives up at its time, stops when told, and goes when he writes", () => {
+        vi.useFakeTimers();
+        const { rows, played, retries } = tries();
+        retries.plan("s17", "lead", { ...END, after: { kind: "give_up", inMs: 2_000 } }, 0);
+        vi.advanceTimersByTime(2_000);
+        expect(rows.at(-1)?.model_error).toMatchObject({ state: "ended", why: "gave_up" });
+        const after = { kind: "try" as const, inMs: 2_000, steps: ANSWER };
+        retries.plan("s17", "bot", { ...END, after }, 0);
+        retries.stop("s17", "bot");
+        expect(rows.at(-1)?.model_error).toMatchObject({ state: "ended", why: "stopped" });
+        retries.clear("s17", "bot");
+        expect(rows.at(-1)).toBeNull();
+        vi.advanceTimersByTime(60_000);
+        expect(played).toEqual([]);
+        // `try again` after the end: a turn that answers.
+        retries.now("s17", "lead");
+        expect(played).toHaveLength(1);
     });
 });

@@ -26,6 +26,7 @@ import {
 } from "./transcript-sync.ts";
 import type { UsageSample } from "./usage.ts";
 import { otherChangeNeeds } from "./changes.ts";
+import { gaveUp, REFUSED_FOR_SPAN } from "./chat.ts";
 
 export const JOB_LOG_LIMIT = 500;
 
@@ -338,6 +339,10 @@ export function needsHuman(view: SessionView): string | null {
     const waiting = view.waiting_on_operator;
     if (waiting !== undefined && waiting !== null && waiting.excerpt.length > 0) {
         return `waiting on you: ${waiting.excerpt}`;
+    }
+    // Spinner tried a failed model call for two hours and stopped: only he starts it now.
+    if (Object.values(view.activity ?? {}).some(gaveUp)) {
+        return REFUSED_FOR_SPAN;
     }
     const own = view.board === null ? view.summary.session.needs_human : view.board.needs_human;
     return own ?? otherChangeNeeds(view);

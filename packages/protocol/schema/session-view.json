@@ -1897,6 +1897,9 @@
                 },
                 "step": {
                     "$ref": "#/definitions/StepState"
+                },
+                "model_error": {
+                    "$ref": "#/definitions/ModelError"
                 }
             },
             "required": [
@@ -1904,7 +1907,7 @@
                 "since"
             ],
             "additionalProperties": false,
-            "description": "Live facts for one agent. `since` is ISO 8601: the time of the agent's last event of any kind, so a message queued for the turn or a line of output moves it. `summary` is the command or arguments, cut and redacted. A pending wake sets `wake_note` and `wake_at` (ISO, the latest fire). With `kind: \"tool\"`, `step_since` is when the running call started, which no later event moves, and `step` is what the call does when the daemon knows it; absent means not known. Both are absent from a daemon before they existed."
+            "description": "Live facts for one agent. `since` is ISO 8601: the time of the agent's last event of any kind, so a message queued for the turn or a line of output moves it. `summary` is the command or arguments, cut and redacted. A pending wake sets `wake_note` and `wake_at` (ISO, the latest fire). With `kind: \"tool\"`, `step_since` is when the running call started, which no later event moves, and `step` is what the call does when the daemon knows it; absent means not known. Both are absent from a daemon before they existed. `model_error` is a failed model call that pi or the daemon tries again, or that ended the turn; with `kind: \"refused\"`, `since` is the time of the first failure. A daemon before the field sends neither it nor that kind."
         },
         "AgentActivityKind": {
             "type": "string",
@@ -1912,9 +1915,10 @@
                 "model",
                 "tool",
                 "waiting",
-                "stalled"
+                "stalled",
+                "refused"
             ],
-            "description": "What an in-turn agent is waiting on, or that the watchdog gave up."
+            "description": "What an in-turn agent is waiting on, that the watchdog gave up, or (`refused`) that the agent's last turn ended on a failed model call and it is not in a turn."
         },
         "StepState": {
             "anyOf": [
@@ -1954,6 +1958,92 @@
                 }
             ],
             "description": "What a long tool call does, by the daemon's sample of the processes below the agent. `idle`: since `since` (ISO) it wrote nothing, used no CPU and started no process. `sleeping`: it is idle and only plain `sleep` commands run; `until` (ISO) is when the last one ends."
+        },
+        "ModelError": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "state": {
+                            "type": "string",
+                            "const": "retrying"
+                        },
+                        "error": {
+                            "type": "string"
+                        },
+                        "attempt": {
+                            "type": "number"
+                        },
+                        "attempts": {
+                            "type": "number"
+                        },
+                        "at": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "state",
+                        "error",
+                        "attempt",
+                        "attempts",
+                        "at"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "state": {
+                            "type": "string",
+                            "const": "scheduled"
+                        },
+                        "error": {
+                            "type": "string"
+                        },
+                        "at": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "state",
+                        "error",
+                        "at"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "properties": {
+                        "state": {
+                            "type": "string",
+                            "const": "ended"
+                        },
+                        "error": {
+                            "type": "string"
+                        },
+                        "why": {
+                            "$ref": "#/definitions/ModelErrorEnd"
+                        }
+                    },
+                    "required": [
+                        "state",
+                        "error",
+                        "why"
+                    ],
+                    "additionalProperties": false
+                }
+            ],
+            "description": "A failed model call. `error` is pi's text for it, cut to `MODEL_ERROR_MAX` and redacted; every time is ISO 8601. `retrying`, with `kind: \"model\"`: pi waits and tries by itself, and try `attempt` of `attempts` starts at `at`. `scheduled`, with `kind: \"refused\"`: pi gave up, the turn ended, and the daemon starts it again at `at`. `ended`, with `kind: \"refused\"`: the turn ended on the error and nothing starts it again."
+        },
+        "ModelErrorEnd": {
+            "type": "string",
+            "enum": [
+                "not_retried",
+                "stopped",
+                "paused",
+                "gave_up"
+            ],
+            "description": "Why nothing starts a turn again that ended on a model error. `not_retried`: pi did not find the error worth a retry (a bad request, a refused key). `stopped`: the operator said so. `paused`: the session is paused at its spending limit. `gave_up`: `MODEL_RETRY_SPAN_MS` passed since the first failure."
         },
         "WaitingOnOperator": {
             "type": "object",

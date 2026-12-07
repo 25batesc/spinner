@@ -25,6 +25,8 @@ type AssistantEntry = {
     ts?: number;
     /** Why the message ended badly (pi's `errorMessage`, or `aborted`); absent when it did not. */
     error?: string;
+    /** The model call failed (pi's `stopReason: "error"`): no stop of the operator's. */
+    refused?: true;
 };
 
 /**
@@ -139,13 +141,17 @@ function userEntry(message: PiMessage): Entry {
 function assistantEntry(message: PiAssistantMessage): AssistantEntry {
     const failed = message.stopReason === "error" || message.stopReason === "aborted";
     const error = failed ? (message.errorMessage ?? message.stopReason) : undefined;
-    return {
+    const entry: AssistantEntry = {
         kind: "assistant",
         ...assistantParts(message),
         done: true,
         ...tsOf(message),
         ...(error === undefined ? {} : { error }),
     };
+    if (message.stopReason === "error") {
+        entry.refused = true;
+    }
+    return entry;
 }
 
 function startMessage(state: Transcript, message: PiMessage): Transcript {

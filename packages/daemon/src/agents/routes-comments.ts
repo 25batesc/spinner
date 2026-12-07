@@ -154,6 +154,7 @@ export function mount_comment_routes(app: Hono, deps: CommentRouteDeps): void {
             updated: created,
         };
         write_comment(summary, comment);
+        deps.agents.operator_spoke(summary.dir, comment.agent);
         const delivered = await deps.agents.deliver_message(
             summary.dir,
             comment.agent,
@@ -241,6 +242,7 @@ async function answer(
     let delivered: string | undefined;
     if (by_operator) {
         const text = comment_reply_text(next, message);
+        deps.agents.operator_spoke(summary.dir, next.agent);
         delivered = await deps.agents.deliver_message(summary.dir, next.agent, text, []);
     }
     await changed(deps, summary, next, request.author);

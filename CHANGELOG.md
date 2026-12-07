@@ -48,6 +48,13 @@
 **The model**
 
 - An agent waits out a provider's rate limit. When a model call fails, the agent's pi now tries it again up to eight times over about 4 minutes; before, it tried three times in 14 seconds and then ended the turn with no answer. A retry count in your own pi settings still wins.
+- A turn that ends on a model error says so. The chat ends it with one line: `The model refused 9 times in 4 min: rate limited by the provider. Nothing was answered.` The whole error is the line's tooltip. Before, such a turn showed `Worked for 1m 6s · 1 step` and then `Idle. Ready for work.`, with no answer and no word of the error.
+- While the agent waits between tries, the working line says so: `rate limited by the provider · try 5 of 8 in 32 s`. The session row and the agent's row name the try. A try that answers leaves no error line.
+- Spinner tries the turn again by itself: after 5, 10, 20 and 30 minutes, then every 30 minutes, for 2 hours. The status line says when: `Spinner tries again at 14:25.` The rows say it too, also for a chat you never opened. `try again` beside the line starts the turn now, and `stop trying` ends the tries. So does Stop, and so does a message you send. After 2 hours Spinner stops, the session is in Needs you, and one notification says `<session title>: the model has refused for 2 h`.
+- An error that does not pass by itself (a bad request, a refused key) is not tried again by Spinner. The line says the error, and `try again` is the only way.
+- A try adds one short line to the agent's chat, `Spinner: the model call failed; continue where you stopped.`, and nothing else. A restart of the daemon keeps the schedule. Nothing is stopped: a turn is only started.
+- The agent's last words of a turn always show. A turn that ended with no answer (on a tool call, on a `wake`, on a model error, or by Stop) now shows its last text under the folded work. Before, that text was inside the fold and the turn showed no words of the agent.
+- For a client of the daemon: `AgentActivity` gains the kind `refused` and the optional `model_error`, and there is `POST /sessions/:dir/agents/:name/model-retry` ([DAEMON_API.md](docs/DAEMON_API.md#what-is-running-notes-and-wake)).
 
 **Terminals**
 
