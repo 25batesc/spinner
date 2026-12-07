@@ -10,8 +10,10 @@
 // plan that waits, with its approval; the answer applies it or ends it, as the daemon half
 // would. `POST /projects/<name>/aws/fixture/cloud` with `{ "cloud": "none" | "waiting" |
 // "waiting-prod" | "applying" | "ok" | "failed" | "refused" }` puts the cloud of the
-// project in one state, for a picture of each. `GET live` answers a small account for the
-// group of a session's Services panel, the same at every ask.
+// project in one state, for a picture of each. `GET live` answers what the group of a
+// session's Services panel shows by default, and `GET live/all` a small account beside
+// it, the same at every ask; `POST pins` and `DELETE pins/<kind>/<id>` keep a project's
+// pins until the server stops.
 import type {
     ApprovalView, IntegrationAgents, PluginBlock, PluginJson, PluginStatus, ProjectCheckLine,
 } from "@spinner/protocol";
@@ -22,7 +24,9 @@ import {
     REGION_PATTERN, mismatch_sentence, sign_in_command, type AwsBinding, type AwsCandidate,
     type AwsSignIn, type AwsStatus, type ProjectAws,
 } from "../protocol/aws.ts";
-import type { AwsLive, AwsLiveItem, AwsLiveKind } from "../protocol/live.ts";
+import {
+    PINS_MAX, type AwsLive, type AwsLiveItem, type AwsLiveKind, type AwsPin,
+} from "../protocol/live.ts";
 import {
     APPROVAL_LIFE_S, counts_sentence, type AwsEnvironmentView, type AwsEnvironments,
     type AwsPlan, type AwsPlanItem, type AwsStackRead,
@@ -337,12 +341,58 @@ function live_kind(id: string, label: string, items: AwsLiveItem[]): AwsLiveKind
     return { id, label, global, items, more: false, problem: "" };
 }
 
+/** One thing of each kind of the fixture's account in one word, as the daemon half says it. */
+const WORDS: Readonly<Record<string, string>> = {
+    ec2: "server", "rds-instances": "database", lambda: "function", s3: "bucket",
+    cloudfront: "distribution",
+};
+
 /**
- * What is live in the fixture's account, for the group of the Services panel: one cloud
- * stack of Spinner's own and a few kinds, in the states the group has words for. A sign-in
- * that is not live has no list, as in the daemon half.
+ * The fixture's account beside the project's own cloud stack: a few kinds, in the states
+ * the group has words for.
  */
-function live_of_project(project: string): PluginJson {
+function kinds_of(region: string): AwsLiveKind[] {
+    return [
+        live_kind("ec2", "EC2 instances", [
+            {
+                id: "i-0a1b2c3d4e5f60001", name: "web-1", state: "running",
+                detail: "t3.small · 203.0.113.10",
+            },
+            {
+                id: "i-0a1b2c3d4e5f60002", name: "worker-1", state: "stopped",
+                detail: "t3.micro",
+            },
+        ]),
+        live_kind("rds-instances", "RDS databases", [{
+            id: "shop-db", name: "shop-db", state: "modifying",
+            detail: "postgres 16.4 · db.t4g.micro · " +
+                `shop-db.c1example.${region}.rds.amazonaws.com`,
+        }]),
+        {
+            ...live_kind("lambda", "Lambda functions", []),
+            problem: "AWS did not answer in 15 s",
+        },
+        live_kind("s3", "S3 buckets", [
+            { id: "shop-assets", name: "shop-assets", state: "", detail: "made 2025-03-02" },
+        ]),
+        live_kind("cloudfront", "CloudFront distributions", [{
+            id: "E1ABCDEF234567", name: "d111111abcdef8.cloudfront.net", state: "Deployed",
+            detail: "www.example.com, example.com",
+        }]),
+        live_kind("amplify", "Amplify apps", []),
+        live_kind("apprunner", "App Runner services", []),
+    ];
+}
+
+/** The pins of each project, as the daemon half's store keeps them. */
+const pins = new Map<string, AwsPin[]>();
+
+/**
+ * What the group of the Services panel shows for a project: one cloud stack of Spinner's
+ * own and the pinned things, and with `all` the fixture's account. A sign-in that is not
+ * live has no list, as in the daemon half.
+ */
+function live_of_project(project: string, all: boolean): PluginJson {
     const binding = bindings.get(project);
     if (binding === undefined) {
         return { bound: false };
@@ -350,20 +400,23 @@ function live_of_project(project: string): PluginJson {
     const { profile, account, region, kind } = binding;
     const head = { profile, account, region, kind, sign_in: sign_in(profile, account) };
     if (head.sign_in.state !== "live") {
-        const none: AwsLive = { ...head, time: "", environments: [], kinds: [] };
+        const none: AwsLive = { ...head, time: "", environments: [], pinned: [], all: null };
         return none;
     }
+    const time = new Date().toISOString();
+    const kinds = kinds_of(region);
     const live: AwsLive = {
         ...head,
-        time: new Date().toISOString(),
+        time,
         environments: [
             {
-                name: "staging", stack: `${project}-staging`, state: "none", status: "",
-                resources: [], more: false, problem: "",
+                name: "staging", protected: false, stack: `${project}-staging`, state: "none",
+                status: "", changed: "", resources: [], more: false, problem: "",
             },
             {
-                name: "prod", stack: `${project}-prod`, state: "ok", status: "UPDATE_COMPLETE",
-                more: false, problem: "",
+                name: "prod", protected: true, stack: `${project}-prod`, state: "ok",
+                status: "UPDATE_COMPLETE", changed: "2026-12-04T21:10:00Z", more: false,
+                problem: "",
                 resources: [
                     {
                         id: "Db", type: "AWS::RDS::DBInstance", physical: `${project}-prod-db`,
@@ -376,45 +429,53 @@ function live_of_project(project: string): PluginJson {
                 ],
             },
         ],
-        kinds: [
-            live_kind("ec2", "EC2 instances", [
-                {
-                    id: "i-0a1b2c3d4e5f60001", name: "web-1", state: "running",
-                    detail: "t3.small · 203.0.113.10",
-                },
-                {
-                    id: "i-0a1b2c3d4e5f60002", name: "worker-1", state: "stopped",
-                    detail: "t3.micro",
-                },
-            ]),
-            live_kind("rds-instances", "RDS databases", [{
-                id: "shop-db", name: "shop-db", state: "modifying",
-                detail: "postgres 16.4 · db.t4g.micro · " +
-                    `shop-db.c1example.${region}.rds.amazonaws.com`,
-            }]),
-            {
-                ...live_kind("lambda", "Lambda functions", []),
-                problem: "AWS did not answer in 15 s",
-            },
-            live_kind("s3", "S3 buckets", [
-                { id: "shop-assets", name: "shop-assets", state: "", detail: "made 2025-03-02" },
-            ]),
-            live_kind("cloudfront", "CloudFront distributions", [{
-                id: "E1ABCDEF234567", name: "d111111abcdef8.cloudfront.net", state: "Deployed",
-                detail: "www.example.com, example.com",
-            }]),
-            live_kind("amplify", "Amplify apps", []),
-            live_kind("apprunner", "App Runner services", []),
-        ],
+        pinned: (pins.get(project) ?? []).map((pin) => {
+            const item = kinds.find((entry) => entry.id === pin.kind)?.items
+                .find((entry) => entry.id === pin.id);
+            return {
+                ...pin, word: WORDS[pin.kind] ?? "", found: item !== undefined,
+                state: item?.state ?? "", detail: item?.detail ?? "", problem: "",
+            };
+        }),
+        all: all ? { time, kinds } : null,
     };
     return live;
+}
+
+/** `POST pins`: only a thing of the fixture's account, at most `PINS_MAX`, once. */
+function pin(project: string, body: PluginBlock): { status: number; body: PluginJson } {
+    const kind = text(body, "kind");
+    const id = text(body, "id");
+    const region = bindings.get(project)?.region ?? "";
+    const item = kinds_of(region).find((entry) => entry.id === kind)?.items
+        .find((entry) => entry.id === id);
+    const known = pins.get(project) ?? [];
+    if (item === undefined || known.length >= PINS_MAX) {
+        return refuse(409, "The last read of the account lists no such thing, or the " +
+            `project has ${PINS_MAX} pinned things.`);
+    }
+    if (!known.some((entry) => entry.kind === kind && entry.id === id)) {
+        pins.set(project, [...known, { kind, id, name: item.name }]);
+    }
+    return { status: 200, body: live_of_project(project, false) };
 }
 
 function projectRoute(request: FixtureProjectRequest): { status: number; body: PluginJson } {
     const { method, project, rest, body } = request;
     const what = `${method} ${rest}`;
-    if (what === "GET live" || what === "POST live/refresh") {
-        return { status: 200, body: live_of_project(project) };
+    if (what === "GET live" || what === "GET live/all" || what === "POST live/refresh") {
+        const all = rest === "live/all" || body["all"] === true;
+        return { status: 200, body: live_of_project(project, all) };
+    }
+    if (what === "POST pins") {
+        return pin(project, body);
+    }
+    if (method === "DELETE" && rest.startsWith("pins/")) {
+        const [kind = "", id = ""] = rest.slice("pins/".length).split("/");
+        const gone = decodeURIComponent(id);
+        pins.set(project, (pins.get(project) ?? []).filter((entry) =>
+            entry.kind !== kind || entry.id !== gone));
+        return { status: 200, body: live_of_project(project, false) };
     }
     if (what === "POST fixture/cloud") {
         const named = text(body, "cloud");

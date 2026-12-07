@@ -9,7 +9,7 @@ import { status_of } from "../protocol/aws.ts";
 import { live_of } from "../protocol/live.ts";
 import { environments_of } from "../protocol/plans.ts";
 import { activeLine, sectionKind, signInLine, stackLine } from "./aws.ts";
-import { checkLine, kindParts } from "./live.ts";
+import { checkLine, groupParts, kindParts } from "./live.ts";
 
 function call(method: string, project: string, rest: string, body: PluginBlock = {}): PluginJson {
     return plugin.projectRoute?.({ method, project, rest, body }).body ?? null;
@@ -66,23 +66,45 @@ describe("the fixture's machine", () => {
 });
 
 describe("the fixture's account, for the group of the Services panel", () => {
-    it("answers a bound project's account, and nothing for a project that is not bound", () => {
+    it("answers what the group shows by default, and the account only when it is asked", () => {
         scenario("ready");
         const live = live_of(call("GET", "webshop", "live"));
-        expect(live).toMatchObject({ profile: "work", account: "444455556666" });
-        expect(live?.environments.map((entry) => [entry.name, entry.state]))
-            .toEqual([["staging", "none"], ["prod", "ok"]]);
-        const parts = kindParts(live?.kinds ?? []);
+        expect(live).toMatchObject({
+            profile: "work", account: "444455556666", pinned: [], all: null,
+        });
+        expect(live?.environments.map((entry) => [entry.name, entry.protected, entry.state]))
+            .toEqual([["staging", false, "none"], ["prod", true, "ok"]]);
+        const parts = kindParts(live_of(call("GET", "webshop", "live/all"))?.all?.kinds ?? []);
         expect(parts.shown.map((entry) => entry.id))
             .toEqual(["ec2", "rds-instances", "lambda", "s3", "cloudfront"]);
         expect(parts.empty).toEqual(["Amplify apps", "App Runner services"]);
+        expect(live_of(call("POST", "webshop", "live/refresh", { all: true }))?.all?.kinds)
+            .toHaveLength(7);
         expect(call("GET", "atlas", "live")).toEqual({ bound: false });
+    });
+
+    it("keeps a pin of a thing of its account, and shows it where its state puts it", () => {
+        scenario("ready");
+        expect(call("POST", "webshop", "pins", { kind: "s3", id: "made-up" }))
+            .toMatchObject({ error: expect.stringContaining("lists no such thing") });
+        call("POST", "webshop", "pins", { kind: "cloudfront", id: "E1ABCDEF234567" });
+        const pinned = live_of(call("POST", "webshop", "pins", {
+            kind: "rds-instances", id: "shop-db",
+        }));
+        const parts = groupParts(pinned ?? { environments: [], pinned: [] });
+        expect(parts.pinned.map((row) => [row.name, row.word]))
+            .toEqual([["d111111abcdef8.cloudfront.net", "distribution"]]);
+        expect(parts.needs.pinned.map((row) => [row.name, row.state.words]))
+            .toEqual([["shop-db", "modifying"]]);
+        call("DELETE", "webshop", "pins/cloudfront/E1ABCDEF234567");
+        expect(live_of(call("DELETE", "webshop", "pins/rds-instances/shop-db"))?.pinned)
+            .toEqual([]);
     });
 
     it("has no list while the sign-in has ended, as the daemon half", () => {
         scenario("expired");
         const live = live_of(call("POST", "webshop", "live/refresh"));
-        expect(live?.kinds).toEqual([]);
+        expect([live?.environments, live?.pinned, live?.all]).toEqual([[], [], null]);
         expect(live === null ? null : checkLine(live)?.words)
             .toBe("The sign-in of work has ended.");
         scenario("ready");

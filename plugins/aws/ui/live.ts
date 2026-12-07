@@ -1,9 +1,12 @@
 // What the `AWS` group of a session's Services panel says, as pure functions of the live
 // read the daemon half answered (`protocol/live.ts`). The component draws what these say;
 // `live.test.ts` checks the words of each state without a browser. A state is plain words,
-// and a mark only when it is not the good one.
+// and a mark only when it is not the good one. The group shows what matters for the
+// project: what needs a look, the environments and the pinned things; the whole account
+// is behind one closed line.
 import type {
-    AwsLive, AwsLiveEnvironment, AwsLiveItem, AwsLiveKind, AwsLiveResource,
+    AwsLive, AwsLiveAll, AwsLiveEnvironment, AwsLiveItem, AwsLiveKind, AwsLivePinned,
+    AwsLiveResource, AwsPin,
 } from "../protocol/live.ts";
 import { stack_state } from "../protocol/plans.ts";
 import { endedLine, type Repair } from "./aws.ts";
@@ -75,7 +78,9 @@ export function stateLine(state: string): StateLine {
     if (words === "inprogress" || words === "in progress") {
         return { mark: "working", words: "deploying", raw: "" };
     }
-    return /ing\b/.test(words)
+    // `not all running` is the daemon half's word for a service with fewer tasks than it
+    // wants (`daemon/kinds.ts`): a state to look at, not work that AWS does.
+    return /ing\b/.test(words) && !words.startsWith("not ")
         ? { mark: "working", words, raw: "" }
         : { mark: "seen", words, raw: "" };
 }
@@ -131,25 +136,124 @@ export function folded<T>(rows: readonly T[], open: boolean): { shown: T[]; more
         : { shown: rows.slice(0, ROWS_FOLDED), more: rows.length - ROWS_FOLDED };
 }
 
-/** An environment's head: its cloud stack's state, or that it has none yet. */
-export interface EnvironmentLine {
-    /** True for an environment whose cloud stack does not exist: one quiet line. */
-    none: boolean;
-    state: StateLine;
-    /** Why the stack or its resources could not be read; empty when they were. */
-    problem: string;
+/** `5 resources`, `1 resource`. */
+function counted(count: number, noun: string): string {
+    return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-export function environmentLine(environment: AwsLiveEnvironment): EnvironmentLine {
+/** One environment's row: its cloud stack's state and what the stack holds. */
+export interface EnvironmentRow {
+    name: string;
+    protected: boolean;
+    /** The cloud stack's name, for a title. */
+    stack: string;
+    /** True for an environment whose cloud stack does not exist: one quiet row. */
+    none: boolean;
+    state: StateLine;
+    /** The count of its resources, or why the stack or its resources could not be read. */
+    detail: string;
+    /** The stack's resources, which show when the row is opened. */
+    resources: LiveRow[];
+}
+
+export function environmentRow(environment: AwsLiveEnvironment): EnvironmentRow {
+    const { name, stack, problem } = environment;
+    const row = { name, protected: environment.protected, stack, none: false, resources: [] };
     if (environment.state === "unknown") {
         const state: StateLine = { mark: "seen", words: "could not read", raw: "" };
-        return { none: false, state, problem: environment.problem };
+        return { ...row, state, detail: problem };
     }
-    return {
-        none: environment.state === "none",
-        state: stackStatusLine(environment.status),
-        problem: environment.problem,
+    if (environment.state === "none") {
+        // One quiet row: the detail says it, and a state beside it would say it twice.
+        const state: StateLine = { mark: null, words: "", raw: "" };
+        return { ...row, none: true, state, detail: "no cloud stack yet" };
+    }
+    const state = stackStatusLine(environment.status);
+    if (problem !== "") {
+        return { ...row, state, detail: `could not read its resources: ${problem}` };
+    }
+    const resources = environment.resources.map(resourceRow);
+    const amiss = resources.filter((resource) => resource.state.mark !== null).length;
+    const count = counted(resources.length, "resource") + (environment.more ? " or more" : "");
+    const detail = amiss === 0 ? count : `${count} · ${amiss} not ok`;
+    return { ...row, state, resources, detail };
+}
+
+/** One pinned thing's row. */
+export interface PinnedRow extends LiveRow {
+    pin: Pick<AwsPin, "kind" | "id">;
+    /** Its kind in one word, as `database`. */
+    word: string;
+}
+
+export function pinnedRow(pinned: AwsLivePinned): PinnedRow {
+    const { kind, id, name, word } = pinned;
+    const row = {
+        key: `${kind} ${id}`, pin: { kind, id }, name, word,
+        nameTitle: id === name ? name : `${name} (${id})`,
     };
+    if (pinned.problem !== "") {
+        const state: StateLine = { mark: "seen", words: "could not read", raw: "" };
+        return { ...row, state, detail: pinned.problem };
+    }
+    return pinned.found
+        ? { ...row, state: stateLine(pinned.state), detail: pinned.detail }
+        : { ...row, state: { mark: "plain", words: "not found", raw: "" }, detail: "" };
+}
+
+/** What the group shows by default. A thing is in one of the lists and in no other. */
+export interface GroupParts {
+    /** The relevant things whose state is not the good one, the environments first. */
+    needs: { environments: EnvironmentRow[]; pinned: PinnedRow[] };
+    environments: EnvironmentRow[];
+    pinned: PinnedRow[];
+}
+
+/**
+ * The default view. An environment needs a look when its stack has a mark or could not be
+ * read; one without a stack yet is a quiet row. A pinned thing needs a look when its state
+ * has a mark or its kind could not be read; one that is gone stays with the pins, where
+ * its `Unpin` is.
+ */
+export function groupParts(live: Pick<AwsLive, "environments" | "pinned">): GroupParts {
+    const parts: GroupParts = {
+        needs: { environments: [], pinned: [] }, environments: [], pinned: [],
+    };
+    for (const environment of live.environments) {
+        const row = environmentRow(environment);
+        const amiss = !row.none && (row.state.mark !== null || environment.problem !== "");
+        (amiss ? parts.needs.environments : parts.environments).push(row);
+    }
+    for (const pinned of live.pinned) {
+        const row = pinnedRow(pinned);
+        const amiss = pinned.problem !== "" || (pinned.found && row.state.mark !== null);
+        (amiss ? parts.needs.pinned : parts.pinned).push(row);
+    }
+    return parts;
+}
+
+/** The name a screen reader hears on the control that pins or unpins a thing. */
+export function pinLabel(name: string, pinned: boolean): string {
+    return `${pinned ? "Unpin" : "Pin"} ${name}`;
+}
+
+/** True when the thing is among the project's pins. */
+export function isPinned(
+    pinned: readonly Pick<AwsPin, "kind" | "id">[],
+    kind: string,
+    id: string,
+): boolean {
+    return pinned.some((pin) => pin.kind === kind && pin.id === id);
+}
+
+/** The closed line's words; with the count of what was read once it is open. */
+export function everythingHead(all: AwsLiveAll | null): string {
+    const words = "Everything else in this account";
+    if (all === null) {
+        return words;
+    }
+    const count = all.kinds.reduce((sum, kind) => sum + kind.items.length, 0);
+    return `${words} · ${count}${all.kinds.some((kind) => kind.more) ? " or more" : ""}`;
 }
 
 /** The kinds as the second part shows them. */

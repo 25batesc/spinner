@@ -22,10 +22,15 @@ export class Bindings {
 
     /** Stores the binding, or removes it for null. Throws the store's own refusal. */
     set(project: string, binding: AwsBinding | null): void {
-        const { bindings, live } = this.document.load();
+        const { bindings, live, pins } = this.document.load();
         const before = bindings.get(project);
+        const pinned = pins.get(project);
         // What was read of the account of the old binding is not the new binding's.
         live.delete(project);
+        // Another account has other things: the pins stay only with the account.
+        if (binding?.account !== before?.account) {
+            pins.delete(project);
+        }
         if (binding === null) {
             bindings.delete(project);
         } else {
@@ -42,6 +47,9 @@ export class Bindings {
                 bindings.delete(project);
             } else {
                 bindings.set(project, before);
+            }
+            if (pinned !== undefined) {
+                pins.set(project, pinned);
             }
             throw error;
         }

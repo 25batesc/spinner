@@ -1,5 +1,6 @@
 // The kinds of resource the live view reads beside the project's own cloud stacks, as one
-// table: the command, where the list is in its answer, and how one entry becomes a row.
+// table: the command, where the list is in its answer, how one entry becomes a row, and,
+// where the command can be asked for ids, how it is asked for the pinned things alone.
 // Adding a kind is one entry. Every command here reads and none changes anything: the
 // guard's own rule for an agent's shell (`guard.ts`) lets each of them run, and the tests
 // hold every recorded call against it.
@@ -16,7 +17,17 @@
 //     half reads a word it does not know as a state to look at, with the word as it is;
 //   - what CloudFormation gives as the physical id of each resource type, by which a
 //     resource of a Spinner stack is left out of these lists;
-//   - the CLI's words for a refused call (`AccessDenied`, `UnauthorizedOperation`).
+//   - the CLI's words for a refused call (`AccessDenied`, `UnauthorizedOperation`);
+//   - that a filter on ids, and Elastic Beanstalk's `--environment-names`, answer the
+//     things that exist and no error for an id that is gone. The pages say only that the
+//     answer is restricted to the named things.
+// The filters were read in the same reference on 2026-12-07: `--filters` with the
+// shorthand `Name=<name>,Values=<a>,<b>` and the names `instance-id`
+// (ec2/describe-instances), `db-instance-id` (rds/describe-db-instances) and
+// `db-cluster-id` (rds/describe-db-clusters), and `--environment-names`
+// (elasticbeanstalk/describe-environments). EC2's `--instance-ids` and RDS's
+// `--db-instance-identifier` are not used: the first is remembered to fail the whole call
+// for one id that is gone, and the second takes one identifier.
 // No tag is read but an EC2 instance's `Name`, which is its name; no other tag's key or
 // value leaves this file. None of these answers holds a password; RDS answers the master
 // user's name and the ARN of its secret, and neither is read here.
@@ -31,6 +42,16 @@ const ECS_SERVICES_MAX = 10;
 const APPRUNNER_RESULTS_MAX = 20;
 
 const MAX_ITEMS: readonly string[] = ["--max-items", String(LIVE_ITEMS_MAX)];
+/**
+ * An id that is handed on as an argument of a filter: letters, digits, `.`, `_` and `-`,
+ * and a letter or a digit first, so that it is never read as an option or as two values.
+ */
+const FILTER_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+
+/** `--filters Name=<name>,Values=<a>,<b>`: the things with these ids and no other. */
+function filter(name: string): (ids: readonly string[]) => readonly string[] {
+    return (ids) => ["--filters", `Name=${name},Values=${ids.join(",")}`];
+}
 
 function record(value: PluginJson | undefined): PluginBlock {
     return typeof value === "object" && value !== null && !Array.isArray(value) ? value : {};
@@ -81,11 +102,15 @@ interface Listing {
     /** Where the list is in the answer: each key is read in every entry of the one before. */
     list: readonly string[];
     item(entry: PluginBlock): AwsLiveItem;
+    /** The arguments that ask for the things with these ids alone; absent where none can. */
+    only?: (ids: readonly string[]) => readonly string[];
 }
 
 export interface Kind {
     id: string;
     label: string;
+    /** One thing of the kind in one word, as `database`: what a pinned row says. */
+    word: string;
     /** True for a kind without a region. */
     global: boolean;
     /** One command, or a read of several steps. */
@@ -109,12 +134,23 @@ export function cut_short(json: PluginBlock): boolean {
     return text(json["NextToken"]) !== "" || text(json["nextPageToken"]) !== "";
 }
 
-export async function list_kind(kind: Kind, ask: Ask): Promise<Listed> {
+/**
+ * The rows of a kind. With `ids`, the pinned things, the command is asked for those alone
+ * where it can be; a kind whose command cannot, and an id that does not read as one, get
+ * the kind's whole list.
+ */
+export async function list_kind(
+    kind: Kind,
+    ask: Ask,
+    ids: readonly string[] = [],
+): Promise<Listed> {
     const { read } = kind;
     if (typeof read === "function") {
         return read(ask);
     }
-    const asked = await ask(read.args);
+    const only = ids.length > 0 && ids.every((id) => FILTER_ID.test(id))
+        ? read.only : undefined;
+    const asked = await ask(only === undefined ? read.args : [...read.args, ...only(ids)]);
     if (!asked.ok) {
         return asked;
     }
@@ -203,7 +239,7 @@ export const STACKS_KIND = "cloudformation";
 export const KINDS: readonly Kind[] = [
     {
         // cloudformation/describe-stacks: `Stacks[]` with `StackName`, `StackStatus`.
-        id: STACKS_KIND, label: "CloudFormation stacks", global: false,
+        id: STACKS_KIND, label: "CloudFormation stacks", word: "stack", global: false,
         read: {
             args: ["cloudformation", "describe-stacks", ...MAX_ITEMS],
             list: ["Stacks"],
@@ -216,10 +252,11 @@ export const KINDS: readonly Kind[] = [
     {
         // ec2/describe-instances: `Reservations[].Instances[]` with `InstanceId`,
         // `InstanceType`, `State.Name`, `PublicIpAddress`, `PublicDnsName`, `Tags[]`.
-        id: "ec2", label: "EC2 instances", global: false,
+        id: "ec2", label: "EC2 instances", word: "server", global: false,
         read: {
             args: ["ec2", "describe-instances", ...MAX_ITEMS],
             list: ["Reservations", "Instances"],
+            only: filter("instance-id"),
             item: (instance) => ({
                 id: text(instance["InstanceId"]),
                 name: name_tag(instance) || text(instance["InstanceId"]),
@@ -233,10 +270,11 @@ export const KINDS: readonly Kind[] = [
         // rds/describe-db-instances: `DBInstances[]` with `DBInstanceIdentifier`,
         // `DBInstanceStatus`, `Engine`, `EngineVersion`, `DBInstanceClass`,
         // `Endpoint.Address`.
-        id: "rds-instances", label: "RDS databases", global: false,
+        id: "rds-instances", label: "RDS databases", word: "database", global: false,
         read: {
             args: ["rds", "describe-db-instances", ...MAX_ITEMS],
             list: ["DBInstances"],
+            only: filter("db-instance-id"),
             item: (db) => ({
                 id: text(db["DBInstanceIdentifier"]), name: text(db["DBInstanceIdentifier"]),
                 state: text(db["DBInstanceStatus"]),
@@ -248,10 +286,11 @@ export const KINDS: readonly Kind[] = [
     {
         // rds/describe-db-clusters: `DBClusters[]` with `DBClusterIdentifier`, `Status`,
         // `Engine`, `EngineVersion`, `Endpoint` (a string here, not a structure).
-        id: "rds-clusters", label: "RDS clusters", global: false,
+        id: "rds-clusters", label: "RDS clusters", word: "cluster", global: false,
         read: {
             args: ["rds", "describe-db-clusters", ...MAX_ITEMS],
             list: ["DBClusters"],
+            only: filter("db-cluster-id"),
             item: (cluster) => ({
                 id: text(cluster["DBClusterIdentifier"]),
                 name: text(cluster["DBClusterIdentifier"]),
@@ -261,11 +300,11 @@ export const KINDS: readonly Kind[] = [
             }),
         },
     },
-    { id: "ecs", label: "ECS services", global: false, read: ecs_services },
+    { id: "ecs", label: "ECS services", word: "service", global: false, read: ecs_services },
     {
         // lambda/list-functions: `Functions[]` with `FunctionName`, `Runtime`,
         // `LastModified` (a string in ISO 8601).
-        id: "lambda", label: "Lambda functions", global: false,
+        id: "lambda", label: "Lambda functions", word: "function", global: false,
         read: {
             args: ["lambda", "list-functions", ...MAX_ITEMS],
             list: ["Functions"],
@@ -280,7 +319,7 @@ export const KINDS: readonly Kind[] = [
     {
         // lightsail/get-instances: `instances[]` with `name`, `state.name`, `bundleId`,
         // `blueprintId`; `nextPageToken`.
-        id: "lightsail-instances", label: "Lightsail instances", global: false,
+        id: "lightsail-instances", label: "Lightsail instances", word: "server", global: false,
         read: {
             args: ["lightsail", "get-instances", ...MAX_ITEMS],
             list: ["instances"],
@@ -294,7 +333,7 @@ export const KINDS: readonly Kind[] = [
     {
         // lightsail/get-relational-databases: `relationalDatabases[]` with `name`, `state`
         // (a string), `relationalDatabaseBundleId`, `relationalDatabaseBlueprintId`.
-        id: "lightsail-databases", label: "Lightsail databases", global: false,
+        id: "lightsail-databases", label: "Lightsail databases", word: "database", global: false,
         read: {
             args: ["lightsail", "get-relational-databases", ...MAX_ITEMS],
             list: ["relationalDatabases"],
@@ -309,10 +348,12 @@ export const KINDS: readonly Kind[] = [
         // elasticbeanstalk/describe-environments: `Environments[]` with `EnvironmentName`,
         // `Status` (`Ready`, `Launching`, `Updating`, …), `Health` (`Green`, `Yellow`,
         // `Red`, `Grey`), `CNAME`.
-        id: "elasticbeanstalk", label: "Elastic Beanstalk environments", global: false,
+        id: "elasticbeanstalk", label: "Elastic Beanstalk environments", word: "environment",
+        global: false,
         read: {
             args: ["elasticbeanstalk", "describe-environments", ...MAX_ITEMS],
             list: ["Environments"],
+            only: (names) => ["--environment-names", ...names],
             item: (environment) => ({
                 id: text(environment["EnvironmentName"]),
                 name: text(environment["EnvironmentName"]),
@@ -326,7 +367,7 @@ export const KINDS: readonly Kind[] = [
     {
         // apprunner/list-services: `ServiceSummaryList[]` with `ServiceName`, `ServiceArn`,
         // `ServiceUrl`, `Status`; `NextToken`. It has `--max-results`, not `--max-items`.
-        id: "apprunner", label: "App Runner services", global: false,
+        id: "apprunner", label: "App Runner services", word: "service", global: false,
         read: {
             args: ["apprunner", "list-services", "--max-results", String(APPRUNNER_RESULTS_MAX)],
             list: ["ServiceSummaryList"],
@@ -338,7 +379,7 @@ export const KINDS: readonly Kind[] = [
     },
     {
         // amplify/list-apps: `apps[]` with `appId`, `name`, `defaultDomain`.
-        id: "amplify", label: "Amplify apps", global: false,
+        id: "amplify", label: "Amplify apps", word: "app", global: false,
         read: {
             args: ["amplify", "list-apps", ...MAX_ITEMS],
             list: ["apps"],
@@ -350,7 +391,7 @@ export const KINDS: readonly Kind[] = [
     },
     {
         // s3api/list-buckets: `Buckets[]` with `Name`, `CreationDate`.
-        id: "s3", label: "S3 buckets", global: true,
+        id: "s3", label: "S3 buckets", word: "bucket", global: true,
         read: {
             args: ["s3api", "list-buckets", ...MAX_ITEMS],
             list: ["Buckets"],
@@ -365,7 +406,7 @@ export const KINDS: readonly Kind[] = [
         // cloudfront/list-distributions: `DistributionList.Items[]` with `Id`,
         // `DomainName`, `Aliases.Items[]`, `Status`, `Enabled`. A distribution that is
         // switched off reads as `Disabled`, whatever its deployment's status.
-        id: "cloudfront", label: "CloudFront distributions", global: true,
+        id: "cloudfront", label: "CloudFront distributions", word: "distribution", global: true,
         read: {
             args: ["cloudfront", "list-distributions", ...MAX_ITEMS],
             list: ["DistributionList", "Items"],
@@ -380,7 +421,7 @@ export const KINDS: readonly Kind[] = [
     {
         // route53/list-hosted-zones: `HostedZones[]` with `Id` (`/hostedzone/<id>`), `Name`,
         // `ResourceRecordSetCount`.
-        id: "route53", label: "Route 53 hosted zones", global: true,
+        id: "route53", label: "Route 53 hosted zones", word: "zone", global: true,
         read: {
             args: ["route53", "list-hosted-zones", ...MAX_ITEMS],
             list: ["HostedZones"],

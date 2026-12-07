@@ -6,7 +6,10 @@
 // section of the command's page, and a few more of that page which the plugin must not
 // show: an instance's other tags, a database's master user and the ARN of its secret. The
 // error texts are written after the CLI's as remembered, not recorded from one. Names are
-// neutral: the shop of `example.com`, in the account of the profile that asks.
+// neutral: the shop of `example.com`, in the account of the profile that asks. A command
+// that is asked for ids (`--filters Name=instance-id,Values=…`, `db-instance-id`,
+// `db-cluster-id`, `--environment-names`) answers the things with those ids that exist,
+// and no error for one that is gone: as remembered of AWS, not read in the reference.
 //   cloudformation describe-stacks [--stack-name], list-stack-resources --stack-name
 //   ec2 describe-instances          rds describe-db-instances, describe-db-clusters
 //   ecs list-clusters, list-services, describe-services
@@ -31,8 +34,15 @@ export interface LiveScenario {
      * `every`: `full`, and one of each other kind. `empty`, also when absent: nothing.
      */
     account?: "full" | "every" | "empty";
-    /** The cloud stacks that exist beside the account's own, by name. */
-    stacks?: Record<string, { status: string; resources: LiveResource[] }>;
+    /**
+     * The cloud stacks that exist beside the account's own, by name. `changed` is the
+     * time of the stack's last update; a stack without it was never updated.
+     */
+    stacks?: Record<string, { status: string; changed?: string; resources: LiveResource[] }>;
+    /** The state of an instance, a database or a distribution, by its id, in AWS's word. */
+    states?: Record<string, string>;
+    /** Ids of things of the account that are gone from it. */
+    gone?: string[];
     /** Commands, as `ec2 describe-instances`, that AWS refuses for the profile. */
     denied?: string[];
     /** Commands that fail, with the message. */
@@ -103,6 +113,27 @@ function page<T>(call: LiveCall, key: string, all: T[]): Record<string, T[] | st
     return { [key]: all.slice(0, max), NextToken: "stand-in-next-token" };
 }
 
+/**
+ * The ids a command was asked for with `--filters Name=<name>,Values=<a>,<b>`; null for a
+ * command that was asked for the whole list.
+ */
+function asked_ids(call: LiveCall, name: string): string[] | null {
+    const stated = call.option("--filters") ?? "";
+    const lead = `Name=${name},Values=`;
+    return stated.startsWith(lead) ? stated.slice(lead.length).split(",") : null;
+}
+
+/** The entries that are still in the account and, for a call that names ids, among them. */
+function present<T>(
+    scenario: LiveScenario,
+    ids: string[] | null,
+    all: T[],
+    id_of: (entry: T) => string,
+): T[] {
+    return all.filter((entry) => scenario.gone?.includes(id_of(entry)) !== true &&
+        (ids === null || ids.includes(id_of(entry))));
+}
+
 /** The resources of the scenario's cloud stacks that have the type, by their physical ids. */
 function of_type(scenario: LiveScenario, type: string): string[] {
     return Object.values(scenario.stacks ?? {}).flatMap((stack) =>
@@ -110,10 +141,15 @@ function of_type(scenario: LiveScenario, type: string): string[] {
             .map((resource) => resource.physical));
 }
 
-function db_instance(id: string, region: string, account: string): Record<string, unknown> {
+function db_instance(
+    id: string,
+    region: string,
+    account: string,
+    state: string,
+): Record<string, unknown> {
     return {
         DBInstanceIdentifier: id, DBInstanceClass: "db.t4g.micro", Engine: "postgres",
-        EngineVersion: "16.4", DBInstanceStatus: "available", MasterUsername: "shopadmin",
+        EngineVersion: "16.4", DBInstanceStatus: state, MasterUsername: "shopadmin",
         Endpoint: { Address: `${id}.c1example.${region}.rds.amazonaws.com`, Port: 5432 },
         MasterUserSecret: {
             SecretArn: `arn:aws:secretsmanager:${region}:${account}:secret:rds!db-stand-in`,
@@ -159,9 +195,10 @@ export function live(call: LiveCall): string | null {
         `arn:aws:${kind}:${region}:${account}:${rest}`;
     switch (command) {
         case "cloudformation describe-stacks": {
-            const own = Object.entries(stacks).map(([StackName, stack]) => (
-                { StackName, StackStatus: stack.status, CreationTime: "2026-11-02T09:00:00Z" }
-            ));
+            const own = Object.entries(stacks).map(([StackName, stack]) => ({
+                StackName, StackStatus: stack.status, CreationTime: "2026-11-02T09:00:00Z",
+                ...(stack.changed === undefined ? {} : { LastUpdatedTime: stack.changed }),
+            }));
             if (stack_name !== undefined) {
                 return print({ Stacks: own.filter((stack) => stack.StackName === stack_name) });
             }
@@ -190,7 +227,10 @@ export function live(call: LiveCall): string | null {
             const instances = full ? [
                 {
                     InstanceId: "i-0a1b2c3d4e5f60001", InstanceType: "t3.small",
-                    State: { Code: 16, Name: "running" }, PublicIpAddress: "203.0.113.10",
+                    State: {
+                        Code: 16, Name: scenario.states?.["i-0a1b2c3d4e5f60001"] ?? "running",
+                    },
+                    PublicIpAddress: "203.0.113.10",
                     PublicDnsName: "ec2-203-0-113-10.compute-1.amazonaws.com",
                     Tags: tags("web-1"),
                 },
@@ -201,23 +241,32 @@ export function live(call: LiveCall): string | null {
                 },
             ] : [];
             // One reservation per instance, as instances launched one at a time have.
-            const all = instances.map((instance) => (
-                { ReservationId: `r-${instance.InstanceId.slice(2)}`, Instances: [instance] }
-            ));
+            const asked = asked_ids(call, "instance-id");
+            const all = present(scenario, asked, instances, (instance) => instance.InstanceId)
+                .map((instance) => (
+                    { ReservationId: `r-${instance.InstanceId.slice(2)}`, Instances: [instance] }
+                ));
             return print(page(call, "Reservations", all));
         }
         case "rds describe-db-instances": {
             const ids = [...(full ? ["shop-db"] : []),
                 ...of_type(scenario, "AWS::RDS::DBInstance")];
-            return print(page(call, "DBInstances", ids.map((id) =>
-                db_instance(id, region, account))));
+            const asked = asked_ids(call, "db-instance-id");
+            return print(page(call, "DBInstances", present(scenario, asked, ids, (id) => id)
+                .map((id) => db_instance(
+                    id, region, account, scenario.states?.[id] ?? "available",
+                ))));
         }
-        case "rds describe-db-clusters":
-            return print(page(call, "DBClusters", every ? [{
+        case "rds describe-db-clusters": {
+            const clusters = every ? [{
                 DBClusterIdentifier: "shop-aurora", Status: "available",
                 Engine: "aurora-postgresql", EngineVersion: "16.4", MasterUsername: "shopadmin",
                 Endpoint: `shop-aurora.cluster-c1example.${region}.rds.amazonaws.com`,
-            }] : []));
+            }] : [];
+            const asked = asked_ids(call, "db-cluster-id");
+            return print(page(call, "DBClusters", present(scenario, asked, clusters,
+                (cluster) => cluster.DBClusterIdentifier)));
+        }
         case "ecs list-clusters":
             return print(page(call, "clusterArns", full ? [arn("ecs", "cluster/shop")] : []));
         case "ecs list-services":
@@ -256,11 +305,16 @@ export function live(call: LiveCall): string | null {
                 relationalDatabaseBlueprintId: "mysql_8_0", engine: "mysql",
                 masterUsername: "dbmasteruser",
             }] : [] });
-        case "elasticbeanstalk describe-environments":
-            return print(page(call, "Environments", every ? [{
+        case "elasticbeanstalk describe-environments": {
+            const environments = every ? [{
                 EnvironmentName: "shop-env", EnvironmentId: "e-abcdefghij", Status: "Ready",
                 Health: "Green", CNAME: `shop-env.${region}.elasticbeanstalk.com`,
-            }] : []));
+            }] : [];
+            const names = call.values("--environment-names");
+            return print(page(call, "Environments", present(scenario,
+                names.length === 0 ? null : names, environments,
+                (environment) => environment.EnvironmentName)));
+        }
         case "apprunner list-services":
             return print(page(call, "ServiceSummaryList", every ? [{
                 ServiceName: "shop-web", ServiceId: "0123456789abcdef", Status: "RUNNING",
@@ -284,11 +338,11 @@ export function live(call: LiveCall): string | null {
             });
         }
         case "cloudfront list-distributions": {
-            const items = full ? [{
+            const items = present(scenario, null, full ? [{
                 Id: "E1ABCDEF234567", DomainName: "d111111abcdef8.cloudfront.net",
                 Aliases: { Quantity: 2, Items: ["www.example.com", "example.com"] },
-                Status: "Deployed", Enabled: true,
-            }] : [];
+                Status: scenario.states?.["E1ABCDEF234567"] ?? "Deployed", Enabled: true,
+            }] : [], (item) => item.Id);
             // As remembered: the answer has no `Items` when the account has no distribution.
             const list = { Marker: "", MaxItems: 100, IsTruncated: false, Quantity: items.length };
             return print({

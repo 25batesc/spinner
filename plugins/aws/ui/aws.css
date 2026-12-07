@@ -61,7 +61,6 @@
     display: inline-flex; align-items: center; gap: var(--space-1); margin-left: auto;
     color: var(--text-2); font-size: var(--text-meta);
 }
-.aws-live > .ui-label { margin-top: var(--space-2); }
 .aws-live-quiet { margin: 0; color: var(--text-2); font-size: var(--text-meta); }
 .aws-live-check { display: flex; flex-direction: column; gap: var(--space-2); }
 .aws-live-check p { margin: 0; }
@@ -70,6 +69,27 @@
 .aws-live-rows td { overflow-wrap: anywhere; }
 .aws-live-col-name { width: 30%; }
 .aws-live-col-state { width: 28%; }
+.aws-live-col-act { width: 32px; }
+/* The pin's button is 24 px high: with 2 px above and below, its row stays 28 px. */
+.aws-live-rows .aws-live-act { padding: 2px var(--space-1) 2px 0; text-align: right; }
+/* A line that opens what is under it: the chevron points down while it is open. */
+.aws-live-fold {
+    display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0;
+    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.aws-live-fold svg { flex: none; color: var(--text-2); }
+.aws-live-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.aws-live > .aws-live-fold {
+    align-self: flex-start; padding: 0 var(--space-2); color: var(--text-2);
+    font-size: var(--text-dense);
+}
+.aws-live > .aws-live-fold:hover { color: var(--text); }
+.aws-live-all { display: flex; flex-direction: column; gap: var(--space-2); }
+/* A word beside a name: `protected`, or a pinned thing's kind. */
+.aws-live-word { color: var(--text-2); font-size: var(--text-meta); font-weight: 400; }
+.aws-live-env .aws-live-word { margin-left: var(--space-2); }
+/* A resource stands under its environment's name, past the chevron. */
+.aws-live-sub .aws-live-name { padding-left: calc(var(--space-2) + 16px); font-weight: 400; }
 .aws-live-name { font-weight: 500; }
 .aws-live-detail { color: var(--text-2); }
 /* A block of its own in the cell: an inline box would sit on the baseline and make the
@@ -78,7 +98,9 @@
 .aws-live-state, .aws-live-env {
     display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2);
 }
-.aws-live-env { gap: 0 var(--space-3); }
+.aws-live-env { gap: 0; }
+/* The width of a chevron and its gap, which a row with nothing to open does not have. */
+.aws-live-flat { padding-left: calc(12px + var(--space-1)); }
 .aws-live-raw {
     color: var(--text-2); font-family: var(--font-mono); font-size: var(--text-meta);
     font-weight: 400; overflow-wrap: anywhere;
@@ -87,16 +109,21 @@
 .aws-live-none { color: var(--text-2); font-size: var(--text-meta); }
 .aws-live-none summary { cursor: pointer; }
 .aws-live-none p { margin: var(--space-1) 0 0; }
-/* A narrow panel: the name and the state share the first line, the detail has the second. */
+/* A narrow panel: the name, the state and the row's control share the first line, the
+   detail has the second. */
 @container (max-width: 460px) {
     .aws-live-rows, .aws-live-rows thead, .aws-live-rows tbody { display: block; }
     .aws-live-rows colgroup { display: none; }
     .aws-live-rows tr {
-        display: grid; grid-template-columns: minmax(45%, 1fr) minmax(0, auto);
+        display: grid; grid-template-columns: minmax(40%, 1fr) minmax(0, auto) auto;
         border-bottom: 1px solid var(--line-soft);
     }
     .aws-live-rows th, .aws-live-rows td { border-bottom: 0; }
     .aws-live-rows th, .aws-live-rows td[colspan], .aws-live-detail { grid-column: 1 / -1; }
+    .aws-live-detail { grid-row: 2; }
+    .aws-live-act { grid-column: 3; grid-row: 1; }
+    .aws-live-act:empty { display: none; }
+    .aws-live-sub .aws-live-detail { padding-left: calc(var(--space-2) + 16px); }
     /* The two lines of one row stand closer than two rows do. */
     .aws-live-name:has(~ .aws-live-detail:not(:empty)),
     .aws-live-status:has(~ .aws-live-detail:not(:empty)) { padding-bottom: 0; }

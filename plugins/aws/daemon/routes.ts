@@ -3,8 +3,9 @@
 // nothing, and `binding` stores it only when the account is still the one the operator
 // was shown and confirmed. `sign-in` repairs a profile whose sign-in ended, also before a
 // binding exists: the operator meets an ended sign-in first when he chooses a profile.
-// `live` answers what is in the account now, and changes nothing there. No route takes or
-// answers a credential.
+// `live` answers what matters for the project in the account now, `live/all` the whole
+// account beside it, and neither changes anything there. `pins` keeps which things of the
+// account the operator pinned for the project. No route takes or answers a credential.
 import type {
     PluginBlock, PluginJson, PluginProjectRequest, PluginProjectResponse, PluginProjectRoute,
 } from "@spinner/protocol";
@@ -222,6 +223,43 @@ function plan(plans: Plans, request: PluginProjectRequest): PluginProjectRespons
     }
 }
 
+/**
+ * `POST pins` and `DELETE pins/:kind/:id`: pins or unpins one thing, and answers the
+ * default read as it is kept, with the change. Neither asks AWS for the thing.
+ */
+async function pinned(
+    live: Live,
+    project: string,
+    change: () => string | null,
+): Promise<PluginProjectResponse> {
+    try {
+        const refusal = change();
+        if (refusal !== null) {
+            return refuse(409, refusal);
+        }
+    } catch (error) {
+        return refuse(409, error instanceof Error ? error.message : String(error));
+    }
+    return { status: 200, body: live_body(await live.read(project, { fresh: false, all: false })) };
+}
+
+function pin(live: Live, request: PluginProjectRequest): Promise<PluginProjectResponse> {
+    const body = body_of(request);
+    const wanted = { kind: text_of(body["kind"]), id: text_of(body["id"]) };
+    if (wanted.kind === "" || wanted.id === "") {
+        return Promise.resolve(refuse(400, "`kind` and `id` are required: the thing to pin."));
+    }
+    return pinned(live, request.project.name, () => live.pin(request.project.name, wanted));
+}
+
+function unpin(live: Live, request: PluginProjectRequest): Promise<PluginProjectResponse> {
+    const wanted = { kind: request.params["kind"] ?? "", id: request.params["id"] ?? "" };
+    return pinned(live, request.project.name, () => {
+        live.unpin(request.project.name, wanted);
+        return null;
+    });
+}
+
 export function project_routes(
     state: AwsState,
     plans: Plans,
@@ -230,21 +268,46 @@ export function project_routes(
     const at = (rest: string): string => `/projects/:name/${AWS_ID}/${rest}`;
     return [
         {
-            // What is live in the account: the kept answer while it is younger than 30 s,
-            // else a read. A project that is not bound answers `{ "bound": false }`.
+            // What the group shows by default: the kept answer while it is younger than
+            // 30 s, else a read. A project that is not bound answers `{ "bound": false }`.
             method: "GET",
             path: at("live"),
-            handle: async (request) => (
-                { status: 200, body: live_body(await live.read(request.project.name, false)) }
-            ),
+            handle: async (request) => ({
+                status: 200,
+                body: live_body(await live.read(
+                    request.project.name, { fresh: false, all: false },
+                )),
+            }),
+        },
+        {
+            // The same with the whole account, which he opened.
+            method: "GET",
+            path: at("live/all"),
+            handle: async (request) => ({
+                status: 200,
+                body: live_body(await live.read(
+                    request.project.name, { fresh: false, all: true },
+                )),
+            }),
         },
         {
             // The operator's `Refresh`: a read, unless the kept answer is younger than 10 s.
+            // `{ "all": true }` reads the whole account too, which is open on his screen.
             method: "POST",
             path: at("live/refresh"),
-            handle: async (request) => (
-                { status: 200, body: live_body(await live.read(request.project.name, true)) }
-            ),
+            handle: async (request) => ({
+                status: 200,
+                body: live_body(await live.read(
+                    request.project.name,
+                    { fresh: true, all: body_of(request)["all"] === true },
+                )),
+            }),
+        },
+        { method: "POST", path: at("pins"), handle: (request) => pin(live, request) },
+        {
+            method: "DELETE",
+            path: at("pins/:kind/:id"),
+            handle: (request) => unpin(live, request),
         },
         {
             // What the store knows of the environments. It asks AWS nothing.
