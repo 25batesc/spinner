@@ -23,6 +23,8 @@ const EMPTY_CONFIG = "empty-config";
 const VERSION_AGE_MS = 60_000;
 /** The region `aws login` is given when neither the profile nor the project names one. */
 const SIGN_IN_REGION = "us-east-1";
+/** How far `ps` may put an agent's start before its true second; see `agents_before`. */
+const START_SLACK_MS = 2_000;
 
 export class AwsState {
     readonly run: RunAws;
@@ -145,11 +147,16 @@ export class AwsState {
      * True while an agent of a session of `project` runs that started before `bound`. Its
      * variables are the ones of its start (`agent_env`). The base records an agent's start
      * as `ps -o lstart=` prints it, to the second, in the daemon's time zone. So the
-     * binding's time is cut to its second too: an agent started in the second of the bind
-     * counts as after it. A time that does not read as one counts as not before.
+     * binding's time is cut to its second too. On Linux `ps` works the start out from the
+     * machine's uptime at each call and can print it a second early: an agent started
+     * just after a bind then read as started before it (the test failed so in CI,
+     * 2026-12-07). So a start counts as before only when it is more than
+     * `START_SLACK_MS` earlier; an agent started in the two seconds before a bind is not
+     * named, which costs one line the operator would have read. A time that does not
+     * read as one counts as not before.
      */
     private agents_before(project: string, bound: string): boolean {
-        const since = Math.floor(Date.parse(bound) / 1000) * 1000;
+        const since = Math.floor(Date.parse(bound) / 1000) * 1000 - START_SLACK_MS;
         return this.ctx.sessions().some(({ summary }) =>
             summary.session.project === project &&
             Object.values(summary.session.agents).some((agent) =>

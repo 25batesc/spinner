@@ -396,8 +396,9 @@ describe("agents that started before the binding", () => {
         async () => {
             await serve();
             await bed.start_lead("Before", "acme");
-            // The base records a start to the second: the bind is in a later second.
-            await new Promise((resolve) => setTimeout(resolve, 1_100));
+            // The base records a start to the second, and `ps` may print it a second
+            // early: the bind is more than the plugin's slack of two seconds later.
+            await new Promise((resolve) => setTimeout(resolve, 3_200));
             await bind("acme", "personal", "us-east-1");
             expect((await call("GET", "/projects/acme/aws/binding"))[1])
                 .toMatchObject({ agents_before: true });
