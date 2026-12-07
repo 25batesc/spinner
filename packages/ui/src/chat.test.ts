@@ -1,13 +1,17 @@
 // The chat's pure half. Method: fold a history and a live stream that overlap, as a tab that
 // reopens sees them, and check each message shows once; then the tool row's summary, the
 // window of drawn entries, the keys of the message box and the text with attached images.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PiEvent, PiMessage } from "@spinner/protocol";
 
 import {
+    bodyFold,
     boxRows,
     dragsFiles,
+    FOLD_CLICK_WAIT_MS,
     foldClickCloses,
+    linesNote,
+    noticeOpens,
     askingParts,
     BRIEF_CHARS_MAX,
     chatBlocks,
@@ -393,6 +397,12 @@ describe("the chat's turns", () => {
         expect(later[1]?.kind === "work" && later[1].live !== null
             && workingLine(later[1].live, NOW)).toBe("Working 1 min · 2 steps · thinking");
         expect(chatBlocks([], false)).toEqual([]);
+        // The first tool call's row has the key it had before the older remark joined the
+        // fold in front of it, so a row he opened is still open.
+        const keys = (block: ChatBlock | undefined): string[] =>
+            block?.kind === "work" ? block.items.map((item) => item.key) : [];
+        expect(keys(later[1]).slice(1, 2)).toEqual(keys(work));
+        expect(new Set(keys(later[1])).size).toBe(3);
     });
 
     it("keeps the text that turns out to be the answer where it stood as a remark", () => {
@@ -919,13 +929,86 @@ describe("restingLine", () => {
     });
 });
 
-it("folds an open block on a click on its body, but not on a control or a selection", () => {
+it("folds an open level on a click on its body, but not on a control or a selection", () => {
     const on = (owner: boolean) => ({ closest: () => (owner ? {} : null) });
-    expect(foldClickCloses(on(false), "")).toBe(true);
-    expect(foldClickCloses(null, "")).toBe(true);
-    // A link, a tool row's head or `show all` takes the click for itself.
-    expect(foldClickCloses(on(true), "")).toBe(false);
+    expect(foldClickCloses(on(false), "", 1)).toBe(true);
+    expect(foldClickCloses(null, "", 1)).toBe(true);
+    // A link, a row's head or `show all` takes the click for itself.
+    expect(foldClickCloses(on(true), "", 1)).toBe(false);
     // The click that ends a drag over text is a copy, not a fold.
-    expect(foldClickCloses(on(false), "the refund route")).toBe(false);
-    expect(foldClickCloses(on(false), "  \n")).toBe(true);
+    expect(foldClickCloses(on(false), "the refund route", 1)).toBe(false);
+    expect(foldClickCloses(on(false), "  \n", 1)).toBe(true);
+    // The second click of a double click and the third of a triple select: they fold nothing,
+    // also where they selected nothing.
+    expect(foldClickCloses(on(false), "", 2)).toBe(false);
+    expect(foldClickCloses(on(false), "", 3)).toBe(false);
+});
+
+describe("the fold a click on a level's body asks for", () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    /** A level's body fold with a selection the test sets, on a clock the test moves. */
+    function waiting() {
+        vi.useFakeTimers();
+        const state = { folds: 0, selected: "" };
+        const fold = bodyFold(() => { state.folds += 1; }, () => state.selected);
+        return { state, fold };
+    }
+
+    it("folds after the wait and not before", () => {
+        const { state, fold } = waiting();
+        fold.click();
+        vi.advanceTimersByTime(FOLD_CLICK_WAIT_MS - 1);
+        expect(state.folds).toBe(0);
+        vi.advanceTimersByTime(1);
+        expect(state.folds).toBe(1);
+    });
+
+    it("is dropped by a second press inside the wait: a double click, a drag", () => {
+        const { state, fold } = waiting();
+        fold.click();
+        vi.advanceTimersByTime(120);
+        fold.drop();
+        vi.advanceTimersByTime(10 * FOLD_CLICK_WAIT_MS);
+        expect(state.folds).toBe(0);
+        // The next single click folds as the first would have.
+        fold.click();
+        vi.advanceTimersByTime(FOLD_CLICK_WAIT_MS);
+        expect(state.folds).toBe(1);
+    });
+
+    it("is dropped when text is selected by the end of the wait", () => {
+        const { state, fold } = waiting();
+        fold.click();
+        state.selected = "export";
+        vi.advanceTimersByTime(FOLD_CLICK_WAIT_MS);
+        expect(state.folds).toBe(0);
+    });
+
+    it("waits once for two clicks that both fold", () => {
+        const { state, fold } = waiting();
+        fold.click();
+        fold.click();
+        vi.advanceTimersByTime(10 * FOLD_CLICK_WAIT_MS);
+        expect(state.folds).toBe(1);
+    });
+});
+
+it("says at a folded row's end how many lines it holds, from two lines up", () => {
+    const output = Array.from({ length: 40 }, (_, index) => `case ${index + 1}`).join("\n");
+    expect(linesNote(output)).toBe("40 lines");
+    expect(linesNote(`\n${output}\n\n`)).toBe("40 lines");
+    // One line is what the row shows itself, and a call that has not ended has no output.
+    expect(linesNote("ok")).toBe("");
+    expect(linesNote("")).toBe("");
+});
+
+it("opens a notice only when its text holds more than its one line", () => {
+    expect(noticeOpens("Spinner: the stack is up", "the stack is up")).toBe(false);
+    expect(noticeOpens("Spinner: wake w3: Build c7\n\nBuild it.", "wake w3: Build c7")).toBe(true);
+    // A long line is cut in its row, so the row opens to the whole of it.
+    const long = "x".repeat(61);
+    expect(noticeOpens(`Spinner: ${long}`, long)).toBe(true);
 });

@@ -119,6 +119,18 @@ describe("a turn the fixture plays", () => {
         expect(words(blocks)).toEqual(["user", "work", "user", "work", "answer"]);
     });
 
+    it("answers a tool call with the output its script names, else with ok", async () => {
+        const { made, events } = host();
+        const tools = [
+            { name: "bash", command: "pnpm test", result: "1 passed\n2 passed" },
+            { name: "read", path: "a.ts" },
+        ];
+        await new PlayedTurn(made, "p1").play(script({ steps: [{ tools }, { say: "Done." }] }));
+        const folded = events.reduce(foldEvent, emptyTranscript);
+        const results = folded.entries.map((entry) => (entry.kind === "tool" ? entry.result : ""));
+        expect(results.filter((text) => text !== "")).toEqual(["1 passed\n2 passed", "ok"]);
+    });
+
     it("refuses a script it cannot play, with the reason", () => {
         expect(parseTurnScript({})).toBe("steps is a list of 1 to 200");
         expect(parseTurnScript({ steps: ["x"] })).toContain("step 0 is not a message");

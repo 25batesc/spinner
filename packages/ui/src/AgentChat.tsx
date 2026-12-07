@@ -12,6 +12,8 @@ import {
     type FormEvent,
     type KeyboardEvent,
     type MouseEvent,
+    type ReactNode,
+    type RefObject,
 } from "react";
 
 import {
@@ -25,17 +27,22 @@ import {
 import {
     CHAT_SHOWN_START,
     CHAT_SHOWN_STEP,
+    THINKING,
     THINKING_LEVELS,
     QUIET_HINT_MS,
     SENT_SHOWN_MS_MAX,
     TOOL_RESULT_SHOWN,
+    bodyFold,
     boxRows,
     chatBlocks,
     dragsFiles,
     echoEntry,
     foldClickCloses,
     imagesLabel,
+    lineCount,
+    linesNote,
     noticeOf,
+    noticeOpens,
     operatorAsk,
     SPINNER_SENDER,
     splitPendingNotices,
@@ -169,55 +176,176 @@ function ToolMark({ state }: { state: ToolEntry["state"] }) {
 }
 
 /**
- * The click handler of an open fold's body: it folds the block again, unless the click is a
- * control's own or ends a text selection (`foldClickCloses`). The fold that is hit takes the
- * click, so a tool call inside a turn's work folds alone.
+ * One level of the chat that opens: a turn's work, a notice, a thought, a tool call. Every
+ * depth has the same parts: a head that is the level's one button, and under it, one step
+ * in, what the level holds, with the rail down its left side.
  */
-function foldOnClick(close: () => void): (event: MouseEvent<HTMLElement>) => void {
-    return (event) => {
-        const target = event.target instanceof Element ? event.target : null;
-        if (foldClickCloses(target, window.getSelection()?.toString() ?? "")) {
+interface Level {
+    open: boolean;
+    /** The head, where Escape puts the focus back. */
+    head: RefObject<HTMLButtonElement | null>;
+    toggle: () => void;
+    /** For the level's own element: Escape on a row of an open level folds that level. */
+    onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
+    onRailClick: (event: MouseEvent<HTMLElement>) => void;
+    /** For the open level's body: a click on it folds the level after a wait (`bodyFold`). */
+    onBodyClick: (event: MouseEvent<HTMLElement>) => void;
+    onBodyPress: () => void;
+}
+
+function selectedText(): string {
+    return window.getSelection()?.toString() ?? "";
+}
+
+/** A level's state. It starts folded, and stays as he left it while the transcript grows. */
+function useLevel(): Level {
+    const [open, setOpen] = useState(false);
+    const head = useRef<HTMLButtonElement>(null);
+    const [waiting] = useState(() => bodyFold(() => setOpen(false), selectedText));
+    useEffect(() => waiting.drop, [waiting]);
+    // The head, the rail and Escape act at once, and a fold that waited is theirs to drop.
+    const set = (next: boolean) => {
+        waiting.drop();
+        setOpen(next);
+    };
+    return {
+        open,
+        head,
+        toggle: () => set(!open),
+        onKeyDown: (event) => {
+            // A folded level leaves the key to the level it stands in.
+            if (event.key === "Escape" && open) {
+                event.stopPropagation();
+                set(false);
+                head.current?.focus();
+            }
+        },
+        onRailClick: (event) => {
+            // The rail stands in the body: its click is not the body's as well.
             event.stopPropagation();
-            close();
-        }
+            set(false);
+        },
+        onBodyClick: (event) => {
+            const target = event.target instanceof Element ? event.target : null;
+            if (foldClickCloses(target, selectedText(), event.detail)) {
+                // The level that is hit takes the click: a tool call in a turn's work folds alone.
+                event.stopPropagation();
+                waiting.click();
+            }
+        },
+        onBodyPress: waiting.drop,
     };
 }
 
-/** One tool call: a state mark, the name, what it acts on; a click opens it (5.2). */
+/**
+ * A level's head: the sign, then the row's words. The sign stands first at every depth and
+ * turns when the level is open; the style sheet reads that from `aria-expanded`.
+ */
+function LevelHead({ level, className, title, children }: {
+    level: Level;
+    className: string;
+    title?: string;
+    children: ReactNode;
+}) {
+    return (
+        <button
+            type="button"
+            ref={level.head}
+            className={`chat-level-head ${className}`}
+            aria-expanded={level.open}
+            onClick={level.toggle}
+            title={title}
+        >
+            <span className="chat-fold" aria-hidden="true">›</span>
+            {children}
+        </button>
+    );
+}
+
+/**
+ * What an open level holds, with its rail: the line that says where the level ends. A click
+ * on the rail folds the level at once. A click on the body folds it too, after the wait that
+ * tells a click from a double click, so he can select the text there. The keyboard and a
+ * screen reader have the head.
+ */
+function LevelBody({ level, children }: { level: Level; children: ReactNode }) {
+    return (
+        <div
+            className="chat-level-body"
+            onClick={level.onBodyClick}
+            onMouseDown={level.onBodyPress}
+        >
+            <span className="chat-rail" aria-hidden="true" onClick={level.onRailClick} />
+            {children}
+        </div>
+    );
+}
+
+/**
+ * One tool call: the sign, a state mark, the name, what it acts on, and how long its output
+ * is. It opens to its arguments and its output (5.2).
+ */
 function ToolRow({ entry }: { entry: ToolEntry }) {
-    const [open, setOpen] = useState(false);
+    const level = useLevel();
     const [whole, setWhole] = useState(false);
     const result = toolText(entry.result);
     const cut = !whole && result.length > TOOL_RESULT_SHOWN;
+    const lines = linesNote(result);
     return (
-        <li className="chat-tool" data-state={entry.state}>
-            <button
-                type="button"
-                className="chat-tool-head"
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-            >
+        <li className="chat-tool" data-state={entry.state} onKeyDown={level.onKeyDown}>
+            <LevelHead level={level} className="chat-tool-head">
                 <ToolMark state={entry.state} />
                 <code className="chat-tool-name">{entry.name}</code>
                 <span className="chat-tool-summary">{toolSummary(entry)}</span>
                 {entry.state === "interrupted" && <span className="muted">interrupted</span>}
-            </button>
-            {open && (
-                <div className="chat-tool-body" onClick={foldOnClick(() => setOpen(false))}>
-                    <pre className="chat-tool-args">{toolText(entry.args)}</pre>
-                    {result !== "" && (
-                        <pre className="chat-tool-result">
-                            {cut ? `${result.slice(0, TOOL_RESULT_SHOWN)}…` : result}
-                        </pre>
-                    )}
-                    {cut && (
-                        <button type="button" className="link" onClick={() => setWhole(true)}>
-                            show all ({result.length} characters)
-                        </button>
-                    )}
-                    {entry.state === "running" && <span className="muted">running…</span>}
-                    {entry.state === "interrupted" && <span className="muted">interrupted</span>}
-                </div>
+                {lines !== "" && <span className="chat-level-count">{lines}</span>}
+            </LevelHead>
+            {level.open && (
+                <LevelBody level={level}>
+                    <div className="chat-tool-body">
+                        <pre className="chat-tool-args">{toolText(entry.args)}</pre>
+                        {result !== "" && (
+                            <pre className="chat-tool-result">
+                                {cut ? `${result.slice(0, TOOL_RESULT_SHOWN)}…` : result}
+                            </pre>
+                        )}
+                        {cut && (
+                            <button type="button" className="link" onClick={() => setWhole(true)}>
+                                show all ({result.length} characters)
+                            </button>
+                        )}
+                        {entry.state === "running" && <span className="muted">running…</span>}
+                        {entry.state === "interrupted" && (
+                            <span className="muted">interrupted</span>
+                        )}
+                    </div>
+                </LevelBody>
+            )}
+        </li>
+    );
+}
+
+/**
+ * A thought of the agent inside a turn's work. One line is a plain row. A longer one folds
+ * to its first line and opens to the whole; its head then names it, so no line is said twice.
+ */
+function Thought({ text }: { text: string }) {
+    const level = useLevel();
+    if (lineCount(text) < 2) {
+        return <li className="chat-level-plain chat-work-thought">{text}</li>;
+    }
+    return (
+        <li className="chat-thought" onKeyDown={level.onKeyDown}>
+            <LevelHead level={level} className="chat-thought-head">
+                <span className="chat-work-label">
+                    {level.open ? THINKING : text.split("\n")[0]}
+                </span>
+                <span className="chat-level-count">{linesNote(text)}</span>
+            </LevelHead>
+            {level.open && (
+                <LevelBody level={level}>
+                    <div className="chat-work-thought">{text}</div>
+                </LevelBody>
             )}
         </li>
     );
@@ -231,10 +359,10 @@ function WorkItemView({ item }: { item: WorkItem }) {
         return <ToolRow entry={item.entry} />;
     }
     if (item.kind === "thinking") {
-        return <li className="chat-work-thought">{item.text}</li>;
+        return <Thought text={item.text} />;
     }
     return (
-        <li className="chat-work-remark">
+        <li className="chat-level-plain chat-work-remark">
             <Answer text={item.text} />
         </li>
     );
@@ -259,30 +387,37 @@ function WorkingLine({ turn }: { turn: LiveTurn }) {
 }
 
 /**
- * A turn's work, folded to one line (`Worked for 2m 29s · 14 steps`); a click opens the
- * thoughts and the tool calls. The group of a turn that runs is its working line.
+ * A turn's work, folded to one line (`Worked for 2m 29s · 14 steps`); it opens to the
+ * thoughts and the tool calls. The group of a turn that runs is its working line, which is
+ * a plain row until the turn has done something to show.
  */
 function WorkGroup({ block }: { block: WorkBlock }) {
-    const [open, setOpen] = useState(false);
+    const level = useLevel();
     const live = block.live;
+    const row = (
+        <>
+            {live !== null && <StateMark state="working" />}
+            {live === null
+                ? <span className="chat-work-label">{workLabel(block)}</span>
+                : <WorkingLine turn={live} />}
+        </>
+    );
     return (
-        <li className="chat-work" data-live={live !== null} data-failed={block.failed > 0}>
-            <button
-                type="button"
-                className="chat-work-head"
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-            >
-                <span className="chat-fold" data-open={open}>›</span>
-                {live !== null && <StateMark state="working" />}
-                {live === null
-                    ? <span className="chat-work-label">{workLabel(block)}</span>
-                    : <WorkingLine turn={live} />}
-            </button>
-            {open && (
-                <ul className="chat-work-items" onClick={foldOnClick(() => setOpen(false))}>
-                    {block.items.map((item, index) => <WorkItemView key={index} item={item} />)}
-                </ul>
+        <li
+            className="chat-work"
+            data-live={live !== null}
+            data-failed={block.failed > 0}
+            onKeyDown={level.onKeyDown}
+        >
+            {block.items.length === 0
+                ? <div className="chat-level-plain chat-work-head">{row}</div>
+                : <LevelHead level={level} className="chat-work-head">{row}</LevelHead>}
+            {level.open && (
+                <LevelBody level={level}>
+                    <ul className="chat-work-items">
+                        {block.items.map((item) => <WorkItemView key={item.key} item={item} />)}
+                    </ul>
+                </LevelBody>
             )}
         </li>
     );
@@ -311,31 +446,40 @@ function noticeKind(from: string): "spinner" | "agent" {
 
 /**
  * A message the agent got from Spinner or from another agent while a turn ran: one line
- * that names the sender; a click opens the whole text. It is not the operator's, so it is
- * not a bubble.
+ * that names the sender. It opens to the whole text when that is more than the line. It is
+ * not the operator's, so it is not a bubble.
  */
 function SpinnerNotice({ text }: { text: string }) {
-    const [open, setOpen] = useState(false);
+    const level = useLevel();
+    const whole = text.trim();
     const notice = noticeOf(text);
     const from = notice?.from ?? SPINNER_SENDER;
-    const line = notice?.line ?? (text.trim().split("\n")[0] ?? "");
+    const line = notice?.line ?? (whole.split("\n")[0] ?? "");
+    const lines = linesNote(whole);
+    const title = "Sent to the agent, not by you";
+    const row = (
+        <>
+            <NoticeMark from={from} />
+            <span className="chat-work-label">{line}</span>
+        </>
+    );
+    if (!noticeOpens(whole, line)) {
+        return (
+            <li className="chat-notice" data-from={noticeKind(from)}>
+                <div className="chat-level-plain chat-work-head" title={title}>{row}</div>
+            </li>
+        );
+    }
     return (
-        <li className="chat-notice" data-from={noticeKind(from)}>
-            <button
-                type="button"
-                className="chat-work-head"
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-                title="Sent to the agent, not by you"
-            >
-                <span className="chat-fold" data-open={open}>›</span>
-                <NoticeMark from={from} />
-                <span className="chat-work-label">{line}</span>
-            </button>
-            {open && (
-                <div className="chat-notice-text" onClick={foldOnClick(() => setOpen(false))}>
-                    {text.trim()}
-                </div>
+        <li className="chat-notice" data-from={noticeKind(from)} onKeyDown={level.onKeyDown}>
+            <LevelHead level={level} className="chat-work-head" title={title}>
+                {row}
+                {lines !== "" && <span className="chat-level-count">{lines}</span>}
+            </LevelHead>
+            {level.open && (
+                <LevelBody level={level}>
+                    <div className="chat-notice-text">{whole}</div>
+                </LevelBody>
             )}
         </li>
     );
@@ -343,41 +487,42 @@ function SpinnerNotice({ text }: { text: string }) {
 
 /**
  * A turn that Spinner or another agent started: the message's one line, then the agent's
- * brief of what it did. A click opens the message, the work and the whole answer.
+ * brief of what it did. It opens to the message, the work and the whole answer.
  */
 function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
-    const [open, setOpen] = useState(false);
+    const level = useLevel();
     const steps = block.steps === 0 ? "" : `${block.steps} step${block.steps === 1 ? "" : "s"}`;
     return (
-        <li className="chat-notice chat-handled" data-from={noticeKind(block.from)}>
-            <button
-                type="button"
+        <li
+            className="chat-notice chat-handled"
+            data-from={noticeKind(block.from)}
+            onKeyDown={level.onKeyDown}
+        >
+            <LevelHead
+                level={level}
                 className="chat-work-head"
-                aria-expanded={open}
-                onClick={() => setOpen(!open)}
-                title={`Not from you: ${who} handled it. Click for the whole turn.`}
+                title={`Not from you: ${who} handled it.`}
             >
-                <span className="chat-fold" data-open={open}>›</span>
                 {block.live && <StateMark state="working" />}
                 <NoticeMark from={block.from} />
                 <span className="chat-work-label">{block.line}</span>
-                {steps !== "" && <span className="chat-handled-steps">{steps}</span>}
-            </button>
-            {!open && block.brief !== "" && (
+                {steps !== "" && <span className="chat-level-count">{steps}</span>}
+            </LevelHead>
+            {!level.open && block.brief !== "" && (
                 <div className="chat-handled-brief">
                     <span className="chat-handled-who">{who}:</span> {block.brief}
                     {block.clipped ? "…" : ""}
                 </div>
             )}
-            {open && (
-                <div className="chat-handled-body" onClick={foldOnClick(() => setOpen(false))}>
+            {level.open && (
+                <LevelBody level={level}>
                     <div className="chat-notice-text">{block.text}</div>
                     <ol className="chat-list">
                         {block.blocks.map((inner) => (
                             <BlockView key={`${inner.kind}-${inner.key}`} block={inner} who={who} />
                         ))}
                     </ol>
-                </div>
+                </LevelBody>
             )}
         </li>
     );

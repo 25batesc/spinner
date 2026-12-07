@@ -22,6 +22,15 @@
 - A session row and an agent's row name a running tool call as the chat does: `bash pnpm test`, `read src/app.ts`, where they said `running: pnpm test` and `reading src/app.ts`.
 - The lead is told that you see what it writes during a turn at once, to answer a message of yours first, and to say one sentence when a stage of long work ends.
 
+**The chat's levels**
+
+- Everything in the chat that opens looks and works one way: a turn's work, a turn that Spinner or another agent started, a thought and a tool call. The row starts with `›`, the pointer and a band mark the whole row, and the row's end says how much is inside: `· 8 steps`, `· 40 lines`.
+- A row that does not open has none of that. A thought of one line, a notice of one line and a working line with nothing under it yet are plain rows.
+- An open level has a line down its left side, so you see where it ends and which rows are its own. A click on that line folds the level. Each level stands 20 px further in.
+- A thought of several lines folds to its first line inside a turn's work, as a tool call folds to its command.
+- A click on the body of an open level folds it, as before, and now waits a quarter of a second first, so a double click selects a word there and a triple click a line. Before, the first click of a double click folded the level. The head, the line at the left and Escape fold at once, and Escape puts the focus on the level's head.
+- A level you opened stays open while its turn goes on and when the turn ends.
+
 **Small**
 
 - The conveyor plays once at the line that counts the ended pull requests when the last pull request of a change group merges. Before, nothing played then, because the group's head left the panel.

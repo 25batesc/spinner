@@ -23,6 +23,8 @@ export interface TurnTool {
     args: { command?: string; path?: string };
     /** How long the call runs. */
     ms: number;
+    /** What the call answers: `ok` unless the script names its output. */
+    result: string;
     /**
      * How long ago the session view says the call's activity began. The daemon's figure
      * starts again when the daemon does, so it can be later than the call's own time.
@@ -67,7 +69,7 @@ function toolOf(value: unknown): TurnTool | null {
     if (typeof value !== "object" || value === null) {
         return null;
     }
-    const { name, command, path, ms, since_ago_ms } = value as Record<string, unknown>;
+    const { name, command, path, ms, since_ago_ms, result } = value as Record<string, unknown>;
     const wait = waitOf(ms);
     if (typeof name !== "string" || name === "" || wait === null) {
         return null;
@@ -79,7 +81,10 @@ function toolOf(value: unknown): TurnTool | null {
     if (typeof path === "string") {
         args.path = path;
     }
-    return { name, args, ms: wait, sinceAgoMs: agoOf(since_ago_ms) };
+    return {
+        name, args, ms: wait, sinceAgoMs: agoOf(since_ago_ms),
+        result: typeof result === "string" ? result : "ok",
+    };
 }
 
 function stepOf(value: unknown): TurnStep | null {
@@ -109,7 +114,7 @@ function stepOf(value: unknown): TurnStep | null {
 /**
  * The script of a `POST /fixture/turn` body, or the sentence that says what is wrong with it:
  * `{ prompt?, started_ago_ms?, steps: [{ say?, thinking?, think_ms?, ago_ms?, tools?: [{ name,
- * command?, path?, ms?, since_ago_ms? }] } | { note }] }`.
+ * command?, path?, ms?, since_ago_ms?, result? }] } | { note }] }`.
  */
 export function parseTurnScript(body: Record<string, unknown>): TurnScript | string {
     const raw: unknown[] = Array.isArray(body["steps"]) ? body["steps"] : [];
@@ -261,12 +266,13 @@ export class PlayedTurn {
         });
         await host.sleep(tool.ms);
         host.emit({
-            type: "tool_execution_end", toolCallId: id, toolName: tool.name, result: "ok",
-            isError: false,
+            type: "tool_execution_end", toolCallId: id, toolName: tool.name,
+            result: tool.result, isError: false,
         });
         const result: PiToolResultMessage = {
             role: "toolResult", toolCallId: id, toolName: tool.name,
-            content: [{ type: "text", text: "ok" }], isError: false, timestamp: host.now(),
+            content: [{ type: "text", text: tool.result }], isError: false,
+            timestamp: host.now(),
         };
         host.emit({ type: "message_end", message: result });
     }

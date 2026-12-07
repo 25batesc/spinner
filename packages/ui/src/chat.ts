@@ -130,11 +130,15 @@ export function imagesLabel(count: number): string {
 
 type AssistantEntry = Extract<Entry, { kind: "assistant" }>;
 
-/** One thing the agent did inside a turn's work: a thought, a remark, or a tool call. */
+/**
+ * One thing the agent did inside a turn's work: a thought, a remark, or a tool call. `key`
+ * names the entry it came from, so a row he opened stays open when an older remark joins
+ * the fold before it.
+ */
 export type WorkItem =
-    | { kind: "thinking"; text: string }
-    | { kind: "remark"; text: string }
-    | { kind: "tool"; entry: ToolEntry };
+    | { kind: "thinking"; key: string; text: string }
+    | { kind: "remark"; key: string; text: string }
+    | { kind: "tool"; key: string; entry: ToolEntry };
 
 /**
  * How the agent's text stands in its turn. `answer`: the turn's last text, with no tool call
@@ -423,15 +427,15 @@ function workBlocks(
         if (entry.kind === "note") {
             blocks.push({ kind: "note", key: index, text: entry.text });
         } else if (entry.kind === "tool") {
-            items.push({ kind: "tool", entry });
+            items.push({ kind: "tool", key: `${index}`, entry });
         } else if (entry.kind === "assistant") {
             first_ts ??= entry.ts ?? null;
             last_ts = entry.ts ?? last_ts;
             if (entry.thinking.trim() !== "") {
-                items.push({ kind: "thinking", text: entry.thinking.trim() });
+                items.push({ kind: "thinking", key: `${index}t`, text: entry.thinking.trim() });
             }
             if (index !== shown && entry.text.trim() !== "") {
-                items.push({ kind: "remark", text: entry.text.trim() });
+                items.push({ kind: "remark", key: `${index}r`, text: entry.text.trim() });
             }
         }
     }
@@ -1074,26 +1078,97 @@ export function lineOf(full: string, warn: boolean, needsYou: boolean): Activity
     return { text: cutLine(full), full, warn, needsYou };
 }
 
-/** What a click inside an open fold landed on; the part of a DOM element the rule reads. */
+/** The lines of a text as a folded row counts them: 0 for an empty text. */
+export function lineCount(text: string): number {
+    const whole = text.trim();
+    return whole === "" ? 0 : whole.split("\n").length;
+}
+
+/**
+ * What a folded row says is inside it, at its end: `40 lines` for a tool call's output, a
+ * thought or a notice. "" for one line or none: the row shows that much itself.
+ */
+export function linesNote(text: string): string {
+    const lines = lineCount(text);
+    return lines < 2 ? "" : `${lines} lines`;
+}
+
+/** A notice's one line is cut in its row from about this many characters on. */
+export const NOTICE_LINE_CHARS = 60;
+
+/**
+ * True when a notice opens: its text holds more than its one line shows. A row that would
+ * open to what it already says is plain, with no sign and no pointer.
+ */
+export function noticeOpens(text: string, line: string): boolean {
+    return lineCount(text) > 1 || line.length > NOTICE_LINE_CHARS;
+}
+
+/** What a click inside an open level landed on; the part of a DOM element the rule reads. */
 export interface FoldClickTarget {
     closest(selector: string): unknown;
 }
 
-/** Things inside a fold that take a click for themselves. */
+/** Things inside an open level that take a click for themselves. */
 const FOLD_CLICK_OWNERS = "a, button, input, textarea, select, summary, label, [role='button']";
 
 /**
- * True when a click inside an open fold (a turn's work, a notice, a tool call) folds it
- * again. The operator's word of 2026-12-01: the whole expanded block should close on a click,
- * not only its one-line head. A click on a link or a control is that control's click, and a
- * click that ends a text selection is a copy in progress: neither folds.
+ * True when a click on the body of an open level (a turn's work, a notice, a thought, a tool
+ * call) asks to fold it again. The operator, 2026-12-01: "when I click open the working text
+ * box, we should be able to click the entire expanded working log to collapse it again: same
+ * with any Spinner or bot notifications." A click on a link or a control is that control's
+ * click, a click that ends a text selection is a copy in progress, and the second and third
+ * click of a double and a triple click (`clicks`, the event's `detail`) select: none folds.
  */
-export function foldClickCloses(target: FoldClickTarget | null, selected: string): boolean {
-    if (selected.trim() !== "") {
+export function foldClickCloses(
+    target: FoldClickTarget | null,
+    selected: string,
+    clicks: number,
+): boolean {
+    if (clicks > 1 || selected.trim() !== "") {
         return false;
     }
     if (target === null) {
         return true;
     }
     return target.closest(FOLD_CLICK_OWNERS) === null;
+}
+
+/**
+ * How long a click on a level's body waits before it folds the level, in ms. The first click
+ * of a double click is a click like any other, so a fold at once took the word he was about
+ * to select away from under the pointer. A page cannot read the system's double-click time,
+ * which is about half a second by default; 250 ms is the lead's figure of 2026-12-06, a wait
+ * a single click can bear. A second press later than that finds the level folded. The head,
+ * the rail and Escape do not wait.
+ */
+export const FOLD_CLICK_WAIT_MS = 250;
+
+/** The fold that a click on a level's body asked for, while it waits. */
+export interface BodyFold {
+    /** A click that folds (`foldClickCloses`): the wait starts. */
+    click: () => void;
+    /** A press of the button, or the level folded or gone another way: the fold is dropped. */
+    drop: () => void;
+}
+
+/**
+ * The body's fold of one level: `fold` runs `FOLD_CLICK_WAIT_MS` after a click, unless a
+ * press came first (the second click of a double click, the start of a drag) or text is
+ * selected by then (`selected` reads the selection).
+ */
+export function bodyFold(fold: () => void, selected: () => string): BodyFold {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const drop = (): void => clearTimeout(timer);
+    return {
+        click: () => {
+            drop();
+            timer = setTimeout(() => {
+                if (selected().trim() === "") {
+                    fold();
+                }
+            }, FOLD_CLICK_WAIT_MS);
+        },
+        drop,
+    };
 }

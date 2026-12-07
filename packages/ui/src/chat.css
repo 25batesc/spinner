@@ -5,9 +5,12 @@
 /* The chat's measures, in one place. The column holds about 85 letters of the chat's text
    to a line; the agent's head (`agent-rows.css`) and the Context tab stand on its edges.
    A turn starts one turn gap under the last, the blocks of a turn stand a block gap apart,
-   and the work row sits a work gap over the answer it led to. */
+   and the work row sits a work gap over the answer it led to. A level that opens holds its
+   rows one step in: the sign's column and the gap after it, 20 px. */
 .agents-view {
     --chat-width: 600px;
+    --chat-sign: 12px;
+    --chat-step: calc(var(--chat-sign) + var(--space-2));
     --chat-turn-gap: var(--space-5);
     --chat-block-gap: var(--space-3);
     --chat-work-gap: var(--space-1);
@@ -56,21 +59,18 @@
 .chat-from-icon { display: inline-flex; color: var(--text-2); flex: none; }
 .chat-from-icon svg { width: 14px; height: 14px; }
 .chat-from-name { color: var(--text); font-weight: 600; flex: none; }
-.chat-handled-steps { flex: none; color: var(--text-2); font-size: var(--text-meta); }
-.chat-handled-steps::before { content: "· "; }
 .chat-handled-brief {
-    margin: 2px 0 0 18px; color: var(--text-2); font-size: var(--text-body); white-space: pre-line;
+    margin: 2px 0 0 var(--chat-step); color: var(--text-2); font-size: var(--text-body);
+    white-space: pre-line;
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
 .chat-handled-who { color: var(--text); font-weight: 600; }
-.chat-handled-body {
-    display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-1) 0 0 18px;
-}
+/* The message as it was sent. The line at its left is its level's rail, and no other. */
 .chat-notice-text {
-    margin: var(--space-1) 0 0 4px; padding-left: var(--space-3);
-    box-shadow: inset 2px 0 0 var(--line);
-    color: var(--text-2); font-size: var(--text-body); white-space: pre-wrap;
+    padding: var(--space-1) 0; color: var(--text-2); font-size: var(--text-body);
+    white-space: pre-wrap;
 }
+.chat-handled > .chat-level-body { gap: var(--space-1); }
 
 .chat-assistant { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .md.chat-answer {
@@ -100,48 +100,78 @@
 .chat-needs-text { min-width: 0; }
 .chat-needs-label { font-weight: 600; color: var(--text-strong); }
 
-.chat-work { display: flex; flex-direction: column; min-width: 0; }
-.chat-work-head {
-    display: inline-flex; align-items: center; gap: var(--space-2); align-self: flex-start;
-    background: none; border: 0; padding: 2px 0; color: var(--text-2); font: inherit;
-    font-size: var(--text-body); cursor: pointer; max-width: 100%; min-width: 0;
+/* Every level of the chat that opens has one pattern, at every depth. Its head is a row as
+   wide as its level: the sign first, the pointer over all of it, and the lighter step as a
+   band under the pointer, as a row hovers elsewhere. A folded row says at its end how much
+   it holds. What an open level holds stands one step in, and the rail runs down the sign's
+   column from the head to the last row. A row that does not open has none of this. */
+.chat-level-head, .chat-level-plain {
+    display: flex; align-items: center; gap: var(--space-2); min-width: 0;
 }
-.chat-work-head:hover { color: var(--text); }
+.chat-level-head {
+    width: 100%; padding: 2px 0; border: 0; border-radius: 0; background: none;
+    color: var(--text-2); font: inherit; text-align: left; cursor: pointer;
+}
+.chat-level-head:hover { background: var(--bg-raised); color: var(--text); }
+/* The sign's column stays empty in a plain row, so its words stand under the other rows'. */
+.chat-level-plain { padding-left: var(--chat-step); }
+.chat-fold {
+    flex: none; width: var(--chat-sign); font-size: 14px; line-height: 1; text-align: center;
+}
+.chat-level-head[aria-expanded="true"] > .chat-fold { transform: rotate(90deg); }
+.chat-level-count {
+    flex: none; color: var(--text-2); font-size: var(--text-meta); font-style: normal;
+    white-space: nowrap;
+}
+.chat-level-count::before { content: "· "; }
+.chat-level-body {
+    position: relative; display: flex; flex-direction: column; min-width: 0;
+    padding-left: var(--chat-step);
+}
+/* The rail takes a click over the whole of the sign's column and draws one hairline in its
+   middle. It is clearer under the pointer and while the pointer is on its level's head. */
+.chat-rail {
+    position: absolute; top: 0; bottom: 0; left: 0; width: var(--chat-sign); cursor: pointer;
+}
+.chat-rail::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 1px;
+    background: var(--line);
+}
+.chat-rail:hover::before,
+.chat-level-head:hover + .chat-level-body > .chat-rail::before { background: var(--text-2); }
+
+.chat-work { display: flex; flex-direction: column; min-width: 0; }
+.chat-work-head { color: var(--text-2); font-size: var(--text-body); }
+.chat-level-plain.chat-work-head { padding-block: 2px; }
 .chat-work-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 /* The running step's own time, once it is long: it keeps its room when the label is cut. */
 .chat-work-step { flex: none; white-space: nowrap; }
 .chat-work[data-failed="true"] .chat-work-label { text-decoration: underline dotted var(--fail); }
-.chat-fold {
-    flex: none; width: 12px; font-size: 14px; line-height: 1; text-align: center;
-}
-.chat-fold[data-open="true"] { transform: rotate(90deg); }
 .chat-work-items {
-    list-style: none; margin: var(--space-1) 0 var(--space-1) 4px; padding: 0;
+    list-style: none; margin: 0; padding: 0;
     display: flex; flex-direction: column; gap: 2px;
     font-size: var(--text-dense); line-height: 1.5;
 }
-.chat-work-thought { color: var(--text-2); font-style: italic; white-space: pre-wrap; }
+.chat-thought { display: flex; flex-direction: column; min-width: 0; }
+.chat-thought-head, .chat-work-thought { color: var(--text-2); font-style: italic; }
+.chat-work-thought { white-space: pre-wrap; }
 .chat-work-remark { color: var(--text-2); }
 
+/* A tool call's row is 12 px mono; the sign and the count are the chat's own, as on every
+   level. */
 .chat-tool { display: flex; flex-direction: column; min-width: 0; }
-.chat-tool-head {
-    display: flex; align-items: baseline; gap: var(--space-2); width: 100%; text-align: left;
-    background: none; border: 0; padding: 1px 0; color: var(--text-2); font: inherit;
-    font-family: var(--font-mono); font-size: 12px; cursor: pointer; min-width: 0;
-}
-.chat-tool-head:hover .chat-tool-summary { color: var(--text); }
-.chat-tool-mark {
-    flex: none; align-self: center; display: inline-flex; font-family: var(--font-mono);
-}
+.chat-tool-head { align-items: baseline; padding: 1px 0; font-size: 12px; }
+.chat-tool-head > .chat-fold { align-self: center; }
+.chat-tool-head > :not(.chat-fold, .chat-level-count) { font-family: var(--font-mono); }
+.chat-tool-mark { flex: none; align-self: center; display: inline-flex; }
 .chat-tool-mark-ok { color: var(--ok); }
 .chat-tool-mark-fail { color: var(--fail); }
 .chat-tool-name { flex: none; font-weight: 600; }
 .chat-tool-summary {
-    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: var(--text-2);
+    flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .chat-tool-body {
-    display: flex; flex-direction: column; gap: var(--space-1); margin: 2px 0 var(--space-1) 15px;
+    display: flex; flex-direction: column; gap: var(--space-1); margin-top: 2px;
     padding: var(--space-2); background: var(--bg-well); border-radius: var(--radius-control);
 }
 .chat-tool-body pre {

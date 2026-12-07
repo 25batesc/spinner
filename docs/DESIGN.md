@@ -845,6 +845,71 @@ was added to the protocol. The lead is told that he sees what it writes during a
 once, to answer a message of his first in one or two sentences, and to write one
 sentence when a stage of long work ends (`LIVE_LINES` in the extension's `prompt.ts`).
 
+**The levels that open** have one pattern at every depth (the operator, 2026-12-06, at a
+chat where a notice's turn was open: "when we hover the bot avtivity chat we can expand it
+down, and then expand down more, and then expand even more like into bash commands. i think
+we need to make it clear to click deeper and deeper in the thinking logs with visual
+indicators like the mouse and some sort of visual indicator on or around the actual text -
+maybe it makes sense to have something alont the side? not sure"). The parts are
+`LevelHead` and `LevelBody` in `AgentChat.tsx` and `.chat-level-head`, `.chat-level-body`
+and `.chat-rail` in `chat.css`.
+
+| What opens | Depth | Before | Now |
+|---|---|---|---|
+| A turn's work: `Worked for 2m 29s · 14 steps`, or the working line | 1; 2 in a notice's turn | The sign `›`. The pointer and a lighter tone on the words alone. | The pattern. A working line with nothing under it yet is a plain row. |
+| A notice's turn: `Spinner wake w3: … · 8 steps` | 1 | The sign and the count. The pointer on the words alone. Its message had a 2 px rule of its own. | The pattern. The message's one line is the rail. |
+| A notice inside a turn | 1 | The sign, on every notice. No count. | It opens when it holds more than its line, and says `· 4 lines`. One line is a plain row. |
+| A thought | 2 or 3 | Did not open: the whole text stood in the list. | One line is a plain row. A longer one folds to its first line and says `· 3 lines`; open, its head reads `thinking` and the text stands under it. |
+| A tool call | 2 or 3 | No sign. The pointer on the row; the command lighter under it. | The pattern: the sign, then the state's mark. `· 40 lines` is its output. |
+
+- **The sign** is `›`, first in the row at every depth: a 12 px column, 14 px, in the
+  chat's face also in a tool call's mono row. It turns down when the level is open. A row
+  that does not open has no sign, no pointer and no band, and keeps the sign's column
+  empty, so its words stand under the other rows' words.
+- **The head** is a button as wide as its level. The pointer is `pointer` over all of it,
+  and under the pointer it has the lighter step as a band (`--bg-raised`, as `.ui-row`)
+  and the body's tone. The keyboard's focus is the app's ring.
+- **The count** stands at the end of a folded row, in the secondary tone at 11 px, one a
+  row at most: `· 8 steps` for a turn, `· 40 lines` for a tool call's output, a thought
+  or a notice. One line has no count, because the row shows that much itself. The count
+  of a turn's work is in its line already.
+- **The rail** is one hairline (`--line`) down the left side of an open level, in the
+  middle of the sign's column, from the head's lower edge to the last row. It is always
+  drawn, so he sees where a level ends without the pointer. It takes the pointer over
+  the 12 px of the sign's column. It is clearer (`--text-2`) under the pointer and while
+  the pointer is on its level's head, and a click on it folds its level and no other, at
+  once.
+- **The step** is 20 px (`--chat-step`: the sign's column and the 8 px gap after it). A
+  level's rows start under the first letter of its head, and the rails stand 20 px apart.
+  Three depths take 60 px of the 600 px column. A long command is cut in its row and
+  wraps in the opened one, right of its rail.
+
+A click on the body of an open level folds that level again (the operator, 2026-12-01:
+"when I click open the working text box, we should be able to click the entire expanded
+working log to collapse it again: same with any Spinner or bot notifications."). The level
+that is hit takes the click: a click on a tool call's output folds that tool call, and a
+click on a remark or on a thought of one line folds the turn's work it stands in. A click
+on a link, a button or another control is that control's click, and a click that ends a
+text selection folds nothing (`foldClickCloses`). The body's fold waits 250 ms
+(`FOLD_CLICK_WAIT_MS`, `bodyFold`) and is dropped when a second press or a selection comes
+first, so a double click selects a word and a triple click a line; before 2026-12-06 the
+first click of a double click folded the level. A page cannot read the system's
+double-click time, which is about half a second by default. 250 ms is the lead's figure: a
+second press later than that finds the level folded. Over the body the pointer is the
+browser's own, the text cursor over text he can select and the arrow between; the hand is
+on the heads, the rails, links and buttons alone.
+
+The head, the rail and Escape are the ways that do not wait. Enter and Space on a head open
+and fold its level. Escape on a row folds the level the row stands in and puts the focus on
+that level's head; on the head of an open level it folds that level. The rail is no tab
+stop and a screen reader does not hear it: the head says `expanded` or `collapsed`.
+
+Nothing opens by itself. A level he opened stays open while the turn's events arrive,
+when an older remark joins the list before it (a row's key is its entry's place in the
+transcript), and when the turn ends and the working line becomes `Worked for …` in its
+place. A level he folds forgets what was open inside it. Opening is instant: the sign
+turns and the rows are there, with no motion to switch off.
+
 **The Needs-you box** marks the question that waits on him (the operator, 2026-12-03:
 "lets go with B for all choices in the page"). It shows at the end of the last answer
 when three things are true: the session view names this agent in `waiting_on_operator`,
