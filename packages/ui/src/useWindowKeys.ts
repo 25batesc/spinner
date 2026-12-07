@@ -12,7 +12,7 @@ import { appShortcut, escapeGoes } from "./switching.ts";
  */
 const TYPING_SELECTOR = "input, textarea, select, [role=\"dialog\"], [role=\"menu\"]";
 
-function isTyping(target: EventTarget | null): boolean {
+export function isTyping(target: EventTarget | null): boolean {
     return target instanceof HTMLElement
         && (target.isContentEditable || target.closest(TYPING_SELECTOR) !== null);
 }

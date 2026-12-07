@@ -101,8 +101,9 @@ export function fieldHoldsText(field: Field): boolean {
 
 /**
  * An element says with this attribute that it holds something of his that is no text and
- * that a reload loses: the files attached to a chat message he has not sent. Their list is
- * the chat's own state (`attached` in `AgentChat.tsx`) and is in no field.
+ * that a reload loses: the files attached to a chat message he has not sent, and the
+ * passages he quoted for it. Their lists are the chat's own state (`attached` and `quotes`
+ * in `AgentChat.tsx`) and are in no field.
  */
 export const HOLDS_ATTRIBUTE = "data-holds-reload";
 

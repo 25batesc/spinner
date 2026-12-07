@@ -80,9 +80,12 @@ import {
     type WorkItem,
 } from "./chat.ts";
 import { agentLabel } from "./agent-view.ts";
+import {
+    QUOTE_CUT_NOTE, quotedMessage, quotedParts, takesQuote, withQuote, type Quote,
+} from "./chat-quote.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
 import { MachineMark, usePress } from "./MachineMark.tsx";
-import { Icon } from "./PaneHead.tsx";
+import { Icon, IconButton } from "./PaneHead.tsx";
 import {
     fetchProjects,
     fetchTranscript,
@@ -90,6 +93,7 @@ import {
     postAgentMessage,
 } from "./events-client.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
+import { ReplyOffer } from "./ReplyOffer.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import "./chat.css";
 import { renderChatMarkdown, SESSION_FILE_ATTR } from "./markdown.ts";
@@ -615,6 +619,25 @@ function AgentText({ block, ask }: { block: AnswerBlock; ask: OperatorAsk | null
     );
 }
 
+/**
+ * A passage of the agent he replies to, in the box and in his bubble: the Library's quiet
+ * block with a rail (`.comment-quote`), cut to three lines, with the whole in its title.
+ */
+function QuoteBlock({ text }: { text: string }) {
+    return <blockquote className="comment-quote chat-quote" title={text}>{text}</blockquote>;
+}
+
+/** His message: the quotes it starts with as blocks (`quotedParts`), then his words. */
+function OperatorText({ text }: { text: string }) {
+    const parts = quotedParts(text);
+    return (
+        <>
+            {parts.quotes.map((quote, index) => <QuoteBlock key={index} text={quote} />)}
+            {parts.text !== "" && <div className="chat-user-text">{parts.text}</div>}
+        </>
+    );
+}
+
 function BlockView({
     block,
     who,
@@ -635,7 +658,7 @@ function BlockView({
                     {notice !== null && <SpinnerNotice text={notice} />}
                     {operator !== null && (
                         <li className="chat-user">
-                            <div className="chat-user-text">{operator}</div>
+                            <OperatorText text={operator} />
                             {block.entry.images !== undefined && (
                                 <span className="muted chat-user-images">
                                     {imagesLabel(block.entry.images)}
@@ -906,6 +929,7 @@ export interface AgentChatProps {
 export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatProps) {
     const [text, setText] = useState("");
     const [attached, setAttached] = useState<Attached[]>([]);
+    const [quotes, setQuotes] = useState<readonly Quote[]>([]);
     const [uploading, setUploading] = useState(0);
     const [error, setError] = useState<string | null>(null);
     const [away, setAway] = useState(false);
@@ -918,6 +942,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
         messages: [],
     });
     const scroller = useRef<HTMLDivElement>(null);
+    const column = useRef<HTMLDivElement>(null);
     const input = useRef<HTMLTextAreaElement>(null);
     const picker = useRef<HTMLInputElement>(null);
     const dir = view.summary.dir;
@@ -1024,12 +1049,13 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     const send = () => {
         const images = attached.filter((file) => file.image).map((file) => file.path);
         const paths = attached.map((file) => `${view.summary.path}/${file.path}`);
-        const message = messageWithFiles(text, paths);
+        const message = quotedMessage(quotes, messageWithFiles(text, paths));
         if (message === "" || uploading > 0) {
             return;
         }
         change("");
         setAttached([]);
+        setQuotes([]);
         setAway(false);
         // The box marks its messages: the daemon resumes a stopped agent for them and
         // counts a steer to the lead (entry 6.20). The images go as images too.
@@ -1058,6 +1084,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                 setSent((old) => ({ base, messages: old.messages.filter((m) => m !== echo) }));
                 setText((typed) => (typed === "" ? text : typed));
                 setAttached((files) => (files.length === 0 ? attached : files));
+                setQuotes((held) => (held.length === 0 ? quotes : held));
                 setError(failureText(failure));
             },
         );
@@ -1091,6 +1118,14 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
     };
     const detach = (file: Attached) =>
         setAttached((old) => old.filter((entry) => entry !== file));
+    // The passage goes into the box and he writes under it: the selection has done its work.
+    const addQuote = (quote: Quote) => {
+        setQuotes((old) => withQuote(old, quote));
+        window.getSelection()?.removeAllRanges();
+        input.current?.focus();
+    };
+    const dropQuote = (quote: Quote) =>
+        setQuotes((old) => old.filter((entry) => entry !== quote));
     const accept = (command: SlashCommand) => {
         change(`/${command.name} `);
         input.current?.focus();
@@ -1226,7 +1261,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
             onDrop={onDrop}
         >
             <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
-                <div className="chat-column">
+                <div className="chat-column" ref={column}>
                     <RunningStepContext.Provider value={step}>
                         <TranscriptView transcript={transcript} who={who} ask={ask} />
                     </RunningStepContext.Provider>
@@ -1247,6 +1282,7 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         )}
                         <span>{status}</span>
                     </div>
+                    {takesQuote(quotes.length) && <ReplyOffer column={column} onQuote={addQuote} />}
                 </div>
             </div>
             <div className="chat-dock">
@@ -1295,6 +1331,24 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                         send();
                     }}
                 >
+                    {quotes.length > 0 && (
+                        // A reload would lose the quotes: the page waits for them as for text.
+                        <div className="chat-quotes" data-holds-reload="">
+                            {quotes.map((quote, index) => (
+                                <div key={index} className="chat-quote-held">
+                                    <QuoteBlock text={quote.text} />
+                                    {quote.cut && (
+                                        <span className="chat-quote-note">{QUOTE_CUT_NOTE}</span>
+                                    )}
+                                    <IconButton
+                                        icon="close"
+                                        label="Remove the quote"
+                                        onClick={() => dropQuote(quote)}
+                                    />
+                                </div>
+                            ))}
+                        </div>
+                    )}
                     {(attached.length > 0 || uploading > 0) && (
                         // A reload would lose the chips: the page waits for them as for text.
                         <div className="chat-attached" data-holds-reload="">

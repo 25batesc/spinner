@@ -942,6 +942,48 @@ transcript), and when the turn ends and the working line becomes `Worked for …
 place. A level he folds forgets what was open inside it. Opening is instant: the sign
 turns and the rows are there, with no motion to switch off.
 
+**A reply to a passage** starts from a selection. The operator, 2026-12-07: "i think we
+should add the ability to highlight text from the agent and reply to it". A long answer
+has several points, and an answer to "the second one" is not clear to the agent. When he
+selects text that the agent wrote, one control, `Reply`, shows at the end of the selection.
+The agent's text is its answer, its reply and its remark outside a fold. Inside an open
+fold it is a thought and a tool call. It is also the agent's brief of a turn it handled
+alone. A selection in his own message, in a notice, in the box or outside the chat shows
+nothing. A selection that runs from one block into another shows nothing too. The parts
+are `ReplyOffer.tsx`, `chat-quote.ts`, and `.chat-reply` and `.chat-quote` in `chat.css`.
+
+- **The control** is a small button with the float's shadow. It stands 4 px under the
+  last line of the selection, from the selection's end on. In the right half of the
+  column it stands before the end, so it never leaves the column. Where the list's box
+  ends under that line it stands over the line (`offerPlace`). It is absolute in the
+  column: it moves with the list and moves nothing. It shows when the mouse button is up,
+  and it goes when the selection goes. A press on it does not take the selection.
+- **The key** is `R` alone, with the focus in no field. No shortcut of the window is a
+  plain letter, and a browser owns none: `⌘R` stays the browser's reload. In a field `R`
+  is a letter he types. The control's tooltip names the key: `Reply to the selected text
+  (R)`.
+- **The quote in the box** is the Library's quote block (`.comment-quote`): a 2 px rail
+  in `--line` and the text in `--text-2` at 12 px. It stands above the textarea, shows 3
+  lines at most and has its whole text in its tooltip. The `×` at its right removes it.
+  A click on `Reply` puts the focus in the textarea and clears the selection. The box
+  holds 5 quotes, and with 5 the control is not offered. A quote is 2000 characters at
+  most. A longer passage is cut and ends with ` […]`, and its block says `cut to 2000
+  characters`.
+- **The message** the agent gets is Markdown: each quote with `> ` before every line, a
+  blank line after each quote, then his text. An agent reads a Markdown quote, so no
+  prompt says what it is. A quote with no text under it is no message, and the send
+  control is as with an empty box. While a turn runs the message is a steer, as any
+  other. A send that the daemon refuses puts the quotes back with the text.
+- **His bubble** shows each quote as the same block over his words (`quotedParts`). That
+  holds for the message he just sent, for the message read from the transcript, and for a
+  message from elsewhere that starts with `> ` lines. The text under the quotes keeps its
+  line breaks.
+
+A selection and a click on `Reply` fold nothing: the control stands outside every level's
+body. A new quote does not scroll a transcript he scrolled away in. At the newest message
+the chat stays there, as it does when the box grows with his text. The box is one for the
+session's agents, so a quote stays in it when he changes the agent, as his text does.
+
 **The Needs-you box** marks the question that waits on him (the operator, 2026-12-03:
 "lets go with B for all choices in the page"). It shows at the end of the last answer
 when three things are true: the session view names this agent in `waiting_on_operator`,
@@ -1198,7 +1240,8 @@ The page waits for text he typed: the start box, a chat box, a comment, a rename
 field, a form in Settings or in a project's Accounts, an import that has its file, and any
 open dialog. It waits for a file attached in a chat box too, also when the box holds no
 text: the chips are the chat's own state, in no field, and say so with
-`data-holds-reload`. A field that shows what is saved says so (`data-as-saved`) and does not
+`data-holds-reload`. The quotes of a reply to a passage say the same. A field that shows
+what is saved says so (`data-as-saved`) and does not
 count; a terminal does not count, since its shell outlives the page. A job, an agent's
 turn and a stack are the daemon's and hold nothing back. Once the text is sent or cleared
 and no write has been out for 2 seconds, the page reloads. Pressed, the control reloads
@@ -1211,7 +1254,9 @@ anywhere in a session: a box that filters, the sessions in three groups by who h
 list's search box and pulls the drawer out for it. `⌘J` goes to the next session that
 needs him, in list order, wrapping. `⌘B` pulls the drawer out and pushes it back. `⌘T`
 opens the dock's [New tab](#the-new-tab) in a session. The five hold in the chat box and
-in a terminal. `⌘⇧H` went with the main view and does nothing. A browser tab keeps `⌘N`
+in a terminal. A plain `R` is the chat's key. With a selection in an agent's text and the
+focus in no field, it adds the passage to the box as a quote. `⌘⇧H` went with the main
+view and does nothing. A browser tab keeps `⌘N`
 for its own new window and `⌘T` for its own new tab. The desktop app's menu binds neither,
 so the window gets them there. The page does not fight the browser for a key: in a browser
 tab the `+` of a group opens the New tab.

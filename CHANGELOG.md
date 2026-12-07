@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Replying to a passage**
+
+- You can reply to a part of what an agent wrote. Select text in its chat (a reply, a remark, or a thought or a tool call's output in an open fold) and press `Reply`, the control at the end of the selection, or the key `R`. The passage goes into the message box as a quote above your text, and the cursor is in the box. Before, you retyped or pasted what you answered to.
+- The box holds up to 5 quotes, each with an `×` that removes it. A quote shows 3 lines, and its tooltip has all of it. A passage over 2000 characters is cut, ends with ` […]`, and says `cut to 2000 characters`.
+- The agent gets standard Markdown: each quote as `> ` lines, then your text. A quote with no text does not send. It works while a turn runs, as a steer, and for every agent of the session.
+- Your message in the chat shows the quote as a quote block over your words, also for a message from elsewhere that starts with `> ` lines.
+- Quotes in the box count as text you hold: the page does not reload for a new build while they are there, and a send that fails puts them back.
+
 **The model**
 
 - An agent waits out a provider's rate limit. When a model call fails, the agent's pi now tries it again up to eight times over about 4 minutes; before, it tried three times in 14 seconds and then ended the turn with no answer. A retry count in your own pi settings still wins.
