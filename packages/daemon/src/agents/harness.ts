@@ -326,9 +326,9 @@ export function pi_spawn_plan(input: PiSpawnInput, options: PiHarnessOptions): P
 }
 
 /**
- * A per-agent copy of the operator's pi config dir with `httpIdleTimeoutMs` set. Other
- * entries are symlinks, so auth and extensions still resolve. The child gets this as
- * `PI_CODING_AGENT_DIR`; the daemon's own env is unchanged.
+ * A per-agent copy of the operator's pi config dir with `httpIdleTimeoutMs` and the retry
+ * count set. Other entries are symlinks, so auth and extensions still resolve. The child
+ * gets this as `PI_CODING_AGENT_DIR`; the daemon's own env is unchanged.
  */
 export function pi_idle_overlay(pi_dir: string): string {
     const overlay = join(pi_dir, "idle-config");
@@ -348,8 +348,16 @@ export function pi_idle_overlay(pi_dir: string): string {
     }
     const settings = read_settings_object(join(user_dir, "settings.json"));
     settings["httpIdleTimeoutMs"] = PI_HTTP_IDLE_TIMEOUT_MS;
+    settings["retry"] = { maxRetries: PI_RETRIES_MAX, ...object_or_empty(settings["retry"]) };
     writeFileSync(join(overlay, "settings.json"), `${JSON.stringify(settings)}\n`);
     return overlay;
+}
+
+/** A settings block as an object; a value of another shape counts as no block. */
+function object_or_empty(value: unknown): Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
 }
 
 function read_settings_object(path: string): Record<string, unknown> {
@@ -422,6 +430,16 @@ export const MESSAGES_HELD_MAX = 20;
  * the watchdog covers that.
  */
 export const PI_HTTP_IDLE_TIMEOUT_MS = 240_000;
+
+/**
+ * How many times pi tries a failed model call again before it ends the turn, passed as
+ * `retry.maxRetries` in the agent's settings overlay unless the operator's own settings
+ * set one. pi's default is 3, with waits of 2, 4 and 8 s: 14 s in all. On 2026-12-07 a
+ * provider answered 429 with `Retry-After: 36`; pi gave up before that, twice, and each
+ * turn ended with no answer to the operator's question. With 8 the waits are 2, 4, 8, 16,
+ * 32, 60, 60 and 60 s (`retry.maxAgentDelayMs` caps a wait at 60 s): about 4 minutes.
+ */
+export const PI_RETRIES_MAX = 8;
 
 /** Time pi gets to refuse a `compact` (nothing to compact) before the route answers. */
 const COMPACT_REFUSAL_WAIT_MS = 1500;

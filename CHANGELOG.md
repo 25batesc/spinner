@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**The model**
+
+- An agent waits out a provider's rate limit. When a model call fails, the agent's pi now tries it again up to eight times over about 4 minutes; before, it tried three times in 14 seconds and then ended the turn with no answer. A retry count in your own pi settings still wins.
+
 **Terminals**
 
 - Closing a Terminal panel ends its shells. Before, the tab closed and the shell ran on, so closed terminals piled up in the New tab with no way to end one but to open it again and use its menu. The tab's `×`, a middle click, `Close` in the tab's menu and the Layout menu's row all do it, for the shells the open session has in that panel. There is no confirm.

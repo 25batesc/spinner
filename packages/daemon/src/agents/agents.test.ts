@@ -25,7 +25,9 @@ import { resolve_home, type SpinnerHome } from "../home.js";
 import { create_session } from "../store/session-store.js";
 import { down } from "../actions.js";
 import { agent_pid_path, process_alive } from "../stack/host-service.js";
-import { PiRpcHarness, default_extension_path, pi_spawn_plan } from "./harness.js";
+import {
+    PI_RETRIES_MAX, PiRpcHarness, default_extension_path, pi_idle_overlay, pi_spawn_plan,
+} from "./harness.js";
 import { events_of_transcript } from "./history.js";
 import { AgentManager, ensure_brief } from "./manager.js";
 import { MODELS_RETRY_MS, ModelCatalog, models_of } from "./models.js";
@@ -592,8 +594,11 @@ describe("the environment of a spawned agent", () => {
             expect(overlay).toContain("idle-config");
             const settings = JSON.parse(readFileSync(join(overlay, "settings.json"), "utf8")) as {
                 httpIdleTimeoutMs?: number;
+                retry?: { maxRetries?: number };
             };
             expect(settings.httpIdleTimeoutMs).toBe(240_000);
+            // A provider's rate limit outlasts pi's three tries; the agent gets eight.
+            expect(settings.retry?.maxRetries).toBe(8);
             expect(spawned.env["SPINNER_ROLE"]).toBe("worker");
             expect(spawned.env).toMatchObject(kept);
             await manager.stop_all();
@@ -637,6 +642,57 @@ describe("the environment of a spawned agent", () => {
             delete process.env["PI_SUBAGENTS_TEMP_ROOT"];
             delete process.env["PI_SUBAGENT_CHILD"];
         }
+    });
+});
+
+// Goal: an agent's pi tries a failed model call long enough for a rate limit to pass, and
+// the operator's own retry settings still win. Method: write a pi config dir, build the
+// overlay from it, and read the settings the agent would get.
+describe("the retry count in an agent's pi settings", () => {
+    const saved = process.env["PI_CODING_AGENT_DIR"];
+    let dir = "";
+
+    beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), "spinner-pi-config-"));
+        process.env["PI_CODING_AGENT_DIR"] = join(dir, "user");
+        mkdirSync(join(dir, "user"));
+    });
+
+    afterEach(() => {
+        if (saved === undefined) {
+            delete process.env["PI_CODING_AGENT_DIR"];
+        } else {
+            process.env["PI_CODING_AGENT_DIR"] = saved;
+        }
+        rmSync(dir, { recursive: true, force: true });
+    });
+
+    function overlay_retry(user_settings: string | null): unknown {
+        if (user_settings !== null) {
+            writeFileSync(join(dir, "user", "settings.json"), user_settings);
+        }
+        const overlay = pi_idle_overlay(join(dir, "agent"));
+        const settings = JSON.parse(readFileSync(join(overlay, "settings.json"), "utf8")) as {
+            retry?: unknown;
+        };
+        return settings.retry;
+    }
+
+    it("is eight when the operator set none, with or without a settings file", () => {
+        expect(PI_RETRIES_MAX).toBe(8);
+        expect(overlay_retry(null)).toEqual({ maxRetries: 8 });
+        expect(overlay_retry('{"theme":"dark"}')).toEqual({ maxRetries: 8 });
+    });
+
+    it("keeps the operator's own count and his other retry settings", () => {
+        expect(overlay_retry('{"retry":{"maxRetries":2,"baseDelayMs":500}}'))
+            .toEqual({ maxRetries: 2, baseDelayMs: 500 });
+        expect(overlay_retry('{"retry":{"baseDelayMs":500}}'))
+            .toEqual({ maxRetries: 8, baseDelayMs: 500 });
+    });
+
+    it("reads a retry block of another shape as none", () => {
+        expect(overlay_retry('{"retry":"often"}')).toEqual({ maxRetries: 8 });
     });
 });
 
