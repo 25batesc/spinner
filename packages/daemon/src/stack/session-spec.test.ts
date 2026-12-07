@@ -45,9 +45,13 @@ let proxy_port: number;
 let path_before: string | undefined;
 let docker_log: string;
 
-/** A port of a session's range that nothing listens on, and the session number that owns it. */
+/**
+ * A port of a session's range that nothing listens on, and the session number that owns it.
+ * `addresses.test.ts` looks from s370 up: the two files run at the same time, and with one
+ * range both found s300 free and their services answered each other's requests.
+ */
 async function free_session_number(): Promise<number> {
-    for (let number = 300; number < 440; number += 1) {
+    for (let number = 300; number < 370; number += 1) {
         const free = await new Promise<boolean>((done) => {
             const probe = create_tcp_server();
             probe.once("error", () => done(false));
@@ -57,7 +61,7 @@ async function free_session_number(): Promise<number> {
             return number;
         }
     }
-    throw new Error("no free session port between s300 and s439");
+    throw new Error("no free session port between s300 and s369");
 }
 
 beforeAll(() => {
