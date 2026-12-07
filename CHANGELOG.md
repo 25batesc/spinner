@@ -49,6 +49,7 @@
 
 **Home**
 
+- The small plate `SPINNER · SOFTWARE FACTORY` over Home's question is gone.
 - A new session starts with `No project`. `+ New session`, `Cmd+N`, the strip's `+`, a launch and the box after a start no longer take the project of the session on screen or the project started last. The `+` of a project's header still chooses that project, and a default project set in Settings still applies.
 
 **The dock**
@@ -61,6 +62,7 @@
 
 **Fixes**
 
+- Home's question had fallen to small type and its box had a second border, since the Skills page arrived: a style sheet had moved ahead of two others in the bundle. The order is back, and a test holds it.
 - An open window loads the page again by itself when the daemon comes back on a new build, at the same address. It waits while you are typing: with text in a chat box, the start box, a comment, a rename, a search field or a form, or with a dialog open, the status strip shows `New build · reload` instead. The page then reloads once your text is sent or cleared, or when you press the control.
 - After a daemon restart on a new build, the desktop app could show the page of the build before for about an hour, also after it was opened again. The daemon now tells a client to ask for the page on every load.
 
@@ -100,7 +102,7 @@
 **The loud Home**
 
 - Home has one cutter far larger than the window behind the start box, one step off the window's tone, cut by the right edge. When Home appears it turns one tooth and rests. It does not turn with Motion off or under the system's reduced motion.
-- The question is a stamped plate: capitals in a condensed bold face the system has (DIN Condensed on a Mac). A small maker's plate, `SPINNER · SOFTWARE FACTORY`, stands over it, and a line of the small machines runs along the floor.
+- The question is a stamped plate: capitals in a condensed bold face the system has (DIN Condensed on a Mac). A line of the small machines runs along the floor.
 - Home's title bar has the wordmark: the cutter and `SPINNER`. Projects, Settings and a session keep their plain title bars, and nothing else in a session changed.
 - In a narrow window the big blade gets smaller and stays beside the box; in a window lower than 700 px the line of machines is not drawn. The start box, its footer and everything under it work as before.
 

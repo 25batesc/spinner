@@ -39,14 +39,6 @@
     .composer-pane:has(> .home-floor) > .composer { padding-block: var(--space-5); }
 }
 
-/* The maker's plate over the question (`session-chrome.css` has the question's own rule):
-   flat, a hairline box. */
-.makers-plate {
-    align-self: flex-start; padding: 2px 6px; border: 1px solid var(--line);
-    border-radius: var(--radius-control); color: var(--text-3); font-family: var(--font-mono);
-    font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase; white-space: nowrap;
-}
-
 /* The plate face on the style guide's page, as Home's question has it. */
 .sg-plate {
     font-family: var(--font-plate); font-size: 30px; line-height: 1; font-weight: 700;

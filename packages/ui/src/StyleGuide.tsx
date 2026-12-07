@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { contrastRatio } from "./contrast.ts";
-import { MakersPlate, Wordmark } from "./HomeFactory.tsx";
+import { Wordmark } from "./HomeFactory.tsx";
 import { MachineMark, type MachineKind, type MachineMotion } from "./MachineMark.tsx";
 import { StateMark } from "./StateMark.tsx";
 import { LAYER_TOKENS, STYLE_GUIDE_TOKENS, TEXT_TOKENS, TONES } from "./style-guide.ts";
@@ -174,8 +174,8 @@ function MachinesSample() {
 }
 
 /**
- * Loud and quiet (docs/DESIGN.md): the rule, the plate face, the maker's plate and the
- * wordmark. The big blade and the line of machines are Home's and are shown there.
+ * Loud and quiet (docs/DESIGN.md): the rule, the plate face and the wordmark. The big blade
+ * and the line of machines are Home's and are shown there.
  */
 function LoudSample() {
     return (
@@ -196,10 +196,6 @@ function LoudSample() {
                     <span className="muted">
                         the plate face (--font-plate), 30 px, capitals by the style sheet
                     </span>
-                </li>
-                <li>
-                    <MakersPlate />
-                    <span className="muted">the maker's plate: flat, a hairline box</span>
                 </li>
                 <li>
                     <Wordmark />

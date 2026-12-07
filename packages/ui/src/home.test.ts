@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { contrastRatio } from "./contrast.ts";
-import { HomeBlade, HomeFloor, MakersPlate, Wordmark } from "./HomeFactory.tsx";
+import { HomeBlade, HomeFloor, Wordmark } from "./HomeFactory.tsx";
 import { paletteVariables } from "./theme.ts";
 
 const HOME = readFileSync(new URL("./home.css", import.meta.url), "utf8");
@@ -62,7 +62,7 @@ describe("the arrival", () => {
 
 describe("Home's decoration", () => {
     it("is hidden from a screen reader, and the pointer passes through the layers", () => {
-        for (const part of [HomeBlade, HomeFloor, MakersPlate]) {
+        for (const part of [HomeBlade, HomeFloor]) {
             expect(renderToStaticMarkup(createElement(part)))
                 .toMatch(/^<\w+ [^>]*aria-hidden="true"/);
         }

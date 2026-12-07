@@ -1,8 +1,8 @@
 /**
  * The loud Home (docs/DESIGN.md, "Loud and quiet"). The factory shows where he arrives and
  * nothing is yet happening, and Home is that place: one cutter far larger than the window
- * behind the start box, a line of machines on the floor, a maker's plate over the question
- * and the wordmark in the title bar. All of it is decoration: a screen reader hears none of
+ * behind the start box, a line of machines on the floor, and the wordmark in the title bar.
+ * All of it is decoration: a screen reader hears none of
  * it and the pointer passes through it.
  */
 import { BladeOutline, MachineMark, type MachineKind } from "./MachineMark.tsx";
@@ -40,14 +40,6 @@ export function HomeFloor() {
             ))}
         </div>
     );
-}
-
-/**
- * The maker's plate over Home's question. It repeats the app's name, which the title bar
- * and the question already say, so a screen reader does not hear it.
- */
-export function MakersPlate() {
-    return <span className="makers-plate" aria-hidden="true">Spinner · software factory</span>;
 }
 
 /**

@@ -361,8 +361,11 @@ What Home carries (`HomeFactory.tsx`, `home.css`):
 | the big blade | the cutter of "The machine marks", behind the start box | `--bg-raised` on the fill: 1.05 to 1.15 against it in every built-in theme | as high as the work area, 938 px in a 1600 by 1000 window; 35% of it lies beyond the right edge |
 | the line of machines | press, blade, conveyor, gear and stack, repeated along the floor | `--line` | 18 px, 34 px over the floor |
 | the question | "What should Spinner build?" as a stamped plate | `--text-strong` | 30 px capitals in `--font-plate` |
-| the maker's plate | `SPINNER · SOFTWARE FACTORY` over the question, flat, in a hairline box | `--text-3`, edge `--line` | 10 px capitals in the code face |
 | the wordmark | the cutter and `SPINNER` in Home's title bar | `--text-strong` | 14 px mark, 17 px capitals |
+
+A maker's plate, `SPINNER · SOFTWARE FACTORY` in a hairline box, stood over the
+question until 2026-12-06. The operator: "can we remove the 'spinner * software
+factory" part". The question and the wordmark already say the name.
 
 `--font-plate` is a condensed bold face the system has: DIN Condensed on a Mac,
 then Avenir Next Condensed, Bahnschrift Condensed, Roboto Condensed, Arial
@@ -371,7 +374,7 @@ capitals are the style sheet's: the text, the heading's name and the window's
 title are as written.
 
 All of it is decoration. A screen reader hears none of it: the layer of the
-blade, the line and the maker's plate are hidden from it, and the wordmark's
+blade and the line are hidden from it, and the wordmark's
 text is the app's name. The pointer passes through the blade and the line. The
 start box is opaque in the fill's tone, so the blade never lies under its text.
 The question can stand on the blade in a narrow window: `--text-strong` is at
