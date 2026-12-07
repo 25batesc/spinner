@@ -38,7 +38,9 @@ export interface LayoutButtonProps {
 }
 
 /** The base's panels the menu lists. Terminal panels are listed while open. */
-const BASE_PANELS: readonly PanelId[] = ["agents", "library", "services", "prs", "previews"];
+const BASE_PANELS: readonly PanelId[] = [
+    "agents", "library", "services", "prs", "previews", "database",
+];
 
 /** The tick's column, as the sessions' sort menu has it: every row's words share one edge. */
 function Tick({ on }: { on: boolean }) {

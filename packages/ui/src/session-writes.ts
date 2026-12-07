@@ -26,7 +26,15 @@ const FILE_SHOWN = /^files\/(reveal|download)$/;
  */
 const TERMINAL = /^terminals(\/|$)/;
 
-const QUIET_WRITES: readonly RegExp[] = [PREVIEW_SIGN_IN, THREADS_REFRESH, FILE_SHOWN, TERMINAL];
+/**
+ * The Database panel's query box sends its statement as a body, and the daemon runs it in a
+ * read-only transaction: a read of the database is not a change he made to the session.
+ */
+const DATABASE_QUERY = /^database\/query$/;
+
+const QUIET_WRITES: readonly RegExp[] = [
+    PREVIEW_SIGN_IN, THREADS_REFRESH, FILE_SHOWN, TERMINAL, DATABASE_QUERY,
+];
 
 const SESSION_WRITE = /^\/sessions\/([^/?#]+)\/([^?#]+)/;
 

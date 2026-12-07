@@ -183,7 +183,7 @@ describe("normalize", () => {
                 group("g5", ["previews"]),
                 group("g6", ["terminal"]),
                 group("g7", ["hello"]),
-                group("g8", []),
+                group("g8", ["database"]),
                 group("g9", []),
                 group("g10", []),
             ]),
@@ -1256,5 +1256,18 @@ describe("a session without the PRs panel", () => {
         shownDock(loaded, NO_PRS);
         saveDock(storage, loaded);
         expect(memory.get("spinner.dock.v1")).toBe(written);
+    });
+
+    it("loads a layout stored before the Database panel, and one that holds it", () => {
+        // A layout of a build without the panel names none: it loads as it was written.
+        const old = parseState(JSON.parse(JSON.stringify(serializeState(at("Review")))));
+        expect(sameLayout(old.tree, REVIEW_TREE)).toBe(true);
+        expect(isOpen(old.tree, "database")).toBe(false);
+        const opened = openPanel(old.tree, "database", null);
+        const again = parseState(JSON.parse(JSON.stringify(serializeState({
+            ...old, tree: opened,
+        }))));
+        expect(isOpen(again.tree, "database")).toBe(true);
+        expect(sameLayout(again.tree, opened)).toBe(true);
     });
 });

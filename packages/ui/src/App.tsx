@@ -35,6 +35,7 @@ import { drawerColumns, drawerShows, stripCount } from "./drawer.ts";
 import { SessionsDrawer, type DrawerPage } from "./SessionsDrawer.tsx";
 import { useDrawer } from "./useDrawer.ts";
 import { SessionFiles } from "./SessionFiles.tsx";
+import { DatabasePanel } from "./DatabasePanel.tsx";
 import { ServiceTable } from "./ServiceTable.tsx";
 import { opensOnChanges } from "./changes.ts";
 import { startBody } from "./compose.ts";
@@ -694,6 +695,7 @@ export function App() {
         prs: prsPane,
         previews: previewsPane,
         terminal: terminalDock.panels["terminal"],
+        database: <DatabasePanel view={view} />,
     };
     const routePane = route?.pane === "previews"
         ? previewsPane

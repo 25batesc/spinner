@@ -58,6 +58,7 @@ import { LoginFixture } from "./login.ts";
 import { ModelsFixture } from "./models.ts";
 import { ShareFixture } from "./share.ts";
 import { SkillsFixture } from "./skills.ts";
+import { DatabaseFixture } from "./database.ts";
 import { loadFixturePlugins, type LoadedFixturePlugin } from "./plugins.ts";
 import {
     chromeSessions, FIXTURE_PORT, initialWorkSessions, setupDemoSessions,
@@ -196,6 +197,8 @@ class FixtureDaemon {
     share = new ShareFixture(this);
     /** The Skills page's machine (`skills.ts`). */
     skills = new SkillsFixture(this);
+    /** The Database panel's in-memory database (`database.ts`). */
+    database = new DatabaseFixture();
     /** A project's accounts and a preview's sign-in (`login.ts`). */
     login = new LoginFixture(this);
     /** pi's model list and its refresh (`models.ts`). */
@@ -1440,6 +1443,18 @@ class FixtureDaemon {
         if (path.startsWith("/skills") || path === "/fixture/skills") {
             const body = method === "POST" ? await readBody(request) : {};
             if (this.skills.handle(method, path, new URLSearchParams(search), body, response)) {
+                return;
+            }
+        }
+        if (/^\/sessions\/[^/]+\/database(\/|$)/.test(path)) {
+            const body = method === "POST" ? await readBody(request) : {};
+            const session = this.sessions.get(path.split("/")[2] ?? "");
+            // A session with no project has no database, as on the daemon.
+            const has = session === undefined
+                ? undefined
+                : session.summary.session.project !== undefined;
+            const params = new URLSearchParams(search);
+            if (this.database.handle(method, path, params, body, has, response)) {
                 return;
             }
         }

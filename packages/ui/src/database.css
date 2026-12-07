@@ -1,0 +1,117 @@
+/* The Database panel (`DatabasePanel.tsx`): a head line, the tables at the left, the chosen
+   table's rows at the right. It is a pane of the dock's card and fills it edge to edge, so
+   nothing here is a box: hairlines part the head, the list and the rows. The grid is the
+   app's one data table (`.ui-table`) with a tighter row, one line per row, and a head that
+   stays while the rows scroll. Colour carries state only: a dim word stands for what is not
+   a value (`null`, `""`, `hidden`, a size). */
+.db-pane {
+    display: flex; flex-direction: column; padding: 0; overflow: hidden;
+    container: db / inline-size; font-size: var(--text-dense);
+}
+.db-head { gap: var(--space-2); }
+.db-name { font-weight: 600; color: var(--text-strong); white-space: nowrap; }
+.db-server {
+    flex: 1 1 0; min-width: 0; color: var(--text-2); font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.db-absent { padding: var(--space-2); color: var(--text-2); }
+.db-absent p { margin: 0 0 var(--space-1); }
+.db-absent p:first-child { color: var(--text); }
+.db-line {
+    display: flex; align-items: center; gap: var(--space-2); margin: 0; flex: none;
+    min-height: 28px; padding: var(--space-1) var(--space-2); box-sizing: border-box;
+    box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+.db-line-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.db-dim { color: var(--text-3); }
+
+.db-query input, .db-filter input { flex: 1 1 0; min-width: 0; }
+.db-sql { font-family: var(--font-mono); font-size: var(--text-dense); }
+.db-filter select { flex: 0 1 auto; min-width: 0; max-width: 16ch; }
+.db-pane :is(input, select) { min-height: 24px; height: 24px; font-size: var(--text-dense); }
+.db-pane .ui-toolbar .ui-btn { height: 24px; }
+
+.db-body { display: flex; flex: 1 1 0; min-height: 0; }
+.db-tables {
+    display: flex; flex-direction: column; flex: none; width: 184px; min-height: 0;
+    box-shadow: inset -1px 0 0 var(--line);
+}
+.db-tables > input { margin: var(--space-1) var(--space-2); flex: none; }
+.db-table-list { flex: 1 1 0; min-height: 0; overflow: auto; }
+.db-schema { padding: var(--space-2) var(--space-2) var(--space-1); }
+.db-table.ui-row { min-height: 24px; padding: 0 var(--space-2); gap: var(--space-1); }
+.db-table-name {
+    flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.db-count {
+    flex: none; height: auto; padding: 0; border: 0; background: none; cursor: pointer;
+    color: var(--text-2); font: inherit; font-size: var(--text-meta);
+    font-variant-numeric: tabular-nums;
+}
+.db-count:hover { color: var(--text); text-decoration: underline; }
+
+.db-main { display: flex; flex-direction: column; flex: 1 1 0; min-width: 0; min-height: 0; }
+.db-scroll { flex: 1 1 0; min-height: 0; overflow: auto; }
+.db-more { margin: var(--space-2); }
+
+/* One line per row, 24 px: the services table's type with 4 px less height. The head's
+   line is a shadow, because a border does not travel with a sticky cell. */
+.ui-table.db-grid { width: max-content; min-width: 100%; }
+.ui-table.db-grid th, .ui-table.db-grid td {
+    padding: 4px var(--space-2); white-space: nowrap; line-height: 16px;
+}
+.ui-table.db-grid th {
+    position: sticky; top: 0; z-index: 1; padding: 2px var(--space-1) 2px var(--space-2);
+    border-bottom: 0; box-shadow: inset 0 -1px 0 var(--line);
+}
+.ui-table.db-grid td { max-width: 40ch; overflow: hidden; text-overflow: ellipsis; }
+.db-grid tbody tr { cursor: pointer; }
+.db-grid tbody tr:focus-visible { outline-offset: -2px; }
+/* A table of many columns scrolls sideways under its first column. */
+.db-grid[data-wide] :is(th, td):first-child {
+    position: sticky; left: 0; background: var(--bg-pane);
+}
+.db-grid[data-wide] th:first-child { z-index: 2; background: var(--bg-group); }
+.db-grid[data-wide] tbody tr:hover td:first-child { background: var(--bg-raised); }
+.db-th { display: flex; align-items: center; gap: var(--space-1); }
+.db-col {
+    display: flex; flex-direction: column; align-items: flex-start; height: auto; padding: 0;
+    border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.db-col:disabled { cursor: default; }
+.db-col-name { display: inline-flex; align-items: center; gap: 2px; color: var(--text); }
+.db-type { color: var(--text-3); font-size: var(--text-meta); font-weight: 400; }
+.db-mark { display: inline-flex; color: var(--text-2); }
+.db-mark .icon { width: 12px; height: 12px; }
+.db-eye.icon-button { width: 20px; height: 20px; }
+.db-follow { padding: 0; border: 0; height: auto; font: inherit; }
+
+/* An opened row: the column at the left, its whole value beside it. */
+.db-sheet { display: flex; flex-direction: column; flex: 1 1 0; min-height: 0; outline: none; }
+.db-sheet-title {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--text-2);
+}
+.db-fields { flex: 1 1 0; min-height: 0; overflow: auto; margin: 0; }
+.db-field {
+    display: flex; gap: var(--space-2); padding: var(--space-1) var(--space-2);
+    box-shadow: inset 0 -1px 0 var(--line-soft);
+}
+.db-field dt {
+    display: flex; flex-direction: column; flex: none; width: 22ch; max-width: 40%;
+    color: var(--text-2); overflow-wrap: anywhere;
+}
+.db-field dd { display: flex; flex: 1 1 0; min-width: 0; margin: 0; gap: var(--space-1); }
+.db-value {
+    flex: 1 1 0; min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere;
+    font-family: inherit; font-variant-numeric: tabular-nums;
+}
+.db-field-actions { display: flex; flex: none; align-items: flex-start; }
+.db-field-actions .icon-button { width: 20px; height: 20px; }
+
+/* A narrow panel: the tables above the rows, four lines high, and the list scrolls. */
+@container db (max-width: 520px) {
+    .db-body { flex-direction: column; }
+    .db-tables { width: auto; box-shadow: inset 0 -1px 0 var(--line); }
+    .db-table-list { flex: none; max-height: 96px; }
+}

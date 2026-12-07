@@ -183,6 +183,7 @@ import type { ShotEngine } from "./shots/engine.js";
 import { mount_shot_routes } from "./shots/routes.js";
 import { skill_places, type SkillPlaces } from "./skills/discover.js";
 import { mount_skill_routes } from "./skills/routes.js";
+import { mount_database_routes } from "./database/routes.js";
 import { start_skill_usage, type SkillUsageLedger, type UsageLoop } from "./skills/usage.js";
 import { machine_login_proxy, type LoginProxy } from "./preview-login/route.js";
 import { LoginTokens } from "./preview-login/tokens.js";
@@ -1284,6 +1285,7 @@ export function create_app(deps: AppDeps): Hono {
         files: deps.files,
         settings_plugins: plugins?.settings_plugins,
     });
+    mount_database_routes(app, deps.home);
     mount_terminal_routes(app, deps.terminals);
     mount_ui(app, deps.ui_dir);
     return app;

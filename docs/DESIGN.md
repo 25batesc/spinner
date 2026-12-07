@@ -703,7 +703,7 @@ too. The dock is drawn empty for that moment, as it is at a reload inside a sess
 fallback go to `#/new`.
 
 **A session** is the dock with that session's panels: Agents, Library, Services, PRs,
-previews, the Terminal panels and the panels of the plugins. A click on its row shows it.
+previews, Database, the Terminal panels and the panels of the plugins. A click on its row shows it.
 The title bar is the session's name, which is the switcher, then the stack control, Layout
 and `…`. `Working` puts the Library in the dock's leftmost column, beside the drawer. The
 dock stays mounted under Home and under a page, so the way back finds the chat as he left
@@ -1167,6 +1167,7 @@ These are not changes:
   its first shell by itself when it shows;
 - a preview's request for a sign-in address, which the panel also sends by itself;
 - a refresh that reads GitHub again: the PRs panel's, and the review threads';
+- a statement of the Database panel's query box, which the daemon runs read-only;
 - showing a file in the file manager, and copying it to Downloads;
 - a write the daemon refused.
 

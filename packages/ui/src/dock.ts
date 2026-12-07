@@ -1,5 +1,5 @@
 // The work area of a session as a tree of splits and tab groups. Each panel exists at most
-// once: the base's six, and the panels of the plugins in this build (`plugins.ts`, registered
+// once: the base's seven, and the panels of the plugins in this build (`plugins.ts`, registered
 // before the first tree is read). The tree holds only the open ones. No React, no DOM.
 // `normalize` is the only place the bounds are applied, and it is idempotent. A move that
 // would pass a bound returns the same tree and a reason. Recursion is bounded: a trusted
@@ -10,7 +10,7 @@ import { pluginPanels } from "./plugins.ts";
 
 /** The base's panels. `allPanels` adds the plugins'. */
 export const PANELS = [
-    "agents", "library", "services", "prs", "previews", "terminal",
+    "agents", "library", "services", "prs", "previews", "terminal", "database",
 ] as const;
 
 export type BasePanelId = (typeof PANELS)[number];
@@ -63,6 +63,7 @@ export const PANEL_LABELS: Record<BasePanelId, string> = {
     prs: "PRs",
     previews: "previews",
     terminal: "Terminal",
+    database: "Database",
 };
 
 /** The tab's label: the base's, or the one the panel's plugin gave. */

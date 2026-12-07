@@ -373,6 +373,26 @@ export const ROUTES = {
     "GET /sessions/:dir/agents/:name/events": "AgentEventsResponse",
     /** A service's last log lines: a host service's file or `docker logs`. Query: `lines` */
     "GET /sessions/:dir/stack/logs/:service": "StackLogsResponse",
+    /**
+     * The database viewer: the state of the session's own database and its tables and views
+     * with the planner's row estimates. At most `DATABASE_TABLES_MAX`. Reads only.
+     */
+    "GET /sessions/:dir/database": "DatabaseResponse",
+    /**
+     * A table's columns and one page of its rows (`DATABASE_PAGE_ROWS`). Query: `offset`,
+     * `sort`, `dir`, `filter_column`, `filter_op`, `filter_value`. 400 with Postgres's
+     * sentence for a read it refuses, 404 for an unknown table, 409 without a database.
+     */
+    "GET /sessions/:dir/database/tables/:schema/:table/rows": "DatabaseRowsResponse",
+    /** One row, whole, by pairs of `column` and `value` in the query. */
+    "GET /sessions/:dir/database/tables/:schema/:table/row": "DatabaseRowResponse",
+    /** The exact count of a table's rows, bounded by the statement timeout. */
+    "GET /sessions/:dir/database/tables/:schema/:table/count": "DatabaseCountResponse",
+    /**
+     * One statement of the query box, in a read-only transaction. Body:
+     * DatabaseQueryRequest. A statement Postgres refuses is answered 200 with its sentence.
+     */
+    "POST /sessions/:dir/database/query": "DatabaseQueryResponse",
     /** The machine's memory, cpu and load, and each up stack's share. */
     "GET /usage": "UsageResponse",
     /** Costs over a span of days by period, session, model and agent. Query: from, to, group. */

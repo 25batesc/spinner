@@ -81,6 +81,8 @@ describe("the session a request changed", () => {
             `${at}/terminals`,
             `${at}/terminals/t1`,
             `${at}/terminals/t1/slot`,
+            // The Database panel's query box, which reads.
+            `${at}/database/query`,
         ];
         for (const path of quiet) {
             expect(changedSession("POST", path), path).toBeUndefined();

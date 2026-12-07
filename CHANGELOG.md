@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+**The database viewer**
+
+- A session has a `Database` panel: a quick, read-only look at the session's own Postgres database. You open it from the `+` of a group of panels. It shows the database's name and server, the tables and views with their estimated row counts, and the chosen table's rows, 100 at a time.
+- A click on a column's header sorts by it, and one filter box keeps the rows where a column contains or equals a text. A click on a row opens it as a list of column and value, with long text and JSON whole. A click on a foreign key's value goes to the row it names.
+- A query box, folded until you ask for it, runs one statement and shows at most 200 rows, the time it took, or Postgres's own sentence. The up key recalls the last 20 statements of the session.
+- It cannot change your data or your schema. Every statement runs in a read-only transaction with a 5 second timeout, and Postgres itself refuses a write. There is no edit, insert or delete anywhere in the panel.
+- A column whose name looks like a secret's (`password_hash`, `api_key`, `token`) shows `hidden` until you press its eye.
+- A session whose project has no `database` block, and a session with no project, show two lines that say so.
+- Not built: editing data, engines other than Postgres, a project's hosted database in a cloud, a database inside a service's own process, and the template database. Agents get no tool for it.
+- For a client of the daemon: five routes under `/sessions/:dir/database` ([DAEMON_API.md](docs/DAEMON_API.md#the-database-viewer)).
+
 **Rename a project**
 
 - A project can be renamed. `rename` beside the project's name on its page opens a small dialog; `Rename` runs it. The operator: "lets build the rename functionality and make some checks so we dont rename while something is mid turn".

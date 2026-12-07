@@ -147,6 +147,11 @@ WebSockets below.
 | `PUT /sessions/:dir/agents/:name/context` | `ContextFileRequest` | `ContextFileResponse` | Writes one file of the chain. |
 | `PUT /sessions/:dir/agents/:name/brief` | `AgentBriefRequest` | `AgentBriefResponse` | Writes `agents/:name/BRIEF.md`, whole file, over an existing one. |
 | `GET /sessions/:dir/stack/logs/:service` | | `StackLogsResponse` | Query `lines`, 1 to 2000. |
+| `GET /sessions/:dir/database` | | `DatabaseResponse` | The database viewer: the state of the session's own database, and its tables and views with the planner's row estimates. At most 500. See [The database viewer](#the-database-viewer). |
+| `GET /sessions/:dir/database/tables/:schema/:table/rows` | | `DatabaseRowsResponse` | A table's columns (at most 200) and one page of 100 rows. Query: `offset`, `sort`, `dir`, `filter_column`, `filter_op`, `filter_value`. |
+| `GET /sessions/:dir/database/tables/:schema/:table/row` | | `DatabaseRowResponse` | One row with each value whole. Query: 1 to 32 pairs of `column` and `value`. |
+| `GET /sessions/:dir/database/tables/:schema/:table/count` | | `DatabaseCountResponse` | The exact count of the table's rows. |
+| `POST /sessions/:dir/database/query` | `DatabaseQueryRequest` | `DatabaseQueryResponse` | One statement of the query box, in a read-only transaction. At most 200 rows. A statement Postgres refuses is answered 200 with its sentence in `error`. |
 | `GET /usage` | | `UsageResponse` | The machine and every up stack. |
 | `GET /costs` | | `CostsResponse` | Spend by period, session, model and agent over a span of days. Query: `from`, `to`, `group`. |
 | `GET /settings` | | `SettingsResponse` | Defaults when the file is absent. |
@@ -412,6 +417,59 @@ container's lines come from `docker compose logs --tail N`. The route answers 40
 session has no such service and no log file for it. It answers 400 for a bad `lines` or
 service name, and 502 when docker fails.
 The extension's `stack logs` calls this route; `spinner logs` keeps its attached `tail -f`.
+
+## The database viewer
+
+The `Database` panel of a session reads the session's own Postgres database (the operator, 2026-12-07: "a very lightweight DB viewer that can connect to a spinner project to quickly read the projects db"). That is `spinner_<session id>` on the server the `database` block of the session's stack spec names ([STACK_SPEC.md](STACK_SPEC.md#semantics)). The routes work while that database exists, also while the stack is down. The shapes and the bounds are in `packages/protocol/src/database.ts`.
+
+**Read-only is Postgres's rule.** Each request opens a connection of its own. Its startup options are `default_transaction_read_only=on`, `statement_timeout=5000` and `lock_timeout=2000`. The request runs inside `BEGIN READ ONLY`, after a first `SELECT` that takes the transaction's snapshot. The connection is closed when the request ends, which ends the transaction. Postgres then refuses every change to the database's data and schema, for every role, a superuser too. It also refuses to make the transaction read-write ("transaction read-write mode must be set before any query"). Nothing is pooled and no connection stays open, so the viewer never holds a database against a drop or a clone. The daemon has no SQL parser and no list of words it refuses.
+
+**The state.** `GET /sessions/:dir/database` answers `state`, `name`, `server` (`host:port`), `error`, `tables` and `tables_cut`:
+
+- `ready`: the database is there. `tables` lists its tables and views by schema, then name, each with `rows_estimate`. That is the planner's estimate, `pg_class.reltuples`; it is null for a view and for a table Postgres has not analyzed yet.
+- `none`: the session has no project, or its stack spec has no `database` block. `name` and `server` are null.
+- `absent`: the block is there and the database is not made yet. `spin up` makes it.
+- `unreachable`: the server did not answer. `error` is one sentence. It names the host and the port, and never the user or the password.
+
+The list holds tables, partitioned tables, views and materialized views that the user can read. It leaves out Postgres's own schemas (`pg_*`, `information_schema`), a relation an extension made, every relation in a schema an extension made, and the partitions of a table.
+
+**A table.** `GET …/tables/:schema/:table/rows` answers the columns and one page. A column has `name`, `type` (as Postgres writes it), `kind` (`text`, `number`, `boolean`, `json`, `bytes`), `primary`, `references` (the column its foreign key points at) and `secret`. A cell is null for NULL, a string as Postgres prints the value, `{ "cut": "…" }` for a value longer than 300 characters, or `{ "bytes": n }` for a `bytea`, whose bytes are never read. `key` names the columns that name one row, and `row_keys` holds each row's values of them. `more` is true when a row follows the page.
+
+- `sort` is a column and `dir` is `asc` or `desc`; NULL sorts last. The key follows the sort, so a page's rows do not move between two reads.
+- The key is the primary key. A table without one pages by `ctid`, the row's place in the table's file, and `key` is `["ctid"]`. A view has no key: it pages in the order Postgres returns it, unless `sort` names a column.
+- `offset` is 0 to 100000. Past that, the filter or the query box narrows the rows.
+- `filter_column` with `filter_op` `contains` or `equals` and `filter_value` (at most 500 characters) keeps the rows whose value, as text, contains the text in any case or equals it. The value is a bound parameter, and `%`, `_` and `\` in it are plain characters.
+
+`GET …/row` takes pairs of `column` and `value` and answers the first row that has them, with each value read up to 1,000,000 characters. The UI sends a row's key, or the column a foreign key points at. `GET …/count` answers `{ "count": n }`.
+
+Every identifier in these statements is a name the catalog returned for the table in the same transaction, quoted by one function (`quote_identifier` in `database/sql.ts`). A name from a request is only looked up in that list: an unknown table is a 404, and an unknown column is a 400. Every value from a request is a bound parameter.
+
+**The query box.** `POST …/query` takes `{ "sql": "…" }`, one statement of at most 10,000 characters, and answers `error`, `ms`, `columns`, `rows` and `rows_cut`. The statement goes through Postgres's extended protocol with a row limit of 201 on the portal. So Postgres takes one statement and refuses a string with two ("cannot insert multiple commands into a prepared statement"), and it stops sending rows at the limit. A statement Postgres refuses, or ends at the 5 second timeout, is answered 200 with Postgres's own sentence in `error`. `secret` is true for a result column whose name looks like a secret's.
+
+**What read-only does not cover.** Read-only means the database's data and schema. The grid's reads are the daemon's own statements. The query box sends his text, and a superuser's server-side commands are Postgres's to allow: `COPY … TO PROGRAM`, `COPY … TO` a server file, `lo_export`, `pg_terminate_backend`. Spinner's own `spinner-postgres` connects as a superuser. A role that is no superuser gets Postgres's refusal for these. The route gives nobody a power he lacks: a caller of it can already read the same user and password in the stack spec.
+
+**Bounds.**
+
+| What | Bound |
+|---|---|
+| Tables and views in the list | 500 |
+| Columns of a table, and of a query's result | 200 |
+| Rows of a page | 100 |
+| Rows of a query's result | 200 |
+| The rows of one answer, as JSON | 2 MiB; cells are cut first (down to 32 characters), then rows are left out and `rows_cut` is true |
+| A cell of a page | 300 characters |
+| A value of an opened row | 1,000,000 characters |
+| A statement of the viewer | 5 s (`statement_timeout`), and 2 s for a lock |
+| A connection | 3 s |
+| Statements at one time on one session's database | 2, and 8 more wait; the next is answered 429 |
+
+Two statements at a time, so a slow count or query does not hold the grid's next page. Not more, because the database belongs to the session's services and the viewer is a guest on it.
+
+**Refusals.** 400 with a sentence for a bad query parameter, and with Postgres's own sentence for a read it refuses. 404 for an unknown session or table. 409 while the session has no database, or it is not made yet. 502 when the server does not answer.
+
+**A secret-looking column.** `secret` is true when the words of a column's name hold `password`, `passwd`, `secret`, `token`, `hash`, `salt` or `apikey`, or `key` after `api`, `private` or `access` (`is_secret_column`). The daemon sends the values; the panel draws `hidden` until he presses the column's eye, and does not keep that choice.
+
+**Not built.** The viewer does not edit data. It reads Postgres only, and only the session's database: not the template database, not a project's hosted database in a cloud, and not a database that lives inside a service's own process. Agents get no tool and no prompt line for it. The query route is a POST that changes nothing, and the UI does not count it as a change he made to the session.
 
 ## Resource usage
 

@@ -69,8 +69,9 @@ describe("the group `⌘T` opens the New tab in", () => {
 });
 
 describe("the Panels section", () => {
-    it("has New terminal alone while every panel of the default layout is open", () => {
+    it("has Database, which no layout opens, and New terminal under the default layout", () => {
         expect(panelEntries(DEFAULT_TREE, [], NO_TERMINALS)).toEqual([
+            { kind: "panel", panel: "database", label: "Database", fresh: false },
             { kind: "panel", panel: "terminal", label: "New terminal", fresh: true },
         ]);
     });
@@ -78,13 +79,14 @@ describe("the Panels section", () => {
     it("lists each closed panel by its name, before the terminals", () => {
         const tree = closePanel(closePanel(DEFAULT_TREE, "services").tree, "prs").tree;
         expect(panelEntries(tree, [], NO_TERMINALS).map((entry) => entry.label)).toEqual([
-            "Services", "PRs", "New terminal",
+            "Services", "PRs", "Database", "New terminal",
         ]);
     });
 
     it("leaves out a panel that is switched off", () => {
         const tree = closePanel(DEFAULT_TREE, "services").tree;
-        expect(panelEntries(tree, ["services"], []).map((entry) => entry.panel)).toEqual([]);
+        expect(panelEntries(tree, ["services"], []).map((entry) => entry.panel))
+            .toEqual(["database"]);
     });
 
     it("lists a plugin's session panel by its label, with no word from the plugin", () => {
@@ -92,8 +94,8 @@ describe("the Panels section", () => {
             ...EMPTY_PLUGIN,
             panels: [{ id: "hello", label: "Hello", Panel: () => null }],
         }]);
-        const listed = panelEntries(DEFAULT_TREE, [], []);
-        const off = panelEntries(DEFAULT_TREE, ["hello"], []);
+        const listed = panelEntries(DEFAULT_TREE, ["database"], []);
+        const off = panelEntries(DEFAULT_TREE, ["database", "hello"], []);
         setUiPlugins([]);
         expect(listed).toEqual([{ kind: "panel", panel: "hello", label: "Hello", fresh: false }]);
         expect(entryName(listed[0] ?? { kind: "panel", panel: "", label: "", fresh: false }))
@@ -106,7 +108,7 @@ describe("the Panels section", () => {
             { id: "t1", where: "web", created: "2026-11-01T00:00:00Z", slot: "terminal" },
         ];
         const entries = terminalAddEntries(new Set(), tabs, {});
-        const panels = panelEntries(DEFAULT_TREE, [], entries);
+        const panels = panelEntries(DEFAULT_TREE, ["database"], entries);
         expect(panels.map((entry) => [entry.panel, entry.label, entry.fresh])).toEqual(
             entries.map((entry) => [entry.panel, entry.label, entry.fresh]),
         );
@@ -122,6 +124,7 @@ describe("the Panels section", () => {
         const panels = panelEntries(tree, [], terminalAddEntries(new Set(), tabs, {}));
         expect(panels.map((entry) => [entry.label, holdsShells(entry)])).toEqual([
             ["Services", false],
+            ["Database", false],
             ["Terminal 2 · web · 1", true],
             ["New terminal", false],
         ]);

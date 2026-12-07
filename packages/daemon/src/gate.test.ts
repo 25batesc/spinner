@@ -59,6 +59,9 @@ const FAMILIES = [
     "GET /sessions/:dir/terminals",
     "POST /sessions/:dir/terminals",
     "DELETE /sessions/:dir/terminals/:id",
+    "GET /sessions/:dir/database",
+    "GET /sessions/:dir/database/tables/:schema/:table/rows",
+    "POST /sessions/:dir/database/query",
 ];
 
 interface Reply {
@@ -335,6 +338,8 @@ function fill(path: string, dir: string): string {
         .replaceAll(":run", "r1")
         .replaceAll(":step", "0")
         .replaceAll(":group", "g1")
+        .replaceAll(":schema", "public")
+        .replaceAll(":table", "items")
         .replaceAll(":token", "a".repeat(32))
         .replace("/*", "/artifacts/demo/index.html");
     if (filled.includes(":") || filled.includes("*")) {
