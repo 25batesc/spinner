@@ -28,7 +28,6 @@ import { OtherSkillDetail, OtherUsedSkills, UsageDetail } from "./SkillUsage.tsx
 import { StateMark } from "./StateMark.tsx";
 import "./hub-pages.css";
 import "./project-share.css";
-import "./session-chrome.css";
 import "./skills.css";
 
 export interface SkillsPageProps {

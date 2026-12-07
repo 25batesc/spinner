@@ -5,6 +5,9 @@ import { App } from "./App.tsx";
 import { keepMachinesInStep } from "./MachineMark.tsx";
 import { loadUiPlugins } from "./plugin-loader.ts";
 import { setUiPlugins } from "./plugins.ts";
+// These three come last, after every sheet a component brings, and their rules win a tie
+// in that order. Only this file may import them: a component that imports one moves it
+// ahead of the other two in the bundle (`sheet-order.test.ts`).
 import "./styles.css";
 import "./ui.css";
 import "./session-chrome.css";
