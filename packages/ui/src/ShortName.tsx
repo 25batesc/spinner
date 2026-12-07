@@ -40,6 +40,9 @@ export function ShortName({ view }: { view: SessionView }) {
                 id={id}
                 className="ui-input"
                 value={draft}
+                // The name as the session has it is nothing of his to lose: without this
+                // the field held back every automatic reload for a new build.
+                data-as-saved={draft === current ? "" : undefined}
                 disabled={off !== null}
                 title={off ?? "The session's name in its addresses."}
                 maxLength={SHORT_NAME_CHARS_MAX}
