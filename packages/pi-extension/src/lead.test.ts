@@ -204,6 +204,9 @@ describe("the lead role", () => {
         expect(section).toContain("You are the lead");
         // He must see that his ask was heard before the lead goes quiet into its tools.
         expect(section).toContain("Begin your answer to a new ask");
+        // He found a lead at 58 % of its context that had started no other agent.
+        expect(section).toContain("Do not do all the work yourself.");
+        expect(section).toContain("allows both without asking.");
         expect(section).toContain("`mission_plan`");
         expect(section).toContain("You own it.");
         expect(section).toContain("The operator pushes, posts, approves");

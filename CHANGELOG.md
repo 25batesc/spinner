@@ -110,6 +110,7 @@
 
 - A session you start goes first in the sessions list at once, also while the pointer rests on the list.
 - The lead begins its answer to a new ask with one or two sentences on what it will do, then starts the work.
+- The lead hands work on by itself: a part that stands alone goes to a worker, and a search, a long read or a review goes to a subagent. It keeps the chat with you and checks their work.
 - The value of a variable named `*_SECRET_ACCESS_KEY` (the AWS secret key) is redacted in tool results and job logs.
 - A session whose agent works shows a small cutter blade after its title, and the blade turns: one tooth, then a rest, once a second. All working sessions turn together. It replaces the ring that breathed, also on an agent's face, on a running tool call in the chat, on a new session while it starts, and in the check and the import of a project.
 - While an agent compacts its context, a small press works before the chat's status line and beside the agent's context figure. When the compaction ends it stands open for a moment and leaves.

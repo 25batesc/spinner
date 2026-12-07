@@ -370,6 +370,8 @@ describe("prompt section", () => {
             await handler?.(event as never, {} as never);
             const section = event.systemPromptOptions.sections["spinner_session"] ?? "";
             expect(section).toContain("agent `alpha` (role worker) in Spinner session s1 · X.");
+            // Handing work on is the lead's: a worker starts no agents.
+            expect(section).not.toContain("Do not do all the work yourself.");
             expect(section).toContain("- web: http://web.s1.localhost");
             expect(section).toContain("## Your brief (agents/alpha/BRIEF.md)\n\n# alpha");
             // The mission changes on nearly every turn, and pi appends the whole section

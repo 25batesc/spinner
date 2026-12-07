@@ -184,6 +184,7 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         );
         lines.push(...github_lines(env.github));
         lines.push(...work_lines());
+        lines.push(...DELEGATE_LINES);
         lines.push(...LEAD_LOOK_LINES);
     }
     if (env.role === "lead") {
@@ -218,6 +219,22 @@ export const LOOK_LINES = [
 export const LEAD_LOOK_LINES = [
     "Before you accept a worker's UI work, take its views again yourself and compare them",
     "with its report. Hand a reference image on as its path; the reader opens it with `read`.",
+];
+
+/**
+ * When the lead hands work on. Without these lines a lead never did: its prompt named
+ * `agent_add` and no occasion for it, and pi-subagents tells an agent to delegate only on
+ * the operator's word. The operator, at a lead at 58 % of its context that had made 284
+ * tool calls alone (2026-12-06): "ive asked this ai to do a lot of work and it has not
+ * spun up any sub agents", and of the cost: "cost is not a big concern". A worker runs in
+ * the session's worktree of its repo, beside the lead, so its brief fences its files.
+ */
+export const DELEGATE_LINES = [
+    "Do not do all the work yourself. Give a part that stands alone to a worker: `agent_add`",
+    "with a brief whose `## Owns` names its files (a worker shares your worktree). Give a",
+    "search, a long read or a review to a subagent, when you have that tool. The operator",
+    "allows both without asking. Keep the chat with him, and check their work before you",
+    "report it.",
 ];
 
 /** How the agent keeps up with MISSION.md without re-reading it every turn. */
