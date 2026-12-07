@@ -24,7 +24,7 @@ const with_id = {
 
 describe("short_name_from_title", () => {
     it.each([
-        ["Feasbot evals", "atlas", "s039", "feasbot-evals"],
+        ["Pricing evals", "atlas", "s039", "pricing-evals"],
         ["Gear drops for the arena", "arena", "s073", "gear-drops"],
         ["Platformer", undefined, "s081", "platformer"],
         ["Fix the refund flow in checkout", "webshop", "s017", "fix-refund-flow"],

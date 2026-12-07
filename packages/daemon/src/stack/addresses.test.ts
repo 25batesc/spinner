@@ -233,14 +233,14 @@ async function demo_session(title: string, env: string): Promise<SessionSummary>
 describe("the short name of a session", () => {
     it("is made unique among the live sessions of one project, not across projects", () => {
         const names = ["atlas", "atlas", "atlas", "acme"].map((project) => {
-            const summary = create_session(home, { title: "Feasbot evals" });
+            const summary = create_session(home, { title: "Pricing evals" });
             summary.session.project = project;
             write_session(summary);
             give_short_name(home, summary);
             return summary.session.short_name;
         });
         expect(names).toEqual([
-            "feasbot-evals", "feasbot-evals-2", "feasbot-evals-3", "feasbot-evals",
+            "pricing-evals", "pricing-evals-2", "pricing-evals-3", "pricing-evals",
         ]);
     });
 

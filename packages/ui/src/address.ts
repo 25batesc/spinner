@@ -9,7 +9,7 @@ export interface AddressParts {
     scheme: string;
     /** The service's label and its dot: `web.`. */
     label: string;
-    /** The session's part: `feasbot-evals.atlas`, or `s039`. */
+    /** The session's part: `pricing-evals.atlas`, or `s039`. */
     middle: string;
     /** `.localhost` and the port. */
     end: string;

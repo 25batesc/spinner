@@ -1,4 +1,5 @@
-// Goal: the public tree names no employer and no private ticket (docs/WRITING.md, rule 13).
+// Goal: the public tree names no employer, none of its products and no private ticket
+// (docs/WRITING.md, rule 13).
 // The names left the current files on 2026-12-01; this test fails when a later change puts
 // one back. Method: ask git for the files it tracks and the new files it does not ignore,
 // leave out `docs/history/` (the record, kept as written), the lock files (their hashes are
@@ -14,6 +15,9 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", 
 /** The names, put together here so that this file passes its own check. */
 const EMPLOYER = new RegExp(["kn", "it"].join(""), "i");
 const TICKET = new RegExp(["GK", "A-"].join(""));
+/** A product of the employer: on 2026-12-06 it reached nine files as an example's name. */
+const PRODUCT = new RegExp(["fea", "sbot"].join(""), "i");
+const NAMES = [EMPLOYER, TICKET, PRODUCT];
 
 const HISTORY = "docs/history/";
 const SKIPPED = /(^|\/)(pnpm-lock\.yaml|package-lock\.json)$|\.(png|icns)$/;
@@ -31,9 +35,9 @@ function public_files(): string[] {
 
 /** `path:line` of every place a name is written. */
 function mentions(path: string, text: string): string[] {
-    const found = EMPLOYER.test(path) || TICKET.test(path) ? [path] : [];
+    const found = NAMES.some((name) => name.test(path)) ? [path] : [];
     text.split("\n").forEach((line, index) => {
-        if (EMPLOYER.test(line) || TICKET.test(line)) {
+        if (NAMES.some((name) => name.test(line))) {
             found.push(`${path}:${index + 1}`);
         }
     });
@@ -59,5 +63,8 @@ describe("the public tree", () => {
             `local/${employer}/spinner.yaml`,
         ]);
         expect(mentions("a.md", "team: ENG\nacme")).toEqual([]);
+        const product = ["Fea", "sbot"].join("");
+        expect(mentions("a.md", `web.${product.toLowerCase()}-evals.atlas.localhost`))
+            .toEqual(["a.md:1"]);
     });
 });

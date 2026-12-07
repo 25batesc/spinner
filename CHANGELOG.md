@@ -13,7 +13,7 @@
 
 **Readable addresses**
 
-- A service's address names its session and its project: `http://web.feasbot-evals.atlas.localhost`, where it was `http://web.s039.localhost`. A session with no project has `http://play.platformer.localhost`. The address with the session's id still reaches every service, always, so a bookmark and a project file that names it keep working.
+- A service's address names its session and its project: `http://web.pricing-evals.atlas.localhost`, where it was `http://web.s039.localhost`. A session with no project has `http://play.platformer.localhost`. The address with the session's id still reaches every service, always, so a bookmark and a project file that names it keep working.
 - A session has a short name, its name in its addresses. It is given once, at the first spin up, from the session's title of that moment, and a new title does not change it. You change it in the Services panel while the stack is down; while the stack is up the field is off and says why.
 - A stack spec writes `http://api.${SESSION_HOST}` for the address of one of its services. `${SESSION_ID}` means what it meant.
 - A project whose stack spec writes its addresses with the id (`${SESSION_ID}.localhost`) keeps the addresses with the id, and works as before. That is a supported state: its check has a note, not a lack, with the offer `use readable addresses`, which rewrites that text in the project's file and keeps the file as it was.

@@ -18,9 +18,9 @@ function web(host: string, other: string): ServiceView {
 
 describe("addressParts", () => {
     it("keeps the service and .localhost apart from the session's part and the path", () => {
-        expect(addressParts("http://web.feasbot-evals.atlas.localhost:8080/orders/12?x=1#top"))
+        expect(addressParts("http://web.pricing-evals.atlas.localhost:8080/orders/12?x=1#top"))
             .toEqual({
-                scheme: "http://", label: "web.", middle: "feasbot-evals.atlas",
+                scheme: "http://", label: "web.", middle: "pricing-evals.atlas",
                 end: ".localhost:8080", rest: "/orders/12?x=1#top",
             });
         expect(addressParts("http://play.platformer.localhost")).toEqual({

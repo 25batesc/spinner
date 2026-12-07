@@ -147,17 +147,17 @@ An address is the URL of one service of a stack. A service with a `host` has two
 
 | Session | Address | Also |
 |---|---|---|
-| A session of the project `atlas`, short name `feasbot-evals` | `http://web.feasbot-evals.atlas.localhost` | `http://web.s039.localhost` |
+| A session of the project `atlas`, short name `pricing-evals` | `http://web.pricing-evals.atlas.localhost` | `http://web.s039.localhost` |
 | A session of the project `arena`, short name `gear-drops` | `http://console.gear-drops.arena.localhost` | `http://console.s073.localhost` |
 | A session with no project, short name `platformer` | `http://play.platformer.localhost` | `http://play.s081.localhost` |
 
 The readable one is `<host>.<short name>.<project>.localhost`, or `<host>.<short name>.localhost` for a session with no project. The other is `<host>.<session id>.localhost`, which is what every stack had before 2026-12-06. It is never taken away, so a bookmark and a file that names it keep working. The proxy listens on `proxy.http_port`; an address has that port unless it is 80.
 
-**The short name** is the session's name in its addresses. It is one DNS label: lower-case letters, digits and dashes, a letter first, at most 30 characters, and never of the form `s<digits>`, which is an id. A session gets it once, at the first spin up of its stack, from its title at that moment: the words in lower-case ASCII, without filler words (`the`, `of`, `for`) and without the project's own words, the first three, joined by dashes. `Feasbot evals` in `atlas` gives `feasbot-evals`; `Fix the refund flow in checkout` gives `fix-refund-flow`; a title that leaves no word gives the session's id. A name that another live session of the same project has gets `-2`, `-3`. A new title does not change it. You change it in the Services panel while the stack is down (`PUT /sessions/:dir/short-name`); while the stack is up or spinning up the change is refused with a sentence, because the routes and the services' environment carry the name. The lead has no tool for it. The name is kept as `short_name` in `session.yaml`.
+**The short name** is the session's name in its addresses. It is one DNS label: lower-case letters, digits and dashes, a letter first, at most 30 characters, and never of the form `s<digits>`, which is an id. A session gets it once, at the first spin up of its stack, from its title at that moment: the words in lower-case ASCII, without filler words (`the`, `of`, `for`) and without the project's own words, the first three, joined by dashes. `Pricing evals` in `atlas` gives `pricing-evals`; `Fix the refund flow in checkout` gives `fix-refund-flow`; a title that leaves no word gives the session's id. A name that another live session of the same project has gets `-2`, `-3`. A new title does not change it. You change it in the Services panel while the stack is down (`PUT /sessions/:dir/short-name`); while the stack is up or spinning up the change is refused with a sentence, because the routes and the services' environment carry the name. The lead has no tool for it. The name is kept as `short_name` in `session.yaml`.
 
 **The project in the address** is the project's name, which is already lower-case letters, digits and dashes. A name that is not a DNS label (a dash first or last, more than 63 characters) or that reads as a session id (`s3`) is left out, and the sessions of that project have the address with the id only.
 
-**`${SESSION_HOST}`** in a service's `env` is the address after the service's label: `feasbot-evals.atlas.localhost`, or `platformer.localhost`. A stack spec writes `http://api.${SESSION_HOST}` for the address of its `api` service. `${SESSION_ID}` means what it always meant.
+**`${SESSION_HOST}`** in a service's `env` is the address after the service's label: `pricing-evals.atlas.localhost`, or `platformer.localhost`. A stack spec writes `http://api.${SESSION_HOST}` for the address of its `api` service. `${SESSION_ID}` means what it always meant.
 
 **Which address Spinner shows.** Spinner shows, opens and gives to the agents the readable address. There is one exception: a stack spec that writes its own services' addresses with the id (the text `${SESSION_ID}.localhost` in an `env`). A page opened at one name that calls its API at the other can fail the app's own origin rules, so for such a stack the address with the id stays the shown one, and `${SESSION_HOST}` is `s039.localhost` there. This is a supported state and nothing asks you to leave it. The rule is one function, `shown_address` in the protocol's `address.ts`.
 
@@ -165,10 +165,10 @@ The readable one is `<host>.<short name>.<project>.localhost`, or `<host>.<short
 
 **A stack that is up when a build with readable addresses starts** keeps the addresses it has. Its session gets a short name at its next spin up, and nothing changes under it before that: its route file is not rewritten.
 
-**What shares a name in the browser.** A browser separates pages by host and by site, and the site of `web.feasbot-evals.atlas.localhost` is `atlas.localhost`. Checked in Chrome 145 on 2026-12-06 with two hosts under one parent:
+**What shares a name in the browser.** A browser separates pages by host and by site, and the site of `web.pricing-evals.atlas.localhost` is `atlas.localhost`. Checked in Chrome 145 on 2026-12-06 with two hosts under one parent:
 
 - A cookie with no `Domain` stays with its host. One session's login is never sent to another session's service, with or without a project in the address.
-- A cookie with `Domain=feasbot-evals.atlas.localhost` is shared by the services of that one session, as `Domain=s039.localhost` is.
+- A cookie with `Domain=pricing-evals.atlas.localhost` is shared by the services of that one session, as `Domain=s039.localhost` is.
 - A cookie with `Domain=atlas.localhost` is kept by the browser and sent to every session of the project. With the id in the address the like of it (`Domain=localhost`) is refused by the browser. An app must not set a cookie's `Domain` to the project's part of the address; `${SESSION_HOST}` is the widest it may name.
 - Two sessions of one project are one site. A request from a page of one to a service of the other is `same-site`, so `SameSite=Lax` and `SameSite=Strict` cookies of the other session go with it. With the id in the address they are two sites and those cookies stay behind. An app must not rely on `SameSite` to keep the page of one session from acting on another session of the same project; it checks `Origin`, which still differs.
 - `localStorage` and the other storage are per origin and do not change.

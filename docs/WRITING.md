@@ -49,7 +49,7 @@ Four nouns carry the domain. A **project** owns a **stack spec**. A **stack** ru
 
 | Term | Meaning | Not |
 |---|---|---|
-| **address** | The URL of one service of a stack: `http://web.feasbot-evals.atlas.localhost`. | "URL" or "hostname" for it in the UI; the hash of the window (the window's address) |
+| **address** | The URL of one service of a stack: `http://web.pricing-evals.atlas.localhost`. | "URL" or "hostname" for it in the UI; the hash of the window (the window's address) |
 | **agent** | One coding-agent process attached to a session. | "thread", "worker", "bot" (a bot is a GitHub review bot) |
 | **board** | The pipeline board: every session with its stage and `needs_human`. `spinner board`. | the roster |
 | **brief** | `BRIEF.md`: what one agent owns and must do. | "prompt" |
