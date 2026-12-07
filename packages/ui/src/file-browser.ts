@@ -3,6 +3,7 @@
 import {
     session_file_fixed,
     session_file_sealed,
+    type CodeRepo,
     type SessionFileEntry,
 } from "@spinner/protocol";
 
@@ -32,9 +33,12 @@ export interface Sort {
     dir: SortDir;
 }
 
-/** Where the browser is looking. `path` is the folder for `folder`, and "" otherwise. */
+/**
+ * Where the browser is looking. `path` is the folder for `folder`, the repo's key for `code`
+ * (the session's code, which has its own view: `SessionCode.tsx`), and "" otherwise.
+ */
 export interface BrowserPlace {
-    kind: "recent" | "documents" | "comments" | "plumbing" | "folder";
+    kind: "recent" | "documents" | "comments" | "plumbing" | "folder" | "code";
     path: string;
 }
 
@@ -77,7 +81,9 @@ const KIND_LABEL: Record<FileKind, string> = {
 };
 
 export function placeId(place: BrowserPlace): string {
-    return place.kind === "folder" ? `folder:${place.path}` : place.kind;
+    return place.kind === "folder" || place.kind === "code"
+        ? `${place.kind}:${place.path}`
+        : place.kind;
 }
 
 export function samePlace(a: BrowserPlace, b: BrowserPlace): boolean {
@@ -175,7 +181,7 @@ export function rowsFor(
         }
     } else if (place.kind === "plumbing") {
         source = entries.filter((entry) => isPlumbing(entry.path) && folderOf(entry.path) === "");
-    } else if (place.kind === "comments") {
+    } else if (place.kind === "comments" || place.kind === "code") {
         source = [];
     } else if (needle !== "") {
         source = entries.filter((entry) =>
@@ -248,10 +254,14 @@ export function nextSort(current: Sort, key: SortKey): Sort {
 }
 
 /**
- * The places column. Session folder, then each top-level folder that is not plumbing.
- * Recent is the place a session with documents opens on.
+ * The places column. Session folder, then each top-level folder that is not plumbing, then
+ * the `Code` root: one entry per repo of the session that has a worktree, and none in a
+ * session without one. Recent is the place a session with documents opens on.
  */
-export function placeItems(entries: readonly SessionFileEntry[]): PlaceItem[] {
+export function placeItems(
+    entries: readonly SessionFileEntry[],
+    repos: readonly CodeRepo[] = [],
+): PlaceItem[] {
     const tops = childrenOf(entries, "")
         .filter((entry) => entry.kind === "dir" && !isPlumbing(entry.path))
         .sort((a, b) => NAMES.compare(a.path, b.path));
@@ -279,6 +289,15 @@ export function placeItems(entries: readonly SessionFileEntry[]): PlaceItem[] {
             label: top.path,
             place: { kind: "folder", path: top.path },
             nested: true,
+            quiet: false,
+        });
+    }
+    for (const repo of repos) {
+        items.push({
+            id: `code:${repo.key}`,
+            label: repo.key,
+            place: { kind: "code", path: repo.key },
+            nested: false,
             quiet: false,
         });
     }

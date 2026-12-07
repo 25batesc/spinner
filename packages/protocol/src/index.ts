@@ -24,6 +24,7 @@ export * from "./costs.js";
 export * from "./subagents.js";
 export * from "./plan-entries.js";
 export * from "./redact.js";
+export * from "./code.js";
 export * from "./comments.js";
 export * from "./files.js";
 export * from "./shots.js";

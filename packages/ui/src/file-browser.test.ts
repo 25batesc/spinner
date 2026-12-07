@@ -131,6 +131,14 @@ describe("file browser rows", () => {
             "Recent", "Documents", "Comments", "Session folder", "artifacts", "design",
             "Spinner files",
         ]);
+        // The Code root: one entry per repo with a worktree, under the session's own folders.
+        const repos = ["web", "api"].map((key) => ({ key, worktree: `worktrees/${key}` }));
+        expect(placeItems(ENTRIES, repos).map((item) => item.id)).toEqual([
+            "recent", "documents", "comments", "folder:", "folder:artifacts", "folder:design",
+            "code:web", "code:api", "plumbing",
+        ]);
+        expect(rowsFor(ENTRIES, { kind: "code", path: "web" }, "", childCounts(ENTRIES)))
+            .toEqual([]);
         expect(places.find((item) => item.label === "artifacts")?.nested).toBe(true);
         expect(places.find((item) => item.label === "Spinner files")?.quiet).toBe(true);
         const recent = names(rowsFor(

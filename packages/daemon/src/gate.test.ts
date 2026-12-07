@@ -340,6 +340,7 @@ function fill(path: string, dir: string): string {
         .replaceAll(":group", "g1")
         .replaceAll(":schema", "public")
         .replaceAll(":table", "items")
+        .replaceAll(":repo", "web")
         .replaceAll(":token", "a".repeat(32))
         .replace("/*", "/artifacts/demo/index.html");
     if (filled.includes(":") || filled.includes("*")) {

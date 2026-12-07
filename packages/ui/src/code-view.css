@@ -1,0 +1,93 @@
+/* The Library's `Code` root: the tree of a worktree, the reader and the comment rail. The
+   tree is the Library's own (`.sf-tree`, `.sf-row`), the head is the reader's (`.sf-head`),
+   and the code is as dense and quiet as a code block of a document: the well, the mono face
+   at 12 px, the tokens of `markdown.css`. A pane under 640 px shows the tree or the file. */
+.cv {
+    flex: 1; min-width: 0; min-height: 0; display: grid; column-gap: var(--space-3);
+    row-gap: var(--space-2);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas: "head" "rail" "doc";
+}
+.cv-tree {
+    grid-area: doc; min-width: 0; min-height: 0; overflow: auto;
+    display: flex; flex-direction: column; gap: var(--space-1); padding: 0 var(--space-1);
+}
+@container sf (max-width: 639.98px) {
+    .cv[data-file="true"] .cv-tree, .cv[data-file="false"] .cv-scroll { display: none; }
+}
+/* The default Library is about 700 px wide: the tree and the file fit side by side, and the
+   threads stay under the head until the pane has room for a third column. */
+@container sf (min-width: 640px) {
+    .cv {
+        grid-template-columns: minmax(160px, 200px) minmax(0, 1fr);
+        grid-template-rows: auto auto minmax(0, 1fr);
+        grid-template-areas: "head head" "tree rail" "tree doc";
+    }
+    .cv-tree { grid-area: tree; border-right: 1px solid var(--line-soft); }
+}
+@container sf (min-width: 1000px) {
+    .cv[data-comments="true"] {
+        grid-template-columns: minmax(160px, 200px) minmax(0, 1fr) minmax(220px, 280px);
+        grid-template-rows: auto minmax(0, 1fr);
+        grid-template-areas: "head head head" "tree doc rail";
+    }
+    .cv .sf-rail { max-height: none; }
+}
+
+.cv-tree-head {
+    position: sticky; top: 0; z-index: 2; display: flex; align-items: center;
+    gap: var(--space-1); min-height: 28px; background: var(--bg-pane);
+}
+.cv-repo { flex: 1; min-width: 0; padding: 0 var(--space-2); }
+select.cv-repo { height: var(--control-row); padding: 0 var(--space-1); }
+.cv-changed { flex: none; height: 22px; font-weight: 400; color: var(--text-2); }
+.cv-changed[aria-pressed="true"] {
+    background: var(--accent-select); border-color: var(--accent); color: var(--text);
+}
+.cv-tree-note {
+    margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-2);
+    font-size: var(--text-meta);
+}
+.cv-tree .sf-row .machine { flex: none; }
+
+.cv-cut {
+    margin: 0; padding: var(--space-1) var(--space-2); color: var(--text-2);
+    font-size: var(--text-meta);
+}
+.cv-code {
+    position: relative; flex: none; min-width: 100%; width: max-content; box-sizing: border-box;
+    padding: var(--space-2) 0; background: var(--bg-well);
+    font-family: var(--font-mono); font-size: 12px; line-height: 1.5; color: var(--text);
+}
+.cv-row { display: flex; min-height: 1.5em; }
+.cv-no {
+    position: sticky; left: 0; z-index: 1; flex: none; box-sizing: content-box; width: 5ch;
+    padding: 0 var(--space-2) 0 var(--space-2); text-align: right; color: var(--text-3);
+    background: var(--bg-well); cursor: pointer; user-select: none;
+    font-variant-numeric: tabular-nums;
+}
+.cv-no::before { content: attr(data-n); }
+.cv-no:hover { color: var(--text); }
+.cv-no:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; color: var(--text); }
+.cv-text { flex: none; padding: 0 var(--space-4) 0 var(--space-2); white-space: pre; tab-size: 4; }
+.cv-row[data-comment] .cv-no { box-shadow: inset 2px 0 0 var(--accent); }
+.cv-row[data-selected], .cv-row[data-selected] .cv-no { background: var(--accent-select); }
+.cv-row[data-selected] .cv-no { color: var(--text); }
+.cv-row.cv-flash, .cv-row.cv-flash .cv-no { background: var(--accent-select); }
+.cv-offer-row { position: absolute; left: 0; right: 0; height: 0; z-index: 3; }
+.cv-code .cv-offer {
+    position: sticky; left: calc(5ch + var(--space-4)); margin-top: 2px;
+    font-family: system-ui, sans-serif; box-shadow: var(--shadow);
+}
+.comment-quote.comment-code {
+    font-family: var(--font-mono); font-size: 12px; white-space: pre; overflow-x: hidden;
+    display: block; max-height: 6em;
+}
+
+/* A repo path that a document or a message names: a link into the Code root, drawn as a
+   link to a session file is (`.md a.file-link`). Inline code keeps its look and gains the
+   link's colour and line. */
+.md a.code-link { text-decoration-style: dotted; cursor: pointer; }
+.md a.code-link:hover { text-decoration-style: solid; }
+.md a.code-link code { color: var(--accent); }

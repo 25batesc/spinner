@@ -99,16 +99,17 @@
 .md .table-wrap { overflow-x: auto; }
 .md .ui-table th, .md .ui-table td { overflow-wrap: anywhere; }
 /* highlight.js tokens on the palette, in place of a bundled hljs theme. A keyword has the
-   terminal's blue: code takes its colours from the terminal block, never from the accent. */
-.md .hljs-comment, .md .hljs-quote { color: var(--text-2); font-style: italic; }
-.md .hljs-keyword, .md .hljs-selector-tag, .md .hljs-meta { color: var(--terminal-blue); }
-.md .hljs-string, .md .hljs-attr, .md .hljs-addition { color: var(--ok); }
-.md .hljs-number, .md .hljs-literal, .md .hljs-symbol { color: var(--warn); }
-.md .hljs-title, .md .hljs-section, .md .hljs-name { color: var(--text); font-weight: 600; }
-.md .hljs-deletion { color: var(--fail); }
-.md .hljs-built_in, .md .hljs-type, .md .hljs-variable { color: var(--terminal-blue); }
-.md .hljs-emphasis { font-style: italic; }
-.md .hljs-strong { font-weight: 600; }
+   terminal's blue: code takes its colours from the terminal block, never from the accent.
+   The Library's code reader (`.cv-lines`, `code-view.css`) takes the same tokens. */
+:is(.md, .cv-lines) :is(.hljs-comment, .hljs-quote) { color: var(--text-2); font-style: italic; }
+:is(.md, .cv-lines) :is(.hljs-keyword, .hljs-selector-tag, .hljs-meta) { color: var(--terminal-blue); }
+:is(.md, .cv-lines) :is(.hljs-string, .hljs-attr, .hljs-addition) { color: var(--ok); }
+:is(.md, .cv-lines) :is(.hljs-number, .hljs-literal, .hljs-symbol) { color: var(--warn); }
+:is(.md, .cv-lines) :is(.hljs-title, .hljs-section, .hljs-name) { color: var(--text); font-weight: 600; }
+:is(.md, .cv-lines) .hljs-deletion { color: var(--fail); }
+:is(.md, .cv-lines) :is(.hljs-built_in, .hljs-type, .hljs-variable) { color: var(--terminal-blue); }
+:is(.md, .cv-lines) .hljs-emphasis { font-style: italic; }
+:is(.md, .cv-lines) .hljs-strong { font-weight: 600; }
 
 /* The Files reader only. The chat's `.md` stays as it is. Every block starts at one left
    edge: the edge of a column of prose (about 76 characters) centred in the pane. The

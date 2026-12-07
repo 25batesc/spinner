@@ -10,6 +10,7 @@ import { renderMarkdown } from "./markdown.ts";
 import { defaultAgent } from "./preview-comment.ts";
 import { imageUrl, opensInFiles } from "./file-viewers.ts";
 import { blockOfQuote, resolveLink, viewerOf } from "./session-files.ts";
+import { useCodeLinks, type CodeLinkSource } from "./useCodeLinks.ts";
 
 /** A passage the operator selected, before he writes the comment. `""` is the whole file. */
 export interface Passage {
@@ -125,6 +126,8 @@ export interface DocumentProps {
     dir: string;
     siteToken: string;
     file: SessionFileResponse;
+    /** What links the repo paths the document names; null in a session with no worktree. */
+    codeLinks: CodeLinkSource | null;
     /** True shows a Markdown file as its source. */
     raw: boolean;
     /** The comments on this file. */
@@ -147,12 +150,14 @@ export function Document(props: DocumentProps) {
     const { dir, siteToken, file, raw, comments, focus, bodyRef, onOutline, onOpen, onSelect } =
         props;
     const markdown = viewerOf(file.path) === "markdown" && !raw;
-    const html = useMemo(
+    const rendered = useMemo(
         () => (markdown
             ? withSessionImages(renderMarkdown(file.text), dir, file.path, siteToken)
             : ""),
         [markdown, file.text, file.path, dir, siteToken],
     );
+    // A path of a session repo the document names opens in the Library's `Code` root.
+    const html = useCodeLinks(rendered, markdown ? props.codeLinks : null);
     useEffect(() => {
         const root = bodyRef.current;
         // `onOutline` is a state setter of the parent; `html` names what the page holds.

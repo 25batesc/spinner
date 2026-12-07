@@ -18,7 +18,9 @@ change, and follows the feature's pull requests until they merge.
   review threads. The PRs panel and the list of sessions say what needs you, and the
   chat marks the question the lead asks you.
 - The **Library** shows the session's files. An agent leaves documents and HTML pages
-  there; you read them, edit them and comment on a passage.
+  there; you read them, edit them and comment on a passage. Under `Code` it also shows
+  the session's repo worktrees, read-only: you look at the code the agents write and
+  comment on its lines. This part is a trial.
 - An agent looks at the UI it builds. Its `screenshot` tool takes a picture of a service's
   page, an HTML file or a URL, at a size and a theme, and the agent sees the picture in
   the tool's answer. The pictures are kept in the session, under `artifacts/shots/`.

@@ -2,11 +2,13 @@
 // app, marks a part of the page, writes one sentence and sends it to an agent. Each comment
 // is a thread the daemon keeps under the session, `artifacts/comments/<id>.json`, with its
 // screenshot beside it; never in a repo worktree. The anchor is a union: a comment on a
-// passage of a session file (the Files view, 2026-11-23) shares the type, the routes and the
+// passage of a session file (the Files view, 2026-11-23) and a comment on lines of the
+// session's code (the Library's `Code` root, 2026-12-07) share the type, the routes and the
 // agent tools. The states are few: the agent suggests, the operator resolves. This file
 // holds the types and the pure text helpers that the daemon (the prompt, `needs_human`) and
 // the UI (the listing) must agree on; it uses no `node:` module.
 
+import { CODE_ANCHOR_NEAR_LINES, code_lines_label } from "./code.js";
 import type { PreviewRect } from "./desktop-bridge.js";
 
 /** `suggested`: the agent asked to resolve it; only the operator resolves. */
@@ -62,7 +64,29 @@ export interface DocAnchor {
     line: number | null;
 }
 
-export type CommentAnchor = PreviewAnchor | DocAnchor;
+/**
+ * Where a comment points: lines of a file in a repo worktree of the session (the Library's
+ * `Code` root). A line number is only true for a version of the file, so the anchor names
+ * that version: the commit, and whether the file differed from it.
+ */
+export interface CodeAnchor {
+    kind: "code";
+    /** The repo's key in `session.yaml`. */
+    repo: string;
+    /** The file's path in the repo, with `/` between the parts. */
+    path: string;
+    /** The first and the last line, 1-based, as the file was when the comment was made. */
+    first: number;
+    last: number;
+    /** Those lines as the daemon read them, cut at `COMMENT_QUOTE_CHARS_MAX`. */
+    quote: string;
+    /** The commit the worktree's HEAD was at; null in a repository with no commit. */
+    commit: string | null;
+    /** True when the file had uncommitted changes then, so the commit alone lacks the lines. */
+    dirty: boolean;
+}
+
+export type CommentAnchor = PreviewAnchor | DocAnchor | CodeAnchor;
 
 export interface CommentMessage {
     /** `operator` or an agent name. */
@@ -144,7 +168,7 @@ export const COMMENTS_MAX = 500;
 export const COMMENT_MESSAGES_MAX = 100;
 /** A decoded attachment is at most this many bytes. A 2x full-page PNG is a few MB. */
 export const ATTACHMENT_BYTES_MAX = 8 * 1024 * 1024;
-/** A doc comment's selected text is cut at this many characters. */
+/** A doc comment's selected text, and a code comment's lines, are cut at this many characters. */
 export const COMMENT_QUOTE_CHARS_MAX = 600;
 /** A doc comment's heading is cut at this many characters. */
 export const COMMENT_HEADING_CHARS_MAX = 200;
@@ -193,8 +217,14 @@ function url_path(url: string): string {
     }
 }
 
-/** `admin /refunds?tab=2 · RefundQueue`, or `egm/x.md · Overview` for a doc. */
+/**
+ * `admin /refunds?tab=2 · RefundQueue`, `egm/x.md · Overview` for a doc, or
+ * `web src/domain/tile.ts:12-20` for lines of code.
+ */
 export function comment_where(anchor: CommentAnchor): string {
+    if (anchor.kind === "code") {
+        return `${anchor.repo} ${anchor.path}:${code_lines_label(anchor.first, anchor.last)}`;
+    }
     if (anchor.kind === "doc") {
         return anchor.heading === null ? anchor.path : `${anchor.path} · ${anchor.heading}`;
     }
@@ -229,16 +259,73 @@ export function quote_line(source: string, quote: string): number | null {
     return null;
 }
 
-/** `Preview comment` or `Doc comment`: how the texts for the agent and the operator name one. */
+/**
+ * `Preview comment`, `Doc comment` or `Code comment`: how the texts for the agent and the
+ * operator name one.
+ */
 export function comment_noun(kind: CommentAnchor["kind"]): string {
+    if (kind === "code") {
+        return "Code comment";
+    }
     return kind === "doc" ? "Doc comment" : "Preview comment";
 }
 
 /**
+ * Where a code comment's lines are in the file as it is now, or null when the code has
+ * changed since. `lines` are the file's lines. The rule: the first line of the quote that
+ * is not blank is looked for, whole and without its indentation, at most
+ * `CODE_ANCHOR_NEAR_LINES` lines above or below where it was; the nearest match wins, and
+ * the comment keeps its number of lines. A quote that was cut inside that line matches the
+ * line's start.
+ */
+export function code_anchor_place(
+    lines: readonly string[],
+    anchor: Pick<CodeAnchor, "first" | "last" | "quote">,
+): { first: number; last: number } | null {
+    const quoted = anchor.quote.split("\n");
+    const skipped = quoted.findIndex((line) => line.trim() !== "");
+    if (skipped < 0) {
+        return null;
+    }
+    const needle = (quoted[skipped] ?? "").trim();
+    const cut = skipped === quoted.length - 1 && anchor.quote.length >= COMMENT_QUOTE_CHARS_MAX;
+    const matches = (line: string): boolean =>
+        cut ? line.trim().startsWith(needle) : line.trim() === needle;
+    const was = anchor.first + skipped;
+    for (let distance = 0; distance <= CODE_ANCHOR_NEAR_LINES; distance += 1) {
+        for (const at of distance === 0 ? [was] : [was - distance, was + distance]) {
+            if (at >= 1 && at <= lines.length && matches(lines[at - 1] ?? "")) {
+                const first = Math.max(1, at - skipped);
+                const last = Math.min(lines.length, first + (anchor.last - anchor.first));
+                return { first, last };
+            }
+        }
+    }
+    return null;
+}
+
+/** The place of a code comment: the repo, the file, the lines and the version they are of. */
+function code_place_lines(anchor: CodeAnchor, absolute: string | null): string[] {
+    const lines = code_lines_label(anchor.first, anchor.last);
+    const version = anchor.commit === null ? "no commit yet" : `commit ${anchor.commit}`;
+    const dirty = anchor.dirty ? ", and the file had uncommitted changes" : "";
+    return [
+        `- repo: ${anchor.repo}`,
+        `- file: ${absolute ?? anchor.path}`,
+        `- lines: ${anchor.path}:${lines} (as of ${version}${dirty})`,
+        `- the selected lines: ${JSON.stringify(anchor.quote)}`,
+    ];
+}
+
+/**
  * The structured place, one `- key: value` line each, for the agent's message. `absolute` is
- * the absolute path of the screenshot, or of the file for a doc comment; null without one.
+ * the absolute path of the screenshot, or of the file for a doc or a code comment; null
+ * without one.
  */
 function place_lines(anchor: CommentAnchor, absolute: string | null): string[] {
+    if (anchor.kind === "code") {
+        return code_place_lines(anchor, absolute);
+    }
     if (anchor.kind === "doc") {
         const lines = [`- file: ${absolute ?? anchor.path}`];
         if (anchor.line !== null) {
@@ -326,8 +413,8 @@ export interface CommentWaiting {
     id: string;
     /** `comment_where` of the anchor. */
     where: string;
-    /** `doc` for a comment on a session file; absent for a preview comment. */
-    kind?: "doc";
+    /** `doc` for a session file, `code` for lines of code; absent for a preview comment. */
+    kind?: "doc" | "code";
 }
 
 /** The `needs_human` line while comments wait on the operator; the first is the oldest. */

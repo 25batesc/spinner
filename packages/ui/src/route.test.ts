@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 
+import type { CodeTarget } from "./code-view.ts";
 import { LAST_SESSION_KEY, loadLastSession, saveLastSession } from "./last-session.ts";
 import {
     formatRoute, HOME_ROUTE, isLaunch, launchRoute, liveRoute, parseRoute, HOME, renamedRoute,
     shownPage, type Route,
 } from "./route.ts";
+
+function code(
+    path: string, kind: "file" | "dir", first: number | null, last: number | null,
+): CodeTarget {
+    return { repo: "web", path, kind, first, last };
+}
 
 const ROUTES: [string, Route][] = [
     ["#/new", HOME_ROUTE],
@@ -25,6 +32,37 @@ const ROUTES: [string, Route][] = [
         show: "session",
         dir: "s201-refund-flow",
         open: { kind: "file", path: "notes/refund copy.md" },
+    }],
+    ["#/s/s201-refund-flow/code/web/src/domain/world/tile.ts", {
+        show: "session",
+        dir: "s201-refund-flow",
+        open: { kind: "code", target: code("src/domain/world/tile.ts", "file", null, null) },
+    }],
+    ["#/s/s201-refund-flow/code/web/src/my%20notes.md:12", {
+        show: "session",
+        dir: "s201-refund-flow",
+        open: { kind: "code", target: code("src/my notes.md", "file", 12, 12) },
+    }],
+    ["#/s/s201-refund-flow/code/web/src/a.ts:12-20", {
+        show: "session",
+        dir: "s201-refund-flow",
+        open: { kind: "code", target: code("src/a.ts", "file", 12, 20) },
+    }],
+    // A file whose name ends in `:12` keeps its name: the colon is encoded, the lines are not.
+    ["#/s/s201-refund-flow/code/web/odd%3A12", {
+        show: "session",
+        dir: "s201-refund-flow",
+        open: { kind: "code", target: code("odd:12", "file", null, null) },
+    }],
+    ["#/s/s201-refund-flow/code/web/src/domain/", {
+        show: "session",
+        dir: "s201-refund-flow",
+        open: { kind: "code", target: code("src/domain", "dir", null, null) },
+    }],
+    ["#/s/s201-refund-flow/code/web/", {
+        show: "session",
+        dir: "s201-refund-flow",
+        open: { kind: "code", target: code("", "dir", null, null) },
     }],
 ];
 

@@ -44,6 +44,17 @@ function highlight(code: string, lang: string): string {
     return `<pre class="code"${label}><code class="hljs">${body}</code></pre>`;
 }
 
+/**
+ * A source as highlight.js HTML, for the Library's code reader: every character of the text
+ * is escaped, and the only markup is the `hljs-` spans. `language` is one of the names
+ * registered above; null, or a name that is not, gives the escaped text alone.
+ */
+export function highlightSource(code: string, language: string | null): string {
+    return language !== null && hljs.getLanguage(language) !== undefined
+        ? hljs.highlight(code, { language, ignoreIllegals: true }).value
+        : escape(code);
+}
+
 const md = new MarkdownIt({ html: true, linkify: true, highlight });
 md.use(anchor, { level: [1, 2, 3, 4, 5, 6], tabIndex: false });
 md.use(footnote);

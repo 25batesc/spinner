@@ -100,6 +100,54 @@ describe("a comment on a session file", () => {
     });
 });
 
+describe("a comment on lines of code", () => {
+    const code: Comment = {
+        id: "c9",
+        agent: "lead",
+        anchor: {
+            kind: "code",
+            repo: "web",
+            path: "src/domain/world/tile.ts",
+            first: 12,
+            last: 20,
+            quote: "export function tile() {\n    return 1;\n}",
+            commit: "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+            dirty: true,
+        },
+        messages: [{ author: "operator", text: "Name the unit.", created: "2026-12-07T10:00:00Z" }],
+        state: "open",
+        waiting_on: "agent",
+        created: "2026-12-07T10:00:00Z",
+        updated: "2026-12-07T10:00:00Z",
+    };
+
+    it("tells the agent the repo, the file, the lines, their version and the quote", () => {
+        const absolute = "/home/s/worktrees/web/src/domain/world/tile.ts";
+        expect(comment_prompt_text(code, absolute).split("\n")).toEqual([
+            "Code comment c9 from operator on web src/domain/world/tile.ts:12-20:",
+            "",
+            "Name the unit.",
+            "",
+            "Where:",
+            "- repo: web",
+            `- file: ${absolute}`,
+            "- lines: src/domain/world/tile.ts:12-20 (as of commit " +
+                "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567, and the file had uncommitted changes)",
+            '- the selected lines: "export function tile() {\\n    return 1;\\n}"',
+            "",
+            "Answer with comment_reply c9. When the change is made, " +
+                "comment_suggest_resolve c9; the operator resolves.",
+        ]);
+    });
+
+    it("names one line without a range, and a waiting code comment by its noun", () => {
+        const one = { ...code.anchor, last: 12 };
+        expect(comment_where(one)).toBe("web src/domain/world/tile.ts:12");
+        expect(comments_needs_human([{ id: "c9", where: comment_where(one), kind: "code" }]))
+            .toBe("answer code comment c9 on web src/domain/world/tile.ts:12");
+    });
+});
+
 describe("redact_url", () => {
     it("replaces secret-looking query values and keeps the rest", () => {
         const url = "http://a.localhost/x?tab=2&access_token=abc123&apiKey=k&code=9";

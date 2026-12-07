@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 
 import { agentRows, rowOf, type RowAction } from "./agent-rows.ts";
 import { agentLabel } from "./agent-view.ts";
+import { codeReposOf, worktreeState } from "./code-view.ts";
 import {
     AddAgent, AgentChat, SessionFileLinksContext, type SessionFileLinks,
 } from "./AgentChat.tsx";
@@ -78,12 +79,18 @@ export function AgentsPane(props: AgentsPaneProps) {
     const sessionPath = view?.summary.path;
     const sessionDir = view?.summary.dir;
     const openFile = props.onOpenFile;
+    const codeState = view === undefined || codeReposOf(view).length === 0
+        ? null
+        : worktreeState(view);
     const fileLinks = useMemo<SessionFileLinks | null>(() => {
         if (sessionPath === undefined || sessionDir === undefined || openFile === undefined) {
             return null;
         }
-        return { path: sessionPath, open: openFile };
-    }, [sessionPath, sessionDir, openFile]);
+        const code = codeState === null
+            ? null
+            : { dir: sessionDir, sessionPath, state: codeState };
+        return { path: sessionPath, open: openFile, code };
+    }, [sessionPath, sessionDir, openFile, codeState]);
     const fishView = fish === null || fish.dir !== view?.summary.dir
         ? undefined
         : (view.subagents ?? []).find((item) => item.run === fish.run && item.step === fish.step);

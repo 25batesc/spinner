@@ -1,4 +1,5 @@
-// The comment store (preview comments, s054; doc comments, the Files view): one JSON record
+// The comment store (preview comments, s054; doc comments, the Files view; code comments, the
+// Library's `Code` root): one JSON record
 // per comment and the screenshots beside them, under `<session>/artifacts/comments/`, never
 // in a repo worktree. The functions here read and write those files, parse the request
 // bodies, keep secrets out of a record, and mirror the comments waiting on the operator into
@@ -25,6 +26,7 @@ import {
     redact,
     redact_url,
     type AttachmentResponse,
+    type CodeAnchor,
     type Comment,
     type CommentAnchor,
     type CommentReplyRequest,
@@ -198,7 +200,7 @@ export function session_comments(
         waiting: waiting.map((comment) => ({
             id: comment.id,
             where: comment_where(comment.anchor),
-            ...(comment.anchor.kind === "doc" ? { kind: "doc" as const } : {}),
+            ...(comment.anchor.kind === "preview" ? {} : { kind: comment.anchor.kind }),
         })),
     };
 }
@@ -210,6 +212,9 @@ export function redact_anchor<Anchor extends CommentAnchor>(
 ): Anchor {
     const text = (value: string) => redact(value, env);
     const maybe = (value: string | null) => (value === null ? null : text(value));
+    if (anchor.kind === "code") {
+        return { ...anchor, quote: text(anchor.quote) };
+    }
     if (anchor.kind === "doc") {
         return { ...anchor, quote: text(anchor.quote), heading: maybe(anchor.heading) };
     }
@@ -316,6 +321,33 @@ function parse_doc_anchor(anchor: Record<string, unknown>): DocAnchor | string {
     };
 }
 
+/**
+ * A code anchor as the page sends it: the repo, the path and the lines. The route checks
+ * that they name lines of a file the `Code` root shows, and fills the quote, the commit and
+ * `dirty` from the worktree; whatever the page sent for those is dropped here.
+ */
+function parse_code_anchor(anchor: Record<string, unknown>): CodeAnchor | string {
+    const { repo, path, first, last } = anchor;
+    if (typeof repo !== "string" || repo === "" || typeof path !== "string" || path === "") {
+        return "`anchor.repo` and `anchor.path` must name a file of a repo of the session";
+    }
+    const lines = [first, last].every((line) => Number.isInteger(line))
+        && Number(first) >= 1 && Number(last) >= Number(first);
+    if (!lines) {
+        return "`anchor.first` and `anchor.last` must be line numbers, from 1, first to last";
+    }
+    return {
+        kind: "code",
+        repo,
+        path,
+        first: Number(first),
+        last: Number(last),
+        quote: "",
+        commit: null,
+        dirty: false,
+    };
+}
+
 function parse_anchor(value: unknown): CommentAnchor | string {
     const anchor = as_record(value);
     if (typeof anchor === "string") {
@@ -324,8 +356,11 @@ function parse_anchor(value: unknown): CommentAnchor | string {
     if (anchor["kind"] === "doc") {
         return parse_doc_anchor(anchor);
     }
+    if (anchor["kind"] === "code") {
+        return parse_code_anchor(anchor);
+    }
     if (anchor["kind"] !== "preview") {
-        return "`anchor.kind` must be `preview` or `doc`";
+        return "`anchor.kind` must be `preview`, `doc` or `code`";
     }
     const service = anchor["service"];
     if (typeof service !== "string" || service.length === 0 || service.length > SERVICE_CHARS_MAX) {

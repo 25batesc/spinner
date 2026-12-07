@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**The session's code in the Library (a trial)**
+
+- The Library shows the session's code. Under `Code` there is one entry for each repo of the session that has a worktree, and it opens that worktree as it is on disk now, with the agents' uncommitted work. The operator: "it makes me want to peak into the code and see the repo structure and view the models". It is a reader and never an editor. `Open in VS Code` is on a file, at the line in view, and on the repo, when the machine has VS Code.
+- The tree lists what git would commit: tracked files, and new files that are not ignored. It reads one directory at a time. Never listed and never served, tracked or not: `.env` and `.env.*` (except `.env.example` and `.env.sample`), `.npmrc`, `.netrc`, `*.pem`, `*.key`, `*.p12`, `id_rsa*`, `id_ed25519*`, `credentials*.json`, the project's `seed_files`, and anything under `.git`.
+- A file shows as its source, with colours by its extension and line numbers. A file over 512 KiB or 20 000 lines is cut, and one line says so. A binary file is one line with its size.
+- The tree marks what the session changed against its base, and `changed only` shows those files alone.
+- You comment on lines. Drag over the line numbers, select text, or use Shift and the arrows from a focused line number, then `Comment`. "the comments are the main way to request changes to specific code". The comment goes to the agent you pick, as a comment on a document does, and the agent sees the repo, the path, the lines, the commit and the quoted lines. The thread stays with its lines while the file changes around them. When the lines are gone it says `the code has changed since` and shows its quote.
+- A path of a session repo in a document or a chat message is a link that opens it under `Code`: `src/domain`, `src/domain/world/tile.ts:12-20`, `web:src/App.tsx`. A string that only looks like a path is not a link.
+- A code file has an address, `#/s/<session>/code/<repo>/<path>:<lines>`. A reload restores it, and Back returns from it.
+- Not in this step: the project's main checkout on the project's page, search in file contents, blame and history, a diff view, and editing.
+- For a client of the daemon: the routes under `/sessions/:dir/code`, and the `code` anchor of a comment ([DAEMON_API.md](docs/DAEMON_API.md#session-code)).
+
 **The database viewer**
 
 - A session has a `Database` panel: a quick, read-only look at the session's own Postgres database. You open it from the `+` of a group of panels. It shows the database's name and server, the tables and views with their estimated row counts, and the chosen table's rows, 100 at a time.

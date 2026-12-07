@@ -97,6 +97,7 @@ import { ReplyOffer } from "./ReplyOffer.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import "./chat.css";
 import { renderChatMarkdown, SESSION_FILE_ATTR } from "./markdown.ts";
+import { useCodeLinks, type CodeLinkSource } from "./useCodeLinks.ts";
 import {
     fetchContext,
     fetchDefaultBrief,
@@ -117,6 +118,8 @@ export interface SessionFileLinks {
     /** The absolute path of the session directory. */
     path: string;
     open: (file: string) => void;
+    /** What links the repo paths a message names; null in a session with no worktree. */
+    code: CodeLinkSource | null;
 }
 
 export const SessionFileLinksContext = createContext<SessionFileLinks | null>(null);
@@ -131,7 +134,9 @@ const Answer = memo(function Answer({ text, cut = false }: {
     cut?: boolean;
 }) {
     const links = useContext(SessionFileLinksContext);
-    const html = useMemo(() => renderChatMarkdown(text, links?.path), [text, links?.path]);
+    const rendered = useMemo(() => renderChatMarkdown(text, links?.path), [text, links?.path]);
+    // A path of a session repo opens in the Library's `Code` root: an address of the app.
+    const html = useCodeLinks(rendered, links?.code ?? null);
     const onClick = (event: MouseEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
         const file = target?.closest(`a[${SESSION_FILE_ATTR}]`)?.getAttribute(SESSION_FILE_ATTR);

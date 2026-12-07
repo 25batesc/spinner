@@ -1,4 +1,5 @@
-// Comment threads (s054): one thread with its place, its screenshot or its quoted passage,
+// Comment threads (s054): one thread with its place, its screenshot, its quoted passage or
+// its quoted lines of code,
 // its messages and the operator's reply and resolve; and the strip of open comments above a
 // preview. The Files view lists the threads on a file and every thread of the session. The
 // daemon moves the state; every view reloads on `comment.updated` through the `comments`
@@ -7,6 +8,7 @@ import { useState } from "react";
 
 import { comment_where, type Comment } from "@spinner/protocol";
 
+import { CODE_CHANGED } from "./code-view.ts";
 import { attachmentUrl, openCommentsOn, waitingLabel } from "./preview-comment.ts";
 import { commentAction } from "./remote.ts";
 
@@ -32,6 +34,9 @@ export function CommentThread({ dir, comment, onShow, place }: CommentThreadProp
         );
     const anchor = comment.anchor;
     const shot = anchor.kind === "preview" ? attachmentUrl(dir, anchor.screenshot) : null;
+    // The lines of a code comment are on screen beside its thread, so the thread does not
+    // say them again; it quotes them where the file is not shown, and once they changed.
+    const codeQuoted = anchor.kind === "code" && (place === undefined || place === CODE_CHANGED);
     const waits = comment.state !== "resolved" && comment.waiting_on === "operator";
     return (
         <li className={`thread ui-card thread-${comment.state}`} data-comment={comment.id}>
@@ -56,6 +61,9 @@ export function CommentThread({ dir, comment, onShow, place }: CommentThreadProp
             </div>
             {anchor.kind === "doc" && anchor.quote !== "" && (
                 <blockquote className="comment-quote">{anchor.quote}</blockquote>
+            )}
+            {codeQuoted && (
+                <blockquote className="comment-quote comment-code">{anchor.quote}</blockquote>
             )}
             {anchor.kind === "preview" && anchor.source !== null && (
                 <p className="muted comment-source">{anchor.source}</p>

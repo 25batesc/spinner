@@ -66,6 +66,7 @@ import { SettingsPage } from "./SettingsPage.tsx";
 import { preselectedProject } from "./settings-page.ts";
 import { Pages, type PluginPage } from "./Pages.tsx";
 import { mainTabsOn, panelsOff, pluginsOn } from "./plugins.ts";
+import type { CodeTarget } from "./code-view.ts";
 import { formatRoute, HOME, shownPage } from "./route.ts";
 import { nextNeeding } from "./switching.ts";
 import { paneRouteOf, useAppState } from "./useAppState.ts";
@@ -144,6 +145,9 @@ export function App() {
     }, [drawer.side]);
     const [focusedGroup, setFocusedGroup] = useState<string | null>(null);
     const [fileAsk, setFileAsk] = useState<{ path: string; seq: number } | undefined>();
+    const [codeAsk, setCodeAsk] = useState<
+        { dir: string; target: CodeTarget | null; seq: number } | undefined
+    >();
     const [prFocus, setPrFocus] = useState<{ change: string; seq: number } | undefined>();
     // `⌘K`: a count that moves when the switcher of a session is asked for, and one for
     // the search box of the sessions list, which is its place on Home and on a page.
@@ -338,6 +342,21 @@ export function App() {
         if (deepLink?.kind === "file" && !inRoute) {
             openFile(deepLink.path);
         }
+        if (inRoute || app.route.show !== "session") {
+            return;
+        }
+        const dir = app.route.dir;
+        if (deepLink?.kind === "code") {
+            const target = deepLink.target;
+            setCodeAsk((old) => ({ dir, target, seq: (old?.seq ?? 0) + 1 }));
+            dock.activate("library");
+        } else if (deepLink?.kind !== "pr") {
+            // Back returned from a code address, or the address names a session file: the
+            // Library shows what it showed before, or that file.
+            setCodeAsk((old) => (old === undefined || old.target === null
+                ? old
+                : { dir, target: null, seq: old.seq + 1 }));
+        }
         // The address stands for `deepLink`, which is a new object at each move.
     }, [linkKey]);
     // A link to a change waits for the session's view: whether the session has the PRs
@@ -415,6 +434,11 @@ export function App() {
                 active={groupOf(dock.tree, "library") !== undefined}
                 commentsRevision={revisions.comments}
                 request={fileAsk}
+                codeRequest={codeAsk}
+                onCode={(target) => enter(
+                    view.summary.dir,
+                    target === null ? undefined : { kind: "code", target },
+                )}
             />
         </section>
     );

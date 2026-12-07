@@ -1,11 +1,14 @@
 // The Files view: a library of what the agents wrote, and a reader that gives the text the
 // pane. He finds a document, reads it at a comfortable measure, and comments on a passage.
+// The session's code is a second root of the library, with a view of its own
+// (`SessionCode.tsx`), which takes the pane while it shows.
 // The tree is read again every few seconds while the view shows, so a file an agent writes
 // appears and an open document follows its file. The pure rules are in `session-files.ts`.
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import type { Comment, SessionFileEntry, SessionView } from "@spinner/protocol";
 
+import { codeReposOf, worktreeState, type CodeTarget } from "./code-view.ts";
 import { FileBrowser } from "./FileBrowser.tsx";
 import {
     defaultPlace, defaultSort, placeId,
@@ -16,6 +19,7 @@ import { imageUrl, readsAsText } from "./file-viewers.ts";
 import { Icon } from "./PaneHead.tsx";
 import {
     downloadSessionFile,
+    fetchCodeRepos,
     fetchComments,
     fetchSessionFile,
     fetchSessionFiles,
@@ -24,6 +28,7 @@ import {
     saveSessionFile,
     useLoaded,
 } from "./remote.ts";
+import { SessionCode } from "./SessionCode.tsx";
 import { AllComments, FileAside, FileDrawer } from "./SessionFileAside.tsx";
 import { useSessionFileOps } from "./session-file-ops.ts";
 import {
@@ -37,6 +42,7 @@ import {
 } from "./SessionFileDoc.tsx";
 import { OutlineColumn, ReaderHead } from "./SessionFilesHead.tsx";
 import { ALL_COMMENTS } from "./SessionFileTree.tsx";
+import { forgetCodeLinks } from "./useCodeLinks.ts";
 
 import {
     ageLabel,
@@ -66,6 +72,13 @@ export interface SessionFilesProps {
      * each ask, so the same file can be asked for twice.
      */
     request?: { path: string; seq: number } | undefined;
+    /**
+     * A place in the session's code to show, asked for from outside the view (a link, the
+     * address). A null `target` leaves the code: Back returned from its address.
+     */
+    codeRequest?: { dir: string; target: CodeTarget | null; seq: number } | undefined;
+    /** He moved in the session's code, or left it (null): the app's address follows. */
+    onCode?: ((target: CodeTarget | null) => void) | undefined;
 }
 
 /** Room kept for the `Comment` button at the right edge of the view. */
@@ -184,7 +197,7 @@ function useFilesKeys(
 }
 
 export function SessionFiles(props: SessionFilesProps) {
-    const { view, active, commentsRevision, request } = props;
+    const { view, active, commentsRevision, request, codeRequest, onCode } = props;
     const dir = view.summary.dir;
     const siteToken = view.files_site_token ?? "";
     const agents = useMemo(() => Object.keys(view.summary.session.agents ?? {}), [view]);
@@ -207,12 +220,26 @@ export function SessionFiles(props: SessionFilesProps) {
     const [note, setNote] = useState<Note | null>(null);
     const [outline, setOutline] = useState<OutlineItem[]>([]);
     const [focus, setFocus] = useState<CommentFocus | null>(null);
+    const [code, setCode] = useState<(CodeTarget & { seq: number }) | null>(null);
     const root = useRef<HTMLDivElement | null>(null);
     const filter = useRef<HTMLInputElement | null>(null);
     const body = useRef<HTMLDivElement | null>(null);
     const scroller = useRef<HTMLElement | null>(null);
     const reading = picked !== null;
-    useFilesKeys(active, reading, filter, setTreeShown);
+    useFilesKeys(active && code === null, reading, filter, setTreeShown);
+    const repoKeys = Object.entries(view.summary.session.repos ?? {})
+        .map(([key, repo]) => `${key}=${repo.worktree ?? ""}`).join("|");
+    const repos = useMemo(() => codeReposOf(view), [repoKeys]);
+    const codeState = worktreeState(view);
+    // Whether this machine can open VS Code is asked once per session.
+    const codeRoot = useLoaded(`${dir}#code-root#${repos.length > 0}`, (signal) =>
+        repos.length === 0 ? Promise.resolve(undefined) : fetchCodeRepos(dir, signal));
+    const codeLinks = useMemo(
+        () => (repos.length === 0
+            ? null
+            : { dir, sessionPath: view.summary.path, state: codeState }),
+        [repos, dir, view.summary.path, codeState],
+    );
 
     const listing = useLoaded(`${dir}#files#${tick}`, (signal) => fetchSessionFiles(dir, signal));
     const entries = listing.value?.entries;
@@ -295,6 +322,22 @@ export function SessionFiles(props: SessionFilesProps) {
             setTreeShown(false);
         }
     };
+    const openCode = (target: CodeTarget) => {
+        leave();
+        setTreeShown(false);
+        setCode((old) => ({ ...target, seq: (old?.seq ?? 0) + 1 }));
+    };
+    const codeAsked = codeRequest?.seq;
+    useEffect(() => {
+        if (codeRequest === undefined || codeRequest.dir !== dir) {
+            return;
+        }
+        if (codeRequest.target === null) {
+            setCode(null);
+        } else {
+            openCode(codeRequest.target);
+        }
+    }, [codeAsked]);
     // A link in the chat names a file the agent may have written a moment ago: read the tree
     // again, so the file is found.
     const asked = request?.seq;
@@ -332,6 +375,15 @@ export function SessionFiles(props: SessionFilesProps) {
         window.getSelection()?.removeAllRanges();
     };
     const show = (comment: Comment) => {
+        const place = comment.anchor;
+        if (place.kind === "code") {
+            const target: CodeTarget = {
+                repo: place.repo, path: place.path, kind: "file",
+                first: place.first, last: place.last,
+            };
+            openCode(target);
+            onCode?.(target);
+        }
         if (comment.anchor.kind === "doc") {
             if (comment.anchor.path !== shown) {
                 pick(comment.anchor.path);
@@ -403,6 +455,7 @@ export function SessionFiles(props: SessionFilesProps) {
     const home = (
         <FileBrowser
             entries={entries}
+            repos={repos}
             siteToken={siteToken}
             error={listing.error}
             truncated={listing.value?.truncated === true}
@@ -411,6 +464,15 @@ export function SessionFiles(props: SessionFilesProps) {
             filterRef={filter}
             place={browserPlace}
             onPlace={(next) => {
+                if (next.kind === "code") {
+                    // The session's code has its own view; the browser's place stays.
+                    const target: CodeTarget = {
+                        repo: next.path, path: "", kind: "dir", first: null, last: null,
+                    };
+                    openCode(target);
+                    onCode?.(target);
+                    return;
+                }
                 setPlace(next);
                 setSelected([]);
                 setAnchor(null);
@@ -453,8 +515,25 @@ export function SessionFiles(props: SessionFilesProps) {
             data-wrap={wrap}
             aria-label="Session files"
         >
-            {!reading && home}
-            {reading && (
+            {code !== null && (
+                <SessionCode
+                    dir={dir}
+                    repos={repos}
+                    vscode={codeRoot.value?.vscode === true}
+                    target={code}
+                    comments={comments}
+                    agents={agents}
+                    state={codeState}
+                    onClose={() => {
+                        setCode(null);
+                        onCode?.(null);
+                    }}
+                    onTarget={(target) => onCode?.(target)}
+                    onRefresh={() => forgetCodeLinks(dir)}
+                />
+            )}
+            {code === null && !reading && home}
+            {code === null && reading && (
                 <div
                     className="sf-grid"
                     data-comments={commentsOpen}
@@ -608,6 +687,7 @@ export function SessionFiles(props: SessionFilesProps) {
                             dir={dir}
                             siteToken={siteToken}
                             file={file}
+                            codeLinks={codeLinks}
                             raw={raw}
                             comments={fileComments}
                             focus={focus}
@@ -620,7 +700,7 @@ export function SessionFiles(props: SessionFilesProps) {
                     </section>
                 </div>
             )}
-            {reading && treeShown && (
+            {code === null && reading && treeShown && (
                 <>
                     <div className="sf-backdrop" onClick={() => setTreeShown(false)} />
                     <FileDrawer
@@ -641,7 +721,7 @@ export function SessionFiles(props: SessionFilesProps) {
                     />
                 </>
             )}
-            {offer !== null && passage === null && editing === null && (
+            {code === null && offer !== null && passage === null && editing === null && (
                 <button
                     type="button"
                     className="ui-btn sf-offer"

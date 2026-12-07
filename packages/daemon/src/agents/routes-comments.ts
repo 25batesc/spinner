@@ -1,5 +1,6 @@
 // The comment routes (s054, docs/DAEMON_API.md "Preview comments"; doc comments on a
-// session file since the Files view):
+// session file since the Files view; code comments on lines of a repo worktree since the
+// Library's `Code` root):
 // `POST /sessions/:dir/attachments` saves a PNG under `artifacts/comments/`, `GET
 // .../attachments/:name` serves it back, `POST|GET /sessions/:dir/comments` create and list
 // the threads, and `.../comments/:id/reply|suggest-resolve|resolve` move them. A new comment
@@ -13,12 +14,14 @@ import type { Context, Hono } from "hono";
 import {
     ATTACHMENT_BYTES_MAX,
     COMMENT_MESSAGES_MAX,
+    COMMENT_QUOTE_CHARS_MAX,
     COMMENTS_MAX,
     comment_prompt_text,
     comment_reply_text,
     redact,
     type AttachmentResponse,
     quote_line,
+    type CodeAnchor,
     type Comment,
     type CommentAnchor,
     type CommentResponse,
@@ -31,6 +34,7 @@ import type { SpinnerHome } from "../home.js";
 import { derive_stage } from "../pipeline/derive-stage.js";
 import { config_for } from "../pipeline/poller.js";
 import { facts_from_session } from "../pipeline/tracker.js";
+import { code_worktree, CodeRefusal, read_code_lines } from "../code/worktree-code.js";
 import { FileRefusal, read_session_file } from "../files/session-files.js";
 import { find_session, write_session } from "../store/session-store.js";
 import {
@@ -131,7 +135,9 @@ export function mount_comment_routes(app: Hono, deps: CommentRouteDeps): void {
         if (list_comments(summary).length >= COMMENTS_MAX) {
             return c.json(error_body(`${summary.dir} holds ${COMMENTS_MAX} comments`), 409);
         }
-        const placed = place_anchor(summary, request.anchor);
+        const placed = request.anchor.kind === "code"
+            ? await place_code_anchor(summary, request.anchor)
+            : place_anchor(summary, request.anchor);
         if ("error" in placed) {
             return c.json(error_body(placed.error), placed.status);
         }
@@ -253,7 +259,10 @@ type Placed =
  * session. A doc's path must be a text file the Files view lists; its `line` is filled from
  * the file as it is now.
  */
-function place_anchor(summary: SessionSummary, anchor: CommentAnchor): Placed {
+function place_anchor(
+    summary: SessionSummary,
+    anchor: Exclude<CommentAnchor, CodeAnchor>,
+): Placed {
     if (anchor.kind === "preview") {
         if (anchor.screenshot === null) {
             return { anchor, absolute: null, image: null };
@@ -270,6 +279,34 @@ function place_anchor(summary: SessionSummary, anchor: CommentAnchor): Placed {
         return { anchor: { ...anchor, line }, absolute: file.absolute, image: null };
     } catch (failure) {
         if (failure instanceof FileRefusal) {
+            return { error: failure.message, status: failure.status === 404 ? 404 : 400 };
+        }
+        throw failure;
+    }
+}
+
+/**
+ * Checks a code anchor against the worktree as it is now: the file must be one the `Code`
+ * root shows, and the lines must be in it. The quote is the daemon's own read of those
+ * lines, and the anchor names the version they are of: the commit, and whether the file
+ * differed from it.
+ */
+async function place_code_anchor(summary: SessionSummary, anchor: CodeAnchor): Promise<Placed> {
+    try {
+        const worktree = code_worktree(summary, anchor.repo);
+        const { file, lines } = await read_code_lines(worktree, anchor.path);
+        if (anchor.last > lines.length) {
+            const shown = file.cut ? "the part of it that is shown has" : "it has";
+            const where = `${anchor.path}:${anchor.first}-${anchor.last}`;
+            const error = `${where} is past the file: ${shown} ${lines.length} lines`;
+            return { error, status: 400 };
+        }
+        const quote = lines.slice(anchor.first - 1, anchor.last).join("\n")
+            .slice(0, COMMENT_QUOTE_CHARS_MAX);
+        const placed = { ...anchor, quote, commit: file.commit, dirty: file.dirty };
+        return { anchor: placed, absolute: file.absolute, image: null };
+    } catch (failure) {
+        if (failure instanceof CodeRefusal) {
             return { error: failure.message, status: failure.status === 404 ? 404 : 400 };
         }
         throw failure;

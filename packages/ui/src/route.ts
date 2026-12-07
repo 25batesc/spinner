@@ -19,9 +19,15 @@
 //   #/s/<dir>               a session
 //   #/s/<dir>/prs/<change>  a session, with the PRs panel on that change
 //   #/s/<dir>/file/<path>   a session, with the Library on that file
+//   #/s/<dir>/code/<repo>/<path>[:<first>[-<last>]]
+//                           a session, with the Library's Code root on that file of the
+//                           repo's worktree, at those lines; a `/` at the end names a
+//                           directory, and `#/s/<dir>/code/<repo>/` the repo's root
 //
 // `#style` is the style guide (`StyleGuide.tsx`) and `?pane=` a pop-out window; neither is
 // a place of this table.
+
+import type { CodeTarget } from "./code-view.ts";
 
 /** What the work area shows when it is not a session. */
 export type Page =
@@ -36,11 +42,36 @@ export type Page =
 /** What a deep link into a session opens beside the session itself. */
 export type SessionOpen =
     | { kind: "pr"; change: string }
-    | { kind: "file"; path: string };
+    | { kind: "file"; path: string }
+    | { kind: "code"; target: CodeTarget };
 
 export type Route =
     | { show: "page"; page: Page }
     | { show: "session"; dir: string; open: SessionOpen | undefined };
+
+/** The lines at the end of a code address: `:12` or `:12-20`, written unencoded. */
+const CODE_LINES = /:(\d{1,6})(?:-(\d{1,6}))?$/;
+
+/**
+ * The place a code address names. `raw` are the segments after `code`, still encoded: a
+ * `:12` is read as lines only when it is written as such, so a file whose name ends that
+ * way (encoded, `%3A12`) keeps its name. `dir` is true for an address that ends in `/`.
+ */
+function codeTarget(raw: readonly string[], dir: boolean): CodeTarget | undefined {
+    const [repo, ...rest] = raw;
+    if (repo === undefined) {
+        return undefined;
+    }
+    const lines = dir ? null : CODE_LINES.exec(rest[rest.length - 1] ?? "");
+    if (lines !== null) {
+        rest[rest.length - 1] = (rest[rest.length - 1] ?? "").slice(0, lines.index);
+    }
+    const path = rest.map(decode).join("/");
+    const first = lines === null ? null : Number(lines[1]);
+    const last = lines === null ? null : Number(lines[2] ?? lines[1]);
+    const kind = dir || path === "" ? "dir" : "file";
+    return { repo: decode(repo), path, kind, first, last };
+}
 
 export const HOME: Page = { tab: "home" };
 export const HOME_ROUTE: Route = { show: "page", page: HOME };
@@ -60,8 +91,13 @@ function decode(segment: string): string {
     }
 }
 
-function sessionRoute(dir: string, rest: readonly string[]): Route {
+function sessionRoute(dir: string, raw: readonly string[], ends: boolean): Route {
+    const rest = raw.map(decode);
     const [kind, ...more] = rest;
+    const target = kind === "code" ? codeTarget(raw.slice(1), ends) : undefined;
+    if (target !== undefined) {
+        return { show: "session", dir, open: { kind: "code", target } };
+    }
     if (kind === "prs" && more.length === 1 && more[0] !== undefined) {
         return { show: "session", dir, open: { kind: "pr", change: more[0] } };
     }
@@ -76,14 +112,15 @@ export function parseRoute(hash: string): Route {
     if (!hash.startsWith("#/")) {
         return HOME_ROUTE;
     }
-    const parts = hash.slice(2).split("/").slice(0, SEGMENTS_MAX)
-        .filter((part) => part !== "").map(decode);
-    const [head, second, ...rest] = parts;
+    const raw = hash.slice(2).split("/").slice(0, SEGMENTS_MAX).filter((part) => part !== "");
+    const [head, second] = raw.map(decode);
     if (head === undefined) {
         return HOME_ROUTE;
     }
     if (head === "s") {
-        return second === undefined ? HOME_ROUTE : sessionRoute(second, rest);
+        return second === undefined
+            ? HOME_ROUTE
+            : sessionRoute(second, raw.slice(2), hash.endsWith("/"));
     }
     if (head === "projects") {
         return second === IMPORT_SEGMENT
@@ -172,6 +209,12 @@ export function formatRoute(route: Route): string {
     }
     if (open.kind === "pr") {
         return path("s", dir, "prs", open.change);
+    }
+    if (open.kind === "code") {
+        const { repo, path: file, kind, first, last } = open.target;
+        const parts = file === "" ? [] : file.split("/");
+        const lines = first === null ? "" : `:${first}${last === first ? "" : `-${last}`}`;
+        return `${path("s", dir, "code", repo, ...parts)}${kind === "dir" ? "/" : lines}`;
     }
     return path("s", dir, "file", ...open.path.split("/"));
 }

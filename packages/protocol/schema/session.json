@@ -1152,8 +1152,11 @@
                 },
                 "kind": {
                     "type": "string",
-                    "const": "doc",
-                    "description": "`doc` for a comment on a session file; absent for a preview comment."
+                    "enum": [
+                        "doc",
+                        "code"
+                    ],
+                    "description": "`doc` for a session file, `code` for lines of code; absent for a preview comment."
                 }
             },
             "required": [

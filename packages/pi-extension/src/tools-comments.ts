@@ -1,11 +1,14 @@
 // The comment tools (s054): `comments_list` reads the operator's comments on the running
-// previews and on the session's files, `comment_reply` and `comment_suggest_resolve` answer
+// previews, on the session's files and on lines of the session's code, `comment_reply` and
+// `comment_suggest_resolve` answer
 // one, signed with the agent's name; the daemon makes the comment wait on the operator. Only
 // the operator resolves. Each tool is one daemon call; the daemon checks the author and the
 // state.
 import {
+    code_lines_label,
     COMMENT_ID_PATTERN,
     comment_where,
+    type CodeAnchor,
     type Comment,
     type CommentResponse,
     type CommentsResponse,
@@ -73,6 +76,22 @@ export function render_comments(
     return blocks.join("\n\n");
 }
 
+/**
+ * The place of a code comment: the repo, the path with its lines, the file under the
+ * session's worktree (for the `read` tool), the version the lines are of, and the quote.
+ */
+function code_lines(anchor: CodeAnchor, session_dir: string): string[] {
+    const version = anchor.commit === null ? "no commit yet" : `commit ${anchor.commit}`;
+    const dirty = anchor.dirty ? ", with uncommitted changes" : "";
+    return [
+        `  repo: ${anchor.repo}`,
+        `  path: ${anchor.path}:${code_lines_label(anchor.first, anchor.last)}`,
+        `  file: ${session_dir}/worktrees/${anchor.repo}/${anchor.path}`,
+        `  as of: ${version}${dirty}`,
+        `  selected lines: ${JSON.stringify(anchor.quote)}`,
+    ];
+}
+
 function render_comment(comment: Comment, session_dir: string): string {
     const anchor = comment.anchor;
     const lines = [
@@ -95,6 +114,8 @@ function render_comment(comment: Comment, session_dir: string): string {
         for (const error of anchor.console_errors) {
             lines.push(`  console error: ${error.replace(/\s+/g, " ").trim()}`);
         }
+    } else if (anchor.kind === "code") {
+        lines.push(...code_lines(anchor, session_dir));
     } else {
         lines.push(`  file: ${session_dir}/${anchor.path}`);
         if (anchor.line !== null) {

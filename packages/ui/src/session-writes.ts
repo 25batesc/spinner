@@ -32,8 +32,15 @@ const TERMINAL = /^terminals(\/|$)/;
  */
 const DATABASE_QUERY = /^database\/query$/;
 
+/**
+ * The Library's `Code` root only looks: asking which paths of a text exist, and opening a
+ * file in VS Code, leave the session as it was.
+ */
+const CODE_LOOKED = /^code\/(resolve|open)$/;
+
 const QUIET_WRITES: readonly RegExp[] = [
     PREVIEW_SIGN_IN, THREADS_REFRESH, FILE_SHOWN, TERMINAL, DATABASE_QUERY,
+    CODE_LOOKED,
 ];
 
 const SESSION_WRITE = /^\/sessions\/([^/?#]+)\/([^?#]+)/;

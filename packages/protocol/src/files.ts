@@ -1,9 +1,12 @@
 // Session files (the operator's ask of 2026-11-23): the Files view shows the session
 // directory as a tree, the way mdview shows a folder. He reads a file, comments on it for an
 // agent, edits it, reveals it in the file manager and copies it to his Downloads folder. The
-// daemon serves only what the tree lists: never a repo worktree, a run directory, a log or a
-// pi transcript. This file holds the types, the limits and the visibility rule that the
-// daemon and the UI must agree on; it uses no `node:` module.
+// file routes serve only what the tree lists: never a run directory, a log or a pi
+// transcript, and never a repo worktree. The session's code has its own root, read-only,
+// with its own routes and its own rule for what is listed (`code.ts`, 2026-12-07): nothing
+// here reaches into a worktree, and no file route writes there. This file holds the types,
+// the limits and the visibility rule that the daemon and the UI must agree on; it uses no
+// `node:` module.
 
 /** One entry of the tree. Directories come with their entries; the UI nests them by path. */
 export interface SessionFileEntry {

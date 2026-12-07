@@ -890,6 +890,105 @@ The UI reads the tree again every 3 s while the Files view shows. An open file f
 file, except while the operator edits it, writes a comment or holds a selection, and for a
 file over 200 KB; a chip then offers the reload.
 
+## Session code
+
+A trial, since 2026-12-07. The Library has a second root, `Code`: one entry for each repo
+of the session that has a worktree. It shows the worktree as it is on disk now, with the
+agents' uncommitted work. It is read-only. Spinner shows the code and takes comments on
+its lines; an editor edits. No route here writes into a worktree, and no file is served
+as a page. The types and the bounds are in `packages/protocol/src/code.ts`.
+
+| Route | Body | Answer | Notes |
+|---|---|---|---|
+| `GET /sessions/:dir/code` | | `CodeReposResponse` | The repos that have a worktree, and `vscode`: true when `POST …/code/open` can work. |
+| `GET /sessions/:dir/code/:repo/tree?path=` | | `CodeTreeResponse` | One directory: directories first, then by name. `""` is the root. 404 for a directory in which git lists no file. |
+| `GET /sessions/:dir/code/:repo/file?path=` | | `CodeFileResponse` | A file as its source, with the commit of HEAD and `dirty`. `kind` is `text`, `binary` or `image`; only `text` has text. |
+| `GET /sessions/:dir/code/:repo/image?path=` | | bytes | A PNG, JPEG, GIF or WebP, inline, with `nosniff`. 415 for any other name, 413 past 8 MiB. |
+| `GET /sessions/:dir/code/:repo/changed` | | `CodeChangedResponse` | What the session changed against its base. |
+| `POST /sessions/:dir/code/resolve` | `CodeResolveRequest` | `CodeResolveResponse` | Which strings name a file or a directory of a repo. 400 past 200 candidates. |
+| `POST /sessions/:dir/code/open` | `CodeOpenRequest` | `OkResponse` | Opens the file at `line`, or the repo's root for `""`, in VS Code. 409 when the machine has no VS Code. |
+
+**What is listed.** Git decides: the files it tracks and the untracked files it does not
+ignore (`git ls-files --cached --others --exclude-standard`, run in the worktree). So a
+file an agent just made shows, and `node_modules`, build output and ignored files do not.
+A tracked file that was deleted is not listed. A symbolic link is not listed.
+
+**What is never listed and never served**, tracked or not (`code_path_hidden`):
+
+- A name that can hold a secret: `.env` and `.env.*` except `.env.example` and
+  `.env.sample`, `.npmrc`, `.netrc`, `*.pem`, `*.key`, `*.p12`, `id_rsa*`, `id_ed25519*`
+  and `credentials*.json`. The rule holds for every part of a path.
+- The files the project's spec copies in as `seed_files`, and what is under them.
+- Anything under `.git`.
+
+**The refusals.** Each answers `{ error }` with one sentence and no content.
+
+| The path | Status |
+|---|---|
+| has `..`, or is absolute | 400 |
+| is a link whose real path is outside the worktree | 400 |
+| is never shown (the list above), or is a link to such a file | 403 |
+| is ignored by git, or is not there | 404 |
+| names a repo with no worktree | 404 |
+
+**The bounds.**
+
+| What | Bound |
+|---|---|
+| Entries of one directory | 2 000; `more` counts the rest |
+| A file's shown text | 512 KiB and 20 000 lines; `cut` is true past either |
+| One git command | 5 s; the route answers 504 past it |
+| Candidates of one resolve request | 200 |
+| Files of the changed list | 5 000; `truncated` is true past it |
+
+A file with a NUL byte in its first 8 KiB is `binary`. HTML and SVG are text, shown as
+their source.
+
+**The changed list.** The daemon compares the worktree with the commit where its branch
+left the base (`git merge-base HEAD origin/<base>`, else the local base). Uncommitted work
+counts, and so does an untracked file that git does not ignore. A rename is its old path
+`deleted` and its new path `added`. When the base is not known in the repository, `base`
+is null and the comparison is with HEAD.
+
+**The resolve request.** `repo:path` and `worktrees/<repo>/path` name the repo. So does an
+absolute path under the session directory. A bare path is the first repo that has it.
+`path:12`, `path:12-20`, `path#L12` and `path#L12-L20` name lines. A name that is never
+shown answers as a path that is not there. One git command for each repo answers for all
+the candidates. The UI sends one request for a rendered document or message, and keeps the
+answers for a session until its worktrees change.
+
+**When the UI reads again.** The tree and the changed list are read when the root opens,
+on `Refresh`, and when `session.updated` carries another branch, change, or count of
+uncommitted files or commits of a repo (`worktreeState` in `packages/ui/src/code-view.ts`).
+There is no timer. An open file is not read again while lines are selected or a comment is
+written.
+
+**Open in VS Code.** The daemon starts `code --goto <file>:<line>` when `code` is on its
+PATH. Else, on macOS, it runs `open -a "Visual Studio Code" <file>`, which loses the line.
+The path goes through the same check as a read, so the editor is never started on a file
+the reader refuses. `resolve` and `open` are quiet writes in the UI (`QUIET_WRITES`): a
+look is not a change to the session.
+
+**A comment on lines.** `POST /sessions/:dir/comments` takes a `code` anchor:
+`{ kind: "code", repo, path, first, last }`, with 1-based lines. The daemon checks the
+file as a read does and refuses lines past its end with a 400. It fills the rest itself:
+`quote` (the lines, cut at 600 characters), `commit` (HEAD of the worktree) and `dirty`
+(the file had uncommitted changes). A line number is only true for a version, so the
+anchor names that version. The record, the states, the routes and the agent tools are
+those of every comment ("Preview comments", above). The agent gets `Code comment c<n> from
+operator on <repo> <path>:<first>-<last>:` with the repo, the file's absolute path, the
+lines with their version, and the quoted lines. `needs_human` reads `answer code comment
+c<n> on <repo> <path>:<lines>`, and `comments.waiting` holds it with `kind: code`.
+
+**A thread after the file changed** (`code_anchor_place`). The first line of the quote that
+is not blank is looked for without its indentation, at most 40 lines above or below where
+it was. The nearest match wins, and the thread keeps its number of lines. When no line
+matches, the UI shows the thread at the head of the file as `the code has changed since`,
+with its quote. The stored anchor is not rewritten.
+
+**Not in this step:** the project's main checkout on the project's page, search in file
+contents, blame and history, a diff view, and editing.
+
 ## Agent records in `session.yaml`
 
 `agents.<name>` holds `harness`, `model` and `process`, and `thinking` once pi reported a

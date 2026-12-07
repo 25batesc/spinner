@@ -9,6 +9,11 @@ import { join } from "node:path";
 import {
     EVENTS_PATH,
     type AgentTranscriptResponse,
+    type CodeChangedResponse,
+    type CodeFileResponse,
+    type CodeReposResponse,
+    type CodeResolveResponse,
+    type CodeTreeResponse,
     type CommentsResponse,
     type CostsResponse,
     type HealthResponse,
@@ -360,6 +365,38 @@ it("serves the lead's six subagents and the transcript of one", async () => {
     ]);
     expect((await events("1")).status).toBe(404);
     expect((await events("0", "unknown")).status).toBe(404);
+});
+
+it("serves a session's code read-only: the tree, a file, the changes, the links", async () => {
+    const at = `http://127.0.0.1:${await start()}/sessions/s17-refund-flow`;
+    const get = async <Body>(path: string): Promise<Body> =>
+        (await (await fetch(`${at}${path}`)).json()) as Body;
+    const root = await get<CodeReposResponse>("/code");
+    expect(root.repos.map((repo) => repo.key)).toEqual(["web", "api"]);
+    const top = await get<CodeTreeResponse>("/code/web/tree?path=");
+    expect(top.entries.map((entry) => entry.name)).toEqual(
+        ["docs", "src", ".gitignore", "package.json", "README.md"]);
+    const layers = await get<CodeTreeResponse>("/code/web/tree?path=src");
+    expect(layers.entries.map((entry) => entry.name)).toEqual(
+        ["application", "domain", "infrastructure", "presentation"]);
+    // The secret file is in the repo and is never listed and never served.
+    expect((await fetch(`${at}/code/web/file?path=.env`)).status).toBe(403);
+    const tile = await get<CodeFileResponse>("/code/web/file?path=src/domain/world/tile.ts");
+    expect(tile.text.split("\n")[13]).toBe("export function stepCost(tile: Tile): number {");
+    const changed = await get<CodeChangedResponse>("/code/web/changed");
+    expect(changed.files.map((file) => file.change)).toEqual(["added", "deleted", "modified"]);
+    const resolved = await fetch(`${at}/code/resolve`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ candidates: ["src/domain", "api:README.md:2", ".env", "no/where"] }),
+    });
+    const { found } = (await resolved.json()) as CodeResolveResponse;
+    expect(found.map((item) => [item.repo, item.path, item.kind, item.first])).toEqual([
+        ["web", "src/domain", "dir", null], ["api", "README.md", "file", 2],
+    ]);
+    // The session starts with one comment on lines of its code.
+    const listed = await get<CommentsResponse>("/comments");
+    expect(listed.comments.map((item) => [item.id, item.anchor.kind])).toEqual([["c1", "code"]]);
 });
 
 it("serves a session's files, saves an edit and keeps a comment thread", async () => {

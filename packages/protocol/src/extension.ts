@@ -191,7 +191,7 @@ export interface ExtensionToolArgs {
      */
     adopt: { refs: string };
     /**
-     * The operator's comments on previews (s054) and on session files: the open ones by
+     * The operator's comments on previews (s054), session files and lines of code: the open ones by
      * default, each with its place and its messages; `all` adds the resolved ones.
      */
     comments_list: { all?: string };
@@ -584,10 +584,11 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
         {
             name: "comments_list",
             description:
-                "List the operator's comments on previews and on the session's files: the " +
-                "open ones with their place (a preview's service, URL, selector, component, " +
-                "source file:line, screenshot path and console errors; a file's path, line " +
-                "and selected text) and the messages. Read a screenshot with the read tool.",
+                "List the operator's comments on previews, on the session's files and on " +
+                "lines of code: the open ones with their place (a preview's service, URL, " +
+                "selector, component, source file:line, screenshot path and console errors; " +
+                "a file's path, line and selected text; code's repo, path:lines and quoted " +
+                "lines) and the messages. Read a screenshot with the read tool.",
             parameters: {
                 all: { type: "string", description: "`yes` to include resolved comments" },
             },

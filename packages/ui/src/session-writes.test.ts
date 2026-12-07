@@ -83,6 +83,9 @@ describe("the session a request changed", () => {
             `${at}/terminals/t1/slot`,
             // The Database panel's query box, which reads.
             `${at}/database/query`,
+            // The Library's Code root: which paths exist, and a file opened in VS Code.
+            `${at}/code/resolve`,
+            `${at}/code/open`,
         ];
         for (const path of quiet) {
             expect(changedSession("POST", path), path).toBeUndefined();

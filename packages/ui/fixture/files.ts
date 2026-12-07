@@ -2,7 +2,8 @@
 // (`SessionFiles.tsx`). Every session has the same few files in memory: its mission, two
 // documents of an EGM skill, a writeup and a log. The routes answer as the daemon's do: the
 // tree, a text file, a save that a stale `mtime` refuses, reveal and download (which touch
-// nothing here), and the comment threads with a reply and a resolve. No agent answers.
+// nothing here), and the comment threads with a reply and a resolve. No agent answers. One
+// session starts with a comment on lines of its code (`code.ts`).
 import type { ServerResponse } from "node:http";
 import { deflateSync } from "node:zlib";
 
@@ -18,6 +19,8 @@ import {
     type SessionFileResponse,
     type SpinnerEvent,
 } from "@spinner/protocol";
+
+import { CODE_COMMENT_DIR, seededCodeComment } from "./code.ts";
 
 export interface FilesHost {
     mission(dir: string): string;
@@ -784,11 +787,21 @@ export class FilesFixture {
         return true;
     }
 
+    /** The comments of a session; one session starts with a comment on lines of code. */
+    private commentsOf(dir: string): Comment[] {
+        let list = this.comments.get(dir);
+        if (list === undefined) {
+            list = dir === CODE_COMMENT_DIR ? [seededCodeComment("web")] : [];
+            this.comments.set(dir, list);
+        }
+        return list;
+    }
+
     private commentsRoute(
         method: string, dir: string, rest: string, body: Record<string, unknown>,
         response: ServerResponse,
     ): boolean {
-        const list = this.comments.get(dir) ?? [];
+        const list = this.commentsOf(dir);
         if (method === "GET" && rest === "") {
             return sendJson(response, { comments: [...list].reverse() });
         }

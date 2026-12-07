@@ -15,6 +15,9 @@ function iconFor(item: PlaceItem): IconName {
     if (item.place.kind === "folder") {
         return "folder";
     }
+    if (item.place.kind === "code") {
+        return "code";
+    }
     return PLACE_ICON[item.id] ?? "file";
 }
 
@@ -31,11 +34,13 @@ export function FileBrowserPlaces(props: {
     const library = props.places.filter((item) =>
         item.id === "recent" || item.id === "documents" || item.id === "comments");
     const folders = props.places.filter((item) => item.place.kind === "folder");
+    const code = props.places.filter((item) => item.place.kind === "code");
     const spinner = props.places.filter((item) => item.id === "plumbing");
     return (
         <nav className="fb-places" aria-label="Places">
             <PlaceSection label="Library" items={library} {...props} />
             <PlaceSection label="Folders" items={folders} {...props} />
+            {code.length > 0 && <PlaceSection label="Code" items={code} {...props} />}
             <PlaceSection label="Spinner" items={spinner} {...props} />
         </nav>
     );
@@ -117,7 +122,9 @@ export function FileBrowserPlaceSelect(props: {
             }}
         >
             {props.places.map((item) => (
-                <option key={item.id} value={item.id}>{item.label}</option>
+                <option key={item.id} value={item.id}>
+                    {item.place.kind === "code" ? `Code · ${item.label}` : item.label}
+                </option>
             ))}
         </select>
     );

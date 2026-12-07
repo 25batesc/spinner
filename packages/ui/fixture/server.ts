@@ -47,6 +47,7 @@ import {
 } from "./chat.ts";
 import { costsReport } from "./costs.ts";
 import { FixtureTerminals } from "./terminals.ts";
+import { CODE_ROUTE, CodeFixture } from "./code.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { extract } from "./extract.ts";
 import { FIXTURE_UI_ENV, serveBuiltUi } from "./built-ui.ts";
@@ -185,6 +186,11 @@ class FixtureDaemon {
     pipeline = new PipelineFixture(this);
     /** The Files view's routes: the tree, a file, a save, and the comment threads. */
     files = new FilesFixture(this);
+    /** The Library's `Code` root: every repo with a worktree is the same small server. */
+    code = new CodeFixture((dir) => {
+        const repos = this.sessions.get(dir)?.summary.session.repos ?? {};
+        return Object.keys(repos).filter((key) => repos[key]?.worktree !== undefined);
+    });
     /** The projects by name, for the Projects view's routes. */
     projects = new Map(initialProjects().map((item) => [item.project.name, item]));
     /** What blocks a rename of a project, by its name: `POST /fixture/rename-blocker`. */
@@ -1470,6 +1476,12 @@ class FixtureDaemon {
         if (FILES_ROUTE.test(path)) {
             const body = method === "PUT" || method === "POST" ? await readBody(request) : {};
             if (this.files.handle(method, path, search, body, response)) {
+                return;
+            }
+        }
+        if (CODE_ROUTE.test(path)) {
+            const body = method === "POST" ? await readBody(request) : {};
+            if (this.code.handle(method, path, search, body, response)) {
                 return;
             }
         }

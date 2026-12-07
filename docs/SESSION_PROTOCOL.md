@@ -218,6 +218,33 @@ the selected text, and the agent answers with `comment_reply` and `comment_sugge
 `comments.waiting` holds a doc comment that waits on the operator with `kind: doc`; its
 `needs_human` reads `answer doc comment c1 on egm/design.md · Overview`.
 
+The operator also comments on lines of the session's code (a trial since 2026-12-07;
+DAEMON_API.md, "Session code"). The Library shows each repo worktree read-only, and a
+comment on lines is the way he asks for a change to that code. The record is one more
+`artifacts/comments/<id>.json`, with a `code` anchor:
+
+```json
+{
+  "kind": "code",
+  "repo": "backend",
+  "path": "src/refunds/service.py",
+  "first": 12,
+  "last": 20,
+  "quote": "def refund(order):\n    ...",
+  "commit": "0a1b2c3d4e5f60718293a4b5c6d7e8f901234567",
+  "dirty": true
+}
+```
+
+`first` and `last` are 1-based lines of the file as it was then. `commit` is the HEAD of
+the worktree at that moment, and `dirty` says the file had uncommitted changes, so the
+commit alone does not hold those lines. The agent gets the comment as `Code comment c<n>`.
+`comments_list` shows it with `repo`, `path: <path>:<first>-<last>`, `file` (the absolute
+path under `worktrees/<repo>/`), `as of` (the commit) and `selected lines` (the quote). An
+agent whose cwd is that worktree opens `path` as it is. The agent finds the quoted lines
+in the file as it is now, changes the code, and answers with `comment_reply` and
+`comment_suggest_resolve`. `comments.waiting` holds such a comment with `kind: code`.
+
 ## `MISSION.md`
 
 One file, one mission, at `<session>/MISSION.md` (`.spinner/MISSION.md` from a worktree). An agent reads it with the ordinary `read` tool when it needs a part, and only that part (`offset` and `limit`, or grep a heading). The Log of a long session is hundreds of KB. Spinner tells an agent what changed, so it does not re-read the whole file each turn. The file is for the working agents.

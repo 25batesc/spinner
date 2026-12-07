@@ -111,6 +111,8 @@ import { read_home_build } from "./home-build.js";
 import { JobRunner, type JobWork } from "./jobs/jobs.js";
 import { load_site_key } from "./files/site-key.js";
 import { mount_file_routes, type FileHooks } from "./files/routes.js";
+import type { CodeHooks } from "./code/editor.js";
+import { mount_code_routes } from "./code/routes.js";
 import {
     GoldfishWatcher,
     mount_subagent_routes,
@@ -308,6 +310,8 @@ export interface DaemonOptions {
     archive_walk_max?: number;
     /** The file manager and the Downloads folder of the Files view; tests pass their own. */
     files?: FileHooks;
+    /** Where `Open in VS Code` looks for the editor; tests pass a stand-in. */
+    code?: CodeHooks;
     /** The plugins `main.ts` found in the checkout (`plugins/discover.ts`). None when absent. */
     plugins?: Discovered;
     /** The environment the plugins read; the process's own when absent. Tests pass theirs. */
@@ -403,6 +407,8 @@ export interface AppDeps {
     archive_walk_max?: number;
     /** The file manager and the Downloads folder of the Files view; the system's when absent. */
     files?: FileHooks | undefined;
+    /** Where `Open in VS Code` looks for the editor; the machine's own when absent. */
+    code?: CodeHooks | undefined;
     /** The started plugins. Absent in a route test: no plugin route, row or slice. */
     plugins?: PluginHost;
     /** The approvals the plugins asked. Absent in a route test: no approval route. */
@@ -1257,6 +1263,8 @@ export function create_app(deps: AppDeps): Hono {
         files: deps.files,
         site_key: deps.site_key,
     });
+    // The Library's `Code` root (2026-12-07): the session's worktrees, read-only.
+    mount_code_routes(app, { home: deps.home, code: deps.code });
     app.post("/sessions/:dir/setup/retry", (c) => {
         const dir = c.req.param("dir");
         if (find_session(deps.home, dir) === null) {
@@ -2040,6 +2048,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         deliverer,
         poll,
         files: options.files,
+        code: options.code,
         spend: spend ?? undefined,
         wakes: wakes ?? undefined,
         waits: waits ?? undefined,
