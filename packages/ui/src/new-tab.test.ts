@@ -8,8 +8,8 @@ import type { ChangePr, ChangeView, SessionFileEntry, SessionView } from "@spinn
 import { initialSessions, session, stackView, view } from "../fixture/data.ts";
 import { closePanel, DEFAULT_TREE, EMPTY_NODE } from "./dock.ts";
 import {
-    entryName, entryPanel, fileEntries, newTabGroup, panelEntries, prEntries, searchEntries,
-    searching, sectionRows, SECTION_ROWS, SECTION_ROWS_MAX, type NewTabEntry,
+    entryName, entryPanel, fileEntries, holdsShells, newTabGroup, panelEntries, prEntries,
+    searchEntries, searching, sectionRows, SECTION_ROWS, SECTION_ROWS_MAX, type NewTabEntry,
 } from "./new-tab.ts";
 import { EMPTY_PLUGIN } from "./plugin-stub.ts";
 import { setUiPlugins } from "./plugins.ts";
@@ -112,6 +112,19 @@ describe("the Panels section", () => {
         );
         expect(panels[0]?.fresh).toBe(false);
         expect(panels.at(-1)).toMatchObject({ label: "New terminal", fresh: true });
+    });
+
+    it("offers `end` on a closed Terminal panel that holds shells, and on no other row", () => {
+        const tabs = [
+            { id: "t1", where: "web", created: "2026-11-01T00:00:00Z", slot: "terminal-2" },
+        ];
+        const tree = closePanel(DEFAULT_TREE, "services").tree;
+        const panels = panelEntries(tree, [], terminalAddEntries(new Set(), tabs, {}));
+        expect(panels.map((entry) => [entry.label, holdsShells(entry)])).toEqual([
+            ["Services", false],
+            ["Terminal 2 · web · 1", true],
+            ["New terminal", false],
+        ]);
     });
 });
 

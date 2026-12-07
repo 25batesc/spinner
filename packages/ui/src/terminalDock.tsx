@@ -19,12 +19,16 @@ export interface TerminalDock {
     start: (panel: PanelId) => void;
     /** The Layout menu's `New terminal panel`. */
     openNew: () => void;
+    /** Closes a Terminal panel and ends the shells this session has in it. */
+    close: (panel: PanelId) => void;
+    /** Ends the shells this session has in a closed Terminal panel (the New tab's `end`). */
+    end: (panel: PanelId) => void;
 }
 
 export function useTerminalDock(
     selected: string | undefined,
     tree: DockTree,
-    dock: { open: (panel: PanelId) => void },
+    dock: { open: (panel: PanelId) => void; close: (panel: PanelId) => void },
 ): TerminalDock {
     const store = useTerminals();
     useEffect(() => {
@@ -52,6 +56,13 @@ export function useTerminalDock(
                 dock.open(slot);
                 void terminals.create(slot);
             }
+        },
+        close: (panel) => {
+            void terminals.endSlot(panel);
+            dock.close(panel);
+        },
+        end: (panel) => {
+            void terminals.endSlot(panel);
         },
     };
 }

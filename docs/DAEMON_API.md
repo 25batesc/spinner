@@ -182,8 +182,9 @@ The dock has up to 16 Terminal panels (`TERMINAL_SLOTS_MAX` in the protocol pack
 `terminal`, `terminal-2`, … `terminal-16`. Each is a slot, and a terminal belongs to one
 slot. `POST` takes `slot` (default `terminal`). `POST …/:id/slot` moves a terminal. The
 host stores the slot, so it is the same after a reload, after a restart and in every
-window. A panel shows the terminals of its slot for the selected session. Closing a panel
-ends nothing.
+window. A panel shows the terminals of its slot for the selected session. The daemon ends
+no terminal when a panel closes; the UI sends a `DELETE` for each terminal the open
+session has in the panel it closes.
 
 ### The terminal host
 

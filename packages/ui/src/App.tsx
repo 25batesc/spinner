@@ -8,6 +8,7 @@ import {
 
 import { ComposerPane } from "./Composer.tsx";
 import { HomeFloor } from "./HomeFactory.tsx";
+import { terminal_slot_number } from "@spinner/protocol";
 import type { PaneName } from "@spinner/protocol";
 import { MachineMark } from "./MachineMark.tsx";
 import { ContextBar } from "./PaneHead.tsx";
@@ -630,6 +631,15 @@ export function App() {
             }
         });
     };
+    // Closing a Terminal panel ends the shells this session has in it. A layout that leaves
+    // the panel out (a preset, a saved layout, the reset) ends nothing.
+    const closePanel = (panel: PanelId) => {
+        if (terminal_slot_number(panel) === null) {
+            dock.close(panel);
+        } else {
+            terminalDock.close(panel);
+        }
+    };
     const chooseNewTab = (entry: NewTabEntry) => {
         const panel = entryPanel(entry);
         // A panel that is open in another group shows there, and that group is the one he
@@ -665,6 +675,7 @@ export function App() {
             ask={newTabAsk}
             prs={hasPrs}
             onChoose={chooseNewTab}
+            onEnd={terminalDock.end}
             onClose={closeNewTab}
         />
     );
@@ -840,7 +851,7 @@ export function App() {
                                         onReset={dock.reset}
                                         onToggle={(panel) => {
                                             if (isOpen(dock.tree, panel)) {
-                                                dock.close(panel);
+                                                closePanel(panel);
                                             } else {
                                                 dock.open(panel);
                                             }
@@ -876,7 +887,7 @@ export function App() {
                                 onMove={dock.move}
                                 onResize={dock.resizeSplit}
                                 onToggleMax={dock.toggleMax}
-                                onClose={dock.close}
+                                onClose={closePanel}
                                 onFocus={setFocusedGroup}
                                 onPopOut={popOut}
                                 onReset={dock.reset}

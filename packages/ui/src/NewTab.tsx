@@ -10,12 +10,12 @@ import {
 
 import type { SessionView } from "@spinner/protocol";
 
-import { NEW_TAB } from "./dock.ts";
+import { NEW_TAB, type PanelId } from "./dock.ts";
 import { usePanelShown } from "./DockArea.tsx";
 import { entryIcon } from "./FileBrowserIcons.tsx";
 import {
-    entryName, fileEntries, prEntries, searchEntries, searching, sectionRows, SECTION_ROWS,
-    type NewTabEntry, type PanelEntry,
+    entryName, fileEntries, holdsShells, prEntries, searchEntries, searching, sectionRows,
+    SECTION_ROWS, type NewTabEntry, type PanelEntry,
 } from "./new-tab.ts";
 import { Icon } from "./PaneHead.tsx";
 import { PrLines } from "./PrMarks.tsx";
@@ -31,6 +31,8 @@ export interface NewTabProps {
     /** The session has the PRs panel: the search names pull requests. */
     prs: boolean;
     onChoose: (entry: NewTabEntry) => void;
+    /** `end` on the row of a closed Terminal panel that holds shells. */
+    onEnd: (panel: PanelId) => void;
     /** Escape in an empty search. */
     onClose: () => void;
 }
@@ -178,6 +180,17 @@ export function NewTab(props: NewTabProps) {
                                 >
                                     {entry.label}
                                 </button>
+                                {holdsShells(entry) && (
+                                    <button
+                                        type="button"
+                                        className="nt-out nt-end"
+                                        aria-label={`End ${entry.label}`}
+                                        title="End its shells"
+                                        onClick={() => props.onEnd(entry.panel)}
+                                    >
+                                        end
+                                    </button>
+                                )}
                             </li>
                         ))}
                     </Section>

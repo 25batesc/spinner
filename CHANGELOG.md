@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**Terminals**
+
+- Closing a Terminal panel ends its shells. Before, the tab closed and the shell ran on, so closed terminals piled up in the New tab with no way to end one but to open it again and use its menu. The tab's `×`, a middle click, `Close` in the tab's menu and the Layout menu's row all do it, for the shells the open session has in that panel. There is no confirm.
+- A change of layout still ends nothing: a preset, a saved layout or the reset can leave a Terminal panel out, and its shells run on. The New tab lists such a panel, now with `end` beside it, which ends its shells without opening the panel.
+
 **A step that does nothing**
 
 - Spinner notices a tool call that does nothing and says so. When a call has written nothing, used no CPU and started no process for 15 minutes, the session row and the agent's row read `step idle 16 min: bash …` with the warning mark, and the chat's status line reads `This step has produced nothing and used no CPU for 16 min (bash …). Stop ends the turn and keeps your messages.` One notification says `<session title>: a step has done nothing for 15 min`. The warning goes by itself when the call works again.

@@ -69,6 +69,15 @@ export interface FileEntry {
 export type NewTabEntry = PanelEntry | PrEntry | FileEntry;
 
 /**
+ * True for a closed Terminal panel that holds shells: its row has `end` beside it, so a
+ * shell whose panel is closed can be ended without opening the panel first. A closed
+ * Terminal panel with no shell has no row, and `New terminal` has nothing to end.
+ */
+export function holdsShells(entry: PanelEntry): boolean {
+    return !entry.fresh && terminal_slot_number(entry.panel) !== null;
+}
+
+/**
  * The `Panels` section: every closed panel of this build that is not switched off, then
  * each closed Terminal panel that holds shells and `New terminal` (`terminalAddEntries`).
  */

@@ -11,7 +11,7 @@ import type {
 } from "@spinner/protocol";
 
 import { untilAnswered } from "./session-writes.ts";
-import { HAD_KEYS_MAX, noteKey, shownFirst, type ScreenStatus } from "./terminal.ts";
+import { HAD_KEYS_MAX, inSlot, noteKey, shownFirst, type ScreenStatus } from "./terminal.ts";
 
 export type TermScreen = (props: {
     url: string;
@@ -193,6 +193,26 @@ export const terminals = {
             method: "DELETE",
             headers: JSON_HEADERS,
         })));
+    },
+    /**
+     * Ends every terminal of this session in one panel: what closing the panel does (the
+     * operator, 2026-12-07: "when i close a terminal its not actually closed"). The panel
+     * is forgotten after it, so the panel he opens again starts a shell as a new one does.
+     * False when a shell is still there; the list then says so.
+     */
+    async endSlot(slot: string): Promise<boolean> {
+        const dir = state.dir;
+        if (dir === undefined) {
+            return false;
+        }
+        let ended = true;
+        for (const item of inSlot(state.terminals, slot)) {
+            ended = (await terminals.end(item.id)) && ended;
+        }
+        if (ended) {
+            had.delete(`${dir}/${slot}`);
+        }
+        return ended;
     },
     move(id: string, slot: string): Promise<boolean> {
         const dir = state.dir;

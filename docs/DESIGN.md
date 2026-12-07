@@ -482,10 +482,24 @@ with one shell has no inner strip, and its dock tab names the place
 (`Terminal · web`). With two or more, the strip names each shell by place
 (`web · 1`, or `web · vim` when the shell sets a title). The panel has no second
 header. The New tab lists each closed Terminal panel that holds shells
-(`Terminal 2 · web · vim`) and `New terminal`. Closing a panel ends
-nothing; the strip's `×` ends a shell, after a confirm. A Terminal panel he looks at
-that never had a shell in this window starts one by itself (`startsByItself`); a panel
-whose shells he ended, or whose shell exited, stays empty and offers `New terminal`.
+(`Terminal 2 · web · vim`) and `New terminal`.
+
+**Closing a Terminal panel ends its shells** (the operator, 2026-12-07: "when i close a
+terminal its not actually closed - there is no way to close it for real they pile up").
+The tab's `×`, a middle click, `Close` in the tab's menu and the Layout menu's row all
+close the panel and end the shells the open session has in it. There is no confirm: the
+daemon cannot say if a shell runs a program, and a question on every close is a question
+he answers without reading. The strip's `×` ends one shell, after a confirm.
+
+Two cases leave shells in a closed panel, and the New tab lists them with `end` beside the
+row. A layout that leaves the panel out (a preset, a saved layout, the reset) ends
+nothing, so a change of layout costs no work. And the dock is one for all sessions, so a
+panel closed in one session is closed in the others, whose shells run on.
+
+A Terminal panel he looks at that never had a shell in this window starts one by itself
+(`startsByItself`), and so does a panel he closed that a saved layout opens again. A panel
+whose shells he ended one by one, or whose shell exited, stays empty and offers
+`New terminal`.
 
 ### The picker menu
 
@@ -544,7 +558,8 @@ The page lists, in this order, and draws no section that has no entry:
 
 - a search box, `Search panels, pull requests and files`;
 - `Panels`: every closed panel by its name, each closed Terminal panel that holds shells
-  by what it holds, and `New terminal`, which opens a Terminal panel and starts one shell;
+  by what it holds, with `end` beside it, which ends those shells without opening the
+  panel, and `New terminal`, which opens a Terminal panel and starts one shell;
 - `Pull requests`: the session's pull requests as the two-line rows of the sessions list's
   marks (`PrLines`), the open ones first and the newest first, then merged, then closed;
 - `Files`: the files under `artifacts/` and the plans library, the last changed first,
