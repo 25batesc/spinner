@@ -74,6 +74,20 @@ export const ROUTES = {
      */
     "DELETE /projects/:name": "OkResponse",
     /**
+     * What blocks a rename of the project now, one sentence each: an agent of one of its
+     * sessions is mid turn, a job runs for one, a stack of one is up or starting, or a
+     * plugin says no. An empty list: a rename can run. 404 unknown.
+     */
+    "GET /projects/:name/rename": "ProjectRenameBlockersResponse",
+    /**
+     * Rename the project. Body: ProjectRenameRequest. Its folder, the `name:` of its file,
+     * every session of it (live and archived), its accounts, the default project and each
+     * plugin's state follow, all or nothing. 409 with `blockers` while something blocks; 400
+     * for a name that cannot be one; 409 for a name that is taken, the project's own name
+     * and a project of `examples/`; 404 unknown.
+     */
+    "POST /projects/:name/rename": "ProjectDetailResponse",
+    /**
      * The project as ONE file a person can send: its `spinner.yaml` with each repo's `url`,
      * `${REPO_<KEY>}` and `$HOME` in place of this machine's paths, and the files it names
      * beside itself under `files:`. Writes nothing. 404 unknown.
@@ -542,6 +556,24 @@ export interface SessionStackSpecResponse {
 export interface ProjectSpecRequest {
     /** The whole `spinner.yaml` as text. Its `name:` must be the project's. */
     spec: string;
+}
+
+/** `POST /projects/:name/rename`. */
+export interface ProjectRenameRequest {
+    /** The new name: lower-case letters, digits and dashes, one DNS label. */
+    to: string;
+}
+
+/** `GET /projects/:name/rename`: why a rename cannot run now; empty when it can. */
+export interface ProjectRenameBlockersResponse {
+    /** One sentence each. A blocker of a session names the session by its title. */
+    blockers: string[];
+}
+
+/** The 409 of `POST /projects/:name/rename` while something blocks the rename. */
+export interface ProjectRenameRefusal extends ErrorResponse {
+    /** The sentences `GET /projects/:name/rename` answers. */
+    blockers: string[];
 }
 
 /** `POST /projects/link`. */

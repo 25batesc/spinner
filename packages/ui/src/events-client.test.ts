@@ -24,4 +24,12 @@ describe("parseEvent for jobs", () => {
         const closed = JSON.stringify({ type: "session.closed", ts: "t", session: null });
         expect(parseEvent(closed)).toBeNull();
     });
+
+    it("accepts the rename of a project, which is of no session", () => {
+        const renamed = {
+            type: "project.renamed", ts: "t", session: null, from: "webshop", to: "storefront",
+            from_path: "/p/webshop/spinner.yaml", to_path: "/p/storefront/spinner.yaml",
+        };
+        expect(parseEvent(JSON.stringify(renamed))).toEqual(renamed);
+    });
 });

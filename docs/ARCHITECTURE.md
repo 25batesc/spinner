@@ -409,6 +409,7 @@ stack.state      (per service: starting | healthy | unhealthy | stopped) | stack
 mission.changed  (section diff, author) | inbox.message
 usage            (machine, every up stack and its services; once per sample)
 settings         (the whole settings document, after a PUT)
+project.renamed  (from, to, and the path of the project's file before and after)
 ```
 
 `agent.event` is pi's own JSON event stream forwarded untouched, so the UI renders exactly what a pi TUI would and nothing is lost in translation.

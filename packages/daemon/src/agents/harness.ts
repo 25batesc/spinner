@@ -100,6 +100,12 @@ export interface AgentHandle {
      */
     notify(text: string): Promise<string>;
     /**
+     * `holding` while the handle keeps a message that came during a compaction and was not
+     * handed to pi yet (a turn starts when it is), `compacting` while pi compacts the
+     * context, else null.
+     */
+    compaction(): "holding" | "compacting" | null;
+    /**
      * Switches pi to `provider/id` for the turns to come. Rejects with a `PiRefusal` carrying
      * pi's error when pi does not know the model or has no key for its provider.
      */
@@ -469,6 +475,8 @@ class PiHandle implements AgentHandle {
     private compacting = false;
     /** Messages that arrived during a compaction, oldest first. */
     private readonly held: HeldMessage[] = [];
+    /** Messages `deliver_held` took and has not handed to pi yet. */
+    private handing_over = 0;
 
     constructor(
         private readonly process_: PiProcess,
@@ -606,6 +614,7 @@ class PiHandle implements AgentHandle {
     /** Sends what was held, in order. One that pi now refuses is said in the chat, not lost. */
     private async deliver_held(): Promise<void> {
         const messages = this.held.splice(0);
+        this.handing_over += messages.length;
         for (const message of messages) {
             try {
                 await this.send_message(message);
@@ -614,7 +623,15 @@ class PiHandle implements AgentHandle {
                 const text = `A message held during the compaction was not delivered (${reason}): `;
                 this.emit({ type: "ui_notify", message: `${text}${message.text}`, level: "error" });
             }
+            this.handing_over -= 1;
         }
+    }
+
+    compaction(): "holding" | "compacting" | null {
+        if (this.held.length > 0 || this.handing_over > 0) {
+            return "holding";
+        }
+        return this.compacting ? "compacting" : null;
     }
 
     steer(text: string, images: readonly string[] = []): Promise<string> {

@@ -24,6 +24,8 @@
 //   ctx.approvals       the job asks the operator before the plugin says hello out loud
 //   approval_answered   the answer: the project is greeted, or it is not
 //   tools               `hello_wave`, the same wave asked by an agent
+//   rename_blocker      no rename of a project while a wave at it waits
+//   project_renamed     the greeting and the last wave follow a renamed project
 //   ctx.notify          the session whose agent asked is told the answer
 import type {
     ApprovalView,
@@ -34,6 +36,7 @@ import type {
     PluginContext,
     PluginHooks,
     PluginProject,
+    PluginProjectRename,
     PluginProjectRequest,
     PluginProjectResponse,
     PluginRequest,
@@ -270,6 +273,37 @@ async function wave_answered(ctx: PluginContext, approval: ApprovalView): Promis
 }
 
 /**
+ * Why the project must not be renamed now, or null. A wave that waits names the project as
+ * its approval's `key`, and its answer greets that name: under a new name it would greet a
+ * project that is gone. The hook answers from the store, at once.
+ */
+function rename_blocker(ctx: PluginContext, project: PluginProject): string | null {
+    const wave = wave_approvals(ctx.store.read())[project.name];
+    return wave !== undefined && ctx.approvals.get(wave)?.state === "waiting"
+        ? `A wave at ${project.name} waits for your answer (${wave}). Approve or refuse ` +
+            "it, then rename."
+        : null;
+}
+
+/**
+ * A project was renamed: what the store keeps by its name moves, in one write. A write
+ * that throws leaves the store as it was, and the base undoes the rename.
+ */
+function project_renamed(ctx: PluginContext, { from, to }: PluginProjectRename): void {
+    const document = ctx.store.read();
+    const waves = wave_approvals(document);
+    if (!greeted_projects(document).includes(from) && waves[from] === undefined) {
+        return;
+    }
+    const name = (old: string): string => (old === from ? to : old);
+    ctx.store.write({
+        ...document,
+        greeted: greeted_projects(document).map(name),
+        waves: Object.fromEntries(Object.entries(waves).map(([old, id]) => [name(old), id])),
+    });
+}
+
+/**
  * The plugin's tool for agents: what the model reads of it (`HELLO_TOOL`) and what it does.
  * The pi extension registers it from the session's view, for the roles it names, and calls
  * the daemon for each use.
@@ -386,6 +420,8 @@ function start(ctx: PluginContext): PluginHooks {
         },
         approval_answered: (approval) => wave_answered(ctx, approval),
         tools: [wave_tool(ctx)],
+        rename_blocker: (project) => rename_blocker(ctx, project),
+        project_renamed: (rename) => project_renamed(ctx, rename),
         project_checks: (project) => project_checks(ctx, project),
         // The names are shown on the plugin's row in Settings; a value never is. The base
         // refuses a name that starts with `SPINNER_` or `PI_`, and the name of a secret.

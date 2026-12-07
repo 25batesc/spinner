@@ -490,6 +490,17 @@ export interface PluginProject {
     path: string;
 }
 
+/** A rename of a project, as a plugin is told of it. */
+export interface PluginProjectRename {
+    /** The name the project had. */
+    from: string;
+    /** The name it has from now. */
+    to: string;
+}
+
+/** Characters of the sentence a plugin blocks a rename with; the base cuts a longer one. */
+export const PLUGIN_RENAME_BLOCKER_CHARS_MAX = 400;
+
 /** A plugin adds at most this many lines to a project's check. */
 export const PLUGIN_CHECKS_MAX = 8;
 /** Characters of a check line's name, and of the label of its fix. */
@@ -732,6 +743,22 @@ export interface PluginHooks {
     approval_answered?(approval: ApprovalView): void | Promise<void>;
     /** Tools for the session's agents; `PLUGIN_TOOLS_MAX`. */
     tools?: PluginTool[];
+    /**
+     * Why the project must not be renamed now, in one sentence; null when it may. Asked
+     * before a rename and for the list of what blocks one. It answers from what the plugin
+     * holds: it does not wait for a process or the network, because the base asks, checks
+     * and writes in one stretch.
+     */
+    rename_blocker?(project: PluginProject): string | null;
+    /**
+     * The project `from` is `to` from now: the plugin moves what it keeps by the project's
+     * name, in its store and in memory, before it returns. A throw undoes the rename, and
+     * the refusal names the plugin; the plugin then holds what it held before the call.
+     * The base calls it again with the names swapped when a later step of the same rename
+     * fails. It is not called while the plugin is off: the base then refuses a rename of
+     * a project the plugin's store names.
+     */
+    project_renamed?(rename: PluginProjectRename): void;
 }
 
 /** The `plugin` export of a plugin's daemon entry. */

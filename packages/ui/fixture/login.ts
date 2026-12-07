@@ -84,6 +84,13 @@ export class LoginFixture {
         return { ...view, stack: { ...view.stack, services } };
     }
 
+    /** A project was renamed: whether its account is entered follows the name. */
+    renamed(from: string, to: string): void {
+        if (this.entered.delete(from)) {
+            this.entered.add(to);
+        }
+    }
+
     private setEntered(project: string, entered: boolean): void {
         if (entered) {
             this.entered.add(project);

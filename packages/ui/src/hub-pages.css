@@ -18,6 +18,20 @@
 .hub-project-head h2 {
     margin: 0; font-size: var(--text-heading); font-weight: 600;
 }
+/* The rename of a project: a quiet control beside the name, and in its dialog the name's
+   field and the list of what holds the rename back, as a notice. */
+.hub-rename {
+    height: 22px; padding: 0 var(--space-1); border: 0; border-radius: var(--radius-control);
+    background: none; color: var(--text-3); font: inherit;
+    font-size: var(--text-dense); cursor: pointer;
+}
+.hub-rename:hover { color: var(--text); background: var(--bg-hover); }
+.hub-rename-field { width: 100%; font-family: var(--font-mono); }
+.hub-rename-blockers.ui-notice {
+    flex-direction: column; align-items: flex-start; gap: var(--space-1); margin: 0;
+    padding: var(--space-2) var(--space-3); list-style: none; overflow-wrap: anywhere;
+    font-size: var(--text-dense); line-height: 18px;
+}
 .hub-search { margin-left: auto; width: 220px; max-width: 100%; }
 .hub-body, .hub-project-body, .set-body {
     flex: 1 1 auto; min-height: 0; overflow: auto; padding: var(--space-4);

@@ -174,6 +174,18 @@ describe("reduce", () => {
     });
 });
 
+describe("a renamed project", () => {
+    it("is kept as the last rename, so the window's page and its folds can follow", () => {
+        expect(loaded.renamed).toBeNull();
+        const event: SpinnerEvent = {
+            type: "project.renamed", ts, session: null, from: "webshop", to: "storefront",
+            from_path: "/home/op/.spinner/projects/webshop/spinner.yaml",
+            to_path: "/home/op/.spinner/projects/storefront/spinner.yaml",
+        };
+        expect(apply(loaded, event).renamed).toEqual(event);
+    });
+});
+
 describe("agentWorking and agoText", () => {
     it("reads a running agent and words the time since the last interaction", () => {
         const fixture = loaded.sessions["s17-refund-flow"]!;

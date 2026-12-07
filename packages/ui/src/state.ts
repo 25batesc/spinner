@@ -10,6 +10,7 @@ import type {
     CostsEvent,
     Job,
     MissionView,
+    ProjectRenamedEvent,
     SessionView,
     Settings,
     SpinnerEvent,
@@ -70,6 +71,8 @@ export interface UiState {
     previewLogins: Record<string, PreviewLoginEnd>;
     /** The approvals the plugins asked, by id: `GET /approvals`, then `approval.changed`. */
     approvals: Record<string, ApprovalView>;
+    /** The last rename of a project this window was told of; null before the first. */
+    renamed: ProjectRenamedEvent | null;
 }
 
 /** What the `costs` event carries for the Usage section's three figures. */
@@ -116,6 +119,7 @@ export const initialState: UiState = {
     missions: {},
     previewLogins: {},
     approvals: {},
+    renamed: null,
 };
 
 export function transcriptKey(dir: string, agent: string): string {
@@ -212,6 +216,8 @@ function applyEvent(state: UiState, event: SpinnerEvent): UiState {
         }
         case "approval.changed":
             return { ...state, approvals: { ...state.approvals, [event.data.id]: event.data } };
+        case "project.renamed":
+            return { ...state, renamed: event };
         default:
             return state;
     }

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { LAST_SESSION_KEY, loadLastSession, saveLastSession } from "./last-session.ts";
 import {
-    formatRoute, HOME_ROUTE, isLaunch, launchRoute, liveRoute, parseRoute, HOME, shownPage,
-    type Route,
+    formatRoute, HOME_ROUTE, isLaunch, launchRoute, liveRoute, parseRoute, HOME, renamedRoute,
+    shownPage, type Route,
 } from "./route.ts";
 
 const ROUTES: [string, Route][] = [
@@ -125,5 +125,17 @@ describe("the page that is drawn", () => {
         const page = { tab: "archive", dir: "s199-gone" } as const;
         expect(shownPage(page, facts)).toBe(HOME);
         expect(shownPage({ tab: "archive", dir: "s200-old" }, facts).tab).toBe("archive");
+    });
+});
+
+describe("a renamed project", () => {
+    it("moves the page of the old name to the new one, and no other place", () => {
+        const page = parseRoute("#/projects/webshop");
+        expect(formatRoute(renamedRoute(page, "webshop", "storefront")))
+            .toBe("#/projects/storefront");
+        for (const hash of ["#/projects", "#/projects/atlas", "#/s/s201-refund-flow", "#/new"]) {
+            const route = parseRoute(hash);
+            expect(renamedRoute(route, "webshop", "storefront")).toBe(route);
+        }
     });
 });

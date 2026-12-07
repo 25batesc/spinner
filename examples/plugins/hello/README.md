@@ -81,6 +81,8 @@ once and answers the hooks. The context is all the plugin has of the daemon.
 | `check_project_block(block, spec)` | checks `hello.greeting`, the plugin's own top-level block of a project's `spinner.yaml`. A problem is flagged by the base, and the project loads |
 | `approval_answered(approval)` | takes the operator's one answer to a wave: `approved` greets the project |
 | `tools` | gives the session's agents `hello_wave`, which asks for a wave |
+| `rename_blocker(project)` | blocks a rename of a project while a wave at it waits, in one sentence |
+| `project_renamed({ from, to })` | moves the greeting and the last wave of a renamed project in its store |
 
 And the context, beside `write_block` and `store`:
 

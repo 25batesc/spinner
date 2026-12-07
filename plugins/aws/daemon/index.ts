@@ -22,6 +22,8 @@
 //   prompt_lines        four lines for the agents of a bound project
 //   bash_guard          which `aws` commands an agent may run in its shell
 //   integration_status  the row in Settings: the CLI, and how many projects are bound
+//   rename_blocker      no rename of a project while a plan of it is made or applied
+//   project_renamed     the binding, the pins, the reads and the plans follow a rename
 // The Terminal panel's shell is the operator's own and is not touched: no hook reaches it.
 import type {
     DaemonPlugin, PluginContext, PluginHooks, PluginSession, PluginStatus,
@@ -93,6 +95,8 @@ function start(ctx: PluginContext): PluginHooks {
         // profile of another account. So a start that could not set them fails.
         agent_env_required: true,
         prompt_lines: (session) => prompt_lines(state.access(project_of(session)), guide),
+        rename_blocker: (project) => state.rename_blocker(project.name),
+        project_renamed: ({ from, to }) => state.rename_project(from, to),
         bash_guard: {
             trigger: GUARD_TRIGGER,
             check: (session, command) => check_command(command, state.access(project_of(session))),

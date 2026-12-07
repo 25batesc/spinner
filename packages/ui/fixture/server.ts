@@ -186,6 +186,8 @@ class FixtureDaemon {
     files = new FilesFixture(this);
     /** The projects by name, for the Projects view's routes. */
     projects = new Map(initialProjects().map((item) => [item.project.name, item]));
+    /** What blocks a rename of a project, by its name: `POST /fixture/rename-blocker`. */
+    renameBlockers = new Map<string, string[]>();
     /** The port the server listens on, set once it does: the fake viewer URLs name it. */
     port = FIXTURE_PORT;
     /** The next `new` or `import` job fails, set by `POST /fixture/fail-next`. */
@@ -1020,6 +1022,9 @@ class FixtureDaemon {
             });
             return this.accepted(response, job);
         }
+        if (await this.renameRoute(request, response, method, path)) {
+            return true;
+        }
         const match = /^\/projects\/([^/]+)(\/spec)?$/.exec(path);
         if (match === null) {
             return false;
@@ -1062,6 +1067,97 @@ class FixtureDaemon {
         }
         sendJson(response, this.projectDetail(found));
         return true;
+    }
+
+    /**
+     * `GET` and `POST /projects/:name/rename`, as the daemon answers them: the blockers a
+     * test set (`POST /fixture/rename-blocker`), the refusals of a name, and the rename.
+     */
+    async renameRoute(
+        request: IncomingMessage,
+        response: ServerResponse,
+        method: string,
+        path: string,
+    ): Promise<boolean> {
+        const asked = /^\/projects\/([^/]+)\/rename$/.exec(path)?.[1];
+        if (asked === undefined) {
+            return false;
+        }
+        const found = this.projects.get(decodeURIComponent(asked));
+        if (found === undefined) {
+            sendJson(response, { error: `no project "${asked}"` }, 404);
+            return true;
+        }
+        const from = found.project.name;
+        const blockers = this.renameBlockers.get(from) ?? [];
+        if (method === "GET") {
+            sendJson(response, { blockers });
+            return true;
+        }
+        const to = String((await readBody(request))["to"] ?? "").trim();
+        if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(to)) {
+            const rule = "A project's name is lower-case letters, digits and dashes.";
+            sendJson(response, { error: `"${to}" cannot be a project's name. ${rule}` }, 400);
+        } else if (this.projects.has(to)) {
+            const where = to === from
+                ? `the project is named "${to}" already`
+                : `a project "${to}" exists at ${this.projects.get(to)?.project.path ?? ""}; ` +
+                    "pick another name";
+            sendJson(response, { error: where }, 409);
+        } else if (!found.writable) {
+            const tracked = `${found.project.path} is tracked by the repository; copy it`;
+            sendJson(response, { error: tracked }, 409);
+        } else if (blockers.length > 0) {
+            sendJson(response, { error: blockers.join(" "), blockers }, 409);
+        } else {
+            sendJson(response, this.projectDetail(this.renameProject(found, to)));
+        }
+        return true;
+    }
+
+    /**
+     * The rename itself: the project under its new name in the same place of the list, its
+     * sessions and their addresses, the default project, and the event every window gets.
+     */
+    renameProject(found: FixtureProject, to: string): FixtureProject {
+        const from = found.project.name;
+        const from_path = found.project.path;
+        const to_path = from_path.replace(`/${from}/spinner.yaml`, `/${to}/spinner.yaml`);
+        const renamed: FixtureProject = {
+            ...found,
+            project: { ...found.project, name: to, path: to_path },
+            spec: found.spec.replace(/^name:\s*\S+/m, `name: ${to}`),
+        };
+        this.projects = new Map([...this.projects].map(([name, item]) =>
+            (name === from ? [to, renamed] : [name, item])));
+        this.renameBlockers.delete(from);
+        this.login.renamed(from, to);
+        const ts = new Date().toISOString();
+        this.emit({ type: "project.renamed", ts, session: null, from, to, from_path, to_path });
+        const chosen = this.settings.default_project;
+        if (chosen === from || chosen === from_path) {
+            const default_project = chosen === from ? to : to_path;
+            this.settings = { ...this.settings, default_project };
+            this.emit({ type: "settings", ts, session: null, settings: this.settings });
+        }
+        const moved = (view: SessionView): SessionView => {
+            const session = { ...view.summary.session, project: to };
+            // SAFETY: the text is the stack's own JSON with one label of its addresses changed.
+            const stack = JSON.parse(JSON.stringify(view.stack)
+                .replaceAll(`.${from}.localhost`, `.${to}.localhost`)) as SessionView["stack"];
+            return { ...view, summary: { ...view.summary, session }, stack };
+        };
+        for (const view of [...this.sessions.values()]) {
+            if (view.summary.session.project === from) {
+                this.update(moved(view));
+            }
+        }
+        for (const [dir, view] of this.archived) {
+            if (view.summary.session.project === from) {
+                this.archived.set(dir, moved(view));
+            }
+        }
+        return renamed;
     }
 
     /** `GET /projects/:name`: the stored project and the live sessions that use it. */
@@ -1392,6 +1488,15 @@ class FixtureDaemon {
         const jobId = /^\/jobs\/([^/]+)$/.exec(path)?.[1];
         if (method === "POST" && path === "/fixture/fail-next") {
             this.failNextNew = true;
+            sendJson(response, { ok: true });
+        } else if (method === "POST" && path === "/fixture/rename-blocker") {
+            // `{ project, blockers }`: what `GET /projects/:name/rename` answers from now.
+            const body = await readBody(request);
+            const blockers = body["blockers"];
+            this.renameBlockers.set(
+                String(body["project"]),
+                Array.isArray(blockers) ? blockers.map(String) : [],
+            );
             sendJson(response, { ok: true });
         } else if (method === "POST" && path === "/fixture/empty") {
             this.empty();

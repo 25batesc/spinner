@@ -9,6 +9,7 @@ import type {
     AgentThinkingRequest,
     ExtractRequest,
     NewSessionRequest,
+    ProjectRenameRequest,
     SessionAdoptRequest,
     SessionStackSpecRequest,
     SessionTitleRequest,
@@ -149,6 +150,19 @@ export function parse_short_name(input: unknown): ShortNameRequest | string {
         return "`short_name` must be a string";
     }
     return { short_name: short_name.trim() };
+}
+
+/** `POST /projects/:name/rename`: the new name; the rename checks it against the rules. */
+export function parse_project_rename(input: unknown): ProjectRenameRequest | string {
+    const record = as_record(input);
+    if (typeof record === "string") {
+        return record;
+    }
+    const to = record["to"];
+    if (typeof to !== "string" || to.trim() === "") {
+        return "`to` is required: the project's new name";
+    }
+    return { to: to.trim() };
 }
 
 export function parse_adopt(input: unknown): AdoptRequest | string {

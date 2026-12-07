@@ -228,6 +228,8 @@ A plugin exports one `DaemonPlugin` (`packages/protocol/src/plugin.ts`). The bas
 | `tools` | the session's view lists them; `POST /sessions/:dir/plugin-tool` calls `run` |
 | `prompt_lines(session)` | `build_session_view`: lines of the prompt of the session's agents |
 | `bash_guard` | the host, for a `bash` command of an agent that matches the guard's trigger |
+| `rename_blocker(project)` | the rename of a project, before it writes, and `GET /projects/:name/rename`: a sentence, or null |
+| `project_renamed({ from, to })` | the rename of a project, after the base wrote its own files: the plugin moves what it keeps |
 
 The context is what a plugin has of the daemon. Every member is bound to the plugin's key:
 `env`, `log(line)`, `settings()`, `sessions()`, `session(dir)`, `write_block(dir, block)`,
@@ -244,7 +246,8 @@ session's view and tells the open windows, as its own routes do.
   `request.project`: the name and the path of its file. It answers an error sentence or
   `{ status: 200, body }`. `body` is the plugin's own JSON. The routes pass the same
   gate as every route of the daemon. A plugin whose id is a segment the base has under
-  `/projects/:name/` (`spec`, `export`, `check`, `accounts`, `inspect`) cannot have one.
+  `/projects/:name/` (`spec`, `export`, `check`, `accounts`, `inspect`, `rename`) cannot
+  have one.
 - **`project_checks(project)`.** At most 8 lines (`PLUGIN_CHECKS_MAX`), each
   `{ id, name, help?, look, fix? }`. The base appends them after its own lines and the
   `requires` lines, under the id `<plugin>.<id>`. It shows them in `This machine` on the
@@ -254,6 +257,35 @@ session's view and tells the open windows, as its own routes do.
   40 lower-case letters, digits and dashes. The base cuts a name and a fix label to 80
   characters, a help to 400 and a detail to 4096. A plugin that answers more lines, an id
   that is not one, or the same id twice adds no line, and the log says why.
+
+### A project is renamed
+
+The operator can rename a project ([DAEMON_API.md](DAEMON_API.md#a-projects-rename)). A
+plugin that keeps anything by a project's name has two hooks for it.
+
+- **`rename_blocker(project)`** answers one sentence when the project must not be renamed
+  now, else null. The base asks it for the list of what blocks and again before it writes.
+  It answers from what the plugin holds. It does not wait for a process or the network:
+  the base asks, checks and writes in one stretch. A sentence is cut to 400 characters
+  (`PLUGIN_RENAME_BLOCKER_CHARS_MAX`). A hook that throws blocks the rename.
+- **`project_renamed({ from, to })`** tells the plugin that the project `from` is `to`. The
+  plugin moves what it keeps by the name, in its store and in memory, before it returns.
+  The hook is synchronous. A throw undoes the whole rename, and the refusal names the
+  plugin; the plugin then holds what it held before the call. When a later write of the
+  same rename fails, the base calls the hook again with the names swapped.
+- **A session's block needs nothing.** The base rewrites `project` in `session.yaml` and
+  carries the plugin's block as it is.
+- **A default that follows the name.** A plugin that derives a name from the project's
+  name blocks the rename until the value is written down. The AWS plugin does so for
+  `aws.prefix`, which names the cloud stacks.
+
+**A plugin that is off is not asked and not told**, as for every hook. Its store would
+keep the old name. So the base refuses the rename while a plugin that has
+`project_renamed` is switched off and its stored document holds the project's name. The
+blocker says to switch the plugin on. The base searches the document as text, so a name
+that is part of another word can block too; with the plugin switched on, the rename runs.
+This was chosen over a move at the next switch-on: nothing waits in a file to be replayed,
+and nothing is lost.
 
 ### An agent: variables, prompt lines and a `bash` guard
 
@@ -648,6 +680,7 @@ plugin that is present, and on the example.
 
 ## Decisions
 
+- 2026-12-07 Two additions to the daemon seam, which keep `api: 1`: `rename_blocker` and `project_renamed`. The operator: "lets build the rename functionality and make some checks so we dont rename while something is mid turn". A project's name is a key in a plugin's store, so a rename that the plugin is not told of strands what it keeps. Both hooks are synchronous, because the base checks and writes in one stretch. A plugin that is off blocks a rename of a project its store names; the other choice, a move at the next switch-on, needed a record of renames to replay. Their users are `plugins/aws` and the example.
 - 2026-12-07 One addition to the UI seam, which keeps `api: 1`: `ServicesSection`, a section of a session's Services panel. The operator, on a project that is bound to a cloud account: "maybe in services if a project is connected to aws we can view what is live and the state of the aws instances and servers and db?" The section gets the session's view and the window's jobs, draws under the base's own services, and reads through the project routes the seam has; no route kind was added. Its users are `plugins/aws` and the example.
 - 2026-12-05 Two additions to the seam, which keep `api: 1`, and one changed meaning made before the 1.0 release. The operator answered four questions on the AWS plugin with "1.yes 2.load and flag 3. yes 4. yes". On the first, whether a new plan may replace one that waits: a plugin can withdraw an approval it asked for (`ctx.approvals.withdraw`), and the base then answers nothing more for it. On the second, whether a project whose plugin block has a problem should still load, with the problem flagged: a problem that `check_project_block` answers no longer fails the load. The base carries it with the project (`block_problems`), shows it as a warning and hands it back as `ctx.project(name).problems`, so the plugin refuses its own work. This changes what the hook's answer does and keeps its signature; the number stays 1, as on 2026-12-01, because the change is made before the release from which the promise holds. A problem in a key of the base fails the load as before. Each point has a user in `plugins/aws` and in the example.
 - 2026-12-04 Six more additions to the seam, which keep `api: 1`, for a plugin that changes something after the operator approved it. The operator, on a plan and its apply: every change goes through an infrastructure file and a plan he approves ("lets go with your recommendations"), and an agent may ask for a plan by itself ("yes"), with nothing applied without him. The points: a plugin's own top-level block of `spinner.yaml` with a check and `ctx.project`; a job of the plugin's own; an approval that the base owns, draws and keeps; a tool for agents; a notice to a session's agents; and `agent_env_required`. On the last one, asked if an agent refuses to start when a plugin fails while it sets the agent's variables, he answered: "ok lets refuse to start in this case". The rule of 2026-12-01, "the seam has no point for a tool", becomes a bound: 4 tools, each description at most 600 characters, shown with its size on the plugin's row. Each point has a user in `plugins/aws` and in the example.

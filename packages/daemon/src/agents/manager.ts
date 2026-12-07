@@ -449,6 +449,26 @@ export class AgentManager {
     }
 
     /**
+     * The agents of `dir` that are in the middle of a turn, sorted, each with why: it holds
+     * a message that came during a compaction, it compacts its context, or it works. An
+     * agent at rest is absent, also one with texts queued for its next prompt: nothing
+     * starts that prompt but the operator.
+     */
+    mid_turn(dir: string): { agent: string; state: "holding" | "compacting" | "working" }[] {
+        const found: { agent: string; state: "holding" | "compacting" | "working" }[] = [];
+        for (const entry of this.hosted.values()) {
+            if (entry.dir !== dir) {
+                continue;
+            }
+            const state = entry.handle.compaction() ?? (entry.busy ? "working" : null);
+            if (state !== null) {
+                found.push({ agent: entry.name, state });
+            }
+        }
+        return found.sort((a, b) => a.agent.localeCompare(b.agent));
+    }
+
+    /**
      * Called before a prompt, steer or notice is sent. A string means the text was held and
      * must not be sent; null means the turn may start. Set after construction: the gate
      * needs this manager.
@@ -894,6 +914,7 @@ export class AgentManager {
                 blocked(text) ? Promise.resolve("queued") : handle.steer(text, images),
             abort: () => handle.abort(),
             compact: () => handle.compact(),
+            compaction: () => handle.compaction(),
             set_model: (model) => handle.set_model(model),
             set_thinking: (level) => handle.set_thinking(level),
             notify: (text) => (blocked(text) ? Promise.resolve("queued") : handle.notify(text)),
@@ -1010,7 +1031,11 @@ export class AgentManager {
         write_session(read.summary);
     }
 
-    private write_agents_file(summary: SessionSummary): void {
+    /**
+     * Writes the session's `AGENTS.md` from the session as given. An agent's start calls
+     * it, and a rename of the project, whose name the addresses carry.
+     */
+    write_agents_file(summary: SessionSummary): void {
         const hosts = summary.session.stack?.hosts;
         const repo_paths = Object.values(summary.session.repos).map((repo) => repo.path);
         const inherited = inherited_context(summary.path, repo_paths);

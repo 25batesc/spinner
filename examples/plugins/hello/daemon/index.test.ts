@@ -413,6 +413,28 @@ describe("a wave: a job, an approval, a tool and a notice", () => {
             .toEqual({ line: "Hello, acme", greeted: false });
     });
 
+    it("blocks a rename of the project while a wave waits, and follows the rename after",
+        async () => {
+            const base = await bed_with(true).serve();
+            bed.create_project("acme");
+            await send(`${base}/projects/acme/hello/wave`, "POST", {});
+            const { id } = await waiting(base);
+            const blocker = `A wave at acme waits for your answer (${id}). Approve or ` +
+                "refuse it, then rename.";
+            expect(await get(`${base}/projects/acme/rename`)).toEqual({ blockers: [blocker] });
+            const held = await send(`${base}/projects/acme/rename`, "POST", { to: "atlas" });
+            expect(held.status).toBe(409);
+
+            await send(`${base}/approvals/${id}/approve`, "POST", {});
+            await expect.poll(async () => get(`${base}/projects/acme/hello/greeting`))
+                .toEqual({ line: "Hello, acme", greeted: true });
+            const renamed = await send(`${base}/projects/acme/rename`, "POST", { to: "atlas" });
+            expect(renamed.status).toBe(200);
+            // The store names the project by its new name: it is still greeted.
+            expect(await get(`${base}/projects/atlas/hello/greeting`))
+                .toEqual({ line: "Hello, atlas", greeted: true });
+        });
+
     it("gives the session's agents its tool, shows the approval in that session, and tells "
         + "the session the answer", async () => {
         const base = await bed_with(true).serve();

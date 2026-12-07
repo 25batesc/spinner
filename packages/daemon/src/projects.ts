@@ -149,12 +149,13 @@ function describe(error: unknown): string {
 
 /**
  * Why a project cannot be made or changed; the route answers `status` (400 a bad spec, 404 an
- * unknown project, 409 a name taken or a project the daemon may not change).
+ * unknown project, 409 a name taken or a project the daemon may not change, 500 a write of
+ * a rename that failed).
  */
 export class ProjectRefusal extends Error {
     constructor(
         message: string,
-        readonly status: 400 | 404 | 409,
+        readonly status: 400 | 404 | 409 | 500,
     ) {
         super(message);
     }

@@ -322,6 +322,22 @@ export interface ApprovalChangedEvent {
     data: ApprovalView;
 }
 
+/**
+ * A project was renamed (`POST /projects/:name/rename`). Every window follows: the page of
+ * `from` becomes the page of `to`, and what the window keeps by the project's name or by
+ * its file's path moves. The sessions' views come after it as `session.updated`.
+ */
+export interface ProjectRenamedEvent {
+    type: "project.renamed";
+    ts: string;
+    session: null;
+    from: string;
+    to: string;
+    /** The project's `spinner.yaml` before and after: a folder carries the name. */
+    from_path: string;
+    to_path: string;
+}
+
 export type SpinnerEvent =
     | JobStartedEvent
     | JobLogEvent
@@ -351,6 +367,7 @@ export type SpinnerEvent =
     | SkillUsedEvent
     | PreviewLoginEvent
     | ApprovalChangedEvent
+    | ProjectRenamedEvent
     | NotifyEvent;
 
 export type SpinnerEventType = SpinnerEvent["type"];
@@ -385,5 +402,6 @@ export const EVENT_TYPES: readonly SpinnerEventType[] = [
     "skill.used",
     "preview.login",
     "approval.changed",
+    "project.renamed",
     "notify",
 ];

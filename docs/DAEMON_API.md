@@ -320,6 +320,8 @@ Vite dev server never reloads by itself. A daemon outside a git checkout names n
 and the page then does nothing. The rule is `packages/ui/src/new-build.ts`; the write
 helpers report a write in flight through `session-writes.ts`.
 
+`project.renamed` is `{ type, ts, session: null, from, to, from_path, to_path }`: a project has a new name and its file a new path ([A project's rename](#a-projects-rename)). A window moves by it: the page of `from` becomes the page of `to` in place of the old address, the group of the project in the sessions list keeps its fold, and a start box that had the project chosen names its file where it is now.
+
 The desktop app's main process opens its socket as `GET /events?client=desktop`. The daemon
 counts the open sockets that carry this query; the UI's socket does not carry it. Every local
 notification is a `notify` event: `{ type: "notify", ts, session, title, message }`.
@@ -1080,10 +1082,44 @@ The UI's `Projects` view shows every project, its settings, and every session's 
 | `PUT /projects/:name/spec` | `ProjectSpecRequest` | `ProjectDetailResponse` | Checks the text as `POST /projects` does, requires `name:` to be `:name`, and writes the file, through a link too. |
 | `DELETE /projects/:name` | none | `OkResponse` | Removes a link under `<home>/projects` (the target stays), or a directory there that holds only `spinner.yaml`. |
 | `POST /projects/link` | `ProjectLinkRequest` | 201 `ProjectDetailResponse` | Makes the link `<home>/projects/<spec name>` to the directory of an existing `spinner.yaml`. |
+| `GET /projects/:name/rename` | none | `ProjectRenameBlockersResponse` | `{blockers[]}`: what blocks a rename of the project now, one sentence each. An empty list: a rename can run. |
+| `POST /projects/:name/rename` | `ProjectRenameRequest` `{to}` | `ProjectDetailResponse` | Renames the project. Everything that holds its name follows, or nothing changes. |
 
 `writable` is false for a project of `examples/`, which the repository tracks. `linked` is true for a link under `<home>/projects` and for a project found only under `local/`. The summary fills in what the daemon fills in: a repo's `base` from the spec's, a service's `preview` as `frame`, the database's `server` as `spinner-postgres` and its `template` as `<name>_seed`, and the pipeline's defaults from `pipeline_config_from_spec`. A repo's `git` is false when its path holds no `.git`.
 
-The answers: 404 for an unknown name. `PUT` answers 400 with the reason for a spec that does not load, names a repo path that is not a git checkout, or has another name, and 409 for a project of `examples/`. `DELETE` answers 409 while a live session uses the project, for a directory that holds other files, and for a project only under `local/` or `examples/`. It never removes anything through a link. `POST /projects/link` answers 400 when the path is not absolute or the spec does not load, and 409 when the name is taken.
+The answers: 404 for an unknown name. `PUT` answers 400 with the reason for a spec that does not load, names a repo path that is not a git checkout, or has another name (a rename is its own route, below), and 409 for a project of `examples/`. `DELETE` answers 409 while a live session uses the project, for a directory that holds other files, and for a project only under `local/` or `examples/`. It never removes anything through a link. `POST /projects/link` answers 400 when the path is not absolute or the spec does not load, and 409 when the name is taken.
+
+### A project's rename
+
+The operator renames a project from its page. No tool and no CLI command does. A rename of `webshop` to `storefront` is `POST /projects/webshop/rename` with `{"to": "storefront"}`.
+
+**What blocks it.** `GET /projects/:name/rename` answers the sentences. `POST` checks again and answers 409 with `{error, blockers[]}` while one holds. A blocker of a session names the session by its title.
+
+- An agent of a session of the project is in the middle of a turn: it works, it compacts its context, or it holds a message that came while it compacted. An agent at rest does not block. An agent that waits on a `wake` does not block. Texts that wait for an idle agent's next prompt do not block.
+- A job runs for a session of the project, or a plugin's job runs for the project. A job that makes a session or a project (`new`, `adopt`, `attach`, `import`) and has not written its project yet blocks every rename until it ends: it writes the project's name last.
+- The stack of a session of the project is up or is spinning up. Its addresses, its proxy routes and its services carry the name. The sentence says to spin it down first.
+- A plugin says no (`rename_blocker`), or a plugin that keeps something by the project's name is switched off ([PLUGINS.md](PLUGINS.md#a-project-is-renamed)).
+
+The check and the writes are one stretch with nothing awaited between them. No turn, job or stack can start in the gap.
+
+**What is refused, without a blocker.** 400 for a name that is not lower-case letters, digits and dashes, or that cannot be a DNS label in an address: a dash first or last, more than 63 characters, or the form of a session id (`s12`). 409 for a name another project has, also a project of `examples/`; for the project's own name; and for a project of `examples/`. 409 when the target folder or `<home>/accounts/<new>.json` exists. 409 when a repo is inside the folder that would move, or a live session records a path through that folder: a rename does not move a repo. 409 for a `database` block that a line cannot be added to (below). 404 for an unknown project.
+
+**What follows the name**, in the order it is written:
+
+1. The project's file. Only the top-level `name:` line changes; comments and order stay. A file with a `database` block and no `template` also gets `template: <old>_seed`, as the first line of the block: the default of the template follows the name, and the template database keeps the name it has. The daemon parses the new text and requires that it differs from the old spec in these two keys alone. A `database` block that is not written as a block (`database: { … }`) is refused with the line to add by hand.
+2. The folder: `<home>/projects/<old>` becomes `<home>/projects/<new>`. A directory is renamed. A link is renamed as a link: its target stays where it is, and the file was written through it. A project found only under `local/` has its folder there renamed.
+3. Every session of the project, live and archived: `project` in `session.yaml`, and `stack.hosts`, the recorded addresses. The session store's writer writes them, so a key of an older build and a plugin's block stay.
+4. The briefs of a live session's agents, where one lists an address of before, and the session's `AGENTS.md`.
+5. `<home>/accounts/<old>.json`, the entered accounts.
+6. `default_project` of the settings, when it is the project by its name or by its file's path.
+7. What each plugin keeps (`project_renamed`).
+8. The approvals that wait for the project. An answered approval is a record and keeps the name it was asked with.
+
+**All or nothing.** Each write can be undone, and a write that fails undoes the ones before it. The answer is then 500 with one sentence: which write failed, why, and `Every change was undone.` A write that could not be undone is named in that sentence. Nothing is deleted.
+
+**What a rename does not touch.** The repos' folders, GitHub, a session's directory and branch, the compose project, the proxy's route file, and everything in a cloud account. A session's own copy of the spec (`stack/spinner.yaml`) keeps the `name` it was taken with. Nothing reads that name but the default of the database template, which must stay.
+
+**Afterwards.** The daemon publishes `project.renamed` `{from, to, from_path, to_path}`, then `settings` when the default project followed, then `session.updated` for each live session of the project. The answer is the project's page under its new name. An agent's next turn reads the new addresses: the extension builds the prompt's `Hosts` lines from the session's view at each turn.
 
 ### Signing in to a session's previews
 

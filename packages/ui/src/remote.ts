@@ -62,6 +62,8 @@ import type {
     ProjectHelpResponse,
     ProjectInspectRequest,
     ProjectInspectResponse,
+    ProjectRenameBlockersResponse,
+    ProjectRenameRequest,
     ProjectSpecRequest,
     ThreadsView,
 } from "@spinner/protocol";
@@ -554,6 +556,18 @@ export async function fetchProjectHelp(signal: AbortSignal): Promise<ProjectHelp
 export async function putProjectSpec(name: string, spec: string): Promise<ProjectDetailResponse> {
     const body: ProjectSpecRequest = { spec };
     return send("PUT", `/projects/${encodeURIComponent(name)}/spec`, body);
+}
+
+/** `GET /projects/:name/rename`: what blocks a rename now, one sentence each. */
+export async function fetchRenameBlockers(name: string, signal: AbortSignal): Promise<string[]> {
+    const path = `/projects/${encodeURIComponent(name)}/rename`;
+    return (await getJson<ProjectRenameBlockersResponse>(path, signal)).blockers;
+}
+
+/** `POST /projects/:name/rename`; rejects with the daemon's sentence when refused. */
+export async function postProjectRename(name: string, to: string): Promise<ProjectDetailResponse> {
+    const body: ProjectRenameRequest = { to };
+    return send("POST", `/projects/${encodeURIComponent(name)}/rename`, body);
 }
 
 /** `POST /projects`: a new project from the page's spec. */

@@ -8,6 +8,7 @@ import {
     REGION_PATTERN, agents_profile, aws_block, sign_in_command, type AwsBinding,
     type AwsSignIn, type AwsSignInKind, type AwsStatus,
 } from "../protocol/aws.js";
+import type { AwsPlanState } from "../protocol/plans.js";
 import { check_account } from "./account.js";
 import { NOT_BOUND, type AgentAccess } from "./agent.js";
 import { Bindings } from "./bindings.js";
@@ -25,6 +26,8 @@ const VERSION_AGE_MS = 60_000;
 const SIGN_IN_REGION = "us-east-1";
 /** How far `ps` may put an agent's start before its true second; see `agents_before`. */
 const START_SLACK_MS = 2_000;
+/** The states of a plan that a job of this daemon works on: no rename meanwhile. */
+const RENAME_HOLDS: readonly AwsPlanState[] = ["planning", "approved", "applying"];
 
 export class AwsState {
     readonly run: RunAws;
@@ -267,5 +270,76 @@ export class AwsState {
             writeFileSync(path, "", { mode: 0o600 });
         }
         return path;
+    }
+
+    /**
+     * Why `project` must not be renamed now, in a sentence; null when it may. A plan that
+     * is being made or applied holds the name in a job. A project that has anything here
+     * and writes no `aws.prefix` has cloud stacks named after itself: under a new name
+     * Spinner would look for other stacks, so the prefix is written down first.
+     */
+    rename_blocker(project: string): string | null {
+        const { bindings, plans, reads } = this.document.load();
+        const own = plans.filter((plan) => plan.project === project);
+        const busy = own.find((plan) => RENAME_HOLDS.includes(plan.state));
+        if (busy !== undefined) {
+            const doing = busy.state === "planning" ? "made" : "applied";
+            return `AWS plan ${busy.id} for ${project} ${busy.environment} is being ${doing}; ` +
+                "wait for it to end, then rename.";
+        }
+        const known = bindings.has(project) || own.length > 0 ||
+            [...reads.keys()].some((key) => key.startsWith(`${project}/`));
+        if (known && aws_block(this.ctx.project(project)?.block, "").prefix === "") {
+            return `The cloud stacks of ${project} are named after the project, because its ` +
+                `\`aws:\` block writes no \`prefix\`. Add \`prefix: ${project}\` to the ` +
+                "block in the project file, then rename; else Spinner would look for cloud " +
+                "stacks under the new name.";
+        }
+        return null;
+    }
+
+    /**
+     * The project `from` is `to` from now: its binding, its pins, its last reads, its live
+     * answer and its plans move, with what is remembered of its profiles. The order of
+     * each list stays. All or nothing: for a store that already keeps something of `to`,
+     * or that cannot be written, this throws and what is held is as it was.
+     */
+    rename_project(from: string, to: string): void {
+        const known = this.document.load();
+        const taken = (key: string): boolean => key === to || key.startsWith(`${to}/`);
+        if ([...known.bindings.keys(), ...known.pins.keys(), ...known.live.keys(),
+            ...known.reads.keys(), ...known.plans.map((plan) => plan.project)].some(taken)) {
+            throw new Error(`its store keeps something of an earlier project "${to}"`);
+        }
+        const held = { ...known };
+        const moved = known.plans.filter((plan) => plan.project === from);
+        // A key is the project, or starts with it and `/` (a read) or a newline (a profile).
+        const key = (old: string, cut: string): string =>
+            old === from || (cut !== "" && old.startsWith(`${from}${cut}`))
+                ? `${to}${old.slice(from.length)}` : old;
+        const rekeyed = <T>(map: Map<string, T>, cut: string): Map<string, T> =>
+            new Map([...map].map(([old, value]) => [key(old, cut), value]));
+        known.bindings = rekeyed(known.bindings, "");
+        known.pins = rekeyed(known.pins, "");
+        known.live = rekeyed(known.live, "");
+        known.reads = rekeyed(known.reads, "/");
+        known.guessed = new Set([...known.guessed].map((old) => key(old, "\n")));
+        for (const plan of moved) {
+            plan.project = to;
+        }
+        try {
+            this.document.save();
+        } catch (error) {
+            Object.assign(known, held);
+            for (const plan of moved) {
+                plan.project = from;
+            }
+            throw error;
+        }
+        const mismatched = [...this.mismatched];
+        this.mismatched.clear();
+        for (const [old, detail] of mismatched) {
+            this.mismatched.set(key(old, "\n"), detail);
+        }
     }
 }

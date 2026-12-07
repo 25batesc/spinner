@@ -128,6 +128,16 @@ export function liveRoute(route: Route, live: readonly string[]): Route {
     return route.show === "session" && !live.includes(route.dir) ? HOME_ROUTE : route;
 }
 
+/**
+ * The place after the project `from` was renamed to `to`: the page of `from` is the page
+ * of `to`, and every other place is itself.
+ */
+export function renamedRoute(route: Route, from: string, to: string): Route {
+    const onPage = route.show === "page" && route.page.tab === "projects"
+        && route.page.project === from;
+    return onPage ? { show: "page", page: { tab: "projects", project: to } } : route;
+}
+
 function path(...segments: string[]): string {
     return `#/${segments.map(encodeURIComponent).join("/")}`;
 }

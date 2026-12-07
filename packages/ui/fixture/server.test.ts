@@ -574,3 +574,42 @@ it("serves no page of the UI when it is started without a directory", async () =
     expect(page.headers.get("cache-control")).toBeNull();
     expect(await page.text()).toContain("127.0.0.1");
 });
+
+it("renames a project as the daemon does: blockers, refusals, the event, the sessions",
+    async () => {
+    const port = await start();
+    const at = `http://127.0.0.1:${port}`;
+    const socket = new WebSocket(`ws://127.0.0.1:${port}${EVENTS_PATH}`);
+    await new Promise((resolve) => socket.on("open", resolve));
+    const events: SpinnerEvent[] = [];
+    socket.on("message", (data) => events.push(JSON.parse(String(data)) as SpinnerEvent));
+    const post = (path: string, body: object) =>
+        fetch(`${at}${path}`, { method: "POST", body: JSON.stringify(body) });
+    const blocker = 'The agent lead of "Refund flow" is working; wait for its turn to end.';
+    await post("/fixture/rename-blocker", { project: "webshop", blockers: [blocker] });
+    expect(await (await fetch(`${at}/projects/webshop/rename`)).json())
+        .toEqual({ blockers: [blocker] });
+    const blocked = await post("/projects/webshop/rename", { to: "storefront" });
+    expect([blocked.status, await blocked.json()])
+        .toEqual([409, { error: blocker, blockers: [blocker] }]);
+
+    await post("/fixture/rename-blocker", { project: "webshop", blockers: [] });
+    expect((await post("/projects/webshop/rename", { to: "Store Front" })).status).toBe(400);
+    expect((await post("/projects/webshop/rename", { to: "atlas" })).status).toBe(409);
+    expect((await post("/projects/sample-stack/rename", { to: "storefront" })).status).toBe(409);
+    const renamed = await post("/projects/webshop/rename", { to: "storefront" });
+    expect(renamed.status).toBe(200);
+    expect((await fetch(`${at}/projects/webshop`)).status).toBe(404);
+    const listed = (await (await fetch(`${at}/sessions`)).json()) as SessionsResponse;
+    const projects = listed.sessions.map((view) => view.summary.session.project);
+    expect(projects).toContain("storefront");
+    expect(projects).not.toContain("webshop");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    socket.close();
+    expect(events.find((event) => event.type === "project.renamed")).toMatchObject({
+        from: "webshop", to: "storefront",
+        to_path: "/home/fixture/.spinner/projects/storefront/spinner.yaml",
+    });
+    expect(events.some((event) => event.type === "session.updated" &&
+        event.data.summary.session.project === "storefront")).toBe(true);
+});

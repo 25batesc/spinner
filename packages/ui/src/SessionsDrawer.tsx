@@ -7,7 +7,7 @@
 // search and its place.
 import { useLayoutEffect, useRef, useState } from "react";
 
-import type { SessionView } from "@spinner/protocol";
+import type { ProjectRenamedEvent, SessionView } from "@spinner/protocol";
 
 import type { Changed } from "./changed.ts";
 import {
@@ -47,6 +47,8 @@ export interface SessionsDrawerProps {
     onNewIn: (project: string) => void;
     /** The names of the machine's projects; undefined until the daemon answered. */
     projects: readonly string[] | undefined;
+    /** The last rename of a project: its group keeps its fold. */
+    renamed: ProjectRenamedEvent | null;
     /** The work area shows Home. */
     atHome: boolean;
     /** Projects and each plugin's page, in the order of the foot. */
@@ -314,6 +316,7 @@ export function SessionsDrawer(props: SessionsDrawerProps) {
                     onNew={props.onNew}
                     onNewIn={props.onNewIn}
                     projects={props.projects}
+                    renamed={props.renamed}
                     atHome={props.atHome}
                     archive={props.archive}
                     lead={toggle}

@@ -38,6 +38,8 @@ import type {
     ProjectDetailResponse,
     ProjectExportResponse,
     ProjectInspectResponse,
+    ProjectRenameBlockersResponse,
+    ProjectRenameRefusal,
     GithubAccess,
     AgentCommandResponse,
     AgentEventsResponse,
@@ -164,6 +166,12 @@ import {
 } from "./projects.js";
 import { machine_probes, ProjectChecker, type MachineProbes } from "./projects-check.js";
 import {
+    RenameBlocked,
+    rename_blockers,
+    rename_project,
+    type Renamed,
+} from "./projects-rename.js";
+import {
     account_views,
     delete_account,
     parse_account_values,
@@ -197,6 +205,7 @@ import {
     parse_agent_thinking,
     parse_extract,
     parse_new_session,
+    parse_project_rename,
     parse_session_adopt,
     parse_short_name,
     parse_stack_spec,
@@ -562,6 +571,42 @@ export function create_app(deps: AppDeps): Hono {
             return c.json(body);
         }),
     );
+
+    app.get("/projects/:name/rename", (c) =>
+        project_route(c, () => {
+            const body: ProjectRenameBlockersResponse = {
+                blockers: rename_blockers(deps, c.req.param("name")),
+            };
+            return c.json(body);
+        }),
+    );
+
+    // The operator's route: no tool and no CLI command renames a project.
+    app.post("/projects/:name/rename", async (c) => {
+        const request = parse_project_rename(await json_body(c));
+        if (typeof request === "string") {
+            return c.json(error_body(request), 400);
+        }
+        return project_route(c, () => {
+            try {
+                const renamed = rename_project(deps, c.req.param("name"), request.to);
+                publish_rename(deps, renamed);
+                const sessions = list_sessions(deps.home).sessions;
+                const body: ProjectDetailResponse =
+                    project_detail(deps.home, renamed.to, sessions, deps.log, slices);
+                return c.json(body);
+            } catch (error) {
+                if (error instanceof RenameBlocked) {
+                    const body: ProjectRenameRefusal = {
+                        error: error.message,
+                        blockers: [...error.blockers],
+                    };
+                    return c.json(body, 409);
+                }
+                throw error;
+            }
+        });
+    });
 
     mount_project_sharing(app, deps);
     mount_preview_login_routes(app, {
@@ -1433,6 +1478,24 @@ function mount_project_sharing(app: Hono, deps: AppDeps): void {
         }),
     );
     mount_account_routes(app, deps, answered);
+}
+
+/**
+ * Tells every window of a rename that ran: the event the windows move by, the settings
+ * when the default project followed, and the view of each session of the project.
+ */
+function publish_rename(deps: AppDeps, renamed: Renamed): void {
+    const ts = new Date().toISOString();
+    const { from, to, from_path, to_path, settings } = renamed;
+    deps.bus.publish({ type: "project.renamed", ts, session: null, from, to, from_path, to_path });
+    if (settings !== null) {
+        deps.bus.publish({ type: "settings", ts, session: null, settings });
+    }
+    for (const summary of list_sessions(deps.home).sessions) {
+        if (summary.session.project === to) {
+            void deps.refresh(summary.dir);
+        }
+    }
 }
 
 /**

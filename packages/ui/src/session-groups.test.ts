@@ -14,7 +14,7 @@ import {
 import {
     askedProject, barProject, boxProject, foldedMarks, foldKey, FOLDS_KEY, FOLDS_MAX, GROUP_HEAD_PX,
     groupLabel, groupSessions, groupStop, listStops, loadFolds, NEW_STOP, newInLabel, nextStop,
-    NO_PROJECT, pruneFolds, rowStop, saveFolds, SEARCH_STOP, toggleFold,
+    NO_PROJECT, pruneFolds, renameFold, rowStop, saveFolds, SEARCH_STOP, toggleFold,
     type SessionGroup,
 } from "./session-groups.ts";
 import { ROW_PX } from "./session-list.ts";
@@ -243,6 +243,14 @@ describe("the fold record", () => {
         expect(pruneFolds(folds, [])).toEqual([NO_PROJECT]);
         // The projects have not loaded: nothing is known to be gone.
         expect(pruneFolds(folds, undefined)).toEqual(folds);
+    });
+
+    it("keeps a renamed project's fold under its new name, in its place", () => {
+        expect(renameFold(["arcade", "webshop", NO_PROJECT], "webshop", "storefront"))
+            .toEqual(["arcade", "storefront", NO_PROJECT]);
+        // A group that was open stays open: the record is the same one.
+        const open = ["arcade"];
+        expect(renameFold(open, "webshop", "storefront")).toBe(open);
     });
 });
 

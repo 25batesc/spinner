@@ -1331,6 +1331,23 @@ and mono, and it scrolls. `Download <name>.spinner.yaml` is the primary button, 
 `Copy` and `Close`. The daemon writes nothing; the file leaves by the download or the
 clipboard.
 
+**Rename.** A quiet `rename` stands beside the project's name in the head of its page: dim
+text, no border, the hover band under the pointer. A project of `examples/` has none. It
+opens a small dialog in the `ui-dialog` pattern: `Rename <name>`, a field with the name,
+and one line: `Its sessions follow. The repo's folder, GitHub and running stacks are not
+touched.` The buttons are `Cancel` and `Rename`. `Rename` is off until the daemon said
+that nothing blocks, and while the field holds the same name. What blocks is a list in a
+warn notice, one sentence each, and each sentence names its session by its title. The
+dialog asks the daemon again when the window gets the focus and when a stack, an agent's
+turn, a job or a plugin's switch changes, so a turn that ends unblocks it without a
+reopen. A refusal of the rename is one line in the warn tone under the list, and the typed
+name stays. Enter renames and Escape closes.
+
+After a rename the page is `#/projects/<new>`, in place of the old address. Every open
+window follows: one that shows the old page goes to the new one, and Back does not return
+to the old address. The group of the project in the sessions list reads the new name and
+keeps its fold.
+
 ## Signing in to previews
 
 **Accounts.** A project's page has `Accounts` above `This machine`, when its spec names an account. One row per account: the label, which services sign in with it, then one input per field and `Save`. A field named `password` is masked. Nothing is ever filled in from the daemon: it does not send a value back. An entered account shows `Entered.` with `Change` and `Remove`; `Change` shows empty inputs. One sentence above the rows says where the values are kept and that only this user can read the file. The check list's `account.<name>` line is a link to the section.

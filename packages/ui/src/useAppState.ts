@@ -12,7 +12,9 @@ import {
 import { postAction } from "./events-client.ts";
 import { focusedDir, loadFocus, saveFocus, type Focus } from "./focus.ts";
 import { saveLastSession } from "./last-session.ts";
-import { formatRoute, HOME_ROUTE, liveRoute, type Page, type SessionOpen } from "./route.ts";
+import {
+    formatRoute, HOME_ROUTE, liveRoute, renamedRoute, type Page, type SessionOpen,
+} from "./route.ts";
 import { daemonSentence } from "./session-cards.ts";
 import { onSessionChange } from "./session-writes.ts";
 import { EMPTY_DRAFT, type ComposeDraft } from "./SessionForms.tsx";
@@ -161,6 +163,25 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
             go(HOME_ROUTE, true);
         }
     }, [gone]);
+    // A project was renamed: the window's page of the old name is the page of the new one.
+    // The stale address is replaced, so Back does not return to a page that is an error.
+    const followRename = (from: string, to: string) => {
+        const next = renamedRoute(route, from, to);
+        if (next !== route) {
+            go(next, true);
+        }
+    };
+    // A rename made in any window. The start box's choice of the project names its file
+    // where it is now.
+    const { renamed } = state;
+    useEffect(() => {
+        if (renamed === null) {
+            return;
+        }
+        followRename(renamed.from, renamed.to);
+        const { from_path, to_path } = renamed;
+        setDraft((old) => (old.project === from_path ? { ...old, project: to_path } : old));
+    }, [renamed]);
     // The session's needs-you line counts as seen while the operator is in the session.
     const looking = inSession ? selected : undefined;
     useEffect(() => {
@@ -271,7 +292,7 @@ export function useAppState(state: UiState, paneRoute: PaneRoute | undefined) {
     };
     return {
         sessions, selected, view, busy, run, job, actionError, dismiss,
-        focus, inSession, route, enter, toPage, starting,
+        focus, inSession, route, enter, toPage, followRename, starting,
         setActionError, draft, setDraft, seen, changed,
         agentPicked, setAgentPicked, archive,
         pending, startError, beginStart,

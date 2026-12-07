@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**Rename a project**
+
+- A project can be renamed. `rename` beside the project's name on its page opens a small dialog; `Rename` runs it. The operator: "lets build the rename functionality and make some checks so we dont rename while something is mid turn".
+- Everything that holds the name follows, or nothing changes: the folder under `projects/` (a link stays a link, and its target stays where it is), the `name:` line of `spinner.yaml` (comments and order stay), every session of the project, live and archived, with its recorded addresses, the entered accounts, the default project of the settings, the approvals that wait, and what a plugin keeps. A write that fails undoes the ones before it, and one sentence says which.
+- A rename waits while it would break something. It is refused while an agent of the project is in the middle of a turn, while a job runs for one of its sessions, while one of its stacks is up or spinning up, and while a plugin says no. The dialog lists each reason with the session's title, and asks again by itself: a turn that ends unblocks `Rename` without a reopen.
+- Not touched: the repos' folders, GitHub, a session's branch and directory, running stacks, and everything in a cloud account.
+- A spec with a `database` block and no `template` gets `template: <old name>_seed` written into it, so the stack still finds its template database.
+- AWS: the binding, the pins, the last reads and the plans follow the project. A project whose `aws:` block writes no `prefix` is asked to write `prefix: <old name>` first, because its cloud stacks are named after it. No rename runs while a plan is made or applied.
+- Every open window follows a rename: a window on the old page goes to the new one, and the group in the sessions list keeps its fold.
+- For a client of the daemon: `GET` and `POST /projects/:name/rename`, and the event `project.renamed` ([DAEMON_API.md](docs/DAEMON_API.md#a-projects-rename)).
+- For a plugin: two optional hooks, `rename_blocker` and `project_renamed`, which keep `api: 1` ([PLUGINS.md](docs/PLUGINS.md#a-project-is-renamed)).
+
 **Replying to a passage**
 
 - You can reply to a part of what an agent wrote. Select text in its chat (a reply, a remark, or a thought or a tool call's output in an open fold) and press `Reply`, the control at the end of the selection, or the key `R`. The passage goes into the message box as a quote above your text, and the cursor is in the box. Before, you retyped or pasted what you answered to.

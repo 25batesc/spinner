@@ -268,6 +268,34 @@ export class ApprovalStore {
         return view_of(approval);
     }
 
+    /**
+     * A project was renamed: its approvals that wait are of `to` from now, because the
+     * bound of `ask` and the project's page read `project` as a key. An answered approval
+     * is the record of what was asked and keeps the name it was asked with. A write that
+     * fails changes nothing and throws.
+     */
+    move_project(from: string, to: string): void {
+        const waiting = this.document.approvals.filter((approval) =>
+            approval.state === "waiting" && approval.project === from);
+        if (waiting.length === 0) {
+            return;
+        }
+        for (const approval of waiting) {
+            approval.project = to;
+        }
+        try {
+            this.write();
+        } catch (error) {
+            for (const approval of waiting) {
+                approval.project = from;
+            }
+            throw error;
+        }
+        for (const approval of waiting) {
+            this.changed(approval);
+        }
+    }
+
     private settle(
         approval: Stored,
         state: "approved" | "refused" | "expired",

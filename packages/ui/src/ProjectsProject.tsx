@@ -14,6 +14,7 @@ import { ProjectFacts, ProjectSections } from "./PluginSlots.tsx";
 import { ProjectAccounts } from "./ProjectAccounts.tsx";
 import { ProjectCheck } from "./ProjectCheck.tsx";
 import { ProjectExport } from "./ProjectExport.tsx";
+import { ProjectRename } from "./ProjectRename.tsx";
 import { useLoaded } from "./remote.ts";
 import { fetchProjectDetail } from "./remote.ts";
 import "./hub-pages.css";
@@ -29,6 +30,10 @@ export interface ProjectsProjectProps {
     onSession: (dir: string) => void;
     /** Starts a session without a project whose first message is `text`. */
     onAsk: (text: string) => void;
+    /** What a rename's blockers read of the window (`renameWatch`). */
+    renameWatch: string;
+    /** The project was renamed from this page: the page of the new name follows. */
+    onRenamed: (to: string) => void;
 }
 
 export function ProjectsProject(props: ProjectsProjectProps) {
@@ -38,6 +43,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
     );
     const detail = loaded.value;
     const [exporting, setExporting] = useState(false);
+    const [renaming, setRenaming] = useState(false);
     const waiting = waitingFor(props.approvals, props.name);
     const ofProject = Object.values(props.approvals)
         .filter((approval) => approval.project === props.name);
@@ -48,6 +54,16 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                     Projects
                 </button>
                 <h2>{props.name}</h2>
+                {detail?.writable === true && (
+                    <button
+                        type="button"
+                        className="hub-rename"
+                        aria-haspopup="dialog"
+                        onClick={() => setRenaming(true)}
+                    >
+                        rename
+                    </button>
+                )}
                 <button
                     type="button"
                     className="hub-export ui-btn"
@@ -57,6 +73,14 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                     Export…
                 </button>
             </header>
+            {renaming && (
+                <ProjectRename
+                    name={props.name}
+                    watch={props.renameWatch}
+                    onClose={() => setRenaming(false)}
+                    onRenamed={props.onRenamed}
+                />
+            )}
             <div className="hub-project-body">
                 {exporting && (
                     <ProjectExport name={props.name} onClose={() => setExporting(false)} />

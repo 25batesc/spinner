@@ -47,6 +47,7 @@ import { ProjectsHub } from "./ProjectsHub.tsx";
 import { SkillsPage } from "./SkillsPage.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
+import { renameWatch } from "./project-rename.ts";
 import { ProjectsProject } from "./ProjectsProject.tsx";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
@@ -252,7 +253,9 @@ export function App() {
         }
     }, [starting, inRoute, dock]);
     const jobsDone = Object.values(state.jobs).filter((entry) => entry.state !== "running").length;
-    const projectsKey = `${sessions.length}#${jobsDone}`;
+    const projectsRevision = `${sessions.length}#${jobsDone}`;
+    // A rename changes neither count, and the list holds the project under its old name.
+    const projectsKey = `${projectsRevision}#${state.renamed?.ts ?? ""}`;
     const projectsLoaded = useLoaded(projectsKey, fetchProjects);
     const projects = projectsLoaded.value ?? [];
     const projectNames = projectsLoaded.value?.map((project) => project.name);
@@ -376,6 +379,7 @@ export function App() {
             onArchive={app.archive}
             pendingTitle={pendingTitle}
             projects={projectNames}
+            renamed={state.renamed}
         />
     );
     const agentsPane = (
@@ -489,12 +493,16 @@ export function App() {
                 // A page per project: the export panel and the check of one are not the next's.
                 key={projectName}
                 name={projectName}
-                revision={projectsKey}
+                // Not the list's key: a rename moves the page to the new name, and a page
+                // that read its old name again on the way would be answered 404.
+                revision={projectsRevision}
                 jobs={state.jobs}
                 approvals={state.approvals}
                 onBack={() => toPage({ tab: "projects", project: undefined })}
                 onSession={openSession}
                 onAsk={askSpinner}
+                renameWatch={renameWatch(state, projectName)}
+                onRenamed={(to) => app.followRename(projectName, to)}
             />
         </PluginSettings.Provider>
     );
@@ -943,6 +951,7 @@ export function App() {
                     onNew={() => composeNew({ kind: "list" })}
                     onNewIn={(project) => composeNew({ kind: "group", project })}
                     projects={projectNames}
+                    renamed={state.renamed}
                     atHome={page?.tab === "home"}
                     pages={drawerPages}
                     onLeave={() => focusWork(inSession)}

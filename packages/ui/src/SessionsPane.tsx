@@ -11,7 +11,7 @@ import {
     type ReactNode,
 } from "react";
 
-import type { SessionView } from "@spinner/protocol";
+import type { ProjectRenamedEvent, SessionView } from "@spinner/protocol";
 
 import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import { heldChanged, type Changed } from "./changed.ts";
@@ -32,7 +32,8 @@ import {
 } from "./session-cards.ts";
 import {
     foldedMarks, foldKey, GROUP_HEAD_PX, groupLabel, groupSessions, groupStop, listStops,
-    loadFolds, NEW_STOP, newInLabel, nextStop, NO_PROJECT, pruneFolds, rowStop, saveFolds,
+    loadFolds, NEW_STOP, newInLabel, nextStop, NO_PROJECT, pruneFolds, renameFold, rowStop,
+    saveFolds,
     SEARCH_STOP, toggleFold, type Folds, type SessionGroup,
 } from "./session-groups.ts";
 import { listRow, ROW_PX } from "./session-list.ts";
@@ -78,6 +79,8 @@ export interface SessionsPaneProps {
     atHome?: boolean | undefined;
     /** The names of the machine's projects; undefined until the daemon answered. */
     projects?: readonly string[] | undefined;
+    /** The last rename of a project the window was told of: its group keeps its fold. */
+    renamed?: ProjectRenamedEvent | null | undefined;
     /** A header's `+`: Home, with the group's project chosen. A pop-out has none. */
     onNewIn?: ((project: string) => void) | undefined;
     archive?: ListArchive | undefined;
@@ -384,6 +387,19 @@ export function SessionsPane(props: SessionsPaneProps) {
     // The folded groups, remembered across restarts as the dock's layout is. A search
     // shows every group open and leaves the record alone.
     const [folds, setFolds] = useState(() => loadFolds(storageOrUndefined()));
+    const { renamed } = props;
+    useEffect(() => {
+        if (renamed === undefined || renamed === null) {
+            return;
+        }
+        const next = renameFold(folds, renamed.from, renamed.to);
+        // A window that did not have the group folded writes nothing: the stored record
+        // is the one of the window that folded it.
+        if (next !== folds) {
+            setFolds(next);
+            saveFolds(storageOrUndefined(), next);
+        }
+    }, [renamed]);
     const [asking, setAsking] = useState<string | null>(null);
     const [menu, setMenu] = useState<{ item: ListedSession; x: number; y: number } | null>(null);
     const search = useRef<HTMLInputElement>(null);

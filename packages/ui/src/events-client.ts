@@ -48,6 +48,7 @@ function hasEnvelope(value: unknown): value is SpinnerEvent {
                     type === "usage" ||
                     type === "settings" ||
                     type === "approval.changed" ||
+                    type === "project.renamed" ||
                     type === "operator.updated")))
     );
 }

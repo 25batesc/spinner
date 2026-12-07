@@ -116,6 +116,11 @@ export function toggleFold(folds: Folds, project: string): Folds {
         : [...folds, project];
 }
 
+/** The record after the project `from` was renamed to `to`: its group keeps its fold. */
+export function renameFold(folds: Folds, from: string, to: string): Folds {
+    return folds.includes(from) ? folds.map((name) => (name === from ? to : name)) : folds;
+}
+
 /**
  * The record without the projects that are gone, and with at most `FOLDS_MAX` names: the
  * ones folded last. `known` are the names of the projects and of every group a session

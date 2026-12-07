@@ -25,6 +25,7 @@ import type {
     PluginJson,
     PluginProject,
     PluginProjectDetail,
+    PluginProjectRename,
     PluginProjectRoute,
     PluginRound,
     PluginRoute,
@@ -52,6 +53,7 @@ import {
     PLUGIN_JOB_STEP_CHARS_MAX,
     PLUGIN_JOB_TITLE_CHARS_MAX,
     PLUGIN_NOTICE_CHARS_MAX,
+    PLUGIN_RENAME_BLOCKER_CHARS_MAX,
     PLUGIN_STATE_FAILED,
     PLUGIN_STATE_OFF,
     PLUGIN_SWITCH_KEY,
@@ -98,7 +100,7 @@ const SPEC_FALLBACK_NOTES_MAX = 10_000;
  * with one of them as its id cannot have project routes: the base's would answer first.
  */
 const PROJECT_ROUTE_SEGMENTS: readonly string[] = [
-    "spec", "export", "check", "accounts", "inspect",
+    "spec", "export", "check", "accounts", "inspect", "rename",
 ];
 
 /**
@@ -732,6 +734,75 @@ export class PluginHost {
             }
         }
         return Object.keys(slices).length === 0 ? undefined : slices;
+    }
+
+    /**
+     * What the plugins say against a rename of `project`, one sentence each. A plugin that
+     * is on answers its hook; one whose hook throws blocks, because a rename nobody judged
+     * does not pass as judged. A plugin that is off is not asked and would not be told of
+     * the rename, so it blocks while its store names the project: what it keeps for the
+     * project would stay under the old name. The store is searched as text, which can
+     * block for a name that is only part of another word; switching the plugin on ends it.
+     */
+    rename_blockers(project: PluginProject): string[] {
+        const blockers: string[] = [];
+        for (const entry of this.started) {
+            const { id, label } = entry.plugin;
+            if (!this.enabled(entry)) {
+                const store = plugin_store(this.deps.home, id, this.deps.log);
+                const kept = entry.hooks.project_renamed !== undefined &&
+                    JSON.stringify(store.read()).includes(project.name);
+                if (kept) {
+                    blockers.push(`The ${label} plugin is switched off and its store names ` +
+                        `${project.name}. Switch it on in Settings, Integrations, so that ` +
+                        "what it keeps for the project follows the rename.");
+                }
+                continue;
+            }
+            try {
+                const blocker = entry.hooks.rename_blocker?.(project) ?? null;
+                if (blocker !== null) {
+                    blockers.push(blocker.slice(0, PLUGIN_RENAME_BLOCKER_CHARS_MAX));
+                }
+            } catch (error) {
+                this.deps.log(`plugin ${id}: rename of ${project.name}: ${message_of(error)}`);
+                blockers.push(`The ${label} plugin could not say whether ${project.name} ` +
+                    `can be renamed (${message_of(error)}).`);
+            }
+        }
+        return blockers;
+    }
+
+    /**
+     * Tells each plugin that is on that a project was renamed, in plugin order. When one
+     * throws, the plugins told before it are told the rename back, and this throws one
+     * sentence that names the plugin, and each plugin that failed on the way back.
+     */
+    project_renamed(rename: PluginProjectRename): void {
+        const told: Started[] = [];
+        for (const entry of this.started) {
+            const hook = entry.hooks.project_renamed;
+            if (hook === undefined || !this.enabled(entry)) {
+                continue;
+            }
+            try {
+                hook(rename);
+                told.push(entry);
+            } catch (error) {
+                const back = { from: rename.to, to: rename.from };
+                let stuck = "";
+                for (const before of told.reverse()) {
+                    try {
+                        before.hooks.project_renamed?.(back);
+                    } catch (failure) {
+                        stuck += `; the ${before.plugin.label} plugin did not take the ` +
+                            `rename back (${message_of(failure)})`;
+                    }
+                }
+                throw new Error(`the ${entry.plugin.label} plugin could not move what it ` +
+                    `keeps for ${rename.from} (${message_of(error)})${stuck}`);
+            }
+        }
     }
 
     /** Every project route of every started plugin, with the plugin it belongs to. */
