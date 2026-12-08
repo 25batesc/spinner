@@ -10,18 +10,22 @@ import {
 } from "react";
 
 import {
+    foldedRowsOf,
     nextSwitchIndex,
     stateWord,
     switchItems,
     avatarOf,
     type AgentRow,
+    type HeadState,
     type RowAction,
     type RowGroup,
+    type RowGroupId,
     type RowTarget,
     type SwitchItem,
 } from "./agent-rows.ts";
 import { agentLabel } from "./agent-view.ts";
-import { formatUsd } from "./costs.ts";
+import { formatTokens, formatUsd } from "./costs.ts";
+import type { RunningIndicator } from "./goldfish.ts";
 import { PressMark } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
@@ -136,7 +140,7 @@ function SwitchLine(props: {
                 onClick={() => onPick(item)}
             >
                 <span className="sw-fold-mark" aria-hidden="true">{item.open ? "▾" : "▸"}</span>
-                {`${item.count} finished`}
+                {item.label}
             </button>
         );
     }
@@ -159,6 +163,7 @@ function SwitchLine(props: {
     const { row } = item;
     const activity = lineDetail(row);
     const name = agentLabel(row.name);
+    const showModel = row.role === "goldfish" && row.model !== "—";
     return (
         <button
             type="button"
@@ -179,6 +184,9 @@ function SwitchLine(props: {
                 <span className="sw-name">
                     <span className="sw-who">{name}</span>
                     {row.role === "lead" && <span className="sw-role">{row.roleLabel}</span>}
+                    {showModel && (
+                        <span className="sw-role" title={row.modelTitle}>{row.model}</span>
+                    )}
                 </span>
                 {activity !== null && <span className="sw-doing">{activity}</span>}
                 {row.said !== null && <span className="sw-said">{row.said}</span>}
@@ -206,7 +214,7 @@ function heldOpen(
 ): Set<string> {
     const next = new Set(open);
     for (const group of groups) {
-        if (group.finished.some((row) => row.key === key)) {
+        if (foldedRowsOf(group).some((row) => row.key === key)) {
             next.add(group.id);
         }
     }
@@ -233,8 +241,9 @@ function SwitchMenu(props: {
     onCursor: (index: number) => void;
     onKey: (event: KeyboardEvent<HTMLElement>) => void;
     buttonRef: (index: number, node: HTMLButtonElement | null) => void;
+    groupRef: (id: RowGroupId, node: HTMLDivElement | null) => void;
 }) {
-    const { groups, items, focusKey, cursor, onPick, onCursor, onKey, buttonRef } = props;
+    const { groups, items, focusKey, cursor, onPick, onCursor, onKey, buttonRef, groupRef } = props;
     return (
         <div
             className="sw-menu ui-menu"
@@ -248,8 +257,15 @@ function SwitchMenu(props: {
                 if (groupItems.length === 0) {
                     return null;
                 }
+                const fold = groupItems.find((item) => item.kind === "fold");
+                const showCap = group.runsCapped === true && (fold === undefined || fold.open);
                 return (
-                    <div key={group.id} className="sw-group" data-group={group.id}>
+                    <div
+                        key={group.id}
+                        className="sw-group"
+                        data-group={group.id}
+                        ref={(node) => groupRef(group.id, node)}
+                    >
                         <p className="sw-heading">{GROUP_TITLES[group.id]}</p>
                         {groupItems.map((item) => {
                             const index = items.indexOf(item);
@@ -265,6 +281,7 @@ function SwitchMenu(props: {
                                 />
                             );
                         })}
+                        {showCap && <p className="sw-cap">Newest 200 runs shown.</p>}
                     </div>
                 );
             })}
@@ -281,14 +298,18 @@ function useSwitchMenu(
     const menu = useMenu<HTMLDivElement>();
     const buttonRef = useRef<HTMLButtonElement | null>(null);
     const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+    const groupRefs = useRef<Partial<Record<RowGroupId, HTMLDivElement | null>>>({});
+    const openGroupRef = useRef<RowGroupId | null>(null);
     const [folds, setFolds] = useState<ReadonlySet<string>>(() => new Set());
     const [cursor, setCursor] = useState(0);
+    const [openAsk, setOpenAsk] = useState(0);
     const items = switchItems(groups, heldOpen(groups, row.key, folds));
     const restore = useRef(false);
     // Layout, not effect: the line has to hold focus before the next key, and a later
     // render must not have cleared the refs this reads.
     useLayoutEffect(() => {
         if (!menu.open) {
+            openGroupRef.current = null;
             if (restore.current) {
                 restore.current = false;
                 buttonRef.current?.focus();
@@ -296,8 +317,22 @@ function useSwitchMenu(
             return;
         }
         // A fold toggle must not pull focus back to the line that was current when it opened.
-        const selected = items.findIndex((item) => item.kind === "row" && item.id === row.key);
-        const at = selected < 0 ? 0 : selected;
+        const targetGroup = openGroupRef.current;
+        openGroupRef.current = null;
+        let at = items.findIndex((item) => item.kind === "row" && item.id === row.key);
+        if (targetGroup !== null) {
+            const target = groups.find((group) => group.id === targetGroup);
+            const first = target === undefined
+                ? -1
+                : items.findIndex((item) => item.kind === "row" && inGroup(item, target));
+            if (first >= 0) {
+                at = first;
+            }
+            groupRefs.current[targetGroup]?.scrollIntoView({ block: "nearest" });
+        }
+        if (at < 0) {
+            at = 0;
+        }
         setCursor(at);
         itemRefs.current[at]?.focus();
         const onKey = (event: globalThis.KeyboardEvent) => {
@@ -307,7 +342,15 @@ function useSwitchMenu(
         };
         document.addEventListener("keydown", onKey, true);
         return () => document.removeEventListener("keydown", onKey, true);
-    }, [menu.open, row.key]);
+    }, [menu.open, row.key, openAsk]);
+    const openAt = (groupId: RowGroupId) => {
+        openGroupRef.current = groupId;
+        if (!menu.open) {
+            menu.toggle();
+        } else {
+            setOpenAsk((count) => count + 1);
+        }
+    };
     const pick = (item: SwitchItem) => {
         if (item.kind === "fold") {
             setFolds((old) => {
@@ -345,92 +388,25 @@ function useSwitchMenu(
             pick(item);
         }
     };
-    return { menu, buttonRef, items, cursor, setCursor, pick, onMenuKey, itemRefs };
+    return {
+        menu, buttonRef, items, cursor, setCursor, pick, onMenuKey, itemRefs, groupRefs, openAt,
+    };
 }
 
-/**
- * The avatar and the name are one button. The menu lays over the chat: it must not push it.
- * Arrow keys move the lines; Enter picks, because each line is a button. Escape and a click
- * outside close it (`useMenu`); so does focus leaving the button and the menu.
- */
-function AgentSwitch(props: {
-    row: AgentRow;
-    groups: RowGroup[];
-    onPick: (target: RowTarget) => void;
-    onAdd: () => void;
-}) {
-    const { row, groups, onPick, onAdd } = props;
-    const switcher = useSwitchMenu(row, groups, onPick, onAdd);
-    const { menu } = switcher;
-    return (
-        <div
-            className="sw"
-            ref={menu.ref}
-            onBlur={(event) => {
-                const next = event.relatedTarget;
-                if (next instanceof Node && event.currentTarget.contains(next)) {
-                    return;
-                }
-                const node = event.currentTarget;
-                window.setTimeout(() => {
-                    if (!node.contains(document.activeElement)) {
-                        menu.close();
-                    }
-                }, 0);
-            }}
-        >
-            <button
-                type="button"
-                className="sw-button"
-                ref={switcher.buttonRef}
-                aria-haspopup="menu"
-                aria-expanded={menu.open}
-                aria-controls={menu.open ? "sw-menu" : undefined}
-                title="Agents"
-                onClick={menu.toggle}
-                onKeyDown={(event) => {
-                    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
-                        return;
-                    }
-                    event.preventDefault();
-                    if (!menu.open) {
-                        menu.toggle();
-                        return;
-                    }
-                    switcher.onMenuKey(event);
-                }}
-            >
-                <Avatar row={row} size="large" />
-                <span className="pf-name">{agentLabel(row.name)}</span>
-                <span
-                    className={menu.open ? "sw-chevron sw-chevron-open" : "sw-chevron"}
-                    aria-hidden="true"
-                >
-                    <Icon name="chevron" />
-                </span>
-            </button>
-            {menu.open && (
-                <SwitchMenu
-                    groups={groups}
-                    items={switcher.items}
-                    focusKey={row.key}
-                    cursor={switcher.cursor}
-                    onPick={switcher.pick}
-                    onCursor={switcher.setCursor}
-                    onKey={switcher.onMenuKey}
-                    buttonRef={(index, node) => {
-                        switcher.itemRefs.current[index] = node;
-                    }}
-                />
-            )}
-        </div>
-    );
+export interface HeadStateView {
+    state: HeadState;
+    label: string;
+    title?: string;
 }
 
 export interface ProfileHeadProps {
     /** The agent in focus; null while the add form shows or the session has no agent. */
     row: AgentRow | null;
     groups: RowGroup[];
+    /** The head's own state text (e.g. `waiting` while the lead waits on running subagents). */
+    head?: HeadStateView | null;
+    /** Running subagents/workers indicator on the lead's head; null when none run. */
+    running?: RunningIndicator | null;
     /** What the head says without a row: `New agent`, or that there is none. */
     empty: string;
     onPick: (target: RowTarget) => void;
@@ -445,31 +421,113 @@ export interface ProfileHeadProps {
  * on the avatars. The operator (2026-11-30) found the coloured card strange next to the
  * previews, which get straight to the content.
  */
-export function ProfileHead(props: ProfileHeadProps) {
-    const { row, empty, onAction, children } = props;
-    if (row === null) {
-        return (
-            <header className="pf-head pf-head-empty">
-                <span className="pf-name">{empty}</span>
-            </header>
-        );
-    }
+function PopulatedProfileHead(
+    props: Omit<ProfileHeadProps, "row" | "empty"> & { row: AgentRow },
+) {
+    const { row, groups, onPick, onAdd, onAction, children } = props;
+    const switcher = useSwitchMenu(row, groups, onPick, onAdd);
+    const { menu } = switcher;
     const context = row.context;
-    const activity = row.doing === "—" ? null : row.doing;
+    const isFish = row.role === "goldfish";
+    const activity = isFish || row.doing === "—" ? null : row.doing;
+    const state = props.head ?? { state: row.state, label: stateWord(row.state) };
+    const running = row.role === "lead" ? (props.running ?? null) : null;
     return (
-        <header className="pf-head" data-state={row.state} data-key={row.key}>
-            <div className="pf-who">
-                <AgentSwitch
-                    row={row}
-                    groups={props.groups}
-                    onPick={props.onPick}
-                    onAdd={props.onAdd}
-                />
+        <header
+            className="pf-head"
+            data-state={state.state}
+            data-role={row.role}
+            data-key={row.key}
+        >
+            <div
+                className="pf-who"
+                ref={menu.ref}
+                onBlur={(event) => {
+                    const next = event.relatedTarget;
+                    if (next instanceof Node && event.currentTarget.contains(next)) {
+                        return;
+                    }
+                    const node = event.currentTarget;
+                    window.setTimeout(() => {
+                        if (!node.contains(document.activeElement)) {
+                            menu.close();
+                        }
+                    }, 0);
+                }}
+            >
+                <div className="sw">
+                    <button
+                        type="button"
+                        className="sw-button"
+                        ref={switcher.buttonRef}
+                        aria-haspopup="menu"
+                        aria-expanded={menu.open}
+                        aria-controls={menu.open ? "sw-menu" : undefined}
+                        title="Agents"
+                        onClick={menu.toggle}
+                        onKeyDown={(event) => {
+                            if (event.key !== "ArrowDown" && event.key !== "ArrowUp") {
+                                return;
+                            }
+                            event.preventDefault();
+                            if (!menu.open) {
+                                menu.toggle();
+                                return;
+                            }
+                            switcher.onMenuKey(event);
+                        }}
+                    >
+                        <Avatar row={row} size="large" />
+                        <span className="pf-name">{agentLabel(row.name)}</span>
+                        <span
+                            className={menu.open ? "sw-chevron sw-chevron-open" : "sw-chevron"}
+                            aria-hidden="true"
+                        >
+                            <Icon name="chevron" />
+                        </span>
+                    </button>
+                </div>
                 <span className="pf-role">{row.roleLabel}</span>
-                <span className="pf-state" data-state={row.state}>{stateWord(row.state)}</span>
+                <span className="pf-state" data-state={state.state} title={state.title}>
+                    {state.label}
+                </span>
+                {running !== null && (
+                    <button
+                        type="button"
+                        className="pf-running"
+                        aria-haspopup="menu"
+                        aria-expanded={menu.open}
+                        aria-controls={menu.open ? "sw-menu" : undefined}
+                        title="Show running subagents in the agents menu"
+                        onClick={() =>
+                            switcher.openAt(running.hasSubagents ? "goldfish" : "session")}
+                    >
+                        <StateMark state="working" />
+                        <span className="pf-running-text">{running.text}</span>
+                    </button>
+                )}
+                {menu.open && (
+                    <SwitchMenu
+                        groups={groups}
+                        items={switcher.items}
+                        focusKey={row.key}
+                        cursor={switcher.cursor}
+                        onPick={switcher.pick}
+                        onCursor={switcher.setCursor}
+                        onKey={switcher.onMenuKey}
+                        buttonRef={(index, node) => {
+                            switcher.itemRefs.current[index] = node;
+                        }}
+                        groupRef={(id, node) => {
+                            switcher.groupRefs.current[id] = node;
+                        }}
+                    />
+                )}
             </div>
             <div className="pf-facts">
-                <span className="pf-model" title={row.modelTitle}>{row.model}</span>
+                {row.model !== "—" && (
+                    <span className="pf-model" title={row.modelTitle}>{row.model}</span>
+                )}
                 <PressMark compacting={row.compacting} />
                 {context !== null && (
                     <span
@@ -480,12 +538,18 @@ export function ProfileHead(props: ProfileHeadProps) {
                         {context.label}
                     </span>
                 )}
+                {row.tokens !== null && row.tokens > 0 && (
+                    <span className="pf-tokens">{`${formatTokens(row.tokens)} tokens`}</span>
+                )}
                 {row.usd !== null && <span className="pf-cost">{formatUsd(row.usd)}</span>}
                 <ProfileActions row={row} onAction={onAction} />
             </div>
-            {(activity !== null || children !== undefined) && (
+            {(activity !== null || children !== undefined || row.headDetail !== null) && (
                 <div className="pf-foot">
                     {children !== undefined && <div className="pf-tabs">{children}</div>}
+                    {row.headDetail !== null && (
+                        <div className="pf-subagent-meta">{row.headDetail}</div>
+                    )}
                     {activity !== null && (
                         <div className="pf-doing" title={row.doingTitle}>{activity}</div>
                     )}
@@ -493,4 +557,16 @@ export function ProfileHead(props: ProfileHeadProps) {
             )}
         </header>
     );
+}
+
+export function ProfileHead(props: ProfileHeadProps) {
+    const { row, empty, ...rest } = props;
+    if (row === null) {
+        return (
+            <header className="pf-head pf-head-empty">
+                <span className="pf-name">{empty}</span>
+            </header>
+        );
+    }
+    return <PopulatedProfileHead row={row} {...rest} />;
 }

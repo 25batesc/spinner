@@ -7,7 +7,8 @@
 import type { StackStateName } from "@spinner/protocol";
 
 import { formatUsd } from "./costs.ts";
-import { prMarks, type PrMark } from "./pr-marks.ts";
+import { runningSubagentsWords } from "./goldfish.ts";
+import { prMarks, STATE_CHAR_PX, type PrMark } from "./pr-marks.ts";
 import {
     cardFace, SETTING_UP, SETUP_FAILED, workedAt, type ListedSession,
 } from "./session-cards.ts";
@@ -31,9 +32,11 @@ export interface RowState {
 
 export interface ListRow {
     title: string;
-    /** An agent is in a turn: the blade after the title. */
+    /** An agent or subagent is running: the blade after the title. */
     working: boolean;
     state: RowState;
+    /** Short words for running subagents (`2 builders running`), or null when none run. */
+    subagents: string | null;
     /** The state text is the line of a setup that runs: the gear stands before it. */
     settingUp: boolean;
     /**
@@ -59,7 +62,7 @@ export interface ListRow {
  * else a warning about its agents (a stall, a spend pause, a call that takes long); else
  * a failed stack; else what it does now; else its age, by the last work.
  */
-function rowState(item: ListedSession, now: Date): RowState {
+function rowState(item: ListedSession, now: Date, subagents: string | null): RowState {
     const { view } = item;
     const cells = rowCells(view, now);
     const doing = cardFace(view, now).activity;
@@ -72,19 +75,50 @@ function rowState(item: ListedSession, now: Date): RowState {
         const working = doing !== null && !doing.needsYou ? doing.full : null;
         // A failed setup needs him as a question does, but it is a failure: its mark is red.
         const tone = cells.now.text.startsWith(SETUP_FAILED) ? "fail" : "warn";
-        return { text: cells.now.text, tone, tip: also(cells.now.full, working, failed) };
+        return {
+            text: cells.now.text, tone, tip: also(cells.now.full, working, subagents, failed),
+        };
     }
     if (!item.archived && cells.now !== null && cells.now.warn) {
-        return { text: cells.now.text, tone: "warn", tip: also(cells.now.full, failed) };
+        return { text: cells.now.text, tone: "warn", tip: also(cells.now.full, subagents, failed) };
     }
     if (!item.archived && failed !== null) {
-        return { text: failed, tone: "fail", tip: also(failed, cells.now?.full ?? null) };
+        return {
+            text: failed, tone: "fail", tip: also(failed, cells.now?.full ?? null, subagents),
+        };
     }
     if (!item.archived && cells.now !== null) {
-        return { text: cells.now.text, tone: "plain", tip: cells.now.full };
+        return { text: cells.now.text, tone: "plain", tip: also(cells.now.full, subagents) };
     }
     const age = agoText(workedAt(view), now) ?? "";
-    return { text: age, tone: "dim", tip: age === "" ? "" : `last worked ${age}` };
+    const ageTip = age === "" ? null : `last worked ${age}`;
+    return {
+        text: age,
+        tone: "dim",
+        tip: also(subagents ?? ageTip ?? "", subagents !== null ? ageTip : null),
+    };
+}
+
+/**
+ * The row's second line once its available pixel room is known: adds the running-subagents
+ * words only while subagents run and only when they fit without crowding out the row's
+ * primary state text or facts. Never adds a second mark.
+ */
+export function fittedRowState(row: ListRow, roomPx: number): RowState {
+    if (row.subagents === null || roomPx <= 0) {
+        return row.state;
+    }
+    if (row.state.tone === "dim") {
+        if (row.subagents.length * STATE_CHAR_PX <= roomPx) {
+            return { text: row.subagents, tone: "plain", tip: row.state.tip };
+        }
+        return row.state;
+    }
+    const combined = `${row.state.text} · ${row.subagents}`;
+    if (combined.length * STATE_CHAR_PX <= roomPx) {
+        return { text: combined, tone: row.state.tone, tip: row.state.tip };
+    }
+    return row.state;
 }
 
 /** True for a session with a needs-you line he has not looked at. An archived one has none. */
@@ -113,7 +147,8 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
     const { view } = item;
     const face = cardFace(view, now);
     const cells = rowCells(view, now);
-    const state = rowState(item, now);
+    const subagents = item.archived ? null : runningSubagentsWords(view.subagents);
+    const state = rowState(item, now, subagents);
     const needs = !item.archived && cells.state === "needs";
     const unseen = unseenNeed(item, seen);
     const marks = prMarks(view);
@@ -138,6 +173,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
         needs
             ? `needs you: ${state.text}${unseen ? ", not seen yet" : ""}`
             : state.tone === "dim" ? state.tip : state.text,
+        subagents !== null && state.tone !== "dim" ? subagents : "",
         ...marks.map((mark) => mark.label),
         stack === null ? "" : stackWords(stack),
         cost === null ? "" : `cost ${cost}`,
@@ -146,6 +182,7 @@ export function listRow(item: ListedSession, now: Date, seen: Seen): ListRow {
         title: face.title,
         working: face.working && !item.archived,
         state,
+        subagents,
         settingUp: state.tone === "plain" && state.text.startsWith(SETTING_UP),
         mark: rowMark(state.tone, unseen),
         marks,

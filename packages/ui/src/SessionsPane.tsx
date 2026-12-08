@@ -17,7 +17,7 @@ import { ARCHIVE_QUESTION } from "./CardArchive.tsx";
 import { heldChanged, type Changed } from "./changed.ts";
 import { MachineMark } from "./MachineMark.tsx";
 import { Icon } from "./PaneHead.tsx";
-import { droppedTip, fittedMarks } from "./pr-marks.ts";
+import { droppedTip, fittedMarks, rowStateRoom } from "./pr-marks.ts";
 import { MarkFace, PrMarks, useMarkPopovers, type MarkPopovers } from "./PrMarks.tsx";
 import {
     CARD_FILTERS,
@@ -36,7 +36,7 @@ import {
     saveFolds,
     SEARCH_STOP, toggleFold, type Folds, type SessionGroup,
 } from "./session-groups.ts";
-import { listRow, ROW_PX } from "./session-list.ts";
+import { fittedRowState, listRow, ROW_PX } from "./session-list.ts";
 import { SessionTools } from "./SessionTools.tsx";
 import type { Seen } from "./sidebar.ts";
 import { StateMark } from "./StateMark.tsx";
@@ -197,6 +197,12 @@ function Row(props: {
     const { shown, dropped } = fittedMarks(row.marks, {
         width: props.width, cost: row.cost,
     });
+    const stateRoom = rowStateRoom(
+        shown,
+        { width: props.width, cost: row.cost },
+        row.mark !== null || row.settingUp,
+    );
+    const state = fittedRowState(row, stateRoom);
     const factsTip = [row.factsTip, droppedTip(dropped)].filter((tip) => tip !== "").join("\n");
     const rest = row.cost !== null && (
         <span data-tone={row.costWarn ? "warn" : undefined}>{row.cost}</span>
@@ -240,10 +246,10 @@ function Row(props: {
                     {row.settingUp && <MachineMark kind="gear" />}
                     <span
                         className="sl-state"
-                        data-tone={row.state.tone}
-                        title={row.state.tip === "" ? undefined : row.state.tip}
+                        data-tone={state.tone}
+                        title={state.tip === "" ? undefined : state.tip}
                     >
-                        {row.state.text}
+                        {state.text}
                     </span>
                     <span className="sl-facts" title={factsTip === "" ? undefined : factsTip}>
                         {shown.length > 0 && (

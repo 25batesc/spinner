@@ -121,6 +121,8 @@ export interface GoldfishStep {
     tokens: number;
     /** Epoch milliseconds. */
     started: number | null;
+    /** Epoch milliseconds when the step ended; null while running or absent. */
+    ended: number | null;
     /** Epoch milliseconds. */
     last_activity: number | null;
     session_file: string | null;
@@ -133,6 +135,8 @@ export interface GoldfishRun {
     state: string;
     /** Epoch milliseconds. */
     started: number | null;
+    /** Epoch milliseconds when the run ended; null while running or absent. */
+    ended: number | null;
     /** True for a foreground run read from `subagent-artifacts/`. */
     foreground: boolean;
     steps: GoldfishStep[];
@@ -174,6 +178,7 @@ export function parse_status(json: unknown): GoldfishRun | null {
         run,
         state: string_or_null(record["state"]) ?? "",
         started: number_or_null(record["startedAt"]),
+        ended: number_or_null(record["endedAt"]),
         foreground: false,
         steps: steps.map((step: unknown, index) => parse_step(step, index)),
     };
@@ -189,6 +194,7 @@ function parse_step(json: unknown, index: number): GoldfishStep {
         model: string_or_null(step["model"]),
         tokens: number_or_null(tokens?.["total"]) ?? 0,
         started: number_or_null(step["startedAt"]),
+        ended: number_or_null(step["endedAt"]),
         last_activity: number_or_null(step["lastActivityAt"]),
         session_file: string_or_null(step["sessionFile"]),
         child_run: string_or_null(step["runId"]),
@@ -249,6 +255,7 @@ function read_foreground_runs(session: string, async_root: string): GoldfishRun[
             run: run_id,
             state: "complete",
             started: null,
+            ended: null,
             foreground: true,
             steps: [],
         };
@@ -286,6 +293,7 @@ function foreground_step(
         model: meta === null ? null : string_or_null(meta["model"]),
         tokens: (number_or_null(usage?.["input"]) ?? 0) + (number_or_null(usage?.["output"]) ?? 0),
         started: transcript.birthtimeMs,
+        ended: meta === null ? null : number_or_null(meta["endedAt"]),
         last_activity: transcript.mtimeMs,
         session_file: foreground_session_file(pi_dir, run_id, index),
         child_run: null,
@@ -409,16 +417,19 @@ export function subagent_views(
     const views: GoldfishView[] = [];
     for (const run of session_runs(session_path, lead_busy)) {
         for (const step of run.steps) {
+            const state = chip_state(step.status, run.state);
+            const finished = state !== "running" && state !== "queued";
             views.push({
                 run: run.run,
                 step: step.index,
                 agent: step.agent,
                 persona: step.agent.startsWith("egm-") ? step.agent.slice(4) : null,
-                state: chip_state(step.status, run.state),
+                state,
                 model: step.model,
                 tokens: step.tokens,
                 usd: children[child_key(run.run, step.index)]?.usd ?? 0,
                 started: iso_or_null(step.started ?? run.started),
+                ended: finished ? iso_or_null(step.ended ?? run.ended) : null,
                 last_activity: iso_or_null(step.last_activity),
                 transcript: step.session_file !== null && existsSync(step.session_file),
             });
@@ -554,9 +565,9 @@ function signature_of(runs: GoldfishRun[]): string {
     const parts: string[] = [];
     for (const run of runs) {
         for (const step of run.steps) {
-            parts.push(
-                `${run.run}/${step.index}:${chip_state(step.status, run.state)}:${step.tokens}`,
-            );
+            const ended = step.ended ?? run.ended ?? "";
+            const state = chip_state(step.status, run.state);
+            parts.push(`${run.run}/${step.index}:${state}:${step.tokens}:${ended}`);
         }
     }
     return parts.join("|");

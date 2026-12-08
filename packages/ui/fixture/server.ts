@@ -20,6 +20,8 @@ import {
     plugin_enabled,
     short_name_problem,
     validate_palette,
+    type GoldfishState,
+    type GoldfishView,
     type IntegrationView,
     type Job,
     type JobAction,
@@ -43,7 +45,14 @@ import {
 import { WebSocketServer, type WebSocket } from "ws";
 
 import {
-    SEEDED_CHAT_KEY, WAITING_CHAT_KEY, WORKING_CHAT_KEY, seededChat, waitingChat, workingChat,
+    SEEDED_CHAT_KEY,
+    SUBAGENTS_CHAT_KEY,
+    WAITING_CHAT_KEY,
+    WORKING_CHAT_KEY,
+    seededChat,
+    subagentsChat,
+    waitingChat,
+    workingChat,
 } from "./chat.ts";
 import { costsReport } from "./costs.ts";
 import { FixtureTerminals } from "./terminals.ts";
@@ -393,9 +402,10 @@ class FixtureDaemon {
     }
 
     constructor() {
+        const nowMs = Date.now();
         for (const item of [
             ...setupDemoSessions(),
-            ...initialSessions(), ...initialWorkSessions(), ...chromeSessions(),
+            ...initialSessions(), ...initialWorkSessions(nowMs), ...chromeSessions(),
         ]) {
             this.sessions.set(item.summary.dir, this.login.withLogin(item));
         }
@@ -413,12 +423,96 @@ class FixtureDaemon {
         );
         for (const [key, chat] of [
             [SEEDED_CHAT_KEY, seededChat()],
+            [SUBAGENTS_CHAT_KEY, subagentsChat(nowMs)],
             [WAITING_CHAT_KEY, waitingChat()],
             [WORKING_CHAT_KEY, workingChat()],
         ] as const) {
             this.history.set(key, chat);
             this.seqs.set(key, chat.length);
         }
+    }
+
+    /**
+     * `POST /fixture/subagent-end` `{ session, run?, step?, state?, tokens?, usd? }`: ends a
+     * running subagent (the named one, else the first running one) so a browser proof can
+     * watch the head indicator clear and the chat line become its result.
+     */
+    endSubagent(
+        dir: string,
+        options: {
+            run?: string;
+            step?: number;
+            state?: GoldfishState;
+            tokens?: number;
+            usd?: number;
+        },
+    ): boolean {
+        const current = this.sessions.get(dir);
+        const list = current?.subagents;
+        if (current === undefined || list === undefined) {
+            return false;
+        }
+        const at = list.findIndex((item) => {
+            if (options.run === undefined) {
+                return item.state === "running";
+            }
+            return item.run === options.run
+                && (options.step === undefined || item.step === options.step);
+        });
+        const target = list[at];
+        if (target === undefined) {
+            return false;
+        }
+        const nowIso = new Date().toISOString();
+        const nextItem: GoldfishView = {
+            ...target,
+            state: options.state ?? "done",
+            ended: nowIso,
+            last_activity: nowIso,
+            tokens: options.tokens ?? 28_400,
+            usd: options.usd ?? 0.64,
+        };
+        const subagents = list.with(at, nextItem);
+        this.update({ ...current, subagents });
+        return true;
+    }
+
+    /**
+     * `POST /fixture/subagents` `{ session, subagents?, lead_process? }`: sets a session's
+     * subagent list and/or lead process state so proofs can inspect multi-subagent launches
+     * and every lead head state.
+     */
+    setSubagents(
+        dir: string,
+        subagents: GoldfishView[] | undefined,
+        leadProcess: "running" | "idle" | undefined,
+    ): boolean {
+        const current = this.sessions.get(dir);
+        if (current === undefined) {
+            return false;
+        }
+        let next = current;
+        if (subagents !== undefined) {
+            next = { ...next, subagents };
+        }
+        if (leadProcess !== undefined) {
+            const lead = next.summary.session.agents["lead"];
+            if (lead !== undefined) {
+                const agents = {
+                    ...next.summary.session.agents,
+                    lead: { ...lead, process: leadProcess },
+                };
+                next = {
+                    ...next,
+                    summary: {
+                        ...next.summary,
+                        session: { ...next.summary.session, agents },
+                    },
+                };
+            }
+        }
+        this.update(next);
+        return true;
     }
 
     /** Archived sessions the filter and the read-only page read. Close moves one here. */
@@ -1608,6 +1702,45 @@ class FixtureDaemon {
                 response,
                 done ? { ok: true } : { error: "no open pull request in a group" },
                 done ? 200 : 409,
+            );
+        } else if (method === "POST" && path === "/fixture/subagent-end") {
+            const body = await readBody(request);
+            const state = body["state"];
+            const options: Parameters<FixtureDaemon["endSubagent"]>[1] = {};
+            if (typeof body["run"] === "string") {
+                options.run = body["run"];
+            }
+            if (typeof body["step"] === "number") {
+                options.step = body["step"];
+            }
+            if (state === "done" || state === "failed" || state === "stopped") {
+                options.state = state;
+            }
+            if (typeof body["tokens"] === "number") {
+                options.tokens = body["tokens"];
+            }
+            if (typeof body["usd"] === "number") {
+                options.usd = body["usd"];
+            }
+            const done = this.endSubagent(String(body["session"]), options);
+            sendJson(
+                response,
+                done ? { ok: true } : { error: "no matching running subagent" },
+                done ? 200 : 409,
+            );
+        } else if (method === "POST" && path === "/fixture/subagents") {
+            const body = await readBody(request);
+            const subagents = Array.isArray(body["subagents"])
+                // SAFETY: fixture control body supplies GoldfishView entries for UI proofs.
+                ? (body["subagents"] as GoldfishView[])
+                : undefined;
+            const proc = body["lead_process"];
+            const leadProcess = proc === "running" || proc === "idle" ? proc : undefined;
+            const ok = this.setSubagents(String(body["session"]), subagents, leadProcess);
+            sendJson(
+                response,
+                ok ? { ok: true } : { error: `no session ${String(body["session"])}` },
+                ok ? 200 : 404,
             );
         } else if (method === "GET" && path === "/archive") {
             sendJson(response, {

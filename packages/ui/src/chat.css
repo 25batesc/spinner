@@ -36,6 +36,9 @@
     margin-top: var(--chat-turn-gap);
 }
 .chat-list > .chat-work + .chat-assistant { margin-top: var(--chat-work-gap); }
+.chat-list > .chat-work + .chat-subagent,
+.chat-list > .chat-subagent + .chat-subagent,
+.chat-list > .chat-subagent + .chat-assistant { margin-top: var(--chat-work-gap); }
 .chat-earlier { text-align: center; }
 .chat-empty { text-align: center; margin: var(--space-4) 0; color: var(--text-2); }
 
@@ -194,6 +197,29 @@
 }
 .chat-tool-args { color: var(--text-2); }
 .chat-note { font-size: var(--text-dense); color: var(--text-2); }
+/* One subagent step in the lead's chat, outside the folded Working line. The 12 px mark
+   slot matches `--chat-sign`, so the agent name stays at one edge whether running, failed
+   or done. Clicking opens that subagent's own view. */
+.chat-subagent { display: flex; flex-direction: column; min-width: 0; }
+.chat-subagent-row {
+    display: flex; align-items: center; gap: var(--space-2); width: 100%; min-width: 0;
+    padding: 2px var(--space-1) 2px 0; border: 0; border-radius: var(--radius-control);
+    background: none; color: var(--text-2); font: inherit; font-size: var(--text-body);
+    font-variant-numeric: tabular-nums; text-align: left; cursor: pointer;
+}
+.chat-subagent-row:hover { background: var(--bg-raised); color: var(--text); }
+.chat-subagent-mark {
+    flex: none; width: var(--chat-sign); display: inline-flex;
+    align-items: center; justify-content: center;
+}
+.chat-subagent-name { flex: none; color: var(--text); font-weight: 600; }
+.chat-subagent-facts {
+    min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.chat-subagent-items {
+    list-style: none; margin: 0; padding: 0;
+    display: flex; flex-direction: column; gap: 2px;
+}
 /* The end of a turn that ended on a model error: the failed mark and plain words, with
    what he can do beside them. The words wrap; the mark stays on their first line. */
 .chat-refused { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; }

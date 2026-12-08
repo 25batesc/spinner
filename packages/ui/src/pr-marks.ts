@@ -96,8 +96,12 @@ const GLYPH_PX = 14;
 const DIGIT_PX = 7;
 /** A point or a comma of the cost is this much narrower than a digit. */
 const POINT_LESS_PX = 3.5;
+/** Approximate character width at the row's 11 px second line. */
+export const STATE_CHAR_PX = 5.5;
+/** A 12 px mark plus its 8 px gap before the state text on line 2. */
+const LEAD_MARK_PX = 20;
 /** The state text keeps the room of about 14 letters. */
-export const STATE_ROOM_PX = 14 * 5.5;
+export const STATE_ROOM_PX = 14 * STATE_CHAR_PX;
 
 /** What stands on line 2 beside the marks. */
 export interface RowRoom {
@@ -141,6 +145,24 @@ export function fittedMarks(marks: readonly PrMark[], room: RowRoom): FittedMark
         dropped.unshift(...shown.splice(at, 1));
     }
     return { shown, dropped };
+}
+
+/**
+ * Pixels left on line 2 for the state text after row padding, cost, drawn pull-request marks,
+ * and an optional mark before the text. 0 when the list width has not been measured yet.
+ */
+export function rowStateRoom(
+    shown: readonly PrMark[],
+    room: RowRoom,
+    hasMark: boolean,
+): number {
+    if (room.width <= 0) {
+        return 0;
+    }
+    const cost = room.cost === null ? 0 : costPx(room.cost) + FACT_GAP_PX;
+    const marks = shown.length === 0 ? 0 : marksPx(shown) + FACT_GAP_PX;
+    const prefix = hasMark ? LEAD_MARK_PX : 0;
+    return Math.max(0, room.width - 2 * ROW_PAD_PX - cost - marks - prefix);
 }
 
 /** The line of the row's tooltip about the marks a narrow list left out; empty for none. */

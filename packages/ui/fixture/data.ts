@@ -25,7 +25,12 @@ import {
 import { WAITING_QUESTION } from "./chat.ts";
 import { sessionCost } from "./costs.ts";
 import { FIXTURE_SITE_TOKEN } from "./files.ts";
-import { crowdGoldfish, fixtureGoldfish } from "./goldfish.ts";
+import {
+    crowdGoldfish,
+    fixtureGoldfish,
+    SUBAGENTS_SESSION_DIR,
+    subagentsDemoGoldfish,
+} from "./goldfish.ts";
 import { fixturePort } from "./port.ts";
 
 export const FIXTURE_PORT = fixturePort(process.env);
@@ -851,7 +856,7 @@ export const SESSION_MISSIONS: Record<string, string> = { [SEEDED_DIR]: SEEDED_M
  * whose agents are in every state. They were created before the Refund flow, so the cards
  * that the older flows read first stay first.
  */
-export function initialWorkSessions(): SessionView[] {
+export function initialWorkSessions(nowMs = Date.now()): SessionView[] {
     const third = session({
         id: "s210", slug: "csv-export", title: "CSV export",
         created: "2026-10-18T12:00:00Z", stage: "planned", branch: "feat/csv-export",
@@ -859,6 +864,7 @@ export function initialWorkSessions(): SessionView[] {
     return [
         view("s210-csv-export", third, stackView("s210", "none")),
         seededView(),
+        subagentsDemoView(nowMs),
         soloView(),
         ownStackView(),
         crowdView(),
@@ -866,6 +872,48 @@ export function initialWorkSessions(): SessionView[] {
         warmSpendView(),
         ...stallViews(),
     ];
+}
+
+/**
+ * The lead delegates work to subagents: one builder running for 4 min, two finished today
+ * (one failed, one done), and eight older ones. The lead itself is idle waiting on the
+ * running builder.
+ */
+export function subagentsDemoView(nowMs = Date.now()): SessionView {
+    const recent = new Date(nowMs - 4 * 60_000).toISOString();
+    const base = session({
+        id: "s246",
+        slug: "subagents",
+        title: "Payment retries",
+        project: "webshop",
+        created: new Date(nowMs - 3 * 24 * 3600_000).toISOString(),
+        last_interaction: recent,
+        stage: "building",
+        branch: "feat/payment-retries",
+        repos: { api: { path: "~/code/api", worktree: "repos/api", changed: true } },
+        agents: {
+            lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
+        },
+    });
+    const built = view(SUBAGENTS_SESSION_DIR, base, stackView("s246", "none"), [], ["lead"]);
+    return {
+        ...built,
+        cost: {
+            usd: 6.26,
+            tokens_in: 180_000,
+            tokens_out: 42_000,
+            agents: {
+                lead: {
+                    usd: 1.44,
+                    tokens_in: 54_000,
+                    tokens_out: 11_000,
+                    model: "anthropic/claude-opus-5-5",
+                    context: { tokens: 240_000, window: FIXTURE_CONTEXT_WINDOW, pct: 24 },
+                },
+            },
+        },
+        subagents: subagentsDemoGoldfish(nowMs),
+    };
 }
 
 /** One card for each activity line, plus `s239-live` which the fixture rotates. */

@@ -269,7 +269,7 @@ state.
 
 | machine | its one job | where it stands | motion |
 | --- | --- | --- | --- |
-| blade | work that runs | a session row, after the title; the pending row; an agent's face in its turn; the chat's running tool line; the check of a project, the import and the start box | one tooth (72°) in 0.38 s with `cubic-bezier(0.3, 0, 0.1, 1)`, then 0.62 s of rest |
+| blade | work that runs | a session row, after the title; the pending row; an agent's face in its turn; the lead head's running-subagents indicator; the chat's running tool line and running subagent line; the check of a project, the import and the start box | one tooth (72°) in 0.38 s with `cubic-bezier(0.3, 0, 0.1, 1)`, then 0.62 s of rest |
 | press | an agent compacts its context | the chat's status line, before the words; the agent's row, before its context figure | the platen comes down 4 px on three lines and leaves one slab, 2.8 s a cycle |
 | conveyor | a group of pull requests on its way to the merge | the head of a group in the PRs panel; the line that counts the ended ones, for the pass of a group that left | still; one pass of 1.2 s at a merge |
 | gear | setting up | Settings in the status strip; a row's `setting up` line; the Services panel's setup line | still |
@@ -797,6 +797,44 @@ figure and the cost; then the tabs, with what the agent does at their right. Und
 row over the tabs. The Context tab's list is the column too. A file with a table that
 needs more room widens the list, up to the panel's width; prose does not. A subagent's
 transcript stands in the same column.
+
+**The lead's subagents** stay visible while they run and after they end (the operator,
+2026-12-07: "i would love if this was visaully clear while they were running so i could
+see the subagents it ran, when they were running etc. just like at the top some indicator
+there are other agents running"). The rules live in `goldfish.ts`, `agent-rows.ts`,
+`chat.ts` and `session-list.ts`.
+
+- **The indicator in the head.** While at least one subagent or worker of the session
+  runs, the lead's head shows one quiet control with the turning blade and the grouped
+  names: `builder running · 4 min` for one (elapsed shown once a minute has passed),
+  `2 builders running`, or `2 builders, 1 scout running` (at most three distinct kinds,
+  then `+n more`). When none runs it is absent. Clicking it opens the agents menu focused
+  on the `Subagents` group. Beside it, a hosted lead whose own turn is idle while
+  subagents run reads `waiting`, not `idle`; a working lead reads `working`, and when
+  nothing runs it reads `idle`. In the sessions list, a row already turns its blade on
+  line 1 while a subagent runs; line 2 adds the same short words (`2 builders running`)
+  only when they fit inside the row's remaining width, with no second mark.
+- **The line in the lead's chat.** Each subagent step stands in the lead's chat outside
+  the folded `Working` line, placed chronologically by its `started` timestamp against the
+  turns' persisted timestamps (`mergeSubagentBlocks`), so reloads and daemon restarts keep
+  every line in the same spot. While it runs, the line shows the turning blade, the agent
+  name, the short model (`gemini-4-neon`) and the minute-clock running time (`4 min`, no
+  per-second timer). When it ends, the same line becomes its result: `done`, `failed`
+  (the only finished state that carries a mark) or `stopped`, the duration it ran (omitted
+  when `ended` is absent on older runs), short tokens (`18.2k tokens`) and cost (`$0.42`).
+  Up to three subagents of one launch stand as consecutive lines so each is readable
+  without a click; four or more fold into one expandable level (`4 builders · 2 running ·
+  1 done · 1 failed`) using the chat's rail pattern. Clicking a line opens that
+  subagent's own view.
+- **The list in the agents menu.** Under `Subagents`, running and queued steps stand
+  above finished ones, newest first within each. Every row uses two lines no taller than a
+  session agent's row: name and short model on line 1, start time (`2:10 AM`, `yesterday
+  2:10 AM`, `Oct 20 2:05 PM`) and `running 4 min` or ran duration on line 2, and cost at
+  the right. Up to 6 finished subagents show directly without a fold; past 6, one `n
+  earlier` fold opens the rest, up to the watcher's 200-run bound (`GOLDFISH_RUNS_MAX`).
+- **The subagent's own view.** Its head states every fact once: name, `subagent`, state,
+  short model, tokens and cost on row 1, and `started … · ran/running … · read-only` on
+  row 2, with no duplicate summary in the transcript body.
 
 **A turn that runs** shows what the agent says and does (the operator, 2026-12-06, after
 a turn of 29 minutes that showed him nothing and answered his "hello" when it ended:

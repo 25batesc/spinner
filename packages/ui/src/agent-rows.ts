@@ -1,10 +1,11 @@
 // The Agents view's rows (docs/designs/talk-change-ship.md, R9): one row per agent with its
-// role, state, current action, model, context and cost; finished agents folded per group.
-// The lead is first. After it the agents at work come before the queued ones and those
-// before the idle ones (the operator's ask of 2026-11-30: the active ones on top); within a
-// state the record's order holds. A finished row moves into its group's fold.
+// role, state, current action, model, context and cost; finished session agents folded per
+// group, and finished subagents shown newest-first up to 6 with an `n earlier` fold for the
+// rest. The lead is first. After it the agents at work come before the queued ones and those
+// before the idle ones; within subagents, running ones stand above finished, newest first.
 // `AgentRows.tsx` draws it.
 import {
+    GOLDFISH_RUNS_MAX,
     role_of_agent, type AgentActivity, type AgentSpec, type GoldfishState, type GoldfishView,
     type RosterRow,
     type SessionView,
@@ -14,7 +15,15 @@ import {
     agentLabel, agentState, contextLabel, contextTitle, contextTone, type ContextTone,
 } from "./agent-view.ts";
 import { agentSentence, runningCall, runningTool, stepBegan, toolSummary } from "./chat.ts";
-import { chipLabel } from "./goldfish.ts";
+import {
+    chipLabel,
+    hasRunningSubagents,
+    parseIsoMs,
+    shortModelName,
+    subagentHeadDetail,
+    subagentRowDetail,
+    SUBAGENTS_SCAN_MAX,
+} from "./goldfish.ts";
 import type { Entry, Transcript } from "./transcript.ts";
 
 export type RowState = "working" | "idle" | "stopped" | "done" | "failed" | "queued";
@@ -50,6 +59,10 @@ export interface AgentRow {
     model: string;
     modelTitle: string;
     context: { label: string; tone: ContextTone; title: string } | null;
+    /** Total tokens for a subagent; null for session agents (they show context % instead). */
+    tokens: number | null;
+    /** Timing summary for a subagent's own head; null for session agents. */
+    headDetail: string | null;
     usd: number | null;
     actions: RowAction[];
     /**
@@ -67,9 +80,18 @@ export interface RowGroup {
     label: string;
     /** The rows still at work, queued or idle. */
     rows: AgentRow[];
-    /** The done, failed and stopped rows, behind the `n finished` fold line. */
+    /**
+     * Finished rows (done, failed, stopped). For `session` they stand behind `n finished`;
+     * for `goldfish` the newest `SUBAGENT_FINISHED_SHOWN` show directly and the rest stand
+     * behind `n earlier`.
+     */
     finished: AgentRow[];
+    /** True when the subagent list reached the daemon watcher's `GOLDFISH_RUNS_MAX` bound. */
+    runsCapped?: boolean;
 }
+
+/** Finished subagents shown directly in the menu before the `n earlier` fold. */
+export const SUBAGENT_FINISHED_SHOWN = 6;
 
 const NONE = "—";
 const FINISHED: readonly RowState[] = ["stopped", "done", "failed"];
@@ -84,6 +106,26 @@ const STATE_WORDS: Record<RowState, string> = {
 /** A row's state in words, for the head, the peek and a tooltip. */
 export function stateWord(state: RowState): string {
     return STATE_WORDS[state];
+}
+
+export type HeadState = RowState | "waiting";
+
+/**
+ * The state shown in the Agents panel's head for `row`. A hosted lead whose own turn is idle
+ * while at least one subagent runs reads `waiting`, not a bare `idle`, so the head stays true
+ * beside the running-subagents indicator.
+ */
+export function headState(
+    row: Pick<AgentRow, "role" | "state">,
+    view: SessionView,
+): { state: HeadState; label: string; title?: string } {
+    if (row.role === "lead" && row.state === "idle" && hasRunningSubagents(view.subagents)) {
+        return { state: "waiting", label: "waiting", title: "Waiting for running subagents" };
+    }
+    if (row.role === "goldfish" && row.state === "working") {
+        return { state: "working", label: "running" };
+    }
+    return { state: row.state, label: stateWord(row.state) };
 }
 const ROLE_RANK: Record<RowRole, number> = {
     lead: 0, worker: 1, goldfish: 2,
@@ -123,15 +165,27 @@ export function latestSaid(entries: readonly Entry[], doing: string): string | n
     return null;
 }
 
-/** One line of the agent menu: a profile, the finished fold, or `+ add agent`. */
+/** One line of the agent menu: a profile, a fold, or `+ add agent`. */
 export type SwitchItem =
     | { kind: "row"; id: string; row: AgentRow }
-    | { kind: "fold"; id: string; group: RowGroupId; count: number; open: boolean }
+    | { kind: "fold"; id: string; group: RowGroupId; count: number; open: boolean; label: string }
     | { kind: "add"; id: "add" };
 
 /**
- * The dropdown's lines, in the order the roster used to draw: each group's rows, its
- * `n finished` fold, those rows when the fold is open, and `+ add agent` after the session.
+ * The rows of `group` currently behind its fold: all finished session agents, or finished
+ * subagents past `SUBAGENT_FINISHED_SHOWN`.
+ */
+export function foldedRowsOf(group: RowGroup): AgentRow[] {
+    if (group.id === "goldfish") {
+        return group.finished.slice(SUBAGENT_FINISHED_SHOWN);
+    }
+    return group.finished;
+}
+
+/**
+ * The dropdown's lines: session agents with their `n finished` fold and `+ add agent`; then
+ * subagents with active rows first, up to `SUBAGENT_FINISHED_SHOWN` finished rows directly,
+ * and `n earlier` for the rest.
  */
 export function switchItems(
     groups: readonly RowGroup[],
@@ -142,19 +196,45 @@ export function switchItems(
         for (const row of group.rows) {
             items.push({ kind: "row", id: row.key, row });
         }
-        if (group.finished.length > 0) {
-            const shown = open.has(group.id);
-            items.push({
-                kind: "fold", id: `fold:${group.id}`, group: group.id,
-                count: group.finished.length, open: shown,
-            });
-            if (shown) {
-                for (const row of group.finished) {
-                    items.push({ kind: "row", id: row.key, row });
+        if (group.id === "goldfish") {
+            const visible = group.finished.slice(0, SUBAGENT_FINISHED_SHOWN);
+            const earlier = group.finished.slice(SUBAGENT_FINISHED_SHOWN);
+            for (const row of visible) {
+                items.push({ kind: "row", id: row.key, row });
+            }
+            if (earlier.length > 0) {
+                const shown = open.has(group.id);
+                items.push({
+                    kind: "fold",
+                    id: `fold:${group.id}`,
+                    group: group.id,
+                    count: earlier.length,
+                    open: shown,
+                    label: `${earlier.length} earlier`,
+                });
+                if (shown) {
+                    for (const row of earlier) {
+                        items.push({ kind: "row", id: row.key, row });
+                    }
                 }
             }
-        }
-        if (group.id === "session") {
+        } else {
+            if (group.finished.length > 0) {
+                const shown = open.has(group.id);
+                items.push({
+                    kind: "fold",
+                    id: `fold:${group.id}`,
+                    group: group.id,
+                    count: group.finished.length,
+                    open: shown,
+                    label: `${group.finished.length} finished`,
+                });
+                if (shown) {
+                    for (const row of group.finished) {
+                        items.push({ kind: "row", id: row.key, row });
+                    }
+                }
+            }
             items.push({ kind: "add", id: "add" });
         }
     }
@@ -211,8 +291,7 @@ function sessionRole(name: string): RowRole {
 
 /** `anthropic/claude-opus-5-5` → `opus-5-5`: the last path part without `claude-`. */
 export function shortModel(model: string): string {
-    const last = model.slice(model.lastIndexOf("/") + 1);
-    return last.startsWith("claude-") ? last.slice("claude-".length) : last;
+    return shortModelName(model);
 }
 
 /**
@@ -286,6 +365,7 @@ function hostedRow(
     state: RowState,
     transcripts: Readonly<Record<string, Transcript>>,
     roster: readonly RosterRow[],
+    nowMs: number,
 ): AgentRow {
     const hosted = view.agents_running.includes(name);
     const cost = view.cost?.agents[name];
@@ -297,7 +377,7 @@ function hostedRow(
         transcripts[name],
         rosterRow,
         view.activity?.[name],
-        Date.now(),
+        nowMs,
     );
     const updated = rosterRow?.updated.trim() ?? "";
     const actions: RowAction[] = [];
@@ -326,6 +406,8 @@ function hostedRow(
                   tone: contextTone(context) ?? "plain",
                   title: contextTitle(context),
               },
+        tokens: null,
+        headDetail: null,
         usd: cost?.usd ?? null,
         actions,
         said: latestSaid(transcripts[name]?.entries ?? [], activity.doing),
@@ -333,30 +415,33 @@ function hostedRow(
     };
 }
 
-/** The earliest step start of a run, in ms; a run not started yet sorts last. */
-function runStart(steps: readonly GoldfishView[]): number {
-    const starts = steps
-        .map((step) => (step.started === null ? Number.NaN : Date.parse(step.started)))
-        .filter((ms) => !Number.isNaN(ms));
-    return starts.length === 0 ? Number.POSITIVE_INFINITY : Math.min(...starts);
+/** Sort timestamp for a subagent: its start, else its end or last activity, else 0. */
+function fishTimeMs(fish: GoldfishView): number {
+    return parseIsoMs(fish.started)
+        ?? parseIsoMs(fish.ended)
+        ?? parseIsoMs(fish.last_activity)
+        ?? 0;
 }
 
 /**
- * The lead's subagents, oldest run first, each run's steps by index. The daemon lists the
- * newest run first; a new run here goes to the end, so the rows above it stay where they
- * were.
+ * The lead's subagents, running (then queued) above finished, newest first within each part.
+ * Bounded to `SUBAGENTS_SCAN_MAX` steps so a large session stays fast.
  */
-function fishOrder(goldfish: readonly GoldfishView[]): GoldfishView[] {
-    const runs = new Map<string, GoldfishView[]>();
-    for (const fish of goldfish) {
-        runs.set(fish.run, [...(runs.get(fish.run) ?? []), fish]);
-    }
-    return [...runs.entries()]
-        .sort(([runA, a], [runB, b]) => runStart(a) - runStart(b) || runA.localeCompare(runB))
-        .flatMap(([, steps]) => [...steps].sort((a, b) => a.step - b.step));
+function fishNewestFirst(goldfish: readonly GoldfishView[]): GoldfishView[] {
+    const bounded = goldfish.slice(0, SUBAGENTS_SCAN_MAX);
+    return [...bounded].sort((a, b) => {
+        const rank = STATE_RANK[fishState(a.state)] - STATE_RANK[fishState(b.state)];
+        if (rank !== 0) {
+            return rank;
+        }
+        return fishTimeMs(b) - fishTimeMs(a)
+            || b.run.localeCompare(a.run)
+            || b.step - a.step;
+    });
 }
 
-function fishRow(fish: GoldfishView): AgentRow {
+function fishRow(fish: GoldfishView, now: Date): AgentRow {
+    const detail = subagentRowDetail(fish, now);
     return {
         key: `fish:${fish.run}/${fish.step}`,
         target: { kind: "fish", run: fish.run, step: fish.step },
@@ -365,11 +450,13 @@ function fishRow(fish: GoldfishView): AgentRow {
         roleLabel: "subagent",
         state: fishState(fish.state),
         compacting: false,
-        doing: NONE,
-        doingTitle: "A subagent reports its last activity time only, not its action",
+        doing: detail,
+        doingTitle: detail,
         model: fish.model === null ? NONE : shortModel(fish.model),
         modelTitle: fish.model ?? "model unknown",
         context: null,
+        tokens: fish.tokens,
+        headDetail: subagentHeadDetail(fish, now),
         usd: fish.usd,
         actions: [],
         said: null,
@@ -377,36 +464,50 @@ function fishRow(fish: GoldfishView): AgentRow {
     };
 }
 
-function group(id: RowGroupId, label: string, rows: AgentRow[]): RowGroup {
-    return {
+function group(
+    id: RowGroupId,
+    label: string,
+    rows: AgentRow[],
+    runsCapped = false,
+): RowGroup {
+    const item: RowGroup = {
         id,
         label,
         rows: rows.filter((row) => !FINISHED.includes(row.state)),
         finished: rows.filter((row) => FINISHED.includes(row.state)),
     };
+    if (runsCapped) {
+        item.runsCapped = true;
+    }
+    return item;
 }
 
 /**
  * The groups of the Agents view, empty ones left out: the session agents (the lead, then
- * the workers, the ones at work first) and the lead's subagents (the same order).
+ * the workers, the ones at work first) and the lead's subagents (running above finished,
+ * newest first).
  */
 export function agentRows(
     view: SessionView,
     transcripts: Readonly<Record<string, Transcript>>,
     roster: readonly RosterRow[],
+    now: Date = new Date(),
 ): RowGroup[] {
+    const nowMs = now.getTime();
     const agents = view.summary.session.agents;
     const hosted = (name: string) => view.agents_running.includes(name);
     const row = (name: string, spec: AgentSpec, role: RowRole, state: RowState) =>
-        hostedRow(view, name, spec, role, state, transcripts, roster);
+        hostedRow(view, name, spec, role, state, transcripts, roster, nowMs);
     const entries = Object.entries(agents);
     const session = entries
         .map(([name, spec]) => row(name, spec, sessionRole(name), hostedState(spec, hosted(name))))
         .sort(byActivity);
-    const fish = fishOrder(view.subagents ?? []).map(fishRow).sort(byActivity);
+    const subagents = view.subagents ?? [];
+    const distinctRuns = new Set(subagents.slice(0, SUBAGENTS_SCAN_MAX).map((step) => step.run));
+    const fish = fishNewestFirst(subagents).map((item) => fishRow(item, now));
     return [
         group("session", "Session agents", session),
-        group("goldfish", "Subagents", fish),
+        group("goldfish", "Subagents", fish, distinctRuns.size >= GOLDFISH_RUNS_MAX),
     ].filter((item) => item.rows.length + item.finished.length > 0);
 }
 

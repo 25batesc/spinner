@@ -9,10 +9,12 @@ import {
     STEP_IDLE_NOTICE_MS,
     type AgentActivity,
     type AgentEnded,
+    type GoldfishView,
     type ModelError,
     type WaitingOnOperator,
 } from "@spinner/protocol";
 
+import { parseIsoMs, SUBAGENTS_SCAN_MAX } from "./goldfish.ts";
 import type { Entry, SentState } from "./transcript.ts";
 
 /** The entries drawn when the tab opens, and how many `show earlier` adds. */
@@ -180,6 +182,8 @@ export type ChatBlock =
           interrupted: number;
           /** From the turn's start to its answer, in seconds; null without timestamps. */
           seconds: number | null;
+          /** Earliest entry timestamp in ms, for stable subagent line placement; null without. */
+          ts: number | null;
           /** The turn, on its last group while it runs; else null. */
           live: LiveTurn | null;
       }
@@ -198,6 +202,8 @@ export interface RefusedBlock {
     tries: number;
     /** From the first of them to the last, in ms; null without their times. */
     ms: number | null;
+    /** Timestamp of the first failed call in ms, or null without timestamps. */
+    ts: number | null;
     /** pi's whole text for the last failure. */
     error: string;
 }
@@ -215,6 +221,8 @@ export interface HandledBlock {
     /** The message's one line, and its whole text. */
     line: string;
     text: string;
+    /** Timestamp of the opener message in ms, or null without timestamps. */
+    ts: number | null;
     /** The turn's blocks: its work folded, then its answer. */
     blocks: ChatBlock[];
     /** The start of the agent's last words in the turn, its brief for the operator; "" without. */
@@ -226,6 +234,15 @@ export interface HandledBlock {
     /** True while the turn runs and has no answer yet. */
     live: boolean;
 }
+
+/** Up to this many subagents launched in one slot show as consecutive lines; more fold. */
+export const SUBAGENT_GROUP_OVER = 3;
+
+/** One item in the lead's chat timeline: a chat block, one subagent line, or a folded launch. */
+export type ChatTimelineItem =
+    | ChatBlock
+    | { kind: "subagent"; key: string; fish: GoldfishView }
+    | { kind: "subagent-group"; key: string; items: GoldfishView[] };
 
 /** The characters of a handled turn's answer that show without opening the turn. */
 export const BRIEF_CHARS_MAX = 320;
@@ -375,7 +392,9 @@ function refusedBlock(entries: readonly Entry[], from: number, to: number): Refu
     const ms = tries > 1 && began.ts !== undefined && ended.ts !== undefined
         ? Math.max(0, ended.ts - began.ts)
         : null;
-    return [{ kind: "refused", key: first, tries, ms, error: ended.error ?? "" }];
+    return [{
+        kind: "refused", key: first, tries, ms, ts: began.ts ?? null, error: ended.error ?? "",
+    }];
 }
 
 /** True when a message of the operator's that entered the running turn ends at `from`. */
@@ -412,6 +431,7 @@ interface Opener {
     from: string;
     line: string;
     text: string;
+    ts: number | null;
 }
 
 /**
@@ -429,7 +449,13 @@ function turnOpener(entries: readonly Entry[], index: number): Opener | null {
     if (notice === null || splitPendingNotices(entry.text).operator !== null) {
         return null;
     }
-    return { key: index, from: notice.from, line: notice.line, text: entry.text.trim() };
+    return {
+        key: index,
+        from: notice.from,
+        line: notice.line,
+        text: entry.text.trim(),
+        ts: entry.ts ?? null,
+    };
 }
 
 function handledBlock(opener: Opener, blocks: ChatBlock[], running: boolean): HandledBlock {
@@ -441,9 +467,11 @@ function handledBlock(opener: Opener, blocks: ChatBlock[], running: boolean): Ha
     const whole = answer?.kind === "answer" ? answer.entry.text.trim() : "";
     const said = whole.replace(/\n\s*\n/g, "\n");
     const steps = blocks.reduce((sum, block) => sum + (block.kind === "work" ? block.steps : 0), 0);
+    const ts = opener.ts ?? blocks.map(blockTime).find((value) => value !== null) ?? null;
     return {
         kind: "handled",
         ...opener,
+        ts,
         blocks,
         brief: said.slice(0, BRIEF_CHARS_MAX),
         clipped: said.length > BRIEF_CHARS_MAX,
@@ -537,6 +565,7 @@ function workBlocks(
         if (entry.kind === "note") {
             blocks.push({ kind: "note", key: index, text: entry.text });
         } else if (entry.kind === "tool") {
+            first_ts ??= entry.ts ?? null;
             items.push({ kind: "tool", key: `${index}`, entry });
         } else if (entry.kind === "assistant") {
             first_ts ??= entry.ts ?? null;
@@ -572,9 +601,97 @@ function workBlocks(
         failed,
         interrupted,
         seconds,
+        ts: first_ts ?? live?.began ?? null,
         live,
     });
     return blocks;
+}
+
+/** Timestamp in ms of one chat block, for placing subagents chronologically against turns. */
+export function blockTime(block: ChatBlock): number | null {
+    switch (block.kind) {
+        case "user":
+        case "answer":
+            return block.entry.ts ?? null;
+        case "work":
+        case "handled":
+        case "refused":
+            return block.ts;
+        case "note":
+            return null;
+    }
+}
+
+function subagentSortKey(fish: GoldfishView): number {
+    const ms = parseIsoMs(fish.started);
+    if (ms !== null) {
+        return ms;
+    }
+    return fish.state === "running" || fish.state === "queued"
+        ? Number.POSITIVE_INFINITY
+        : Number.NEGATIVE_INFINITY;
+}
+
+/**
+ * Interleaves the lead's subagents among the chat's blocks by `started` against each block's
+ * persisted timestamp, so every line lands at the same place across reloads and daemon
+ * restarts. A subagent started before the first loaded block lands at the top; one started
+ * during a turn's work stands after `work` and before `answer`; one started between turns
+ * stands after `answer` and before the next `user` message. More than `groupOver` subagents
+ * in one slot fold into one expandable launch line.
+ */
+export function mergeSubagentBlocks(
+    blocks: readonly ChatBlock[],
+    subagents: readonly GoldfishView[],
+    groupOver = SUBAGENT_GROUP_OVER,
+): ChatTimelineItem[] {
+    if (subagents.length === 0) {
+        return [...blocks];
+    }
+    const ordered = [...subagents.slice(0, SUBAGENTS_SCAN_MAX)].sort(
+        (a, b) => subagentSortKey(a) - subagentSortKey(b)
+            || a.run.localeCompare(b.run)
+            || a.step - b.step,
+    );
+    const times = blocks.map(blockTime);
+    const slots: GoldfishView[][] = Array.from({ length: blocks.length + 1 }, () => []);
+    for (const fish of ordered) {
+        const ms = parseIsoMs(fish.started);
+        let at = blocks.length;
+        if (ms === null) {
+            at = fish.state === "running" || fish.state === "queued" ? blocks.length : 0;
+        } else {
+            const next = times.findIndex((time) => time !== null && time > ms);
+            at = next === -1 ? blocks.length : next;
+        }
+        slots[at]?.push(fish);
+    }
+    const items: ChatTimelineItem[] = [];
+    const emit = (slot: readonly GoldfishView[]): void => {
+        if (slot.length === 0) {
+            return;
+        }
+        if (slot.length <= groupOver) {
+            for (const fish of slot) {
+                items.push({ kind: "subagent", key: `${fish.run}/${fish.step}`, fish });
+            }
+            return;
+        }
+        items.push({
+            kind: "subagent-group",
+            key: slot.map((fish) => `${fish.run}/${fish.step}`).join(","),
+            items: [...slot],
+        });
+    };
+    for (let index = 0; index < blocks.length; index += 1) {
+        emit(slots[index] ?? []);
+        const block = blocks[index];
+        if (block !== undefined) {
+            items.push(block);
+        }
+    }
+    emit(slots[blocks.length] ?? []);
+    return items;
 }
 
 /** The mark that opens and closes a fenced code block, when a line is one. */

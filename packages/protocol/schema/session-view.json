@@ -1835,6 +1835,13 @@
                         "null"
                     ]
                 },
+                "ended": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "ISO 8601 when the step finished; null while running or unknown (older runs)."
+                },
                 "last_activity": {
                     "type": [
                         "string",

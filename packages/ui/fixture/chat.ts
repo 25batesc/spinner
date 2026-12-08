@@ -8,8 +8,12 @@ import type {
     PiToolResultMessage,
 } from "@spinner/protocol";
 
+import { SUBAGENTS_SESSION_DIR, subagentsDemoAnchors } from "./goldfish.ts";
+
 /** `<dir>/<agent>` of the seeded chat: the hosted agent of the Refund flow session. */
 export const SEEDED_CHAT_KEY = "s17-refund-flow/backend";
+/** `<dir>/<agent>` of the subagents showcase session's lead. */
+export const SUBAGENTS_CHAT_KEY = `${SUBAGENTS_SESSION_DIR}/lead`;
 
 const USAGE = {
     input: 4200, output: 610, cacheRead: 0, cacheWrite: 0, totalTokens: 4810,
@@ -180,6 +184,67 @@ export function workingChat(): PiEvent[] {
             call("k4", "bash", { command: "pnpm --filter api test export" }),
         ]),
         result(709, "k3", "edit", "ok"),
+    ];
+}
+
+export function subagentsChat(nowMs = Date.now()): PiEvent[] {
+    const anchors = subagentsDemoAnchors(nowMs);
+    const makeUser = (ts: number, text: string): PiEvent => ({
+        type: "message_end",
+        message: { role: "user", content: text, timestamp: ts },
+    });
+    const makeAssistant = (
+        ts: number,
+        text: string,
+        calls: PiToolCall[] = [],
+    ): PiEvent => ({
+        type: "message_end",
+        message: {
+            role: "assistant",
+            content: [...(text === "" ? [] : [{ type: "text" as const, text }]), ...calls],
+            api: "fixture", provider: "fixture", model: "anthropic/claude-opus-5-5", usage: USAGE,
+            stopReason: calls.length > 0 ? "toolUse" : "stop", timestamp: ts,
+        },
+    });
+    const makeResult = (ts: number, id: string, name: string, text: string): PiEvent => ({
+        type: "message_end",
+        message: {
+            role: "toolResult", toolCallId: id, toolName: name,
+            content: [{ type: "text", text }], isError: false, timestamp: ts,
+        },
+    });
+    const t1 = anchors.todayDoneStart;
+    const t2 = anchors.todayFailedStart;
+    const t3 = anchors.liveStart;
+    return [
+        makeUser(t1 - 90_000, "Inspect the payment retry queue and map out the backoff change."),
+        makeAssistant(t1 - 45_000, "", [
+            call("sa1", "subagent", { agent: "scout", task: "Map payment retry handlers" }),
+        ]),
+        makeResult(t1 - 30_000, "sa1", "subagent", "started scout"),
+        makeAssistant(
+            t1 + 30_000,
+            "I sent a scout to map every retry caller before we touch the backoff.",
+        ),
+        makeUser(t2 - 90_000, "Go ahead and build the exponential backoff with jitter."),
+        makeAssistant(t2 - 45_000, "", [
+            call("sa2", "subagent", { agent: "builder", task: "Implement retry backoff" }),
+        ]),
+        makeResult(t2 - 30_000, "sa2", "subagent", "started builder"),
+        makeAssistant(
+            t2 + 30_000,
+            "I launched a builder on the backoff change. The first attempt hit a test failure in "
+                + "the clock mock.",
+        ),
+        makeUser(t3 - 60_000, "Fix the fake clock in the retry test and re-run the builder."),
+        makeAssistant(t3 - 30_000, "", [
+            call("sa3", "subagent", { agent: "builder", task: "Fix retry clock test and verify" }),
+        ]),
+        makeResult(t3 - 15_000, "sa3", "subagent", "started builder"),
+        makeAssistant(
+            t3 + 15_000,
+            "I started a builder on the retry clock fix. I will report back once its tests pass.",
+        ),
     ];
 }
 

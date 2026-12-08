@@ -31,6 +31,8 @@ export interface GoldfishView {
     tokens: number;
     usd: number;
     started: string | null;
+    /** ISO 8601 when the step finished; null while running or unknown (older runs). */
+    ended?: string | null;
     last_activity: string | null;
     transcript: boolean;
 }

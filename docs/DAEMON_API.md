@@ -396,7 +396,9 @@ its own pi. The daemon gives the lead a run directory, `PI_SUBAGENTS_TEMP_ROOT=
 <session>/egm-runs`, reads the status files pi-subagents writes there, and lists the steps
 in `SessionView.subagents`: one `GoldfishView` per step with `run`, `step`, `agent`,
 `persona` (set for an `egm-*` agent), `state`, `model`, `tokens`, `usd`, `started`,
-`last_activity` and `transcript`. The Agents view shows them as rows under `Subagents`, and
+`ended` (ISO 8601 when finished from `status.json`'s `endedAt`, or null while running or
+absent on older runs), `last_activity` and `transcript`. The Agents view shows them in the
+lead's head while running, inline in the lead's chat, and as rows under `Subagents`, and
 the cost ledger prices each step's transcript. `GET /sessions/:dir/subagents/:run/:step/events`
 answers the transcript events of one step, or 404 for an unknown run or step, or a file
 outside `<session>/agents/`. The directory keeps the name it had while Spinner ran EGM,

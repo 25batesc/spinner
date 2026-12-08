@@ -2,7 +2,7 @@
 // head. Library and Services are their own dock panels.
 import { useMemo, useRef, useState } from "react";
 
-import { agentRows, rowOf, type RowAction } from "./agent-rows.ts";
+import { agentRows, headState, rowOf, type RowAction } from "./agent-rows.ts";
 import { agentLabel } from "./agent-view.ts";
 import { codeReposOf, worktreeState } from "./code-view.ts";
 import {
@@ -11,15 +11,22 @@ import {
 import { ProfileHead } from "./AgentRows.tsx";
 import { postAgent } from "./events-client.ts";
 import { ContextTab } from "./ContextTab.tsx";
+import { runningIndicator } from "./goldfish.ts";
 import { GoldfishTranscript } from "./GoldfishTranscript.tsx";
 import { fetchMissionView, useLoaded } from "./remote.ts";
+import { useMinuteClock } from "./SessionsPane.tsx";
 import type { Revisions } from "./state.ts";
 import { Tabs } from "./Tabs.tsx";
 import type { ChatState } from "./transcript-sync.ts";
 import type { Transcript } from "./transcript.ts";
 import { setSpendLimit } from "./remote.ts";
 import { SpendPause } from "./SpendPause.tsx";
-import type { AgentTranscriptResponse, MissionView, SessionView } from "@spinner/protocol";
+import {
+    LEAD_NAME,
+    type AgentTranscriptResponse,
+    type MissionView,
+    type SessionView,
+} from "@spinner/protocol";
 
 import type { RunAction } from "./SessionForms.tsx";
 
@@ -106,11 +113,12 @@ export function AgentsPane(props: AgentsPaneProps) {
         missionDir === undefined
             ? Promise.resolve(undefined)
             : fetchMissionView(missionDir, signal));
+    const now = useMinuteClock();
     const roster = (mission ?? loadedMission.value)?.roster ?? [];
     // The profiles: every agent as a row, and the one in focus, whose chat the card wraps.
     const groups = useMemo(
-        () => (view === undefined ? [] : agentRows(view, transcripts, roster)),
-        [view, transcripts, roster],
+        () => (view === undefined ? [] : agentRows(view, transcripts, roster, now)),
+        [view, transcripts, roster, now],
     );
     let focusKey: string | null = null;
     if (!adding) {
@@ -121,6 +129,10 @@ export function AgentsPane(props: AgentsPaneProps) {
         }
     }
     const focus = rowOf(groups, focusKey);
+    const head = focus === null || view === undefined ? null : headState(focus, view);
+    const running = view === undefined || focus?.role !== "lead"
+        ? null
+        : runningIndicator(view, now.getTime());
     const showsAgent = !adding && !showsFish && agent !== undefined && selected !== undefined;
 
     return (
@@ -149,6 +161,8 @@ export function AgentsPane(props: AgentsPaneProps) {
                                 <ProfileHead
                                     row={focus}
                                     groups={groups}
+                                    head={head}
+                                    running={running}
                                     empty={adding ? "New agent" : "This session has no agents."}
                                     onPick={(target) => {
                                         const dir = view.summary.dir;
@@ -214,6 +228,18 @@ export function AgentsPane(props: AgentsPaneProps) {
                                             agent={selected}
                                             chat={chats[selected]}
                                             onPage={onPage}
+                                            nowMs={now.getTime()}
+                                            subagents={selected === LEAD_NAME
+                                                ? (view.subagents ?? [])
+                                                : undefined}
+                                            onOpenFish={selected === LEAD_NAME
+                                                ? (runId, step) => {
+                                                    setAdding(false);
+                                                    setFish({
+                                                        run: runId, step, dir: view.summary.dir,
+                                                    });
+                                                }
+                                                : undefined}
                                         />
                                     )}
                                 </div>

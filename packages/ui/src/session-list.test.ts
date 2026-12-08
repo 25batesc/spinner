@@ -16,7 +16,8 @@ import {
     CARD_SORTS, DEFAULT_CARDS, visibleSessions,
     type CardsChoice, type CardSort, type ListedSession,
 } from "./session-cards.ts";
-import { listRow, ROW_PX } from "./session-list.ts";
+import { fittedRowState, listRow, ROW_PX } from "./session-list.ts";
+import { fittedMarks, rowStateRoom } from "./pr-marks.ts";
 import { needsHuman } from "./state.ts";
 import { nextNeeding, sessionState } from "./switching.ts";
 
@@ -357,6 +358,51 @@ describe("the row for a screen reader", () => {
         expect(listRow(live("s1", quiet), NOW, {}).label).toBe(
             "Title of s1. last worked 4 min ago. 1 open pull request. stack up. cost $0.00",
         );
+    });
+});
+
+describe("running subagents on a session row", () => {
+    const runningFish = (count: number) => Array.from({ length: count }, (_, index) => ({
+        run: "r1", step: index, agent: "builder", persona: null, state: "running" as const,
+        model: "google/gemini-4-neon", tokens: 5000, usd: 0.12,
+        started: "2026-12-01T11:56:00Z", ended: null, last_activity: "2026-12-01T11:59:00Z",
+        transcript: true,
+    }));
+
+    it("turns the blade and shows short words on line 2 when room allows, no 2nd mark", () => {
+        const s = made("s1");
+        s.subagents = runningFish(2);
+        const row = listRow(live("s1", s), NOW, {});
+        expect(row.working).toBe(true);
+        expect(row.mark).toBeNull();
+        expect(row.subagents).toBe("2 builders running");
+
+        const wide = fittedMarks(row.marks, { width: 280, cost: row.cost });
+        const wideRoom = rowStateRoom(wide.shown, { width: 280, cost: row.cost }, false);
+        expect(fittedRowState(row, wideRoom)).toMatchObject({
+            text: "2 builders running", tone: "plain",
+        });
+
+        // Without enough room, falls back to the short age and keeps subagents in tip.
+        const narrow = fittedRowState(row, 40);
+        expect(narrow.text).toBe("4 min ago");
+        expect(narrow.tone).toBe("dim");
+        expect(narrow.tip).toContain("2 builders running");
+    });
+
+    it("appends to another state text only when both fit in the available room", () => {
+        const s = made("s1", { agents: RUNNING });
+        s.activity = {
+            lead: {
+                kind: "tool", tool: "bash", summary: "pytest -q",
+                since: "2026-12-01T11:59:30Z",
+            },
+        };
+        s.subagents = runningFish(1);
+        const row = listRow(live("s1", s), NOW, {});
+        expect(fittedRowState(row, 260).text).toBe("bash pytest -q · builder running");
+        expect(fittedRowState(row, 100).text).toBe("bash pytest -q");
+        expect(fittedRowState(row, 100).tip).toContain("builder running");
     });
 });
 

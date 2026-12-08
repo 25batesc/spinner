@@ -82,6 +82,7 @@ describe("parse_status", () => {
             run: "r-1",
             state: "running",
             started: 1000,
+            ended: null,
             foreground: false,
             steps: [
                 {
@@ -91,6 +92,7 @@ describe("parse_status", () => {
                     model: "anthropic/claude",
                     tokens: 100,
                     started: 1001,
+                    ended: null,
                     last_activity: 1500,
                     session_file: "/s/agents/lead/pi/x/run-0/session.jsonl",
                     child_run: null,
@@ -103,6 +105,7 @@ describe("parse_status", () => {
         const parsed = parse_status({ id: "r-2", steps: [{}] });
         expect(parsed?.run).toBe("r-2");
         expect(parsed?.state).toBe("");
+        expect(parsed?.ended).toBeNull();
         expect(parsed?.steps[0]).toEqual({
             index: 0,
             agent: "",
@@ -110,6 +113,7 @@ describe("parse_status", () => {
             model: null,
             tokens: 0,
             started: null,
+            ended: null,
             last_activity: null,
             session_file: null,
             child_run: null,
@@ -117,6 +121,18 @@ describe("parse_status", () => {
         expect(parse_status({ steps: [] })).toBeNull();
         expect(parse_status({ runId: "r-3" })).toBeNull();
         expect(parse_status("text")).toBeNull();
+    });
+
+    it("reads endedAt from the run and per step", () => {
+        const parsed = parse_status({
+            runId: "r-done",
+            state: "complete",
+            startedAt: 10_000,
+            endedAt: 70_000,
+            steps: [{ agent: "builder", status: "complete", startedAt: 10_000, endedAt: 65_000 }],
+        });
+        expect(parsed?.ended).toBe(70_000);
+        expect(parsed?.steps[0]?.ended).toBe(65_000);
     });
 });
 
@@ -273,7 +289,53 @@ describe("GoldfishWatcher", () => {
         const done = [{ agent: "scout", status: "complete" }];
         write_run(a.path, "a-2", status("a-2", "complete", done));
         const scout = subagent_views(a.path, false, {}).find((row) => row.run === "a-2");
-        expect(scout).toMatchObject({ agent: "scout", persona: null, state: "done" });
+        expect(scout).toMatchObject({ agent: "scout", persona: null, state: "done", ended: null });
+    });
+
+    it("reports ended for done and failed runs, and null while running or absent", () => {
+        const summary = session_with("end-times");
+        const t0 = Date.UTC(2026, 11, 7, 10, 0, 0);
+        const t1 = Date.UTC(2026, 11, 7, 10, 4, 0);
+        const t2 = Date.UTC(2026, 11, 7, 10, 12, 0);
+        // Running: ended stays null even if a stray endedAt exists on the file.
+        write_run(summary.path, "r-running", {
+            runId: "r-running", state: "running", startedAt: t0, endedAt: t1,
+            steps: [{ agent: "builder", status: "running", startedAt: t0, lastActivityAt: t1 }],
+        }, 1004);
+        // Done: step endedAt wins over run endedAt; a step without one inherits run endedAt.
+        write_run(summary.path, "r-done", {
+            runId: "r-done", state: "complete", startedAt: t0, endedAt: t2,
+            steps: [
+                { agent: "builder", status: "complete", startedAt: t0, endedAt: t1 },
+                { agent: "scout", status: "complete", startedAt: t0 },
+            ],
+        }, 1003);
+        // Failed: reports endedAt from status.json.
+        write_run(summary.path, "r-failed", {
+            runId: "r-failed", state: "failed", startedAt: t0, endedAt: t1,
+            steps: [{ agent: "builder", status: "failed", startedAt: t0, endedAt: t1 }],
+        }, 1002);
+        // Finished run with no endedAt: ended is null.
+        write_run(summary.path, "r-no-end", {
+            runId: "r-no-end", state: "complete", startedAt: t0,
+            steps: [{
+                agent: "builder", status: "complete", startedAt: t0, lastActivityAt: t1,
+            }],
+        }, 1001);
+        // Old status.json shape (uses `id` and no endedAt): ended is null, not lastActivityAt.
+        write_run(summary.path, "r-old", {
+            id: "r-old", state: "complete", startedAt: t0,
+            steps: [{ agent: "scout", status: "complete", lastActivityAt: t2 }],
+        }, 1000);
+
+        const rows = subagent_views(summary.path, true, {});
+        const by_key = Object.fromEntries(rows.map((row) => [child_key(row.run, row.step), row]));
+        expect(by_key["r-running/0"]?.ended).toBeNull();
+        expect(by_key["r-done/0"]?.ended).toBe(new Date(t1).toISOString());
+        expect(by_key["r-done/1"]?.ended).toBe(new Date(t2).toISOString());
+        expect(by_key["r-failed/0"]?.ended).toBe(new Date(t1).toISOString());
+        expect(by_key["r-no-end/0"]?.ended).toBeNull();
+        expect(by_key["r-old/0"]?.ended).toBeNull();
     });
 
     it("stops the timer: lead idle, nothing running, settle window over", async () => {

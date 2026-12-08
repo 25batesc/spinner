@@ -2,7 +2,7 @@
 // reopens sees them, and check each message shows once; then the tool row's summary, the
 // window of drawn entries, the keys of the message box and the text with attached images.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { AgentActivity, PiEvent, PiMessage } from "@spinner/protocol";
+import type { AgentActivity, GoldfishView, PiEvent, PiMessage } from "@spinner/protocol";
 
 import {
     bodyFold,
@@ -11,6 +11,7 @@ import {
     FOLD_CLICK_WAIT_MS,
     foldClickCloses,
     linesNote,
+    mergeSubagentBlocks,
     noticeOpens,
     askingParts,
     BRIEF_CHARS_MAX,
@@ -1069,4 +1070,94 @@ it("opens a notice only when its text holds more than its one line", () => {
     // A long line is cut in its row, so the row opens to the whole of it.
     const long = "x".repeat(61);
     expect(noticeOpens(`Spinner: ${long}`, long)).toBe(true);
+});
+
+describe("mergeSubagentBlocks", () => {
+    const base = Date.UTC(2026, 11, 7, 10, 0, 0);
+    const iso = (sec: number) => new Date(base + sec * 1000).toISOString();
+    const u = (sec: number, text: string): Entry => ({
+        kind: "user", text, ts: base + sec * 1000,
+    });
+    const a = (sec: number, text: string): Entry => ({
+        kind: "assistant", text, thinking: "", done: true, ts: base + sec * 1000,
+    });
+    const t = (sec: number, id: string): Entry => ({
+        kind: "tool", id, name: "subagent", args: { agent: "builder" }, state: "ok",
+        ts: base + sec * 1000,
+    });
+    const fish = (
+        run: string,
+        step: number,
+        startedSec: number | null,
+        state: GoldfishView["state"] = "done",
+    ): GoldfishView => ({
+        run, step, agent: "builder", persona: null, state,
+        model: "google/gemini-4-neon", tokens: 12_000, usd: 0.25,
+        started: startedSec === null ? null : iso(startedSec),
+        ended: state === "running" || startedSec === null ? null : iso(startedSec + 120),
+        last_activity: startedSec === null ? null : iso(startedSec + 60),
+        transcript: true,
+    });
+    const tags = (items: ReturnType<typeof mergeSubagentBlocks>) => items.map((item) => {
+        if (item.kind === "subagent") {
+            return `sub:${item.key}`;
+        }
+        if (item.kind === "subagent-group") {
+            return `group(${item.items.length})`;
+        }
+        return item.kind;
+    });
+
+    it("places subagents before first page, inside a turn, between turns, and at end", () => {
+        const blocks = chatBlocks([
+            u(100, "start"),
+            t(110, "t1"),
+            a(140, "launched first"),
+            u(300, "next"),
+            t(310, "t2"),
+            a(340, "launched second"),
+        ], false);
+        const subs = [
+            fish("after", 0, 400, "running"),
+            fish("between", 0, 200),
+            fish("before", 0, 20),
+            fish("inside", 0, 120),
+        ];
+        const merged = mergeSubagentBlocks(blocks, subs);
+        expect(tags(merged)).toEqual([
+            "sub:before/0",
+            "user", "work", "sub:inside/0", "answer",
+            "sub:between/0",
+            "user", "work", "answer",
+            "sub:after/0",
+        ]);
+        // Reversing input order yields the exact same placement (stable across reloads).
+        expect(tags(mergeSubagentBlocks(blocks, [...subs].reverse()))).toEqual(tags(merged));
+    });
+
+    it("places a subagent started during a running turn outside its folded Working line", () => {
+        const blocks = chatBlocks([u(100, "go"), t(110, "t1")], true);
+        const merged = mergeSubagentBlocks(blocks, [fish("live", 0, 115, "running")]);
+        expect(tags(merged)).toEqual(["user", "work", "sub:live/0"]);
+    });
+
+    it("shows up to 3 subagents of one launch as consecutive lines and folds 4 or more", () => {
+        const blocks = chatBlocks([u(100, "fan out"), t(110, "t1"), a(140, "done")], false);
+        const three = [fish("p", 0, 112), fish("p", 1, 113), fish("p", 2, 114)];
+        expect(tags(mergeSubagentBlocks(blocks, three))).toEqual([
+            "user", "work", "sub:p/0", "sub:p/1", "sub:p/2", "answer",
+        ]);
+        const four = [...three, fish("p", 3, 115)];
+        expect(tags(mergeSubagentBlocks(blocks, four))).toEqual([
+            "user", "work", "group(4)", "answer",
+        ]);
+    });
+
+    it("handles subagents without started timestamps: finished at top, running at end", () => {
+        const blocks = chatBlocks([u(100, "hi"), a(120, "hello")], false);
+        const subs = [fish("old", 0, null, "done"), fish("now", 0, null, "running")];
+        expect(tags(mergeSubagentBlocks(blocks, subs))).toEqual([
+            "sub:old/0", "user", "answer", "sub:now/0",
+        ]);
+    });
 });

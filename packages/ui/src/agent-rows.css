@@ -60,17 +60,34 @@
 }
 .pf-head-empty { display: flex; padding: var(--space-2); background: none; box-shadow: none; }
 .pf-who {
-    display: flex; align-items: center; gap: var(--space-2);
-    flex: 1 1 16rem; min-width: 12rem;
+    position: relative; display: flex; flex-wrap: wrap; align-items: center;
+    gap: 2px var(--space-2); flex: 1 1 auto; min-width: 0;
 }
 .pf-name {
     min-width: 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: var(--text-body); font-weight: 600; color: var(--text-strong);
 }
 .pf-role, .pf-state { flex: none; font-size: var(--text-meta); color: var(--text-2); }
+/* Compact indicator in the lead's head while subagents or workers run; absent when none run. */
+.pf-running {
+    display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; max-width: 100%;
+    height: 22px; padding: 0 var(--space-2); border: 1px solid var(--line-soft);
+    border-radius: var(--radius-control); background: none; color: var(--text);
+    font: inherit; font-size: var(--text-meta); cursor: pointer;
+}
+.pf-running:hover { background: var(--bg-raised); border-color: var(--line); }
+.pf-running-text {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
 /* The head's second row: the tabs, and what the agent does at their right. */
 .pf-foot {
     flex: 1 1 100%; display: flex; align-items: center; gap: 0 var(--space-2); min-width: 0;
+}
+.pf-subagent-meta {
+    flex: 1 1 auto; min-width: 0; padding: var(--space-1) 0 var(--space-2);
+    color: var(--text-2); font-size: var(--text-meta); font-variant-numeric: tabular-nums;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .pf-doing {
     flex: 1 1 0; min-width: 0; text-align: right; color: var(--text-2);
@@ -78,13 +95,14 @@
 }
 .pf-facts {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
-    gap: var(--space-1) var(--space-2); flex: 1 1 12rem; min-width: 0;
+    gap: var(--space-1) var(--space-2); flex: 0 1 auto; min-width: 0;
     font-size: var(--text-dense); font-variant-numeric: tabular-nums; color: var(--text-2);
 }
 .pf-model {
-    max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: var(--text-meta);
 }
+.pf-tokens { flex: none; font-size: var(--text-meta); color: var(--text-2); }
 .pf-actions:empty { display: none; }
 .pf-actions:not(:empty) {
     display: inline-flex; gap: 2px; margin-left: var(--space-1); padding-left: var(--space-2);
@@ -148,11 +166,16 @@
 .sw-fold { margin-top: 4px; box-shadow: inset 0 1px 0 var(--line-soft); }
 .sw-fold-mark, .sw-add-mark { width: 22px; flex: none; text-align: center; }
 .sw-add { margin-top: 4px; border: 1px dashed var(--line); }
+.sw-cap {
+    margin: 2px 0 var(--space-1); padding: 0 var(--space-2);
+    font-size: var(--text-meta); color: var(--text-3);
+}
 
 
-/* The model leaves first. Context and cost stay; they also live in the menu and the peek. */
+/* The model leaves first on a session agent's head (it is also in the chat box); a subagent's
+   head keeps its model because it has no composer. */
 @container agents (width < 760px) {
-    .pf-model { display: none; }
+    .pf-head:not([data-role="goldfish"]) .pf-model { display: none; }
 }
 /* A narrow pane has no room for the line beside the tabs: it takes its own row over them. */
 @container agents (width < 400px) {

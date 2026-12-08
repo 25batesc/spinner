@@ -7,8 +7,6 @@ import { useEffect, useState } from "react";
 import { GOLDFISH_POLL_MS, type GoldfishView } from "@spinner/protocol";
 
 import { TranscriptView } from "./AgentChat.tsx";
-import { formatUsd } from "./costs.ts";
-import { chipLabel, tokensLabel } from "./goldfish.ts";
 import { fetchGoldfishEvents } from "./remote.ts";
 import { emptyTranscript, foldEvent, type Transcript } from "./transcript.ts";
 
@@ -63,22 +61,14 @@ function useGoldfishTranscript(view: GoldfishView, dir: string) {
 
 export function GoldfishTranscript({ dir, view }: { dir: string; view: GoldfishView }) {
     const loaded = useGoldfishTranscript(view, dir);
-    const facts = [
-        view.state, view.model ?? "model unknown", `${tokensLabel(view.tokens)} tokens`,
-        formatUsd(view.usd),
-    ].join(" · ");
     return (
         <div className="gf-transcript" aria-label="Subagent transcript">
-            <p className="muted agent-status">
-                {chipLabel(view)} · {facts}
-                {" · read-only"}
-            </p>
             {loaded === null && <p className="muted">Loading the transcript.</p>}
             {loaded?.error !== null && loaded?.error !== undefined && (
                 <p className="needs-human">{loaded.error}</p>
             )}
             {loaded !== null && loaded.error === null && loaded.transcript === null && (
-                <p className="muted">This Goldfish has no transcript yet.</p>
+                <p className="muted">This subagent has no transcript yet.</p>
             )}
             {loaded?.transcript !== null && loaded?.transcript !== undefined && (
                 <TranscriptView transcript={loaded.transcript} />

@@ -1,16 +1,19 @@
-import type { AgentSpec, RosterRow, SessionView } from "@spinner/protocol";
+import type { AgentSpec, GoldfishView, RosterRow, SessionView } from "@spinner/protocol";
+import { GOLDFISH_RUNS_MAX } from "@spinner/protocol";
 import { describe, expect, it } from "vitest";
 
-import { initialWorkSessions, SEEDED_DIR } from "../fixture/data.ts";
+import { initialWorkSessions, SEEDED_DIR, subagentsDemoView } from "../fixture/data.ts";
 import {
     agentRows,
     avatarOf,
+    headState,
     hostedState,
     latestSaid,
     nextSwitchIndex,
     rowCount,
     rowOf,
     shortModel,
+    SUBAGENT_FINISHED_SHOWN,
     switchItems,
     type RowGroup,
 } from "./agent-rows.ts";
@@ -75,16 +78,16 @@ describe("hostedState", () => {
 });
 
 describe("agentRows", () => {
-    it("groups the seeded session's agents and folds the finished ones", () => {
+    it("groups the seeded session's agents and puts subagents newest-first", () => {
         expect(shape(agentRows(seeded(), {}, []))).toEqual({
             session: [
                 "lead working", "engine working", "ui idle",
                 "| docs stopped", "| api done", "| ops failed",
             ],
-            // The oldest run first, so a new run lands at the end.
+            // Running above queued, then finished newest-first.
             goldfish: [
-                "critic working", "design working", "readiness queued",
-                "| zoom_out done", "| comprehension stopped", "| security failed",
+                "design working", "critic working", "readiness queued",
+                "| security failed", "| comprehension stopped", "| zoom_out done",
             ],
         });
     });
@@ -119,7 +122,7 @@ describe("agentRows", () => {
     it("puts the subagents at work before the queued ones", () => {
         const fish = agentRows(seeded(), {}, []).find((group) => group.id === "goldfish");
         expect(fish?.rows.map((row) => `${row.name} ${row.state}`)).toEqual([
-            "critic working", "design working", "readiness queued",
+            "design working", "critic working", "readiness queued",
         ]);
     });
 
@@ -234,8 +237,10 @@ describe("agentRows", () => {
         const fish = agentRows(seeded(), {}, [])[1]?.rows.find((row) => row.name === "critic");
         expect(fish).toMatchObject({
             key: "fish:e5f6a7b8/0", roleLabel: "subagent", model: "opus-5-5",
-            context: null, usd: 0.45, doing: "—",
+            context: null, tokens: 24_600, usd: 0.45,
         });
+        expect(fish?.doing).toContain("running");
+        expect(fish?.headDetail).toContain("read-only");
     });
 
     it("leaves out an empty group", () => {
@@ -265,16 +270,66 @@ describe("agentRows", () => {
 describe("the agent menu and the strip", () => {
     const groups = () => agentRows(seeded(), {}, []);
 
-    it("lists the dropdown in roster order and hides finished rows until the fold opens", () => {
+    it("lists session agents behind finished fold and shows up to 6 subagents directly", () => {
         const closed = switchItems(groups(), new Set()).map((item) => item.id);
         expect(closed).toEqual([
             "agent:lead", "agent:engine", "agent:ui", "fold:session", "add",
-            "fish:e5f6a7b8/0", "fish:e5f6a7b8/1", "fish:e5f6a7b8/3", "fold:goldfish",
+            "fish:e5f6a7b8/1", "fish:e5f6a7b8/0", "fish:e5f6a7b8/3",
+            "fish:e5f6a7b8/2", "fish:a1b2c3d4/1", "fish:a1b2c3d4/0",
         ]);
         const open = switchItems(groups(), new Set(["session"])).map((item) => item.id);
         expect(open.indexOf("agent:docs")).toBe(open.indexOf("fold:session") + 1);
         expect(open.indexOf("add")).toBe(open.indexOf("agent:ops") + 1);
-        expect(open).not.toContain("fish:a1b2c3d4/0");
+    });
+
+    it("folds finished subagents past 6 under an `n earlier` line and opens the rest", () => {
+        const now = new Date(2026, 11, 7, 15, 0, 0);
+        const demo = subagentsDemoView(now.getTime());
+        const demoGroups = agentRows(demo, {}, [], now);
+        const closed = switchItems(demoGroups, new Set());
+        const fold = closed.find((item) => item.kind === "fold" && item.group === "goldfish");
+        expect(fold).toMatchObject({
+            kind: "fold", id: "fold:goldfish", count: 4, open: false, label: "4 earlier",
+        });
+        // 1 running + 6 newest finished show directly before `4 earlier`.
+        const visibleFish = closed.filter(
+            (item) => item.kind === "row" && item.row.role === "goldfish",
+        );
+        expect(visibleFish).toHaveLength(1 + SUBAGENT_FINISHED_SHOWN);
+        expect(visibleFish[0]?.id).toBe("fish:sub-live/0");
+        expect(visibleFish[1]?.id).toBe("fish:sub-t2/0");
+        expect(visibleFish[2]?.id).toBe("fish:sub-t1/0");
+
+        const opened = switchItems(demoGroups, new Set(["goldfish"]));
+        const allFish = opened.filter(
+            (item) => item.kind === "row" && item.row.role === "goldfish",
+        );
+        expect(allFish).toHaveLength(11);
+        expect(allFish.at(-1)?.id).toBe("fish:sub-o1/0");
+    });
+
+    it("shows no fold at exactly 6 finished subagents and marks the 200-run bound", () => {
+        const makeFish = (index: number): GoldfishView => ({
+            run: `r-${String(index).padStart(3, "0")}`, step: 0, agent: "builder", persona: null,
+            state: "done", model: "google/gemini-4-neon", tokens: 1000, usd: 0.05,
+            started: new Date(Date.UTC(2026, 11, 7, 10, index)).toISOString(),
+            ended: new Date(Date.UTC(2026, 11, 7, 10, index + 1)).toISOString(),
+            last_activity: null, transcript: false,
+        });
+        const six = {
+            ...withoutFish(seeded()),
+            subagents: Array.from({ length: 6 }, (_, i) => makeFish(i)),
+        };
+        const sixItems = switchItems(agentRows(six, {}, []), new Set());
+        expect(sixItems.some((item) => item.kind === "fold" && item.group === "goldfish"))
+            .toBe(false);
+
+        const capped = {
+            ...withoutFish(seeded()),
+            subagents: Array.from({ length: GOLDFISH_RUNS_MAX }, (_, i) => makeFish(i)),
+        };
+        const cappedGroup = agentRows(capped, {}, []).find((g) => g.id === "goldfish");
+        expect(cappedGroup?.runsCapped).toBe(true);
     });
 
     it("moves the arrow to the next line and stays at the ends", () => {
@@ -283,5 +338,32 @@ describe("the agent menu and the strip", () => {
         expect(nextSwitchIndex(4, 3, "ArrowDown")).toBe(3);
         expect(nextSwitchIndex(4, -1, "ArrowUp")).toBe(3);
         expect(nextSwitchIndex(0, 0, "ArrowDown")).toBe(-1);
+    });
+});
+
+describe("headState", () => {
+    it("reads working while lead works, waiting with running subagents, idle otherwise", () => {
+        const withRunningSub = subagentsDemoView(Date.UTC(2026, 11, 7, 15, 0, 0));
+        // Lead idle + subagent running -> waiting.
+        expect(headState({ role: "lead", state: "idle" }, withRunningSub)).toEqual({
+            state: "waiting", label: "waiting", title: "Waiting for running subagents",
+        });
+        // Lead working + subagent running -> working.
+        expect(headState({ role: "lead", state: "working" }, withRunningSub)).toEqual({
+            state: "working", label: "working",
+        });
+        // All idle -> idle.
+        const allIdle = { ...withRunningSub, subagents: [] };
+        expect(headState({ role: "lead", state: "idle" }, allIdle)).toEqual({
+            state: "idle", label: "idle",
+        });
+        // Stopped lead stays stopped even if a subagent is still running.
+        expect(headState({ role: "lead", state: "stopped" }, withRunningSub)).toEqual({
+            state: "stopped", label: "stopped",
+        });
+        // Subagent running reads running in its own head.
+        expect(headState({ role: "goldfish", state: "working" }, withRunningSub)).toEqual({
+            state: "working", label: "running",
+        });
     });
 });

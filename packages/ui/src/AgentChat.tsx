@@ -20,6 +20,7 @@ import {
     ASSISTANT_NAME,
     type AgentActivity,
     type AgentTranscriptResponse,
+    type GoldfishView,
     type ProjectView,
     type SessionView,
     type WaitingOnOperator,
@@ -45,6 +46,7 @@ import {
     imagesLabel,
     lineCount,
     linesNote,
+    mergeSubagentBlocks,
     noticeOf,
     noticeOpens,
     operatorAsk,
@@ -89,6 +91,7 @@ import {
     QUOTE_CUT_NOTE, quotedMessage, quotedParts, takesQuote, withQuote, type Quote,
 } from "./chat-quote.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
+import { subagentChatLine, subagentGroupLine } from "./goldfish.ts";
 import { MachineMark, usePress } from "./MachineMark.tsx";
 import { Icon, IconButton } from "./PaneHead.tsx";
 import {
@@ -750,6 +753,93 @@ function BlockView({
 }
 
 /**
+ * One subagent step in the lead's chat, outside the folded `Working` line. Clicking opens
+ * that subagent's own view. The mark slot stays fixed so finishing never shifts the name.
+ */
+function SubagentRow({
+    fish,
+    nowMs,
+    onOpen,
+}: {
+    fish: GoldfishView;
+    nowMs: number;
+    onOpen: ((run: string, step: number) => void) | undefined;
+}) {
+    const line = subagentChatLine(fish, nowMs);
+    const tip = fish.model === null
+        ? `Open ${line.name}`
+        : `Open ${line.name} · ${fish.model}`;
+    return (
+        <li
+            className="chat-subagent"
+            data-state={fish.state}
+            data-fish={`${fish.run}/${fish.step}`}
+        >
+            <button
+                type="button"
+                className="chat-subagent-row"
+                title={tip}
+                onClick={() => onOpen?.(fish.run, fish.step)}
+            >
+                <span className="chat-subagent-mark" aria-hidden="true">
+                    {line.mark !== null && <StateMark state={line.mark} />}
+                </span>
+                <span className="chat-subagent-name">{line.name}</span>
+                {line.facts.length > 0 && (
+                    <span className="chat-subagent-facts">
+                        {`· ${line.facts.join(" · ")}`}
+                    </span>
+                )}
+            </button>
+        </li>
+    );
+}
+
+/**
+ * More than three subagents launched in one slot: one expandable line using the chat's level
+ * pattern that opens into the individual subagent rows.
+ */
+function SubagentGroupRow({
+    items,
+    nowMs,
+    onOpen,
+}: {
+    items: readonly GoldfishView[];
+    nowMs: number;
+    onOpen: ((run: string, step: number) => void) | undefined;
+}) {
+    const level = useLevel();
+    const summary = subagentGroupLine(items);
+    return (
+        <li className="chat-subagent chat-subagent-group" onKeyDown={level.onKeyDown}>
+            <LevelHead level={level} className="chat-work-head">
+                {summary.mark !== null && <StateMark state={summary.mark} />}
+                <span className="chat-subagent-name">{summary.title}</span>
+                {summary.facts.length > 0 && (
+                    <span className="chat-subagent-facts">
+                        {`· ${summary.facts.join(" · ")}`}
+                    </span>
+                )}
+            </LevelHead>
+            {level.open && (
+                <LevelBody level={level}>
+                    <ul className="chat-subagent-items">
+                        {items.map((fish) => (
+                            <SubagentRow
+                                key={`${fish.run}/${fish.step}`}
+                                fish={fish}
+                                nowMs={nowMs}
+                                onOpen={onOpen}
+                            />
+                        ))}
+                    </ul>
+                </LevelBody>
+            )}
+        </li>
+    );
+}
+
+/**
  * The message list: each turn as the operator's message, the agent's work folded, and its
  * answer. It draws the newest blocks; `show earlier` adds the rest (5.2). A subagent's
  * transcript shows it read-only.
@@ -758,25 +848,39 @@ export function TranscriptView({
     transcript,
     who = ASSISTANT_NAME,
     ask = null,
+    subagents = [],
+    nowMs = Date.now(),
+    onOpenFish,
 }: {
     transcript: Transcript;
     /** The agent's name in the chat, for the brief of a turn it handled alone. */
     who?: string;
     /** Whose wait the session view reports; null where no operator answers (a subagent). */
     ask?: { agent: string; waiting: WaitingOnOperator | null } | null;
+    /** The lead's subagents interleaved into the chat by their `started` timestamps. */
+    subagents?: readonly GoldfishView[];
+    /** Current epoch ms on the minute clock, for running subagent durations. */
+    nowMs?: number | undefined;
+    /** Opens a subagent's own view when its chat line is clicked. */
+    onOpenFish?: ((run: string, step: number) => void) | undefined;
 }) {
     const [shown, setShown] = useState(CHAT_SHOWN_START);
     const blocks = useMemo(
         () => chatBlocks(transcript.entries, transcript.running),
         [transcript.entries, transcript.running],
     );
+    const timeline = useMemo(
+        () => mergeSubagentBlocks(blocks, subagents),
+        [blocks, subagents],
+    );
     const asked = ask === null
         ? null
         : operatorAsk(blocks, ask.waiting, ask.agent, transcript.running);
-    if (blocks.length === 0) {
+    if (timeline.length === 0) {
         return <p className="muted chat-empty">Nothing here yet. Say hi, or say what you need.</p>;
     }
-    const { entries, earlier } = windowed(blocks, shown);
+    const { entries, earlier } = windowed(timeline, shown);
+    const lastBlock = blocks.at(-1);
     return (
         <ol className="chat-list">
             {earlier > 0 && (
@@ -790,17 +894,39 @@ export function TranscriptView({
                     </button>
                 </li>
             )}
-            {entries.map((block) => (
+            {entries.map((item) => {
+                if (item.kind === "subagent") {
+                    return (
+                        <SubagentRow
+                            key={`subagent-${item.key}`}
+                            fish={item.fish}
+                            nowMs={nowMs}
+                            onOpen={onOpenFish}
+                        />
+                    );
+                }
+                if (item.kind === "subagent-group") {
+                    return (
+                        <SubagentGroupRow
+                            key={`subagent-group-${item.key}`}
+                            items={item.items}
+                            nowMs={nowMs}
+                            onOpen={onOpenFish}
+                        />
+                    );
+                }
                 // The key is the index of the block's first entry, so a block keeps its
                 // state (an opened group) when a new entry arrives.
-                <BlockView
-                    key={`${block.kind}-${block.key}`}
-                    block={block}
-                    who={who}
-                    ask={block.kind === "answer" && asked?.key === block.key ? asked : null}
-                    ends={block === blocks.at(-1)}
-                />
-            ))}
+                return (
+                    <BlockView
+                        key={`${item.kind}-${item.key}`}
+                        block={item}
+                        who={who}
+                        ask={item.kind === "answer" && asked?.key === item.key ? asked : null}
+                        ends={item === lastBlock}
+                    />
+                );
+            })}
         </ol>
     );
 }
@@ -994,10 +1120,18 @@ export interface AgentChatProps {
     chat: ChatState | undefined;
     /** Puts a page of the daemon's transcript into the store. */
     onPage: (agent: string, page: AgentTranscriptResponse) => void;
+    /** The lead's subagents interleaved in the lead's chat; absent for workers. */
+    subagents?: readonly GoldfishView[] | undefined;
+    /** Epoch ms from the minute clock, for running subagent durations. */
+    nowMs?: number | undefined;
+    /** Opens a subagent's own view when its chat line is clicked. */
+    onOpenFish?: ((run: string, step: number) => void) | undefined;
 }
 
 /** The chat of one agent (docs/designs/talk-change-ship.md, 5.1 to 5.7). */
-export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatProps) {
+export function AgentChat({
+    view, agent, chat = emptyChat, onPage, subagents, nowMs, onOpenFish,
+}: AgentChatProps) {
     const [text, setText] = useState("");
     const [attached, setAttached] = useState<Attached[]>([]);
     const [quotes, setQuotes] = useState<readonly Quote[]>([]);
@@ -1358,7 +1492,14 @@ export function AgentChat({ view, agent, chat = emptyChat, onPage }: AgentChatPr
                 <div className="chat-column" ref={column}>
                     <RunningStepContext.Provider value={step}>
                         <RefusalControlsContext.Provider value={controls}>
-                            <TranscriptView transcript={transcript} who={who} ask={ask} />
+                            <TranscriptView
+                                transcript={transcript}
+                                who={who}
+                                ask={ask}
+                                subagents={subagents ?? []}
+                                nowMs={nowMs}
+                                onOpenFish={onOpenFish}
+                            />
                         </RefusalControlsContext.Provider>
                     </RunningStepContext.Provider>
                     <SessionApprovals approvals={view.approvals ?? []} />

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Visible subagents in the Agents panel**
+
+- Running subagents and workers now show in the lead's head as one quiet indicator with the turning blade (`builder running · 4 min`, `2 builders running`, `2 builders, 1 scout running`) and disappear when none run. Clicking opens the agents menu at `Subagents`. The operator: "i would love if this was visaully clear while they were running so i could see the subagents it ran, when they were running etc. just like at the top some indicator there are other agents running."
+- A hosted lead whose own turn is idle while subagents run reads `waiting` beside the indicator instead of bare `idle`. The sessions list row keeps its turning blade on line 1 and adds the same short words (`2 builders running`) on line 2 when there is room, with no second mark.
+- Each subagent step stands as its own line in the lead's chat outside the folded `Working` line, placed stably by its `started` time against the turns' timestamps. While running it shows the turning blade, name, short model and minute-clock elapsed time; when it ends the same line becomes its result (`done`, `failed` with the failed mark, or `stopped`, ran duration, tokens and cost). Up to three subagents of one launch show as consecutive lines; four or more fold into one expandable line. Clicking any line opens that subagent's own view.
+- In the agents menu, `Subagents` lists running steps above finished ones, newest first, showing short model, start time (`2:10 AM`, `yesterday 2:10 AM`), duration or `running 4 min`, and cost on two lines. Up to six finished subagents show without a fold; older ones sit under `n earlier` up to the watcher's 200-run bound.
+- A subagent's own view shows its facts once in the head (agent, state, model, tokens, cost, start time, duration and `read-only`) instead of repeating a summary in the body.
+- For a client of the daemon: `GoldfishView.ended` carries the step's ISO 8601 end time from `status.json`'s `endedAt`, or null while running or absent on older runs ([DAEMON_API.md](docs/DAEMON_API.md#the-leads-subagents)).
+
 **The session's code in the Library (a trial)**
 
 - The Library shows the session's code. Under `Code` there is one entry for each repo of the session that has a worktree, and it opens that worktree as it is on disk now, with the agents' uncommitted work. The operator: "it makes me want to peak into the code and see the repo structure and view the models". It is a reader and never an editor. `Open in VS Code` is on a file, at the line in view, and on the repo, when the machine has VS Code.
