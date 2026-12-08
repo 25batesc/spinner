@@ -78,11 +78,14 @@ import type {
     ProjectRenameBlockersResponse,
     ProjectRenameRequest,
     ProjectSpecRequest,
+    RepoUpdateConflict,
+    RepoUpdateResponse,
     ThreadsView,
 } from "@spinner/protocol";
 
 import { accountRoute, loginRoute } from "./preview-login.ts";
 import { postFailure } from "./events-client.ts";
+import { isRepoUpdateConflict } from "./repo-behind.ts";
 import { reportWrite, untilAnswered } from "./session-writes.ts";
 
 async function failure(method: string, path: string, response: Response): Promise<Error> {
@@ -849,6 +852,46 @@ export async function postPreviewLogin(
 ): Promise<string> {
     const body: PreviewLoginRequest = { next };
     return (await send<PreviewLoginResponse>("POST", loginRoute(dir, service), body)).url;
+}
+
+/** Refusal from `POST /sessions/:dir/repos/:repo/update`, carrying conflicts when aborted. */
+export class RepoUpdateError extends Error {
+    constructor(message: string, readonly conflict?: RepoUpdateConflict) {
+        super(message);
+    }
+}
+
+function parseUpdateError(path: string, status: number, text: string): RepoUpdateError {
+    try {
+        const parsed: unknown = JSON.parse(text);
+        if (isRepoUpdateConflict(parsed)) {
+            return new RepoUpdateError(parsed.error, parsed);
+        }
+        if (typeof parsed === "object" && parsed !== null && "error" in parsed) {
+            const msg = (parsed as { error?: unknown }).error;
+            if (typeof msg === "string" && msg !== "") {
+                return new RepoUpdateError(msg);
+            }
+        }
+    } catch {
+        // Non-JSON body falls through to raw text below.
+    }
+    return new RepoUpdateError(text === "" ? `POST ${path} failed (${status})` : text);
+}
+
+/** Fetches the repo's base and merges or rebases it into the session's worktree. */
+export async function updateSessionRepo(dir: string, repo: string): Promise<RepoUpdateResponse> {
+    const path = `/sessions/${encodeURIComponent(dir)}/repos/${encodeURIComponent(repo)}/update`;
+    const response = await untilAnswered(fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{}",
+    }));
+    if (!response.ok) {
+        throw parseUpdateError(path, response.status, await response.text());
+    }
+    reportWrite("POST", path);
+    return (await response.json()) as RepoUpdateResponse;
 }
 
 /** `GET /costs` over a span of local-zone days, grouped. The Usage section's report. */

@@ -59,6 +59,7 @@ import { FixtureTerminals } from "./terminals.ts";
 import { CODE_ROUTE, CodeFixture } from "./code.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
 import { LIBRARY_ROUTE, LibraryFixture } from "./library.ts";
+import { REPO_UPDATE_CONTROL, REPO_UPDATE_ROUTE, RepoUpdateFixture } from "./repo-update.ts";
 import { extract } from "./extract.ts";
 import { FIXTURE_UI_ENV, serveBuiltUi } from "./built-ui.ts";
 import { parseTurnScript, PlayedTurn, TurnRetries, type TurnScript } from "./turn.ts";
@@ -206,6 +207,8 @@ class FixtureDaemon {
         (dir) => this.sessions.get(dir),
         (name) => this.projects.get(name)?.summary.library !== undefined,
     );
+    /** `POST /sessions/:dir/repos/:repo/update` and its test control. */
+    repoUpdate = new RepoUpdateFixture(this);
     /** The projects by name, for the Projects view's routes. */
     projects = new Map(initialProjects().map((item) => [item.project.name, item]));
     /** What blocks a rename of a project, by its name: `POST /fixture/rename-blocker`. */
@@ -1619,6 +1622,12 @@ class FixtureDaemon {
         if (LIBRARY_ROUTE.test(path)) {
             const body = method === "POST" ? await readBody(request) : {};
             if (this.library.handle(method, path, search, body, response)) {
+                return;
+            }
+        }
+        if (REPO_UPDATE_ROUTE.test(path) || path === REPO_UPDATE_CONTROL) {
+            const body = method === "POST" ? await readBody(request) : {};
+            if (this.repoUpdate.handle(method, path, body, response)) {
                 return;
             }
         }

@@ -559,7 +559,8 @@ export function worktreeState(view: SessionView): string {
     const session = view.summary.session;
     const repos = Object.entries(session.repos ?? {}).map(([key, repo]) => {
         const sync = repo.sync;
-        return `${key}:${sync?.dirty ?? ""}:${sync?.ahead ?? ""}:${sync?.commits ?? ""}`;
+        return `${key}:${sync?.dirty ?? ""}:${sync?.ahead ?? ""}:${sync?.commits ?? ""}`
+            + `:${sync?.base_behind ?? ""}:${sync?.library_behind ?? ""}`;
     });
     return [session.branch, session.change?.id ?? "", ...repos].join("|");
 }

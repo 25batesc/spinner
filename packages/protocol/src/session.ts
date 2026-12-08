@@ -114,6 +114,17 @@ export interface RepoSync {
     pushed?: string;
     /** The first line of the last push failure; null when the last push succeeded. */
     error?: string | null;
+    /** The repo's base branch name (`repos.<key>.base`, else `session.base`). */
+    base?: string;
+    /** Commits on `origin/<base>` that HEAD lacks. Absent until the base has been fetched. */
+    base_behind?: number;
+    /**
+     * Files of the project library's folder that changed on `origin/<base>` since the merge
+     * base with HEAD. 0 when the project has no library in this repo; absent until fetched.
+     */
+    library_behind?: number;
+    /** ISO 8601 time `origin/<base>` was last fetched for this repo. */
+    base_fetched?: string;
 }
 
 /**

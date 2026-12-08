@@ -9,9 +9,10 @@ import { describe, expect, it } from "vitest";
 import type { Session } from "@spinner/protocol";
 import { SESSION_VERSION } from "@spinner/protocol";
 import { resolve_home } from "../home.js";
-import { git_runner } from "./github-write.js";
+import { add_worktree } from "../git/worktree.js";
+import { git_runner, type GitRunner } from "./github-write.js";
 import { read_session, write_session } from "../store/session-store.js";
-import { same_sync, sync_once } from "./sync.js";
+import { BASE_FETCH_MS_DEFAULT, BaseFetchState, same_sync, sync_once } from "./sync.js";
 
 function git(cwd: string, ...args: string[]): string {
     return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -165,5 +166,169 @@ describe("sync_once", () => {
         expect(same_sync({ dirty: 0, ahead: 0, behind: 0, upstream: false, error: null }, {
             dirty: 0, ahead: 0, behind: 0, upstream: false, error: null,
         })).toBe(true);
+    });
+
+    it("fetches the base once per clone and counts commits and library docs", async () => {
+        const root = mkdtempSync(join(tmpdir(), "spinner-sync-base-"));
+        const home = home_in(root);
+        const { origin, work } = repo_with_origin(root);
+        const primary = join(root, "primary");
+        git(root, "clone", "--quiet", origin, primary);
+        git(primary, "config", "user.email", "t@example.com");
+        git(primary, "config", "user.name", "t");
+
+        // Project with library in `docs/` of `web`.
+        const project_dir = join(home.root, "projects", "webshop");
+        mkdirSync(project_dir, { recursive: true });
+        writeFileSync(
+            join(project_dir, "spinner.yaml"),
+            [
+                "name: webshop",
+                "base: main",
+                "repos:",
+                `  web: { path: ${primary} }`,
+                "services: {}",
+                "library: { repo: web, path: docs }",
+                "",
+            ].join("\n"),
+        );
+
+        // Two live sessions sharing one primary clone via git worktrees.
+        for (const [dir, id, branch] of [
+            ["s1-one", "s1", "feat/one"],
+            ["s2-two", "s2", "feat/two"],
+        ] as const) {
+            const sp = join(home.sessions, dir);
+            mkdirSync(sp, { recursive: true });
+            await add_worktree({
+                repo_path: primary,
+                worktree_path: join(sp, "worktrees", "web"),
+                branch,
+                base: "main",
+                session_dir: sp,
+            });
+            const sess: Session = {
+                ...session_with(primary, "worktrees/web"),
+                id,
+                slug: id,
+                title: dir,
+                project: "webshop",
+                branch,
+                repos: { web: { path: primary, worktree: "worktrees/web", changed: false } },
+            };
+            write_session({ dir, path: sp, session: sess });
+        }
+
+        const fetches: string[] = [];
+        const spy_git: GitRunner = async (cwd, args) => {
+            if (args[0] === "fetch") {
+                fetches.push(`${cwd}:${args.join(" ")}`);
+            }
+            return git_runner(cwd, args);
+        };
+        const state = new BaseFetchState();
+        let now_ms = Date.parse("2026-12-08T10:00:00Z");
+        const now = () => new Date(now_ms);
+
+        // First round fetches the shared clone ONCE for both worktrees.
+        await sync_once(home, { git: spy_git, push: false, now, base_fetch: state });
+        expect(fetches).toHaveLength(1);
+        for (const dir of ["s1-one", "s2-two"]) {
+            const read = read_session(home, dir);
+            expect(read.ok && read.summary.session.repos["web"]?.sync).toMatchObject({
+                base: "main",
+                base_behind: 0,
+                library_behind: 0,
+                base_fetched: "2026-12-08T10:00:00.000Z",
+            });
+        }
+
+        // Push a new commit to origin/main touching 1 library doc and 1 code file.
+        mkdirSync(join(work, "docs"), { recursive: true });
+        writeFileSync(join(work, "docs", "guide.md"), "# Guide\n");
+        writeFileSync(join(work, "code.txt"), "x\n");
+        git(work, "add", "docs/guide.md", "code.txt");
+        git(work, "commit", "--quiet", "-m", "add guide");
+        git(work, "push", "--quiet", "origin", "HEAD:main");
+
+        // Within 5 minutes: no second fetch runs.
+        now_ms += BASE_FETCH_MS_DEFAULT - 1_000;
+        await sync_once(home, { git: spy_git, push: false, now, base_fetch: state });
+        expect(fetches).toHaveLength(1);
+
+        // At 5 minutes: fetches ONCE and both sessions report 1 commit and 1 library doc behind.
+        now_ms += 1_000;
+        await sync_once(home, { git: spy_git, push: false, now, base_fetch: state });
+        expect(fetches).toHaveLength(2);
+        for (const dir of ["s1-one", "s2-two"]) {
+            const read = read_session(home, dir);
+            expect(read.ok && read.summary.session.repos["web"]?.sync).toMatchObject({
+                base: "main",
+                base_behind: 1,
+                library_behind: 1,
+                base_fetched: new Date(now_ms).toISOString(),
+            });
+        }
+    });
+
+    it("logs a fetch failure once until recovery and hides unfetched facts", async () => {
+        const root = mkdtempSync(join(tmpdir(), "spinner-sync-noremo-"));
+        const home = home_in(root);
+        const session_path = join(home.sessions, "s10-local");
+        const worktree = join(session_path, "worktrees", "app");
+        mkdirSync(worktree, { recursive: true });
+        git(worktree, "init", "--quiet", "--initial-branch=main");
+        git(worktree, "config", "user.email", "t@example.com");
+        git(worktree, "config", "user.name", "t");
+        writeFileSync(join(worktree, "a.txt"), "a\n");
+        git(worktree, "add", "a.txt");
+        git(worktree, "commit", "--quiet", "-m", "init");
+        git(worktree, "checkout", "--quiet", "-b", "feat/local");
+        write_session({
+            dir: "s10-local",
+            path: session_path,
+            session: session_with(worktree, "worktrees/app"),
+        });
+
+        const logs: string[] = [];
+        const state = new BaseFetchState();
+        let now_ms = Date.parse("2026-12-08T10:00:00Z");
+        const now = () => new Date(now_ms);
+
+        // Two failed rounds past the interval log only once and never set error or base_behind.
+        await sync_once(home, {
+            git: git_runner, push: false, now, base_fetch: state, log: (l) => logs.push(l),
+        });
+        now_ms += BASE_FETCH_MS_DEFAULT;
+        await sync_once(home, {
+            git: git_runner, push: false, now, base_fetch: state, log: (l) => logs.push(l),
+        });
+        expect(logs.filter((line) => line.includes("sync fetch"))).toHaveLength(1);
+
+        const read = read_session(home, "s10-local");
+        const sync = read.ok ? read.summary.session.repos["app"]?.sync : undefined;
+        expect(sync?.error).toBeNull();
+        expect(sync?.base_fetched).toBeUndefined();
+        expect(sync?.base_behind).toBeUndefined();
+        expect(sync?.library_behind).toBeUndefined();
+
+        // Add a real local bare remote: fetch succeeds, clears the latch, and populates facts.
+        const { origin } = repo_with_origin(root);
+        git(worktree, "remote", "add", "origin", origin);
+        now_ms += BASE_FETCH_MS_DEFAULT;
+        await sync_once(home, {
+            git: git_runner, push: false, now, base_fetch: state, log: (l) => logs.push(l),
+        });
+        const recovered = read_session(home, "s10-local");
+        expect(recovered.ok && recovered.summary.session.repos["app"]?.sync?.base_fetched)
+            .toBe(new Date(now_ms).toISOString());
+
+        // Break the remote again: logs one more line now that it had recovered.
+        git(worktree, "remote", "set-url", "origin", join(root, "missing.git"));
+        now_ms += BASE_FETCH_MS_DEFAULT;
+        await sync_once(home, {
+            git: git_runner, push: false, now, base_fetch: state, log: (l) => logs.push(l),
+        });
+        expect(logs.filter((line) => line.includes("sync fetch"))).toHaveLength(2);
     });
 });

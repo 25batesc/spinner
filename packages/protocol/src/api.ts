@@ -450,6 +450,12 @@ export const ROUTES = {
      * 404 for an unknown run or step, or a file outside `<session>/agents/`.
      */
     "GET /sessions/:dir/subagents/:run/:step/events": "AgentEventsResponse",
+    /**
+     * Fetch the repo's base branch and merge (when the branch has a remote) or rebase (when
+     * never pushed) it into the session's worktree. 409 when an agent is mid turn, a job runs,
+     * tracked files are dirty, or a conflict is aborted (`RepoUpdateConflict`).
+     */
+    "POST /sessions/:dir/repos/:repo/update": "RepoUpdateResponse",
 } as const;
 
 export type Route = keyof typeof ROUTES;
@@ -2180,3 +2186,33 @@ export interface TerminalReplayDoneFrame {
 
 /** What the client receives on the `/events` socket, in case the message shape grows. */
 export type EventsMessage = SpinnerEvent;
+
+/** How `POST /sessions/:dir/repos/:repo/update` brought the worktree up to its base. */
+export type RepoUpdateKind = "merge" | "rebase" | "up_to_date";
+
+/** `POST /sessions/:dir/repos/:repo/update`: the updated session view and what ran. */
+export interface RepoUpdateResponse {
+    session: SessionView;
+    repo: string;
+    base: string;
+    kind: RepoUpdateKind;
+    /** Commits of `origin/<base>` brought into the worktree (0 when already up to date). */
+    commits: number;
+    /** Library documents that changed on the base since the merge base (0 when none). */
+    library_changed: number;
+}
+
+/** Upper bound on conflicting file paths named in a `RepoUpdateConflict` answer. */
+export const UPDATE_CONFLICTS_MAX = 10;
+
+/** The 409 of `POST /sessions/:dir/repos/:repo/update` when the merge or rebase conflicted. */
+export interface RepoUpdateConflict extends ErrorResponse {
+    /** Conflicting paths, at most `UPDATE_CONFLICTS_MAX` named. */
+    conflicts: string[];
+    /** Total number of conflicting paths (may exceed `conflicts.length`). */
+    conflicts_total: number;
+    /** The base branch that conflicted. */
+    base: string;
+    /** Whether a merge or a rebase was attempted and aborted. */
+    kind: "merge" | "rebase";
+}

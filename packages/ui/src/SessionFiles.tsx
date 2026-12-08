@@ -16,6 +16,7 @@ import {
 import { codeReposOf, worktreeState, type CodeTarget } from "./code-view.ts";
 import { draftComments, reviewSentNote } from "./comment-review.ts";
 import { ProjectLibrary } from "./ProjectLibrary.tsx";
+import { RepoBehindBar } from "./RepoBehindBar.tsx";
 import { sessionLibraryBase } from "./project-library.ts";
 import { FileBrowser } from "./FileBrowser.tsx";
 import {
@@ -580,6 +581,14 @@ export function SessionFiles(props: SessionFilesProps) {
                     target={code}
                     state={codeState}
                     backLabel="Back to the Library"
+                    foot={(shownTarget) => (
+                        <RepoBehindBar
+                            view={view}
+                            repo={shownTarget.repo}
+                            mode="code"
+                            onUpdated={() => forgetCodeLinks(dir)}
+                        />
+                    )}
                     onClose={() => {
                         setCode(null);
                         onCode?.(null);
@@ -595,6 +604,10 @@ export function SessionFiles(props: SessionFilesProps) {
                     source={view.library.source}
                     session={{ dir, comments, agents, codeLinks }}
                     request={projectLib}
+                    state={codeState}
+                    behind={view.library.source === "worktree" && view.library.repo !== null
+                        ? <RepoBehindBar view={view} repo={view.library.repo} mode="library" />
+                        : undefined}
                     backLabel="Back to the Library"
                     onClose={() => {
                         setProjectLib(null);

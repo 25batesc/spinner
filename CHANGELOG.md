@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Behind base and `update`**
+
+- The daemon now fetches `origin/<base>` at most once every 5 minutes per repo clone used by live sessions, touching no working tree and no local branch. Each session's `RepoSync` records optional `base`, `base_behind`, `library_behind` (changed files in the project library since the merge base), and `base_fetched`. A repo without a remote or whose fetch fails logs once until it recovers and shows nothing on screen.
+- In the Library's `Project` root, when the base has newer library documents than the session's worktree, one quiet line at its head says `<base> has newer versions of <n> documents` with `update`. In the Library's `Code` root, a repo behind its base shows `<n> commits behind <base>` with `update`. Nothing shows on the session's row, in the title bar, or as a notification, and up-to-date or never-fetched repos show nothing.
+- `update` (`POST /sessions/:dir/repos/:repo/update`) refuses while an agent is mid turn, a job runs for the session, or tracked files have uncommitted changes. It fetches the base, merges `origin/<base>` for a pushed branch (git's default commit message, never a force push) or rebases onto `origin/<base>` for a never-pushed branch, refreshes the facts to 0, and queues one short line for the lead's next prompt without starting a turn. On a conflict it aborts back to the exact prior HEAD and status, lists up to 10 conflicting files, and offers `ask Spinner to update` to send one operator message to the lead.
+
 **Comments that wait, and are sent together**
 
 - Comments on session documents, project library documents, and lines of code now offer `add to review` beside `send now`. The operator: "if i comment on a doc, what happens? does it trigger an agent immediately? or can i mark up a document with comments and then let it know i added comments?" `send now` stays the initial default and keeps `⌘Enter`; whichever control was used last in this window becomes the default (`localStorage`). Preview comments keep `send now` only.

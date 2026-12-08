@@ -746,6 +746,22 @@
                         "null"
                     ],
                     "description": "The first line of the last push failure; null when the last push succeeded."
+                },
+                "base": {
+                    "type": "string",
+                    "description": "The repo's base branch name (`repos.<key>.base`, else `session.base`)."
+                },
+                "base_behind": {
+                    "type": "number",
+                    "description": "Commits on `origin/<base>` that HEAD lacks. Absent until the base has been fetched."
+                },
+                "library_behind": {
+                    "type": "number",
+                    "description": "Files of the project library's folder that changed on `origin/<base>` since the merge base with HEAD. 0 when the project has no library in this repo; absent until fetched."
+                },
+                "base_fetched": {
+                    "type": "string",
+                    "description": "ISO 8601 time `origin/<base>` was last fetched for this repo."
                 }
             },
             "required": [

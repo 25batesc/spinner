@@ -51,6 +51,7 @@ export interface JobStartOptions {
 export class JobRunner {
     private readonly jobs = new Map<string, Job>();
     private readonly running_by_session = new Map<string, string>();
+    private readonly held_sessions = new Map<string, string>();
     private running_count = 0;
     private next_id = 1;
     private readonly now: () => Date;
@@ -85,6 +86,22 @@ export class JobRunner {
     }
 
     /**
+     * Prevents any job (exclusive or not) from starting for `session` until the returned
+     * release function runs. Used by `repo-update.ts` while git runs on a worktree.
+     */
+    hold_session(session: string, reason: string): () => void {
+        assert.ok(!this.held_sessions.has(session), `session ${session} is already held`);
+        this.held_sessions.set(session, reason);
+        let released = false;
+        return () => {
+            if (!released) {
+                released = true;
+                this.held_sessions.delete(session);
+            }
+        };
+    }
+
+    /**
      * Starts a job and returns it at once, state `running`. Throws when the session already
      * has a running job or when too many jobs run: the caller turns that into a 409.
      */
@@ -95,6 +112,10 @@ export class JobRunner {
         options: JobStartOptions = {},
     ): Job {
         const exclusive = options.exclusive ?? true;
+        if (session !== null && this.held_sessions.has(session)) {
+            const why = this.held_sessions.get(session) ?? "an operation";
+            throw new Error(`session ${session} is busy (${why}); wait for it to end`);
+        }
         if (exclusive && session !== null && this.running_by_session.has(session)) {
             const other = this.running_by_session.get(session);
             throw new Error(`session ${session} already has job ${other ?? "?"} running`);

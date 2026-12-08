@@ -96,12 +96,16 @@ function entry_exists(path: string): boolean {
     return lstatSync(path, { throwIfNoEntry: false }) !== undefined;
 }
 
+/** One sentence per agent of `summary` that is in the middle of a turn. */
+export function mid_turn_blockers(agents: AgentManager, summary: SessionSummary): string[] {
+    return agents.mid_turn(summary.dir).map(({ agent, state }) =>
+        `The agent ${agent} of "${summary.session.title}" ${MID_TURN[state]}; wait for ` +
+        "its turn to end, or stop it.");
+}
+
 /** One sentence per agent of the sessions that is in the middle of a turn. */
 function agent_blockers(agents: AgentManager, sessions: readonly SessionSummary[]): string[] {
-    return sessions.flatMap((summary) =>
-        agents.mid_turn(summary.dir).map(({ agent, state }) =>
-            `The agent ${agent} of "${summary.session.title}" ${MID_TURN[state]}; wait for ` +
-            "its turn to end, or stop it."));
+    return sessions.flatMap((summary) => mid_turn_blockers(agents, summary));
 }
 
 /**

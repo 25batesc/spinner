@@ -1,0 +1,12 @@
+/* Quiet behind-base line at the head of the Library's Project and Code roots.
+   Flat, hairline, tokens only, no hue at rest. */
+.rb-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-bottom: 1px solid var(--line-soft);
+    background: var(--bg-pane); color: var(--text-2);
+    font-size: var(--text-dense);
+}
+.rb-text { color: var(--text); }
+.rb-btn { height: 22px; padding: 0 var(--space-2); font-size: var(--text-meta); }
+.rb-note { margin: 0; font-size: var(--text-meta); }

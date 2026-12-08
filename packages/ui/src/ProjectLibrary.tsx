@@ -4,7 +4,7 @@
 // files reader (`Document`, `FileViewerPane`, `ReaderHead`, `FileAside`, `Composer`, `Tree`)
 // so Markdown documents, relative images, sandboxed HTML files and passage comments behave
 // the same way.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
     library_repo_path,
@@ -78,6 +78,10 @@ export interface ProjectLibraryProps {
     session: LibrarySessionContext | null;
     /** Document to open, or `""` for the folder listing. `seq` moves on every external ask. */
     request: { path: string; seq: number; focusComment?: string | undefined };
+    /** Moves when the worktree on disk changed (`worktreeState`), refreshing the listing. */
+    state?: string | undefined;
+    /** Quiet behind-base line shown at the head of the `Project` root when behind. */
+    behind?: ReactNode | undefined;
     backLabel: string;
     onClose: () => void;
     onNavigate?: ((path: string) => void) | undefined;
@@ -88,7 +92,9 @@ function reason(failure: unknown): string {
 }
 
 export function ProjectLibrary(props: ProjectLibraryProps) {
-    const { base, place, source, session, request, backLabel, onClose, onNavigate } = props;
+    const {
+        base, place, source, session, request, state = "", behind, backLabel, onClose, onNavigate,
+    } = props;
     const [shown, setShown] = useState(request.path);
     const [refresh, setRefresh] = useState(0);
     const [query, setQuery] = useState("");
@@ -107,7 +113,10 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
     const body = useRef<HTMLDivElement | null>(null);
     const scroller = useRef<HTMLElement | null>(null);
 
-    const listing = useLoaded(`${base}#list#${refresh}`, (signal) => fetchLibrary(base, signal));
+    const listing = useLoaded(
+        `${base}#list#${state}#${refresh}`,
+        (signal) => fetchLibrary(base, signal),
+    );
     const entries = listing.value?.entries;
     const siteToken = listing.value?.site_token ?? "";
     const now = useMemo(() => new Date(), [refresh, entries]);
@@ -268,6 +277,7 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
                         </span>
                     </header>
                     {sourceNotice !== "" && <p className="sf-facts">{sourceNotice}</p>}
+                    {behind}
                 </div>
                 <div className="sf-scroll">
                 <div className="sf-library">
@@ -343,6 +353,7 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
                     draftCount={canComment ? fileDrafts.length : 0}
                     onSendDrafts={() => setSendingReview(true)}
                     outline={outline}
+                    extra={behind}
                     onBack={() => openFile("")}
                     onTree={() => setTreeShown((old) => !old)}
                     onCrumb={() => openFile("")}

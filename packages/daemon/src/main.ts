@@ -30,6 +30,7 @@ import { retry_minute_of } from "./agents/model-retry.js";
 import { step_minute_of } from "./agents/step-watch.js";
 import { github_fixture } from "./pipeline/github-fixture.js";
 import { silent_notifier } from "./pipeline/notify.js";
+import { base_fetch_ms_of } from "./pipeline/sync.js";
 import { default_plugins_dir, discover_plugins } from "./plugins/discover.js";
 import { start_daemon, type DaemonOptions } from "./server.js";
 import { BROWSER_IDLE_ENV } from "./shots/browser.js";
@@ -108,6 +109,10 @@ if (step_minute_ms !== undefined) {
 const retry_minute_ms = retry_minute_of(process.env);
 if (retry_minute_ms !== undefined) {
     options.retry_minute_ms = retry_minute_ms;
+}
+const base_fetch_ms = base_fetch_ms_of(process.env);
+if (base_fetch_ms !== undefined) {
+    options.base_fetch_ms = base_fetch_ms;
 }
 // The plugins of this checkout (docs/PLUGINS.md). One that fails to load is listed as
 // failed and the daemon runs on; a checkout without `plugins/` has none.

@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import { SPEND_RESUME_NOTICE } from "../costs/spend.js";
 import { autopilot_text } from "../pipeline/autopilot.js";
+import { update_lead_notice } from "../pipeline/repo-update.js";
 import { render_notice } from "../watch/mission-diff.js";
 import { notes_notice } from "./delivery.js";
 import { RESTART_PROMPT } from "./silence.js";
@@ -24,6 +25,8 @@ describe("the messages Spinner writes to an agent", () => {
             SPEND_RESUME_NOTICE,
             notes_notice("bot"),
             autopilot_text(["web#1 has a failing check."]),
+            update_lead_notice("main", "web", "merge", 3, 2),
+            update_lead_notice("develop", "api", "rebase", 1, 0),
             render_notice(
                 "bot", [{ section: "Open questions", added: 1, lines: ["- a"], more: 0 }], true,
             ),

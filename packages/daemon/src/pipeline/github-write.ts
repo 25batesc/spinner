@@ -11,8 +11,18 @@ import type { GhRunner } from "./github.js";
 
 const exec_file = promisify(execFile);
 
+/** What one call may ask of the runner. A fake runner of a test may ignore it. */
+export interface GitCallOptions {
+    /** The command is ended after this long, and it never waits on a question. */
+    timeout_ms?: number;
+}
+
 /** Runs `git` in `cwd` and resolves with stdout; rejects with stderr on a non-zero exit. */
-export type GitRunner = (cwd: string, args: string[]) => Promise<string>;
+export type GitRunner = (
+    cwd: string,
+    args: string[],
+    options?: GitCallOptions,
+) => Promise<string>;
 
 /** What a write needs: an unguarded `gh` and a `git`. Tests pass fakes. */
 export interface GithubWriter {
@@ -27,6 +37,18 @@ export type GithubWrite =
 
 /** Upper bound on bytes one write may print; `gh pr create` prints one URL. */
 const OUTPUT_BYTES_MAX = 4 * 1024 * 1024;
+/**
+ * Upper bound on a git command the daemon runs by itself for a session's base: the fetch
+ * on a schedule and the commands of an update. A push and a land keep no limit, as before:
+ * a large push over a slow line takes as long as it takes, and ending it each round would
+ * mean it never arrives.
+ */
+export const GIT_TIMEOUT_MS = 60_000;
+
+/** `git` with `GIT_TIMEOUT_MS` on every call. */
+export function git_within_limit(git: GitRunner): GitRunner {
+    return (cwd, args) => git(cwd, args, { timeout_ms: GIT_TIMEOUT_MS });
+}
 
 export const gh_write_runner: GhRunner = async (args) => {
     assert.ok(args.length > 0, "gh needs arguments");
@@ -34,10 +56,18 @@ export const gh_write_runner: GhRunner = async (args) => {
     return stdout;
 };
 
-export const git_runner: GitRunner = async (cwd, args) => {
+export const git_runner: GitRunner = async (cwd, args, options) => {
     assert.ok(cwd.length > 0, "git needs a working directory");
+    // A call with a limit runs with nobody at a terminal: a question would only use the limit up.
+    const limit = options?.timeout_ms === undefined
+        ? {}
+        : { timeout: options.timeout_ms, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } };
     try {
-        const { stdout } = await exec_file("git", args, { cwd, maxBuffer: OUTPUT_BYTES_MAX });
+        const { stdout } = await exec_file("git", args, {
+            cwd,
+            maxBuffer: OUTPUT_BYTES_MAX,
+            ...limit,
+        });
         return stdout;
     } catch (error) {
         const detail = error instanceof Error && "stderr" in error ? String(error.stderr) : "";

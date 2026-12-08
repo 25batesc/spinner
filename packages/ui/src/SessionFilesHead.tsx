@@ -1,5 +1,7 @@
 // The slim head of an open file: back to the library, breadcrumbs, the title, and the
 // actions as icon buttons. The outline is a popover here; a wide pane shows it as a column.
+import type { ReactNode } from "react";
+
 import { sendDraftsLabel } from "./comment-review.ts";
 import { IconButton } from "./PaneHead.tsx";
 import type { OutlineItem } from "./SessionFileDoc.tsx";
@@ -31,6 +33,8 @@ export interface ReaderHeadProps {
     draftCount?: number | undefined;
     onSendDrafts?: (() => void) | undefined;
     outline: OutlineItem[];
+    /** Optional quiet line rendered below `facts` inside `.sf-top`. */
+    extra?: ReactNode | undefined;
     onBack: () => void;
     onTree: () => void;
     onCrumb: (folder: string) => void;
@@ -201,6 +205,7 @@ export function ReaderHead(props: ReaderHeadProps) {
                 )}
             </header>
             {props.facts !== "" && <p className="sf-facts">{props.facts}</p>}
+            {props.extra}
         </div>
     );
 }

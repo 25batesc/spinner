@@ -136,7 +136,14 @@ import {
     type Poller,
     type PollOptions,
 } from "./pipeline/poller.js";
-import { start_syncer, SYNC_SECONDS_DEFAULT, type Syncer } from "./pipeline/sync.js";
+import {
+    BaseFetchState,
+    start_syncer,
+    SYNC_SECONDS_DEFAULT,
+    type Syncer,
+    type SyncOptions,
+} from "./pipeline/sync.js";
+import { mount_repo_update_routes } from "./pipeline/repo-update.js";
 import { mount_pipeline_routes } from "./pipeline/routes.js";
 import { watch_stack_jobs } from "./stack/job-record.js";
 import { interrupt_setups, SetupHost } from "./stack/setup.js";
@@ -270,6 +277,8 @@ export interface DaemonOptions {
     poll_seconds?: number;
     /** Seconds between worktree sync rounds (`pipeline/sync.ts`); 0 is off. Default 15. */
     sync_seconds?: number;
+    /** Milliseconds between scheduled base fetches per repo clone; defaults to 5 minutes. */
+    base_fetch_ms?: number;
     /** The built UI. Null means none; `GET /` then says how to build it. */
     ui_dir?: string | null;
     observe_interval_ms?: number;
@@ -442,6 +451,12 @@ export interface AppDeps {
     skill_places?: SkillPlaces | undefined;
     /** The ledger of skill uses. A route test gets one over its home, fed by nothing. */
     skill_usage?: SkillUsageLedger | undefined;
+    /** Sessions currently running a repo update (`pipeline/repo-update.ts`). */
+    updating?: Set<string> | undefined;
+    /** Shared scheduled base-fetch state (`pipeline/sync.ts`). */
+    base_fetch?: BaseFetchState | undefined;
+    /** Clock for repo updates; defaults to the system clock. */
+    now?: () => Date;
 }
 
 const POLL_SECONDS_DEFAULT = 60;
@@ -904,6 +919,11 @@ export function create_app(deps: AppDeps): Hono {
         if (paused != null) {
             return c.json(error_body(paused), 409);
         }
+        if (deps.updating?.has(summary.dir) === true) {
+            return c.json(error_body(
+                `"${summary.session.title}" is updating a repository; wait for it to end.`,
+            ), 409);
+        }
         try {
             const handle = await deps.agents.add(summary, request);
             const first_turn =
@@ -943,6 +963,11 @@ export function create_app(deps: AppDeps): Hono {
             }
             // An operator message must not spend past the limit, and must not be queued
             // silently. Another agent's steer is held and delivered on resume.
+            if (deps.updating?.has(summary.dir) === true) {
+                return c.json(error_body(
+                    `"${summary.session.title}" is updating a repository; wait for it to end.`,
+                ), 409);
+            }
             if (request.source === "operator") {
                 const paused = deps.spend?.refusal(summary.dir);
                 if (paused != null) {
@@ -1234,6 +1259,19 @@ export function create_app(deps: AppDeps): Hono {
 
     // engine: pr, threads, post, land
     mount_pipeline_routes(app, deps);
+    mount_repo_update_routes(app, {
+        home: deps.home,
+        cwd: deps.ctx.cwd,
+        git: deps.ctx.writer?.git ?? git_runner,
+        agents: deps.agents,
+        jobs: deps.jobs,
+        updating: deps.updating ?? new Set<string>(),
+        base_fetch: deps.base_fetch ?? new BaseFetchState(),
+        view: deps.view,
+        refresh: deps.refresh,
+        now: deps.now ?? (() => new Date()),
+        log: deps.log,
+    });
     if (plugins !== undefined) {
         mount_plugin_routes(app, { ...deps, plugins });
     }
@@ -1903,7 +1941,15 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             }
         },
     });
-    agents.set_turn_gate((dir, name, text) => spend?.hold_prompt(dir, name, text) ?? null);
+    const updating = new Set<string>();
+    const base_fetch = new BaseFetchState();
+    agents.set_turn_gate((dir, name, text) => {
+        if (updating.has(dir)) {
+            agents.queue_for_next_prompt(dir, name, text);
+            return "updating";
+        }
+        return spend?.hold_prompt(dir, name, text) ?? null;
+    });
     unspend = costs.ledger.on_change((changed) => {
         for (const key of changed) {
             if (key !== null) {
@@ -1948,7 +1994,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             enabled: () => github_access_of(home) === "full",
             tell: (dir, text) => {
                 // False leaves the facts untold, so the next round delivers them in order.
-                if (spend?.blocks_wake(dir)) {
+                if (updating.has(dir) || spend?.blocks_wake(dir)) {
                     return Promise.resolve(false);
                 }
                 return tell_lead(agents, dir, text, log);
@@ -1962,7 +2008,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         }
         await poll_once(home, poll_options);
     };
-    agents.set_blocks_wake((dir) => spend?.blocks_wake(dir) ?? false);
+    agents.set_blocks_wake((dir) => updating.has(dir) || (spend?.blocks_wake(dir) ?? false));
     agents.set_notifier((title, message, session) => {
         void notify(title, message, session).catch((error: unknown) => {
             log(`stall notice: ${error instanceof Error ? error.message : String(error)}`);
@@ -1975,7 +2021,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         agents,
         now: clock,
         log,
-        blocked: (dir) => spend?.blocks_wake(dir) ?? false,
+        blocked: (dir) => updating.has(dir) || (spend?.blocks_wake(dir) ?? false),
         deliver: (dir, name, text) => deliver_wake(agents, spend, dir, name, text),
         on_change: (dir) => publish_view(dir),
         ...(options.wake_tick_ms === undefined ? {} : { tick_ms: options.wake_tick_ms }),
@@ -2079,6 +2125,9 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         site_key,
         user_home: options.user_home,
         skill_usage: skill_ledger,
+        updating,
+        base_fetch,
+        now: clock,
         probes: options.probes,
         login_tokens: new LoginTokens(() => clock().getTime()),
         login_proxy: options.login_proxy,
@@ -2122,7 +2171,15 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         refusals,
     });
     poller = start_github_poller(options, poll_options, log);
-    syncer = start_worktree_syncer(options, options.writer?.git ?? git_runner, log);
+    syncer = start_worktree_syncer(
+        options,
+        cwd,
+        options.writer?.git ?? git_runner,
+        base_fetch,
+        updating,
+        clock,
+        log,
+    );
     log(`spinnerd listening on http://${host}:${bound_port}, home ${home.root}`);
     approvals.start();
     for (const resumed of await agents.adopt_all()) {
@@ -2263,15 +2320,34 @@ function github_access_of(home: SpinnerHome): GithubAccess {
  */
 function start_worktree_syncer(
     options: DaemonOptions,
+    cwd: string,
     git: GitRunner,
+    base_fetch: BaseFetchState,
+    updating: ReadonlySet<string>,
+    now: () => Date,
     log: (line: string) => void,
 ): Syncer | null {
     const seconds = options.sync_seconds ?? SYNC_SECONDS_DEFAULT;
-    if (seconds === 0 || options.poll_seconds === 0) {
+    const explicit_base_fetch = options.base_fetch_ms !== undefined;
+    if (seconds === 0 || (options.poll_seconds === 0 && !explicit_base_fetch)) {
         return null;
     }
-    // `sync_worktree` logs each push and each refusal itself.
-    return start_syncer(options.home, { git, push: true, log }, seconds * 1000, () => {});
+    const interval_ms = explicit_base_fetch && options.sync_seconds === undefined
+        ? Math.min(seconds * 1000, Math.max(1000, options.base_fetch_ms ?? seconds * 1000))
+        : seconds * 1000;
+    const sync_options: SyncOptions = {
+        git,
+        push: true,
+        cwd,
+        now,
+        log,
+        base_fetch,
+        skip_session: (dir) => updating.has(dir),
+    };
+    if (options.base_fetch_ms !== undefined) {
+        sync_options.base_fetch_ms = options.base_fetch_ms;
+    }
+    return start_syncer(options.home, sync_options, interval_ms, () => {});
 }
 
 function start_github_poller(
