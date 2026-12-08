@@ -105,11 +105,14 @@ WebSockets below.
 | `POST /sessions/:dir/uploads` | `UploadRequest` | `UploadResponse` | 201. `{ "name", "data": <base64> }`, any file up to `UPLOAD_BYTES_MAX` (10 MiB decoded). Saves it as `artifacts/uploads/<YYYYMMDD-HHMMSS>-<6 hex>-<safe name>`: the last path part of `name`, each run of characters outside `A-Za-z0-9_-` turned into `-`, the extension kept. Answers `name` and `path` relative to the session directory. 400 for a bad body, 413 past the bound. |
 | `POST /sessions/:dir/shots` | `ShotRequest` | `ShotResponse` | 201. The `screenshot` tool: the daemon takes a picture with its headless browser. `?author=<agent>` says who asks; `operator` when absent. The body names exactly one of `service` (with `path`, default `/`), `file` (an HTML file of the session directory or of one of its worktrees, checked with `realpath`) and `url` (`http:` or `https:` only). Optional: `size` (`1440x900`; width 320 to 2560, height 320 to 1600), `theme` (`dark` or `light`, as `prefers-color-scheme`), `scale` (1 or 2, default 2), `selector` (the picture is that element's box, cut at the window), `wait` (a selector that must match first), `pair` (`before` or `after`) and `label`. The picture is saved as `artifacts/shots/<YYYYMMDD>/<HHMMSS>-<agent>-<service, "file" or host>-<label or view>-<width>-<theme>[-before or -after].png`, and one line goes to `artifacts/shots/index.jsonl`. The answer has the file, the address after redirects, the title, at most 10 console errors and failed requests of 200 characters each, `notes`, and the PNG as base64. Every refusal is one sentence that says what to do: 400 for a bad body or a file outside the session, 404 for an unknown session, service or file, 409 for a stack that is not up, a service without a host, a page that fails to load or a selector that matches nothing, 413 for one picture past 32 MiB, 429 when 4 pictures run and 16 wait, 503 without a browser, 504 for a page that did not load in 20 s. |
 | `GET /sessions/:dir/attachments/:name` | | `image/png` | One saved attachment. 404 for a bad or unknown name. |
-| `GET /sessions/:dir/comments` | | `CommentsResponse` | Every preview comment, newest first. |
-| `POST /sessions/:dir/comments` | `NewCommentRequest` | `CommentResponse` | 201. Writes the comment and delivers it to the agent with the screenshot as an image; below. 400 for a bad body or a `doc` anchor, 404 for an agent the session does not list, 409 past `COMMENTS_MAX` (500). |
-| `POST /sessions/:dir/comments/:id/reply` | `CommentReplyRequest` | `CommentResponse` | The operator's reply goes to the agent; an agent's reply (`author`) waits on the operator. 409 on a resolved comment or past `COMMENT_MESSAGES_MAX` (100). |
-| `POST /sessions/:dir/comments/:id/suggest-resolve` | `CommentReplyRequest` | `CommentResponse` | The agent's suggestion; state `suggested`. 400 with `author: operator`. |
-| `POST /sessions/:dir/comments/:id/resolve` | | `CommentResponse` | The operator resolves. A resolved comment answers unchanged. |
+| `GET /sessions/:dir/comments` | | `CommentsResponse` | Every comment (drafts and sent), newest first. |
+| `POST /sessions/:dir/comments` | `NewCommentRequest` | `CommentResponse` | 201. Writes the comment and delivers it unless `draft: true` (stored with `state: "draft"`, `waiting_on: "none"`, nothing delivered; refused on `preview` anchors); below. 400 for a bad body, 404 for an agent the session does not list, 409 past `COMMENTS_MAX` (500). |
+| `PUT /sessions/:dir/comments/:id` | `EditCommentDraftRequest` | `CommentResponse` | Replaces the text of a draft comment (redacted). 409 when already sent. |
+| `DELETE /sessions/:dir/comments/:id` | | `DeleteCommentResponse` | Removes a draft comment's record from disk; only drafts may be discarded because nothing has read them. 409 when already sent. |
+| `POST /sessions/:dir/comments/send` | `SendCommentDraftsRequest` | `SendCommentDraftsResponse` | Sends stored drafts (all, or `ids`) in document order as one compact message per agent (chunked at 30) with an optional note (at most 500 characters). 409 when no draft matches. |
+| `POST /sessions/:dir/comments/:id/reply` | `CommentReplyRequest` | `CommentResponse` | The operator's reply goes to the agent; an agent's reply (`author`) waits on the operator. 409 on a draft, a resolved comment, or past `COMMENT_MESSAGES_MAX` (100). |
+| `POST /sessions/:dir/comments/:id/suggest-resolve` | `CommentReplyRequest` | `CommentResponse` | The agent's suggestion; state `suggested`. 400 with `author: operator`, 409 on a draft or resolved comment. |
+| `POST /sessions/:dir/comments/:id/resolve` | | `CommentResponse` | The operator resolves. A resolved comment answers unchanged; 409 on a draft. |
 | `GET /sessions/:dir/files` | | `SessionFilesResponse` | The tree of the session directory; below. |
 | `GET /sessions/:dir/files/text?path=` | | `SessionFileResponse` | A text file. 400 for a path the tree does not list, 404 when absent, 413 past 2 MiB, 415 for a binary file. |
 | `PUT /sessions/:dir/files/text` | `SessionFileSaveRequest` | `SessionFileResponse` | The operator's edit. 409 when the file changed since `mtime`, and for `session.yaml` and `MISSION.md`. |
@@ -802,11 +805,37 @@ The states of a comment:
 
 | Call | Author | `state` | `waiting_on` | Goes to the agent |
 |---|---|---|---|---|
+| create (`draft: true`) | operator | `draft` | `none` | nothing |
 | create | operator | `open` | `agent` | the comment and the image |
+| edit draft (`PUT`) | operator | `draft` | `none` | nothing |
+| discard draft (`DELETE`) | operator | removed | — | nothing |
+| send drafts (`POST .../send`) | operator | `open` | `agent` | one compact review message per agent (chunked at 30) |
 | reply | operator | `open` | `agent` | `comment_reply_text` |
 | reply | the agent | unchanged | `operator` | nothing |
 | suggest-resolve | the agent | `suggested` | `operator` | nothing |
 | resolve | operator | `resolved` | unchanged | nothing |
+
+**Draft comments and review send.** Passing `draft: true` to `POST /sessions/:dir/comments`
+on a `doc`, `library` or `code` anchor writes the record with `state: "draft"` and
+`waiting_on: "none"` (old comment files without `draft` load as sent comments). Preview
+anchors refuse `draft: true` with 400 so screenshots are never held detached from a message.
+A draft delivers nothing, queues nothing, never appears in `comments.waiting` or
+`needs_human`, and is omitted by the agent's `comments_list` tool even with `all: yes`.
+`PUT /sessions/:dir/comments/:id` updates a draft's text (redacting secrets), and
+`DELETE /sessions/:dir/comments/:id` removes the file from disk — the one comment record
+that may be deleted, because nothing has ever read it. Both return 409 on any sent comment,
+and `reply`, `suggest-resolve` and `resolve` return 409 on a draft. Drafts count toward
+`COMMENTS_MAX`.
+
+`POST /sessions/:dir/comments/send` takes optional `ids` (for example one file's drafts;
+absent sends every draft of the session) and an optional `note` of at most
+`COMMENT_SEND_NOTE_MAX` (500) characters. With no matching draft it answers 409. Matching
+drafts are sorted in document order (`sort_draft_comments`: by file, then by line or
+heading), grouped by agent, and chunked at `COMMENT_SEND_BATCH_MAX` (30). Each batch is
+written as `state: "open"`, `waiting_on: "agent"` with its original ids before
+`deliver_message` sends `comments_review_prompt_text`, so a stopped agent or failed delivery
+follows the single-comment rule (queued for the next prompt, returning `stopped` or
+`queued`), no draft is lost, and a second send delivers nothing twice.
 
 `author` in `CommentReplyRequest` is `operator` by default. Any other author must be an
 agent the session lists, else 400. The extension's tools send the agent's name.

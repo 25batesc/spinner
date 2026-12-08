@@ -12,13 +12,16 @@
 import { CODE_ANCHOR_NEAR_LINES, code_lines_label } from "./code.js";
 import type { PreviewRect } from "./desktop-bridge.js";
 
-/** `suggested`: the agent asked to resolve it; only the operator resolves. */
-export type CommentState = "open" | "suggested" | "resolved";
+/**
+ * `draft`: saved for a later review send; `suggested`: the agent asked to resolve it; only
+ * the operator resolves.
+ */
+export type CommentState = "draft" | "open" | "suggested" | "resolved";
 
-export const COMMENT_STATES: readonly CommentState[] = ["open", "suggested", "resolved"];
+export const COMMENT_STATES: readonly CommentState[] = ["draft", "open", "suggested", "resolved"];
 
-/** Who has to answer next. A resolved comment keeps the last value; nobody waits on it. */
-export type CommentWaitingOn = "operator" | "agent";
+/** Who has to answer next. A draft waits on nobody (`none`); a resolved comment keeps the last. */
+export type CommentWaitingOn = "operator" | "agent" | "none";
 
 /** Where a comment points: a part of a running preview. */
 export interface PreviewAnchor {
@@ -141,12 +144,50 @@ export interface CommentsResponse {
 
 /**
  * `POST /sessions/:dir/comments`: a new comment from the operator, delivered to `agent` at
- * once with its screenshot as an image.
+ * once unless `draft` is true. A draft waits on disk until sent together with a review.
  */
 export interface NewCommentRequest {
     agent: string;
     text: string;
     anchor: CommentAnchor;
+    /** True stores the comment as a draft (`state: "draft"`) and delivers nothing. */
+    draft?: boolean;
+}
+
+/** `PUT /sessions/:dir/comments/:id`: replaces the text of a draft comment. */
+export interface EditCommentDraftRequest {
+    text: string;
+}
+
+/** `DELETE /sessions/:dir/comments/:id`: removes a draft comment that nothing has read. */
+export interface DeleteCommentResponse {
+    deleted: string;
+}
+
+/**
+ * `POST /sessions/:dir/comments/send`: sends stored drafts to their agents as one message per
+ * agent, chunked at `COMMENT_SEND_BATCH_MAX`. Absent `ids` sends every draft of the session.
+ */
+export interface SendCommentDraftsRequest {
+    /** Optional note from the operator, at most `COMMENT_SEND_NOTE_MAX` characters. */
+    note?: string;
+    /** Optional draft ids to send (for example one file's); absent sends every draft. */
+    ids?: string[];
+}
+
+/** One message delivered by `POST /sessions/:dir/comments/send`. */
+export interface CommentSendDelivery {
+    agent: string;
+    /** The ids in this message, in document order. */
+    ids: string[];
+    /** `started`, `queued` or `stopped`, as `CommentResponse.delivered`. */
+    delivered: string;
+}
+
+/** `POST /sessions/:dir/comments/send`: the comments opened and each delivery's outcome. */
+export interface SendCommentDraftsResponse {
+    comments: Comment[];
+    deliveries: CommentSendDelivery[];
 }
 
 /** `POST /sessions/:dir/comments/:id/reply` and `/suggest-resolve`. */
@@ -183,6 +224,10 @@ export interface AttachmentResponse {
 export const COMMENTS_DIR = "artifacts/comments";
 /** A comment's or a reply's text is at most this long. */
 export const COMMENT_TEXT_MAX = 4000;
+/** The optional note sent with a batch of drafts is at most this long. */
+export const COMMENT_SEND_NOTE_MAX = 500;
+/** At most this many drafts go in one message to an agent; the rest go as further messages. */
+export const COMMENT_SEND_BATCH_MAX = 30;
 /** A session holds at most this many comments; the next create is a 409. */
 export const COMMENTS_MAX = 500;
 /** A thread holds at most this many messages; the next reply is a 409. */
@@ -470,9 +515,136 @@ export function comments_needs_human(waiting: readonly CommentWaiting[]): string
     return `answer ${noun} ${first.id} on ${first.where}${more}`;
 }
 
-/** The comments that wait on the operator, oldest first: open or suggested, not resolved. */
+/** One draft paired with the absolute path its place lines name when sent. */
+export interface ReviewDraftItem {
+    comment: Comment;
+    absolute: string | null;
+}
+
+/** Options for `comments_review_prompt_text`, used when a note or chunking applies. */
+export interface ReviewPromptOptions {
+    note?: string;
+    part?: number;
+    total_parts?: number;
+    total_count?: number;
+}
+
+/** The file key that groups comments on the same file together in document order. */
+function comment_file_key(anchor: CommentAnchor): string {
+    if (anchor.kind === "doc") {
+        return `0:${anchor.path}`;
+    }
+    if (anchor.kind === "library") {
+        return `1:${anchor.repo ?? ""}:${anchor.path}`;
+    }
+    if (anchor.kind === "code") {
+        return `2:${anchor.repo}:${anchor.path}`;
+    }
+    return `3:${anchor.service}:${anchor.url}`;
+}
+
+/** Primary position inside a file: whole-file comments first, then line number, then end. */
+function comment_place_rank(anchor: CommentAnchor): number {
+    if (anchor.kind === "code") {
+        return anchor.first;
+    }
+    if (anchor.kind === "doc" || anchor.kind === "library") {
+        if (anchor.line !== null) {
+            return anchor.line;
+        }
+        return anchor.quote === "" ? 0 : Number.MAX_SAFE_INTEGER;
+    }
+    return Number.MAX_SAFE_INTEGER;
+}
+
+/** Secondary position inside a file: heading for doc/library, last line for code. */
+function comment_sub_place(anchor: CommentAnchor): string {
+    if (anchor.kind === "code") {
+        return String(anchor.last).padStart(8, "0");
+    }
+    if (anchor.kind === "doc" || anchor.kind === "library") {
+        return anchor.heading ?? "";
+    }
+    return "";
+}
+
+function compare_strings(a: string, b: string): number {
+    return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function comment_id_number(id: string): number {
+    return Number(id.slice(1)) || 0;
+}
+
+/**
+ * Orders draft comments in document order: grouped by file, then by place in the file (the
+ * line or heading), then oldest first, then by id.
+ */
+export function sort_draft_comments(comments: readonly Comment[]): Comment[] {
+    return [...comments].sort((a, b) => (
+        compare_strings(comment_file_key(a.anchor), comment_file_key(b.anchor))
+        || comment_place_rank(a.anchor) - comment_place_rank(b.anchor)
+        || compare_strings(comment_sub_place(a.anchor), comment_sub_place(b.anchor))
+        || compare_strings(a.created, b.created)
+        || comment_id_number(a.id) - comment_id_number(b.id)
+    ));
+}
+
+/**
+ * One compact message carrying a batch of review drafts to one agent in document order.
+ * The opening line counts them and asks the agent to read them together before changing
+ * anything; the reply/suggest-resolve rule is stated once at the end to save tokens.
+ */
+export function comments_review_prompt_text(
+    items: readonly ReviewDraftItem[],
+    options: ReviewPromptOptions = {},
+): string {
+    if (items.length === 0) {
+        throw new Error("comments_review_prompt_text needs at least one comment");
+    }
+    const total_parts = options.total_parts ?? 1;
+    const part = options.part ?? 1;
+    const total_count = options.total_count ?? items.length;
+    const count = items.length;
+    const noun = count === 1 ? "comment" : "comments";
+    const head = total_parts > 1
+        ? `Review (part ${part} of ${total_parts}, ${count} of ${total_count} comments) ` +
+            "from operator. Read all of them together before changing anything."
+        : count === 1
+            ? "Review: 1 comment from operator. Read it before changing anything."
+            : `Review: ${count} ${noun} from operator. Read all of them together before ` +
+                "changing anything.";
+    const sections: string[] = [head];
+    const note = options.note?.trim() ?? "";
+    if (note !== "") {
+        sections.push(`Note: ${note}`);
+    }
+    items.forEach(({ comment, absolute }, index) => {
+        const first = comment.messages[0];
+        if (first === undefined) {
+            throw new Error(`comment ${comment.id} has no message`);
+        }
+        const label = `${index + 1}. ${comment_noun(comment.anchor.kind)} ${comment.id} ` +
+            `on ${comment_where(comment.anchor)}:`;
+        sections.push(
+            [label, ...place_lines(comment.anchor, absolute), "", first.text].join("\n"),
+        );
+    });
+    sections.push(
+        "Answer each with comment_reply <id>. When a change is made, " +
+            "comment_suggest_resolve <id>; the operator resolves.",
+    );
+    return sections.join("\n\n");
+}
+
+/** The comments that wait on the operator, oldest first: open or suggested, never draft. */
 export function comments_waiting_on_operator(comments: readonly Comment[]): Comment[] {
     return comments
-        .filter((comment) => comment.state !== "resolved" && comment.waiting_on === "operator")
+        .filter(
+            (comment) =>
+                comment.state !== "resolved"
+                && comment.state !== "draft"
+                && comment.waiting_on === "operator",
+        )
         .sort((a, b) => a.created.localeCompare(b.created));
 }

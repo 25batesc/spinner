@@ -1,5 +1,6 @@
 // The slim head of an open file: back to the library, breadcrumbs, the title, and the
 // actions as icon buttons. The outline is a popover here; a wide pane shows it as a column.
+import { sendDraftsLabel } from "./comment-review.ts";
 import { IconButton } from "./PaneHead.tsx";
 import type { OutlineItem } from "./SessionFileDoc.tsx";
 import { useMenu } from "./useMenu.ts";
@@ -26,6 +27,9 @@ export interface ReaderHeadProps {
     /** False when comments are off (main checkout or project page); defaults to canAct. */
     canComment?: boolean | undefined;
     canEdit: boolean;
+    /** Unsent draft comments on this file; when positive, shows the send control in the head. */
+    draftCount?: number | undefined;
+    onSendDrafts?: (() => void) | undefined;
     outline: OutlineItem[];
     onBack: () => void;
     onTree: () => void;
@@ -93,9 +97,12 @@ export function ReaderHead(props: ReaderHeadProps) {
                     <span className="sf-title" title={props.title}>{props.title}</span>
                 </span>
                 {props.note !== "" && (
-                    <span className={props.noteBad
-                        ? "ui-notice ui-notice-fail sf-note"
-                        : "sf-note"}>
+                    <span
+                        className={props.noteBad
+                            ? "ui-notice ui-notice-fail sf-note"
+                            : "sf-note"}
+                        title={props.note}
+                    >
                         {props.note}
                     </span>
                 )}
@@ -110,6 +117,15 @@ export function ReaderHead(props: ReaderHeadProps) {
                     </span>
                 ) : (
                     <span className="sf-actions">
+                        {(props.draftCount ?? 0) > 0 && props.onSendDrafts !== undefined && (
+                            <button
+                                type="button"
+                                className="ui-btn ui-btn-primary sf-send-review"
+                                onClick={props.onSendDrafts}
+                            >
+                                {sendDraftsLabel(props.draftCount ?? 0, "file")}
+                            </button>
+                        )}
                         {props.stale && (
                             <IconButton
                                 icon="reload"

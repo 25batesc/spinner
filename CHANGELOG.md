@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**Comments that wait, and are sent together**
+
+- Comments on session documents, project library documents, and lines of code now offer `add to review` beside `send now`. The operator: "if i comment on a doc, what happens? does it trigger an agent immediately? or can i mark up a document with comments and then let it know i added comments?" `send now` stays the initial default and keeps `⌘Enter`; whichever control was used last in this window becomes the default (`localStorage`). Preview comments keep `send now` only.
+- A draft (`state: draft`, `waiting_on: none`) is saved on disk so it survives reloads and daemon restarts, delivers nothing, queues nothing, stays hidden from `comments_list`, and never sets `needs_human` or a waiting mark. Drafts appear in place with a plain `StateMark` beside `not sent` and can be edited or discarded (a draft is the one comment record that can be removed, because nothing ever read it). Old comment files load unchanged.
+- Where drafts exist, `send N comments` in the open file's head or `send all N` in the Library's `Comments` place opens a dialog with the count, target agent(s), a notice past 30 comments, and an optional note up to 500 characters. Each agent receives one compact message in document order (chunked at 30) with one opening instruction and one closing rule. After sending, every draft keeps its id as an ordinary open comment; stopped agents and failed deliveries queue once without losing or duplicating drafts.
+- For a client of the daemon: `NewCommentRequest.draft`, `PUT` and `DELETE /sessions/:dir/comments/:id`, and `POST /sessions/:dir/comments/send` ([DAEMON_API.md](docs/DAEMON_API.md#preview-comments)).
+
 **A project's library**
 
 - A project's `spinner.yaml` now accepts an optional `library` key: `library: { repo: web, path: docs }` for a folder inside one of the project's repos, or `library: private` for a shared folder at `<home>/library/<project>/`. A spec without `library` changes nothing. A session's own stack spec refuses `library`.

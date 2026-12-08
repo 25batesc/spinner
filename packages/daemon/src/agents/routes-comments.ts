@@ -15,20 +15,27 @@ import {
     ATTACHMENT_BYTES_MAX,
     COMMENT_MESSAGES_MAX,
     COMMENT_QUOTE_CHARS_MAX,
+    COMMENT_SEND_BATCH_MAX,
     COMMENTS_MAX,
     comment_prompt_text,
     comment_reply_text,
+    comments_review_prompt_text,
     library_inside,
-    redact,
-    type AttachmentResponse,
     quote_line,
+    redact,
+    sort_draft_comments,
+    type AttachmentResponse,
     type CodeAnchor,
     type Comment,
     type CommentAnchor,
     type CommentResponse,
+    type CommentSendDelivery,
     type CommentsResponse,
+    type DeleteCommentResponse,
     type ErrorResponse,
     type LibraryAnchor,
+    type ReviewPromptOptions,
+    type SendCommentDraftsResponse,
     type SessionSummary,
 } from "@spinner/protocol";
 import type { EventBus } from "../event-bus.js";
@@ -43,11 +50,14 @@ import { find_session, write_session } from "../store/session-store.js";
 import { session_spec_or_null } from "../views/session-view.js";
 import {
     attachment_path,
+    delete_comment,
     list_comments,
     next_comment_id,
     parse_attachment,
     parse_comment_reply,
+    parse_edit_comment_draft,
     parse_new_comment,
+    parse_send_comment_drafts,
     read_comment,
     redact_anchor,
     save_attachment,
@@ -78,6 +88,7 @@ export interface CommentRouteDeps {
 export function mount_comment_routes(app: Hono, deps: CommentRouteDeps): void {
     const now = deps.now ?? (() => new Date());
     const env = deps.env ?? process.env;
+    const sending = new Set<string>();
 
     app.post("/sessions/:dir/attachments", async (c) => {
         const summary = find_session(deps.home, c.req.param("dir"));
@@ -149,17 +160,23 @@ export function mount_comment_routes(app: Hono, deps: CommentRouteDeps): void {
         }
         const anchor = redact_anchor(placed.anchor, env);
         const created = now().toISOString();
+        const draft = request.draft === true;
         const comment: Comment = {
             id: next_comment_id(summary),
             agent: request.agent,
             anchor,
             messages: [{ author: OPERATOR, text: redact(request.text, env), created }],
-            state: "open",
-            waiting_on: "agent",
+            state: draft ? "draft" : "open",
+            waiting_on: draft ? "none" : "agent",
             created,
             updated: created,
         };
         write_comment(summary, comment);
+        if (draft) {
+            publish_updated(deps, summary.dir, comment, OPERATOR);
+            const body: CommentResponse = { comment };
+            return c.json(body, 201);
+        }
         deps.agents.operator_spoke(summary.dir, comment.agent);
         const delivered = await deps.agents.deliver_message(
             summary.dir,
@@ -173,6 +190,54 @@ export function mount_comment_routes(app: Hono, deps: CommentRouteDeps): void {
         return c.json(body, 201);
     });
 
+    app.post("/sessions/:dir/comments/send", (c) => send_drafts(c, deps, env, now, sending));
+
+    app.put("/sessions/:dir/comments/:id", async (c) => {
+        const request = parse_edit_comment_draft(await json_body(c));
+        if (typeof request === "string") {
+            return c.json(error_body(request), 400);
+        }
+        const found = find_comment(c, deps);
+        if ("error" in found) {
+            return c.json(error_body(found.error), found.status);
+        }
+        const { summary, comment } = found;
+        if (comment.state !== "draft") {
+            const msg = `comment ${comment.id} has already been sent and cannot be edited`;
+            return c.json(error_body(msg), 409);
+        }
+        const first = comment.messages[0];
+        if (first === undefined) {
+            return c.json(error_body(`comment ${comment.id} has no message`), 409);
+        }
+        const updated = now().toISOString();
+        const next: Comment = {
+            ...comment,
+            messages: [{ ...first, text: redact(request.text, env) }, ...comment.messages.slice(1)],
+            updated,
+        };
+        write_comment(summary, next);
+        publish_updated(deps, summary.dir, next, OPERATOR);
+        const body: CommentResponse = { comment: next };
+        return c.json(body);
+    });
+
+    app.delete("/sessions/:dir/comments/:id", (c) => {
+        const found = find_comment(c, deps);
+        if ("error" in found) {
+            return c.json(error_body(found.error), found.status);
+        }
+        const { summary, comment } = found;
+        if (comment.state !== "draft") {
+            const msg = `only a draft can be discarded; comment ${comment.id} was already sent`;
+            return c.json(error_body(msg), 409);
+        }
+        delete_comment(summary, comment.id);
+        publish_updated(deps, summary.dir, comment, OPERATOR);
+        const body: DeleteCommentResponse = { deleted: comment.id };
+        return c.json(body);
+    });
+
     app.post("/sessions/:dir/comments/:id/reply", (c) => answer(c, deps, env, now, "reply"));
     app.post("/sessions/:dir/comments/:id/suggest-resolve", (c) =>
         answer(c, deps, env, now, "suggest"),
@@ -184,6 +249,10 @@ export function mount_comment_routes(app: Hono, deps: CommentRouteDeps): void {
             return c.json(error_body(found.error), found.status);
         }
         const { summary, comment } = found;
+        if (comment.state === "draft") {
+            const msg = `comment ${comment.id} is a draft; discard it or send it first`;
+            return c.json(error_body(msg), 409);
+        }
         if (comment.state === "resolved") {
             const body: CommentResponse = { comment };
             return c.json(body);
@@ -227,6 +296,9 @@ async function answer(
     }
     if (kind === "suggest" && by_operator) {
         return c.json(error_body("the operator resolves; only an agent suggests"), 400);
+    }
+    if (comment.state === "draft") {
+        return c.json(error_body(`comment ${comment.id} is a draft and has not been sent`), 409);
     }
     if (comment.state === "resolved") {
         return c.json(error_body(`comment ${comment.id} is resolved`), 409);
@@ -377,6 +449,189 @@ function find_comment(c: Context, deps: CommentRouteDeps): Found {
 }
 
 /**
+ * Sends stored draft comments for a session: one compact message per agent (chunked at
+ * `COMMENT_SEND_BATCH_MAX`) in document order, with an optional redacted note. Each batch
+ * is written as `open` before `deliver_message` so concurrent or repeated sends never
+ * deliver the same draft twice, while failed deliveries follow `deliver_message`'s rule
+ * (queued for the next prompt).
+ */
+async function send_drafts(
+    c: Context,
+    deps: CommentRouteDeps,
+    env: Readonly<Record<string, string | undefined>>,
+    now: () => Date,
+    sending: Set<string>,
+): Promise<Response> {
+    const request = parse_send_comment_drafts(await json_body(c));
+    if (typeof request === "string") {
+        return c.json(error_body(request), 400);
+    }
+    const summary = find_session(deps.home, c.req.param("dir") ?? "");
+    if (summary === null) {
+        return c.json(error_body(`no session ${c.req.param("dir") ?? ""}`), 404);
+    }
+    if (sending.has(summary.dir)) {
+        return c.json(error_body("a review send is already in progress"), 409);
+    }
+    sending.add(summary.dir);
+    try {
+        const wanted = request.ids === undefined ? null : new Set(request.ids);
+        const drafts = sort_draft_comments(
+            list_comments(summary).filter(
+                (comment) =>
+                    comment.state === "draft" && (wanted === null || wanted.has(comment.id)),
+            ),
+        );
+        if (drafts.length === 0) {
+            return c.json(error_body("No draft comments to send."), 409);
+        }
+        const by_agent = group_by_agent(drafts);
+        const note = request.note === undefined ? undefined : redact(request.note, env);
+        const absolute_of = absolute_path_resolver(deps, summary);
+        const sent: Comment[] = [];
+        const deliveries: CommentSendDelivery[] = [];
+        for (const [agent, group] of by_agent) {
+            const chunks = chunk_list(group, COMMENT_SEND_BATCH_MAX);
+            for (let idx = 0; idx < chunks.length; idx += 1) {
+                const chunk = chunks[idx] ?? [];
+                const options: ReviewPromptOptions = {
+                    part: idx + 1,
+                    total_parts: chunks.length,
+                    total_count: group.length,
+                };
+                if (note !== undefined) {
+                    options.note = note;
+                }
+                const result = await deliver_review_chunk(
+                    deps, summary, agent, chunk, absolute_of, options, now,
+                );
+                sent.push(...result.opened);
+                deliveries.push(result.delivery);
+            }
+        }
+        const last = sent[sent.length - 1];
+        if (last !== undefined) {
+            await changed(deps, summary, last, OPERATOR);
+        }
+        const body: SendCommentDraftsResponse = { comments: sent, deliveries };
+        return c.json(body);
+    } finally {
+        sending.delete(summary.dir);
+    }
+}
+
+/** Opens one chunk on disk, delivers it via `deliver_message`, and restores on unexpected throw. */
+async function deliver_review_chunk(
+    deps: CommentRouteDeps,
+    summary: SessionSummary,
+    agent: string,
+    chunk: readonly Comment[],
+    absolute_of: (anchor: CommentAnchor) => string | null,
+    options: ReviewPromptOptions,
+    now: () => Date,
+): Promise<{ opened: Comment[]; delivery: CommentSendDelivery }> {
+    const text = comments_review_prompt_text(
+        chunk.map((comment) => ({ comment, absolute: absolute_of(comment.anchor) })),
+        options,
+    );
+    const updated = now().toISOString();
+    const opened = chunk.map<Comment>((comment) => ({
+        ...comment,
+        state: "open",
+        waiting_on: "agent",
+        updated,
+    }));
+    for (const next of opened) {
+        write_comment(summary, next);
+    }
+    let delivered: string;
+    try {
+        deps.agents.operator_spoke(summary.dir, agent);
+        delivered = await deps.agents.deliver_message(summary.dir, agent, text, []);
+    } catch (failure) {
+        for (const previous of chunk) {
+            write_comment(summary, previous);
+        }
+        throw failure;
+    }
+    deps.log(`${summary.dir}: review send (${chunk.length}) to ${agent}: ${delivered}`);
+    return {
+        opened,
+        delivery: { agent, ids: opened.map((item) => item.id), delivered },
+    };
+}
+
+function group_by_agent(comments: readonly Comment[]): Map<string, Comment[]> {
+    const groups = new Map<string, Comment[]>();
+    for (const comment of comments) {
+        const list = groups.get(comment.agent);
+        if (list === undefined) {
+            groups.set(comment.agent, [comment]);
+        } else {
+            list.push(comment);
+        }
+    }
+    return groups;
+}
+
+function chunk_list<Item>(items: readonly Item[], size: number): Item[][] {
+    const chunks: Item[][] = [];
+    for (let offset = 0; offset < items.length; offset += size) {
+        chunks.push(items.slice(offset, offset + size));
+    }
+    return chunks;
+}
+
+/** Resolves each anchor's absolute file path once per send, caching the project library root. */
+function absolute_path_resolver(
+    deps: CommentRouteDeps,
+    summary: SessionSummary,
+): (anchor: CommentAnchor) => string | null {
+    let library_root: string | null | undefined;
+    return (anchor) => {
+        if (anchor.kind === "doc") {
+            return join(summary.path, anchor.path);
+        }
+        if (anchor.kind === "code") {
+            const worktree = summary.session.repos?.[anchor.repo]?.worktree;
+            return worktree === undefined ? null : join(worktree, anchor.path);
+        }
+        if (anchor.kind === "library") {
+            if (library_root === undefined) {
+                try {
+                    const fallback = session_spec_or_null(summary);
+                    const target = session_library_target(
+                        deps.home, deps.cwd, summary, deps.log, fallback,
+                    );
+                    library_root = target.worktree.root;
+                } catch {
+                    library_root = null;
+                }
+            }
+            return library_root === null ? null : join(library_root, anchor.path);
+        }
+        return anchor.screenshot === null ? null : join(summary.path, anchor.screenshot);
+    };
+}
+
+function publish_updated(
+    deps: CommentRouteDeps,
+    session: string,
+    comment: Comment,
+    author: string,
+): void {
+    deps.bus.publish({
+        type: "comment.updated",
+        ts: new Date().toISOString(),
+        session,
+        id: comment.id,
+        state: comment.state,
+        waiting_on: comment.waiting_on,
+        author,
+    });
+}
+
+/**
  * After a write: mirror the comments waiting on the operator into `session.yaml`, re-derive
  * `stage` and `needs_human`, publish the view, and send `comment.updated`.
  */
@@ -399,15 +654,7 @@ async function changed(
     session.stage = result.stage;
     session.needs_human = result.needs_human;
     write_session(fresh);
-    deps.bus.publish({
-        type: "comment.updated",
-        ts: new Date().toISOString(),
-        session: fresh.dir,
-        id: comment.id,
-        state: comment.state,
-        waiting_on: comment.waiting_on,
-        author,
-    });
+    publish_updated(deps, fresh.dir, comment, author);
     await deps.refresh(fresh.dir);
 }
 

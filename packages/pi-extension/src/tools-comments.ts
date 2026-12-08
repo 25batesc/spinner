@@ -31,7 +31,10 @@ export async function run_comment_tool(
     if (name === "comments_list") {
         const { comments } = await client.get<CommentsResponse>(`${session}/comments`);
         const all = String(args["all"] ?? "").trim().toLowerCase() === "yes";
-        const shown = comments.filter((c) => all || c.state !== "resolved");
+        // Drafts belong to an unsent operator review; the agent never sees them.
+        const shown = comments.filter(
+            (c) => c.state !== "draft" && (all || c.state !== "resolved"),
+        );
         return render_comments(shown, all, session_dir);
     }
     const id = String(args["id"] ?? "").trim();

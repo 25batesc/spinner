@@ -92,6 +92,11 @@ const CHANGED: readonly CodeChangedFile[] = [
     { path: "src/domain/world/tile.ts", change: "modified" },
 ];
 
+/** Source of a fixture code file, so fixture code comments carry their real lines. */
+export function codeFileText(path: string): string | undefined {
+    return FILES[path];
+}
+
 function shown(): string[] {
     return Object.keys(FILES).filter((path) => code_path_hidden(path, []) === null);
 }

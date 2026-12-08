@@ -98,7 +98,7 @@
     font-weight: 600; color: var(--text);
 }
 .sf-note {
-    flex: 0 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    flex: 0 1 280px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: var(--text-meta); color: var(--text-2);
 }
 .sf-actions { display: flex; align-items: center; gap: 1px; margin-left: auto; flex: none; }
@@ -145,9 +145,27 @@
 .sf-composer:focus-within { border-color: var(--accent); }
 .sf-composer-on { margin: 0; color: var(--text-2); }
 .sf-composer-send {
-    display: flex; gap: var(--space-2); align-items: center; justify-content: flex-end;
+    display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center;
+    justify-content: flex-end;
 }
 .sf-composer-send select { margin-right: auto; }
+.thread-draft-mark {
+    display: inline-flex; align-items: center; gap: var(--space-1);
+    font-size: var(--text-meta); color: var(--text-2); white-space: nowrap;
+}
+.thread-edit-box { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-1) 0; }
+.thread-edit { width: 100%; box-sizing: border-box; }
+.sf-send-review { margin-right: var(--space-1); white-space: nowrap; }
+.sf-all-comments { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); }
+.sf-all-drafts {
+    display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+    padding: var(--space-1) var(--space-2); border: 1px solid var(--line);
+    border-radius: var(--radius-box); background: var(--bg-group);
+}
+.sf-all-note { padding: 0; }
+.sf-send-dialog { z-index: 40; }
+.sf-send-note-label { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-2); }
+.sf-send-count { align-self: flex-end; font-size: var(--text-meta); }
 .comment-quote {
     margin: var(--space-1) 0; padding: 0 var(--space-2); border-left: 2px solid var(--line);
     color: var(--text-2); font-size: var(--text-dense); overflow-wrap: anywhere;

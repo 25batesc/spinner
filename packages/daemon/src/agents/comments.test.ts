@@ -22,7 +22,9 @@ import type {
     AttachmentResponse,
     CommentResponse,
     CommentsResponse,
+    DeleteCommentResponse,
     PreviewAnchor,
+    SendCommentDraftsResponse,
     SessionSummary,
     SpinnerEvent,
 } from "@spinner/protocol";
@@ -309,5 +311,228 @@ describe("preview comments", () => {
         const outside = { agent: "lead", text: "x", anchor: anchor("artifacts/../session.yaml") };
         expect((await post("/comments", outside)).status).toBe(400);
         expect(existsSync(join(summary.path, "artifacts", "comments", "c2.json"))).toBe(false);
+    });
+});
+
+describe("draft comments and review send", () => {
+    function send_req(method: string, path: string, body?: unknown): Promise<Response> {
+        return fetch(`${base}/sessions/${summary.dir}${path}`, {
+            method,
+            headers: { "content-type": "application/json" },
+            ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        });
+    }
+
+    it("stores drafts without delivering, edits, discards, and sends one batch", async () => {
+        const added = await post("/agents", { name: "lead", message: "ready" });
+        expect(added.status).toBe(201);
+        await until(() => echoes().length === 1);
+        mkdirSync(join(summary.path, "docs"), { recursive: true });
+        writeFileSync(
+            join(summary.path, "docs", "a.md"),
+            "# A\n\n## First\n\nAlpha line.\n\n## Second\n\nBeta line.\n",
+        );
+        writeFileSync(join(summary.path, "docs", "b.md"), "# B\n\nGamma line.\n");
+
+        // Preview comments cannot be drafts.
+        const preview_draft = await post("/comments", {
+            agent: "lead", text: "nope", anchor: anchor(null), draft: true,
+        });
+        expect(preview_draft.status).toBe(400);
+
+        // Create drafts out of document order (b.md, a.md line 9, a.md line 5, plus a discard).
+        const d1 = await post("/comments", {
+            agent: "lead",
+            text: "Fix gamma.",
+            draft: true,
+            anchor: { kind: "doc", path: "docs/b.md", quote: "Gamma line.", heading: "B" },
+        });
+        expect(d1.status).toBe(201);
+        const c1 = (await d1.json()) as CommentResponse;
+        expect(c1.delivered).toBeUndefined();
+        expect(c1.comment).toMatchObject({ id: "c1", state: "draft", waiting_on: "none" });
+
+        const d2 = await post("/comments", {
+            agent: "lead",
+            text: "Fix beta.",
+            draft: true,
+            anchor: { kind: "doc", path: "docs/a.md", quote: "Beta line.", heading: "Second" },
+        });
+        const d3 = await post("/comments", {
+            agent: "lead",
+            text: "Fix alpha.",
+            draft: true,
+            anchor: { kind: "doc", path: "docs/a.md", quote: "Alpha line.", heading: "First" },
+        });
+        const d4 = await post("/comments", {
+            agent: "lead",
+            text: "Discard me.",
+            draft: true,
+            anchor: { kind: "doc", path: "docs/b.md", quote: "", heading: null },
+        });
+        expect([d2.status, d3.status, d4.status]).toEqual([201, 201, 201]);
+
+        // Nothing delivered, nothing queued, needs_human unchanged.
+        await new Promise((done) => setTimeout(done, 100));
+        expect(echoes().length).toBe(1);
+        expect(daemon.agents.pending_for(summary.dir, "lead")).toEqual([]);
+        expect(await needs_human()).toBeNull();
+
+        // Drafts refuse reply, suggest-resolve, resolve.
+        expect((await post("/comments/c1/reply", { text: "hi" })).status).toBe(409);
+        expect(
+            (await post("/comments/c1/suggest-resolve", { author: "lead", text: "done" })).status,
+        ).toBe(409);
+        expect((await post("/comments/c1/resolve")).status).toBe(409);
+
+        // Edit c3 (redacting secrets) and discard c4 (real file deletion).
+        const edited = await send_req("PUT", "/comments/c3", {
+            text: `Tighten alpha (avoid ${SECRET}).`,
+        });
+        expect(edited.status).toBe(200);
+        const edited_body = (await edited.json()) as CommentResponse;
+        expect(edited_body.comment.messages[0]?.text).toContain(`[redacted:${SECRET_NAME}]`);
+        expect(edited_body.comment.messages[0]?.text).not.toContain(SECRET);
+
+        const discarded = await send_req("DELETE", "/comments/c4");
+        expect(discarded.status).toBe(200);
+        expect(((await discarded.json()) as DeleteCommentResponse).deleted).toBe("c4");
+        expect(existsSync(join(summary.path, "artifacts", "comments", "c4.json"))).toBe(false);
+
+        // Send only docs/a.md's drafts first via `ids`, with a note.
+        const partial = await post("/comments/send", {
+            ids: ["c2", "c3"],
+            note: `Check ${SECRET} first.`,
+        });
+        expect(partial.status).toBe(200);
+        const partial_body = (await partial.json()) as SendCommentDraftsResponse;
+        expect(partial_body.deliveries).toEqual([
+            { agent: "lead", ids: ["c3", "c2"], delivered: "started" },
+        ]);
+        await until(() => echoes().length === 2);
+        const prompt = echoes()[1] ?? "";
+        expect(prompt).toContain("Review: 2 comments from operator.");
+        expect(prompt).toContain(`Note: Check [redacted:${SECRET_NAME}] first.`);
+        expect(prompt).not.toContain(SECRET);
+        // Document order: c3 (line 5) before c2 (line 9).
+        expect(prompt.indexOf("1. Doc comment c3"))
+            .toBeLessThan(prompt.indexOf("2. Doc comment c2"));
+
+        // c2 and c3 are now sent; editing or discarding them is refused (409), c1 stays draft.
+        expect((await send_req("PUT", "/comments/c3", { text: "late" })).status).toBe(409);
+        expect((await send_req("DELETE", "/comments/c3")).status).toBe(409);
+        const remaining = await post("/comments/send", {});
+        expect(remaining.status).toBe(200);
+        const rem_body = (await remaining.json()) as SendCommentDraftsResponse;
+        expect(rem_body.deliveries.map((item) => item.ids)).toEqual([["c1"]]);
+        await until(() => echoes().length === 3);
+
+        // Sending with no drafts left answers plainly (409).
+        const empty = await post("/comments/send", {});
+        expect(empty.status).toBe(409);
+        expect(((await empty.json()) as { error: string }).error).toMatch(/No draft comments/);
+    });
+
+    it("sends one message per agent, chunks past 30, and handles failures", async () => {
+        mkdirSync(join(summary.path, "agents", "worker"), { recursive: true });
+        writeFileSync(join(summary.path, "agents", "worker", "BRIEF.md"), "# worker\n");
+        mkdirSync(join(summary.path, "docs"), { recursive: true });
+        writeFileSync(join(summary.path, "docs", "notes.md"), "# Notes\n\nLine one.\n");
+
+        // Add lead (running) and worker (stopped).
+        await post("/agents", { name: "lead", message: "ready" });
+        await until(() => echoes().length === 1);
+        await post("/agents", { name: "worker", message: "ready" });
+        await until(() => echoes().length === 2);
+        expect((await post("/agents/worker/stop")).status).toBe(200);
+
+        // 32 drafts for lead -> 2 messages (30 + 2); 1 draft for stopped worker.
+        for (let i = 1; i <= 32; i += 1) {
+            const res = await post("/comments", {
+                agent: "lead",
+                text: `Note ${i}.`,
+                draft: true,
+                anchor: {
+                    kind: "doc", path: "docs/notes.md", quote: "Line one.", heading: "Notes",
+                },
+            });
+            expect(res.status).toBe(201);
+        }
+        const for_worker = await post("/comments", {
+            agent: "worker",
+            text: "For stopped worker.",
+            draft: true,
+            anchor: { kind: "doc", path: "docs/notes.md", quote: "Line one.", heading: "Notes" },
+        });
+        expect(for_worker.status).toBe(201);
+
+        const sent = await post("/comments/send", {});
+        expect(sent.status).toBe(200);
+        const body = (await sent.json()) as SendCommentDraftsResponse;
+        expect(body.deliveries.map((d) => [d.agent, d.ids.length])).toEqual([
+            ["lead", 30],
+            ["lead", 2],
+            ["worker", 1],
+        ]);
+        expect(body.deliveries[2]?.delivered).toBe("stopped");
+        expect(["started", "queued", "steered"]).toContain(body.deliveries[0]?.delivered);
+        expect(["started", "queued", "steered"]).toContain(body.deliveries[1]?.delivered);
+        expect(daemon.agents.pending_for(summary.dir, "worker")).toHaveLength(1);
+        expect(daemon.agents.pending_for(summary.dir, "worker")[0])
+            .toContain("For stopped worker.");
+
+        // A second Send delivers nothing twice and loses no draft.
+        const second = await post("/comments/send", {});
+        expect(second.status).toBe(409);
+        expect(daemon.agents.pending_for(summary.dir, "worker")).toHaveLength(1);
+
+        // Delivery failure: make lead's rpc prompt throw; `deliver_message` catches it, queues
+        // for the next prompt, answers `queued`, and a second Send does not duplicate it.
+        const d_fail = await post("/comments", {
+            agent: "lead",
+            text: "Survive delivery failure.",
+            draft: true,
+            anchor: { kind: "doc", path: "docs/notes.md", quote: "Line one.", heading: "Notes" },
+        });
+        expect(d_fail.status).toBe(201);
+        const handle = daemon.agents.get(summary.dir, "lead");
+        expect(handle).not.toBeNull();
+        // Force the next prompt call to throw as a broken rpc pipe would.
+        if (handle !== null) {
+            handle.prompt = () => Promise.reject(new Error("rpc pipe closed"));
+            handle.steer = () => Promise.reject(new Error("rpc pipe closed"));
+        }
+        const failed_send = await post("/comments/send", {});
+        expect(failed_send.status).toBe(200);
+        const failed_body = (await failed_send.json()) as SendCommentDraftsResponse;
+        expect(failed_body.deliveries).toHaveLength(1);
+        expect(failed_body.deliveries[0]?.delivered).toBe("queued");
+        expect(failed_body.comments[0]?.state).toBe("open");
+        expect(daemon.agents.pending_for(summary.dir, "lead")).toHaveLength(1);
+        expect(daemon.agents.pending_for(summary.dir, "lead")[0])
+            .toContain("Survive delivery failure.");
+        // Second Send sees no drafts left and does not queue a duplicate.
+        expect((await post("/comments/send", {})).status).toBe(409);
+        expect(daemon.agents.pending_for(summary.dir, "lead")).toHaveLength(1);
+
+        // An old comment file on disk without any draft field loads as a sent comment.
+        const old_comment = {
+            id: "c99",
+            agent: "lead",
+            anchor: { kind: "doc", path: "docs/notes.md", quote: "", heading: null, line: null },
+            messages: [{ author: "operator", text: "Legacy.", created: "2026-10-01T00:00:00Z" }],
+            state: "open",
+            waiting_on: "operator",
+            created: "2026-10-01T00:00:00Z",
+            updated: "2026-10-01T00:00:00Z",
+        };
+        writeFileSync(
+            join(summary.path, "artifacts", "comments", "c99.json"),
+            JSON.stringify(old_comment),
+        );
+        const listed_res = await fetch(`${base}/sessions/${summary.dir}/comments`);
+        const listed = (await listed_res.json()) as CommentsResponse;
+        const legacy = listed.comments.find((c) => c.id === "c99");
+        expect(legacy).toMatchObject({ id: "c99", state: "open", waiting_on: "operator" });
     });
 });

@@ -7,9 +7,11 @@ import {
     comment_reply_text,
     comment_where,
     comments_needs_human,
-    quote_line,
+    comments_review_prompt_text,
     comments_waiting_on_operator,
+    quote_line,
     redact_url,
+    sort_draft_comments,
     type Comment,
     type PreviewAnchor,
 } from "./comments.js";
@@ -266,14 +268,124 @@ describe("the operator's side", () => {
         );
     });
 
-    it("lists only unresolved comments waiting on the operator, oldest first", () => {
+    it("lists only unresolved sent comments waiting on the operator, oldest first", () => {
         const comments = [
             comment({ id: "c5", waiting_on: "operator", created: "2026-11-09T17:00:00Z" }),
             comment({ id: "c4", waiting_on: "agent" }),
+            comment({ id: "c3", waiting_on: "none", state: "draft" }),
+            comment({ id: "c6", waiting_on: "operator", state: "draft" }),
             comment({ id: "c2", waiting_on: "operator", state: "resolved" }),
             comment({ id: "c1", waiting_on: "operator", state: "suggested" }),
         ];
         expect(comments_waiting_on_operator(comments).map((c) => c.id)).toEqual(["c1", "c5"]);
+    });
+
+    it("sorts drafts in document order: by file, then by place in the file", () => {
+        const c1 = comment({
+            id: "c1",
+            state: "draft",
+            waiting_on: "none",
+            anchor: { ...DOC, path: "b.md", line: 20, heading: "Late" },
+        });
+        const c2 = comment({
+            id: "c2",
+            state: "draft",
+            waiting_on: "none",
+            anchor: { ...DOC, path: "a.md", line: 30, heading: "Bottom" },
+        });
+        const c3 = comment({
+            id: "c3",
+            state: "draft",
+            waiting_on: "none",
+            anchor: { ...DOC, path: "a.md", line: 5, heading: "Top" },
+        });
+        const c4 = comment({
+            id: "c4",
+            state: "draft",
+            waiting_on: "none",
+            anchor: { ...DOC, path: "a.md", quote: "", line: null, heading: null },
+        });
+        const c5 = comment({
+            id: "c5",
+            state: "draft",
+            waiting_on: "none",
+            anchor: {
+                kind: "code", repo: "web", path: "src/a.ts", first: 12, last: 15,
+                quote: "x", commit: null, dirty: false,
+            },
+        });
+        const c6 = comment({
+            id: "c6",
+            state: "draft",
+            waiting_on: "none",
+            anchor: {
+                kind: "code", repo: "web", path: "src/a.ts", first: 3, last: 4,
+                quote: "y", commit: null, dirty: false,
+            },
+        });
+        expect(sort_draft_comments([c1, c2, c5, c3, c6, c4]).map((c) => c.id)).toEqual([
+            "c4", "c3", "c2", "c1", "c6", "c5",
+        ]);
+    });
+
+    it("formats one compact batch message with optional note and chunked header", () => {
+        const c1 = comment({
+            id: "c1",
+            state: "draft",
+            waiting_on: "none",
+            anchor: { ...DOC, path: "spec.md", line: 5, heading: "Goals" },
+            messages: [{ author: "operator", text: "Tighten goal one.", created: "t1" }],
+        });
+        const c2 = comment({
+            id: "c2",
+            state: "draft",
+            waiting_on: "none",
+            anchor: { ...DOC, path: "spec.md", line: 22, heading: "Risks" },
+            messages: [{ author: "operator", text: "Add timeout.", created: "t2" }],
+        });
+        const text = comments_review_prompt_text(
+            [
+                { comment: c1, absolute: "/s/spec.md" },
+                { comment: c2, absolute: "/s/spec.md" },
+            ],
+            { note: "Read both before editing." },
+        );
+        expect(text.split("\n")).toEqual([
+            "Review: 2 comments from operator. Read all of them together before changing anything.",
+            "",
+            "Note: Read both before editing.",
+            "",
+            "1. Doc comment c1 on spec.md · Goals:",
+            "- file: /s/spec.md",
+            "- line: 5",
+            "- under the heading: Goals",
+            '- the selected text: "The poller reads every session"',
+            "",
+            "Tighten goal one.",
+            "",
+            "2. Doc comment c2 on spec.md · Risks:",
+            "- file: /s/spec.md",
+            "- line: 22",
+            "- under the heading: Risks",
+            '- the selected text: "The poller reads every session"',
+            "",
+            "Add timeout.",
+            "",
+            "Answer each with comment_reply <id>. When a change is made, " +
+                "comment_suggest_resolve <id>; the operator resolves.",
+        ]);
+        // The rule is stated once, not repeated per comment.
+        expect(text.match(/comment_suggest_resolve/g)?.length).toBe(1);
+
+        const chunked = comments_review_prompt_text(
+            [{ comment: c1, absolute: "/s/spec.md" }],
+            { part: 1, total_parts: 2, total_count: 35 },
+        );
+        expect(chunked.split("\n")[0]).toBe(
+            "Review (part 1 of 2, 1 of 35 comments) from operator. " +
+                "Read all of them together before changing anything.",
+        );
+        expect(() => comments_review_prompt_text([])).toThrow(/at least one/);
     });
 
     it("names the oldest waiting comment and counts the rest", () => {

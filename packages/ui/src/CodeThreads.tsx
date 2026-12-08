@@ -18,7 +18,7 @@ export interface CodeThreadsProps {
     /** The resolved threads he opened, by id. */
     opened: Readonly<Record<string, boolean>>;
     onFold: (id: string, open: boolean) => void;
-    onSend: (agent: string, text: string) => Promise<void>;
+    onSend: (agent: string, text: string, draft: boolean) => Promise<void>;
     onCancel: () => void;
 }
 

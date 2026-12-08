@@ -13,6 +13,7 @@ import {
     type LibraryPlace,
 } from "@spinner/protocol";
 
+import { draftComments, reviewSentNote } from "./comment-review.ts";
 import { FileViewerPane } from "./FileViewer.tsx";
 import { readsAsText } from "./file-viewers.ts";
 import { Icon, IconButton } from "./PaneHead.tsx";
@@ -41,6 +42,7 @@ import {
     sizeLabel,
     viewerOf,
 } from "./session-files.ts";
+import { ReviewSendDialog } from "./ReviewSendDialog.tsx";
 import { FileAside, FileDrawer } from "./SessionFileAside.tsx";
 import {
     Composer,
@@ -99,6 +101,7 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
     const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
     const [outline, setOutline] = useState<OutlineItem[]>([]);
     const [focus, setFocus] = useState<CommentFocus | null>(null);
+    const [sendingReview, setSendingReview] = useState(false);
     const root = useRef<HTMLDivElement | null>(null);
     const filter = useRef<HTMLInputElement | null>(null);
     const body = useRef<HTMLDivElement | null>(null);
@@ -136,6 +139,7 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
             : []),
         [isFile, session?.comments, place.repo, place.path, shown],
     );
+    const fileDrafts = useMemo(() => draftComments(fileComments), [fileComments]);
 
     useEffect(() => {
         setShown(request.path);
@@ -144,6 +148,7 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
         setNote(null);
         setRaw(false);
         setTreeShown(false);
+        setSendingReview(false);
         if (request.focusComment !== undefined) {
             setFocus({ id: request.focusComment, tick: Date.now() });
         }
@@ -175,6 +180,7 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
         setRaw(false);
         setWrap(false);
         setTreeShown(false);
+        setSendingReview(false);
         scroller.current?.scrollTo({ top: 0 });
         onNavigate?.(path);
     };
@@ -186,7 +192,7 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
         );
     };
 
-    const sendComment = async (agent: string, text: string) => {
+    const sendComment = async (agent: string, text: string, draft: boolean) => {
         if (passage === null || !isFile || session === null || !canComment) {
             return;
         }
@@ -198,7 +204,8 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
             heading: passage.heading,
             line: null,
         };
-        const sent = await postComment(session.dir, { agent, text, anchor });
+        const body = draft ? { agent, text, anchor, draft: true } : { agent, text, anchor };
+        const sent = await postComment(session.dir, body);
         setPassage(null);
         setFocus({ id: sent.comment.id, tick: Date.now() });
         window.getSelection()?.removeAllRanges();
@@ -333,6 +340,8 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
                     canAct={file !== undefined}
                     canComment={file !== undefined && canComment}
                     canEdit={false}
+                    draftCount={canComment ? fileDrafts.length : 0}
+                    onSendDrafts={() => setSendingReview(true)}
                     outline={outline}
                     onBack={() => openFile("")}
                     onTree={() => setTreeShown((old) => !old)}
@@ -439,6 +448,17 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
                         />
                     )}
                 </section>
+            {sendingReview && session !== null && fileDrafts.length > 0 && (
+                <ReviewSendDialog
+                    dir={session.dir}
+                    drafts={fileDrafts}
+                    onClose={() => setSendingReview(false)}
+                    onSent={(response) => {
+                        setSendingReview(false);
+                        setNote({ text: reviewSentNote(response.deliveries), bad: false });
+                    }}
+                />
+            )}
             {treeShown && (
                 <>
                     <div className="sf-backdrop" onClick={() => setTreeShown(false)} />

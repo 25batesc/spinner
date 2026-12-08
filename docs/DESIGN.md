@@ -1524,6 +1524,14 @@ What another harness needs to work on a repo is project knowledge and lives in a
 
 **Private library limits.** `<home>/library/<project>/` is a plain folder shared by all sessions of the project. It has no version history, and the last write wins. Deleting the project leaves the folder at `<home>/library/<project>/`, and an export never carries it.
 
+## Comments that wait, and are sent together
+
+A comment on a session document, a project library document, or lines of code can either go to its agent at once (`send now`) or wait as a draft (`add to review`). Whichever control the operator used last in this window becomes the default and keeps `⌘Enter` (remembered in `localStorage`), with `send now` as the initial default. Preview comments keep `send now` only so their screenshots are never held dangling or detached from a message.
+
+**Unsent drafts.** A draft stays on disk in the session (`state: draft`, `waiting_on: none`) and delivers nothing: no turn starts, nothing is queued for a prompt, `comments_list` hides it from agents, and it never sets `needs_human` or the waiting mark on a session row. It shows at its passage or code lines with a quiet plain `StateMark` beside `not sent` (no new hue), and offers `edit` and `discard`. A draft is the one comment record that can be removed from disk because nothing has ever read it; once sent, a comment can only be resolved.
+
+**Sending together.** While drafts exist, one control sends them: `send N comments` in the open document's or code file's head (for that file), and `send all N` in the Library's `Comments` place (for the session). It opens a `ui-dialog` naming the count, the agent or agents they go to, a notice when any agent has more than 30 drafts (chunked across multiple messages), an optional note of at most 500 characters, and `Send` / `Cancel`. Each agent receives one compact message in document order with one opening instruction and one closing rule. After sending, each draft keeps its id as an ordinary open comment waiting on its agent.
+
 ## How to check a change
 
 Open `/#style`. No tab leads to it. It draws every component on each layer, a group in a

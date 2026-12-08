@@ -8,19 +8,24 @@ import type { ServerResponse } from "node:http";
 import { deflateSync } from "node:zlib";
 
 import {
+    COMMENT_QUOTE_CHARS_MAX,
+    COMMENT_SEND_BATCH_MAX,
     SESSION_FILE_BATCH_MAX,
     UPLOAD_BYTES_MAX,
+    quote_line,
     session_file_fixed,
     session_file_name_refusal,
     session_file_sealed,
     session_file_trash_restore,
+    sort_draft_comments,
     type Comment,
+    type CommentSendDelivery,
     type SessionFileEntry,
     type SessionFileResponse,
     type SpinnerEvent,
 } from "@spinner/protocol";
 
-import { CODE_COMMENT_DIR, seededCodeComment } from "./code.ts";
+import { CODE_COMMENT_DIR, codeFileText, seededCodeComment } from "./code.ts";
 
 export interface FilesHost {
     mission(dir: string): string;
@@ -807,20 +812,105 @@ export class FilesFixture {
         }
         const now = new Date().toISOString();
         if (method === "POST" && rest === "") {
+            const draft = body["draft"] === true;
+            const anchor = this.placeAnchor(dir, body["anchor"] as Comment["anchor"]);
+            const nextId = list.reduce(
+                (max, item) => Math.max(max, Number(item.id.slice(1)) || 0), 0,
+            ) + 1;
             const comment: Comment = {
-                id: `c${list.length + 1}`, agent: String(body["agent"]), state: "open",
-                waiting_on: "agent", anchor: body["anchor"] as Comment["anchor"],
+                id: `c${nextId}`,
+                agent: String(body["agent"]),
+                state: draft ? "draft" : "open",
+                waiting_on: draft ? "none" : "agent",
+                anchor,
                 messages: [{ author: "operator", text: String(body["text"]), created: now }],
-                created: now, updated: now,
+                created: now,
+                updated: now,
             };
             this.comments.set(dir, [...list, comment]);
             this.changed(dir, comment);
-            return sendJson(response, { comment, delivered: "started" }, 201);
+            return sendJson(
+                response,
+                draft ? { comment } : { comment, delivered: "started" },
+                201,
+            );
+        }
+        if (method === "POST" && rest === "/send") {
+            const rawIds = Array.isArray(body["ids"]) ? body["ids"].map(String) : null;
+            const wanted = rawIds === null ? null : new Set(rawIds);
+            const drafts = sort_draft_comments(
+                list.filter((item) => item.state === "draft"
+                    && (wanted === null || wanted.has(item.id))),
+            );
+            if (drafts.length === 0) {
+                return sendJson(response, { error: "No draft comments to send." }, 409);
+            }
+            const byAgent = new Map<string, Comment[]>();
+            for (const draft of drafts) {
+                const group = byAgent.get(draft.agent) ?? [];
+                group.push(draft);
+                byAgent.set(draft.agent, group);
+            }
+            const deliveries: CommentSendDelivery[] = [];
+            for (const [agent, group] of byAgent) {
+                for (let offset = 0; offset < group.length; offset += COMMENT_SEND_BATCH_MAX) {
+                    const chunk = group.slice(offset, offset + COMMENT_SEND_BATCH_MAX);
+                    for (const item of chunk) {
+                        item.state = "open";
+                        item.waiting_on = "agent";
+                        item.updated = now;
+                    }
+                    deliveries.push({
+                        agent,
+                        ids: chunk.map((item) => item.id),
+                        delivered: "started",
+                    });
+                }
+            }
+            const last = drafts[drafts.length - 1];
+            if (last !== undefined) {
+                this.changed(dir, last);
+            }
+            return sendJson(response, { comments: drafts, deliveries });
+        }
+        const [, editId] = /^\/([^/]+)$/.exec(rest) ?? [];
+        if (editId !== undefined && (method === "PUT" || method === "DELETE")) {
+            const index = list.findIndex((item) => item.id === editId);
+            const comment = index < 0 ? undefined : list[index];
+            if (comment === undefined) {
+                return sendJson(response, { error: `no comment ${editId}` }, 404);
+            }
+            if (comment.state !== "draft") {
+                return sendJson(
+                    response,
+                    { error: `comment ${comment.id} was already sent` },
+                    409,
+                );
+            }
+            if (method === "PUT") {
+                const text = String(body["text"] ?? "").trim();
+                if (text === "") {
+                    return sendJson(response, { error: "`text` must not be empty" }, 400);
+                }
+                const first = comment.messages[0];
+                if (first !== undefined) {
+                    first.text = text;
+                }
+                comment.updated = now;
+                this.changed(dir, comment);
+                return sendJson(response, { comment });
+            }
+            list.splice(index, 1);
+            this.changed(dir, comment);
+            return sendJson(response, { deleted: comment.id });
         }
         const [, id, verb] = /^\/([^/]+)\/(reply|resolve)$/.exec(rest) ?? [];
         const comment = list.find((item) => item.id === id);
         if (method !== "POST" || comment === undefined) {
             return sendJson(response, { error: `no comment ${id ?? ""}` }, 404);
+        }
+        if (comment.state === "draft") {
+            return sendJson(response, { error: `comment ${comment.id} is a draft` }, 409);
         }
         if (verb === "resolve") {
             comment.state = "resolved";
@@ -830,6 +920,31 @@ export class FilesFixture {
         comment.updated = now;
         this.changed(dir, comment);
         return sendJson(response, { comment });
+    }
+
+    /** Fills `line` for doc/library comments and `quote` for code comments from fixture files. */
+    private placeAnchor(dir: string, anchor: Comment["anchor"]): Comment["anchor"] {
+        if (anchor.kind === "doc") {
+            const stored = this.of(dir).get(anchor.path);
+            const line = stored === undefined ? null : quote_line(stored.text, anchor.quote);
+            return { ...anchor, line };
+        }
+        if (anchor.kind === "library") {
+            const source = codeFileText(anchor.path);
+            const line = source === undefined ? null : quote_line(source, anchor.quote);
+            return { ...anchor, line };
+        }
+        if (anchor.kind === "code" && anchor.quote === "") {
+            const source = codeFileText(anchor.path);
+            if (source !== undefined) {
+                const quote = source.split("\n")
+                    .slice(anchor.first - 1, anchor.last)
+                    .join("\n")
+                    .slice(0, COMMENT_QUOTE_CHARS_MAX);
+                return { ...anchor, quote };
+            }
+        }
+        return anchor;
     }
 
     private changed(dir: string, comment: Comment): void {

@@ -16,6 +16,8 @@ import type { Comment } from "@spinner/protocol";
 import { CodeDiff } from "./CodeDiff.tsx";
 import { CodeReader, FLASH_MS } from "./CodeReader.tsx";
 import { CodeThreads } from "./CodeThreads.tsx";
+import { draftComments, reviewSentNote, sendDraftsLabel } from "./comment-review.ts";
+import { ReviewSendDialog } from "./ReviewSendDialog.tsx";
 import {
     changedRows,
     changedSummary,
@@ -200,6 +202,7 @@ export function SessionCode(props: SessionCodeProps) {
     const [opened, setOpened] = useState<Record<string, boolean>>({});
     const [stepped, setStepped] = useState<string | null>(null);
     const [mode, setMode] = useState<"file" | "diff">("file");
+    const [sendingReview, setSendingReview] = useState(false);
     const root = useRef<HTMLDivElement | null>(null);
     const scroller = useRef<HTMLElement | null>(null);
     const tree = useRef<HTMLElement | null>(null);
@@ -236,6 +239,10 @@ export function SessionCode(props: SessionCodeProps) {
         () => placeThreads(picked === null ? [] : commentsOnCode(comments, repo, picked), lines),
         [comments, repo, picked, lines],
     );
+    const fileDrafts = useMemo(
+        () => draftComments(threads.map((thread) => thread.comment)),
+        [threads],
+    );
     const blocks = useMemo(
         () => codeBlocks(threads, composing, lines.length),
         [threads, composing, lines.length],
@@ -263,6 +270,7 @@ export function SessionCode(props: SessionCodeProps) {
         setComposing(null);
         setStepped(null);
         setMode("file");
+        setSendingReview(false);
         setOpen((old) => {
             const above = dirsAbove(next.path);
             const opened = next.kind === "dir" && next.path !== "" ? [...above, next.path] : above;
@@ -352,7 +360,7 @@ export function SessionCode(props: SessionCodeProps) {
             setComposing(rangeOf(selection));
         }
     };
-    const sendComment = async (agent: string, text: string) => {
+    const sendComment = async (agent: string, text: string, draft: boolean) => {
         if (composing === null || picked === null || session === null) {
             return;
         }
@@ -361,7 +369,8 @@ export function SessionCode(props: SessionCodeProps) {
             kind: "code" as const, repo, path: picked, first: composing.first,
             last: composing.last, quote: "", commit: null, dirty: false,
         };
-        await postComment(session.dir, { agent, text, anchor });
+        const body = draft ? { agent, text, anchor, draft: true } : { agent, text, anchor };
+        await postComment(session.dir, body);
         setComposing(null);
         setSelection(null);
         window.getSelection()?.removeAllRanges();
@@ -451,7 +460,12 @@ export function SessionCode(props: SessionCodeProps) {
                         )}
                     </span>
                     {note !== null && (
-                        <span className={note.bad ? "ui-notice ui-notice-fail sf-note" : "sf-note"}>
+                        <span
+                            className={note.bad
+                                ? "ui-notice ui-notice-fail sf-note"
+                                : "sf-note"}
+                            title={note.text}
+                        >
                             {note.text}
                         </span>
                     )}
@@ -498,6 +512,16 @@ export function SessionCode(props: SessionCodeProps) {
                         </span>
                     )}
                     <span className="sf-actions">
+                        {picked !== null && session !== null && !diffing
+                            && fileDrafts.length > 0 && (
+                            <button
+                                type="button"
+                                className="ui-btn ui-btn-primary sf-send-review"
+                                onClick={() => setSendingReview(true)}
+                            >
+                                {sendDraftsLabel(fileDrafts.length, "file")}
+                            </button>
+                        )}
                         {session !== null && file?.kind === "text" && !diffing && (
                             <IconButton
                                 icon="comment"
@@ -639,6 +663,17 @@ export function SessionCode(props: SessionCodeProps) {
                     />
                 )}
             </section>
+            {sendingReview && session !== null && fileDrafts.length > 0 && (
+                <ReviewSendDialog
+                    dir={session.dir}
+                    drafts={fileDrafts}
+                    onClose={() => setSendingReview(false)}
+                    onSent={(response) => {
+                        setSendingReview(false);
+                        setNote({ text: reviewSentNote(response.deliveries), bad: false });
+                    }}
+                />
+            )}
         </div>
     );
 }

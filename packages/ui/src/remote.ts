@@ -19,8 +19,12 @@ import type {
     CodeTreeResponse,
     CommentResponse,
     CommentsResponse,
+    DeleteCommentResponse,
+    EditCommentDraftRequest,
     LibraryResponse,
     NewCommentRequest,
+    SendCommentDraftsRequest,
+    SendCommentDraftsResponse,
     SessionFileDownloadResponse,
     SessionFileFolderResponse,
     SessionFileMoveResponse,
@@ -544,6 +548,61 @@ export async function commentAction(
 ): Promise<CommentResponse> {
     const body = text === undefined ? {} : { text };
     return send("POST", `/sessions/${dir}/comments/${encodeURIComponent(id)}/${verb}`, body);
+}
+
+/** Replaces the text of a stored draft comment (`PUT /sessions/:dir/comments/:id`). */
+export async function editCommentDraft(
+    dir: string,
+    id: string,
+    text: string,
+): Promise<CommentResponse> {
+    const path = `/sessions/${dir}/comments/${encodeURIComponent(id)}`;
+    const body: EditCommentDraftRequest = { text };
+    const response = await untilAnswered(fetch(path, {
+        method: "PUT",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+    }));
+    if (!response.ok) {
+        throw await fileError("PUT", path, response);
+    }
+    reportWrite("PUT", path);
+    // SAFETY: the route answers a `CommentResponse`.
+    return (await response.json()) as CommentResponse;
+}
+
+/** Discards a stored draft comment (`DELETE /sessions/:dir/comments/:id`). */
+export async function deleteCommentDraft(
+    dir: string,
+    id: string,
+): Promise<DeleteCommentResponse> {
+    const path = `/sessions/${dir}/comments/${encodeURIComponent(id)}`;
+    const response = await untilAnswered(fetch(path, { method: "DELETE" }));
+    if (!response.ok) {
+        throw await fileError("DELETE", path, response);
+    }
+    reportWrite("DELETE", path);
+    // SAFETY: the route answers a `DeleteCommentResponse`.
+    return (await response.json()) as DeleteCommentResponse;
+}
+
+/** Sends stored draft comments as one compact review message per agent. */
+export async function sendCommentDrafts(
+    dir: string,
+    body: SendCommentDraftsRequest,
+): Promise<SendCommentDraftsResponse> {
+    const path = `/sessions/${dir}/comments/send`;
+    const response = await untilAnswered(fetch(path, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+    }));
+    if (!response.ok) {
+        throw await fileError("POST", path, response);
+    }
+    reportWrite("POST", path);
+    // SAFETY: the route answers a `SendCommentDraftsResponse`.
+    return (await response.json()) as SendCommentDraftsResponse;
 }
 
 /** The Slack post of the session's current change, or of change `change`. */

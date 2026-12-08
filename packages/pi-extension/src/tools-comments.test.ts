@@ -4,7 +4,8 @@
 // rendering of a comment built by hand, line by line.
 import { describe, expect, it } from "vitest";
 import type { Comment } from "@spinner/protocol";
-import { render_comments } from "./tools-comments.js";
+import { render_comments, run_comment_tool } from "./tools-comments.js";
+import type { DaemonClient } from "./tools.js";
 
 const CODE: Comment = {
     id: "c4",
@@ -92,5 +93,28 @@ describe("comments_list", () => {
         const out = render_comments([priv], false, "/home/s9");
         expect(out).toContain("  project library: private, in Spinner's home\n");
         expect(out).toContain("  path: bible.md\n");
+    });
+
+    it("never shows draft comments, even when all=yes", async () => {
+        const draft: Comment = {
+            ...CODE,
+            id: "c9",
+            state: "draft",
+            waiting_on: "none",
+            messages: [{ author: "operator", text: "Unfinished note.", created: "t1" }],
+        };
+        const resolved: Comment = { ...CODE, id: "c8", state: "resolved" };
+        const client: DaemonClient = {
+            get: async <T,>() => ({ comments: [draft, resolved] } as T),
+            send: async <T,>() => ({} as T),
+        };
+        expect(await run_comment_tool("comments_list", {}, client, "/s", "lead", "/s"))
+            .toBe("No open comments.");
+        const all = await run_comment_tool(
+            "comments_list", { all: "yes" }, client, "/s", "lead", "/s",
+        );
+        expect(all).toContain("c8 · resolved");
+        expect(all).not.toContain("c9");
+        expect(all).not.toContain("Unfinished note");
     });
 });

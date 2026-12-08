@@ -7,7 +7,9 @@
 // `routes-comments.ts` call them; nothing here talks to an agent.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+    existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import {
     ATTACHMENT_BYTES_MAX,
@@ -16,6 +18,7 @@ import {
     COMMENT_HEADING_CHARS_MAX,
     COMMENT_ID_PATTERN,
     COMMENT_QUOTE_CHARS_MAX,
+    COMMENT_SEND_NOTE_MAX,
     COMMENT_TEXT_MAX,
     COMMENTS_DIR,
     COMMENTS_MAX,
@@ -32,9 +35,11 @@ import {
     type CommentReplyRequest,
     type CommentWaiting,
     type DocAnchor,
+    type EditCommentDraftRequest,
     type LibraryAnchor,
     type NewCommentRequest,
     type PreviewRect,
+    type SendCommentDraftsRequest,
     type SessionSummary,
 } from "@spinner/protocol";
 
@@ -127,6 +132,20 @@ export function write_comment(summary: SessionSummary, comment: Comment): void {
     const dir = comments_dir(summary);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, `${comment.id}.json`), `${JSON.stringify(comment, null, 2)}\n`);
+}
+
+/**
+ * Removes a draft comment's record from disk. Callers must verify `state === "draft"` first:
+ * only a draft that nothing has read may be discarded.
+ */
+export function delete_comment(summary: SessionSummary, id: string): boolean {
+    assert.match(id, COMMENT_ID_PATTERN);
+    const path = join(comments_dir(summary), `${id}.json`);
+    if (!existsSync(path)) {
+        return false;
+    }
+    unlinkSync(path);
+    return true;
 }
 
 /**
@@ -246,7 +265,71 @@ export function parse_new_comment(input: unknown): NewCommentRequest | string {
     if (typeof anchor === "string") {
         return anchor;
     }
-    return { agent, text, anchor };
+    const draft = body["draft"];
+    if (draft !== undefined && typeof draft !== "boolean") {
+        return "`draft` must be true or false";
+    }
+    if (draft === true && anchor.kind === "preview") {
+        return "preview comments cannot be saved as drafts";
+    }
+    return draft === true ? { agent, text, anchor, draft: true } : { agent, text, anchor };
+}
+
+/** Parses `PUT /sessions/:dir/comments/:id`; a string is the 400's reason. */
+export function parse_edit_comment_draft(input: unknown): EditCommentDraftRequest | string {
+    const body = as_record(input);
+    if (typeof body === "string") {
+        return body;
+    }
+    const text = parse_text(body["text"]);
+    if (typeof text !== "string") {
+        return text.error;
+    }
+    return { text };
+}
+
+/** Parses `POST /sessions/:dir/comments/send`; a string is the 400's reason. */
+export function parse_send_comment_drafts(input: unknown): SendCommentDraftsRequest | string {
+    if (input === undefined) {
+        return {};
+    }
+    const body = as_record(input);
+    if (typeof body === "string") {
+        return body;
+    }
+    const result: SendCommentDraftsRequest = {};
+    const raw_note = body["note"];
+    if (raw_note !== undefined && raw_note !== null) {
+        if (typeof raw_note !== "string") {
+            return "`note` must be a string";
+        }
+        if (raw_note.length > COMMENT_SEND_NOTE_MAX) {
+            return `\`note\` is longer than ${COMMENT_SEND_NOTE_MAX} characters`;
+        }
+        const trimmed = raw_note.trim();
+        if (trimmed !== "") {
+            result.note = trimmed;
+        }
+    }
+    const raw_ids = body["ids"];
+    if (raw_ids !== undefined) {
+        if (!Array.isArray(raw_ids) || raw_ids.length === 0 || raw_ids.length > COMMENTS_MAX) {
+            return `\`ids\` must be a non-empty list of at most ${COMMENTS_MAX} comment ids`;
+        }
+        const seen = new Set<string>();
+        const ids: string[] = [];
+        for (const item of raw_ids) {
+            if (typeof item !== "string" || !COMMENT_ID_PATTERN.test(item)) {
+                return "`ids` must contain valid comment ids such as `c1`";
+            }
+            if (!seen.has(item)) {
+                seen.add(item);
+                ids.push(item);
+            }
+        }
+        result.ids = ids;
+    }
+    return result;
 }
 
 /** Parses a reply or a suggestion; a string is the 400's reason. */

@@ -6,6 +6,11 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 
 import type { Comment, SessionFileResponse } from "@spinner/protocol";
 
+import {
+    readCommentMode,
+    writeCommentMode,
+    type CommentSubmitMode,
+} from "./comment-review.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { defaultAgent } from "./preview-comment.ts";
 import { imageUrl, opensInFiles } from "./file-viewers.ts";
@@ -237,23 +242,31 @@ export interface ComposerProps {
     passage: Passage;
     /** The session's agents; the comment goes to one of them. */
     agents: string[];
-    onSend: (agent: string, text: string) => Promise<void>;
+    onSend: (agent: string, text: string, draft: boolean) => Promise<void>;
     onCancel: () => void;
 }
 
-/** The box a comment is written in: the quoted passage, the agent it goes to, the text. */
+/**
+ * The box a comment is written in: the quoted passage, the agent it goes to, the text, and
+ * two controls (`send now` and `add to review`). Whichever the operator used last is primary
+ * and bound to `⌘Enter`.
+ */
 export function Composer({ passage, agents, onSend, onCancel }: ComposerProps) {
     const [text, setText] = useState("");
     const [agent, setAgent] = useState(defaultAgent(agents) ?? "");
+    const [mode, setMode] = useState<CommentSubmitMode>(() => readCommentMode());
     const [error, setError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const ready = text.trim() !== "" && agent !== "" && !sending;
-    const send = () => {
+    const submit = (chosen: CommentSubmitMode) => {
         if (!ready) {
             return;
         }
+        writeCommentMode(chosen);
+        setMode(chosen);
         setSending(true);
-        onSend(agent, text.trim()).catch((failure: unknown) => {
+        setError(null);
+        onSend(agent, text.trim(), chosen === "review").catch((failure: unknown) => {
             setError(failure instanceof Error ? failure.message : String(failure));
             setSending(false);
         });
@@ -261,7 +274,7 @@ export function Composer({ passage, agents, onSend, onCancel }: ComposerProps) {
     const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            send();
+            submit(mode);
         } else if (event.key === "Escape" && text.trim() === "") {
             onCancel();
         }
@@ -291,15 +304,28 @@ export function Composer({ passage, agents, onSend, onCancel }: ComposerProps) {
                         {agents.map((name) => <option key={name}>{name}</option>)}
                     </select>
                 )}
-                <button type="button" onClick={onCancel}>cancel</button>
+                <button type="button" className="ui-btn" onClick={onCancel}>cancel</button>
                 <button
                     type="button"
-                    className="ui-btn ui-btn-primary"
+                    className={mode === "review" ? "ui-btn ui-btn-primary" : "ui-btn"}
                     disabled={!ready}
-                    title="Send the comment to the agent (⌘Enter)"
-                    onClick={send}
+                    title={mode === "review"
+                        ? "Save as a draft for review without sending yet (⌘Enter)"
+                        : "Save as a draft for review without sending yet"}
+                    onClick={() => submit("review")}
                 >
-                    comment
+                    add to review
+                </button>
+                <button
+                    type="button"
+                    className={mode === "now" ? "ui-btn ui-btn-primary" : "ui-btn"}
+                    disabled={!ready}
+                    title={mode === "now"
+                        ? "Send the comment to the agent now (⌘Enter)"
+                        : "Send the comment to the agent now"}
+                    onClick={() => submit("now")}
+                >
+                    send now
                 </button>
             </div>
             {agents.length === 0 && (

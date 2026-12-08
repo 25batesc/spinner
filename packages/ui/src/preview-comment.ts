@@ -74,8 +74,11 @@ export function openCommentsOn(comments: readonly Comment[], service: string): C
         .sort((a, b) => a.created.localeCompare(b.created));
 }
 
-/** `waits on you`, `waits on lead`, `suggested: resolve?` or `resolved`. */
+/** `not sent`, `waits on you`, `waits on lead`, `suggested: resolve?` or `resolved`. */
 export function waitingLabel(comment: Comment): string {
+    if (comment.state === "draft") {
+        return "not sent";
+    }
     if (comment.state === "resolved") {
         return "resolved";
     }

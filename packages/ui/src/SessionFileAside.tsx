@@ -3,10 +3,13 @@ import { useState, type ReactNode, type RefObject } from "react";
 
 import type { Comment, SessionFileEntry } from "@spinner/protocol";
 
+import { draftComments, reviewSentNote, sendDraftsLabel } from "./comment-review.ts";
 import { CommentThread } from "./CommentThreads.tsx";
 import { IconButton } from "./PaneHead.tsx";
+import { ReviewSendDialog } from "./ReviewSendDialog.tsx";
 import { fileTree, filterEntries } from "./session-files.ts";
 import { Tree } from "./SessionFileTree.tsx";
+import { StateMark } from "./StateMark.tsx";
 
 /** Where a comment sits inside its file: the heading above it, or its line. */
 function placeInFile(comment: Comment): string {
@@ -65,27 +68,60 @@ export function AllComments(props: {
     comments: Comment[];
     onShow: (comment: Comment) => void;
 }) {
+    const [sendingReview, setSendingReview] = useState(false);
+    const [note, setNote] = useState<string | null>(null);
+    const drafts = draftComments(props.comments);
     const ordered = [...props.comments].sort((a, b) =>
         Number(a.state === "resolved") - Number(b.state === "resolved"));
     return (
-        <ul className="thread-list sf-threads">
-            {props.comments.length === 0 && (
-                <li className="muted">
-                    No comments. Select text in a file or lines of code and comment on them, or
-                    use the comment button in a preview&apos;s bar.
-                </li>
+        <div className="sf-all-comments">
+            {drafts.length > 0 && (
+                <div className="sf-all-drafts">
+                    <span className="thread-draft-mark">
+                        <StateMark state="plain" size={10} />
+                        {`${drafts.length} not sent`}
+                    </span>
+                    <button
+                        type="button"
+                        className="ui-btn ui-btn-primary sf-send-review"
+                        onClick={() => setSendingReview(true)}
+                    >
+                        {sendDraftsLabel(drafts.length, "all")}
+                    </button>
+                </div>
             )}
-            {ordered.map((comment) => (
-                <CommentThread
-                    key={comment.id}
+            {note !== null && <p className="sf-facts sf-all-note">{note}</p>}
+            <ul className="thread-list sf-threads">
+                {props.comments.length === 0 && (
+                    <li className="muted">
+                        No comments. Select text in a file or lines of code and comment on them, or
+                        use the comment button in a preview&apos;s bar.
+                    </li>
+                )}
+                {ordered.map((comment) => (
+                    <CommentThread
+                        key={comment.id}
+                        dir={props.dir}
+                        comment={comment}
+                        onShow={comment.anchor.kind === "preview"
+                            ? undefined
+                            : () => props.onShow(comment)}
+                    />
+                ))}
+            </ul>
+            {sendingReview && drafts.length > 0 && (
+                <ReviewSendDialog
                     dir={props.dir}
-                    comment={comment}
-                    onShow={comment.anchor.kind === "preview"
-                        ? undefined
-                        : () => props.onShow(comment)}
+                    drafts={drafts}
+                    all
+                    onClose={() => setSendingReview(false)}
+                    onSent={(response) => {
+                        setSendingReview(false);
+                        setNote(reviewSentNote(response.deliveries));
+                    }}
                 />
-            ))}
-        </ul>
+            )}
+        </div>
     );
 }
 

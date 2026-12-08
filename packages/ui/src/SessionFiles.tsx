@@ -14,6 +14,7 @@ import {
 } from "@spinner/protocol";
 
 import { codeReposOf, worktreeState, type CodeTarget } from "./code-view.ts";
+import { draftComments, reviewSentNote } from "./comment-review.ts";
 import { ProjectLibrary } from "./ProjectLibrary.tsx";
 import { sessionLibraryBase } from "./project-library.ts";
 import { FileBrowser } from "./FileBrowser.tsx";
@@ -36,6 +37,7 @@ import {
     sessionCodeBase,
     useLoaded,
 } from "./remote.ts";
+import { ReviewSendDialog } from "./ReviewSendDialog.tsx";
 import { SessionCode } from "./SessionCode.tsx";
 import { AllComments, FileAside, FileDrawer } from "./SessionFileAside.tsx";
 import { useSessionFileOps } from "./session-file-ops.ts";
@@ -234,6 +236,7 @@ export function SessionFiles(props: SessionFilesProps) {
     const [note, setNote] = useState<Note | null>(null);
     const [outline, setOutline] = useState<OutlineItem[]>([]);
     const [focus, setFocus] = useState<CommentFocus | null>(null);
+    const [sendingReview, setSendingReview] = useState(false);
     const [code, setCode] = useState<(CodeTarget & { seq: number }) | null>(null);
     const [projectLib, setProjectLib] = useState<
         { path: string; seq: number; focusComment?: string | undefined } | null
@@ -286,6 +289,7 @@ export function SessionFiles(props: SessionFilesProps) {
         () => (isFile ? commentsOn(comments, shown) : []),
         [comments, shown, isFile],
     );
+    const fileDrafts = useMemo(() => draftComments(fileComments), [fileComments]);
 
     useEffect(() => {
         setPlace(null);
@@ -317,6 +321,7 @@ export function SessionFiles(props: SessionFilesProps) {
         setEditing(null);
         setPassage(null);
         setOffer(null);
+        setSendingReview(false);
     };
     const open = (path: string) => {
         leave();
@@ -401,12 +406,13 @@ export function SessionFiles(props: SessionFilesProps) {
             });
         }
     };
-    const sendComment = async (agent: string, text: string) => {
+    const sendComment = async (agent: string, text: string, draft: boolean) => {
         if (passage === null || !isFile) {
             return;
         }
         const anchor = { kind: "doc" as const, path: shown, ...passage, line: null };
-        const sent = await postComment(dir, { agent, text, anchor });
+        const body = draft ? { agent, text, anchor, draft: true } : { agent, text, anchor };
+        const sent = await postComment(dir, body);
         setPassage(null);
         setFocus({ id: sent.comment.id, tick: Date.now() });
         window.getSelection()?.removeAllRanges();
@@ -619,6 +625,8 @@ export function SessionFiles(props: SessionFilesProps) {
                         stale={version.stale}
                         canAct={file !== undefined}
                         canEdit={file?.editable === true}
+                        draftCount={fileDrafts.length}
+                        onSendDrafts={() => setSendingReview(true)}
                         outline={editing === null ? outline : []}
                         onBack={() => {
                             if (isFile) {
@@ -764,6 +772,18 @@ export function SessionFiles(props: SessionFilesProps) {
                     )}
                     </section>
                 </div>
+            )}
+            {code === null && projectLib === null && reading && sendingReview
+                && fileDrafts.length > 0 && (
+                <ReviewSendDialog
+                    dir={dir}
+                    drafts={fileDrafts}
+                    onClose={() => setSendingReview(false)}
+                    onSent={(response) => {
+                        setSendingReview(false);
+                        setNote({ text: reviewSentNote(response.deliveries), bad: false });
+                    }}
+                />
             )}
             {code === null && projectLib === null && reading && treeShown && (
                 <>
