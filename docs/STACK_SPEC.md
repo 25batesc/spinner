@@ -280,6 +280,24 @@ A file that names an unknown account, a field the account lacks, a `page` or `le
 
 [examples/sample-stack](../examples/sample-stack/spinner.yaml) has a `login`: its web page has a form at `/login` (any email; the password is `sample`). A session of the sample finds it with no setup.
 
+## The project library
+
+An optional top-level `library` key maps a project library for the project. A spec without `library` has no project library, and nothing changes for it.
+
+```yaml
+library: { repo: web, path: docs }   # a folder of one repo of the project
+library: private                     # a private folder in the home directory
+```
+
+**In a repo.** `repo` names a key under `repos`. `path` is a relative folder below the repo's root. It cannot be empty, cannot be `.`, and cannot hold `..` or `.git`. Every session reads and writes the folder in its own worktree, and changes reach other sessions through a merge.
+
+**Private.** `library: private` uses `<home>/library/<project>/`, created when first needed. Use it for a project whose repo does not take your notes. All sessions of the project share that one folder.
+
+- A rename of the project moves `<home>/library/<project>/` with the rest of the rename writes.
+- Deleting the project never deletes `<home>/library/<project>/`. The folder stays in the home directory so no notes are lost.
+- Exporting the project does not carry the private folder. The folder stays private on this machine.
+- A session's own stack spec refuses `library`, as it refuses `repos`.
+
 ## A session's own stack spec
 
 A session with no project has no worktree, no change and no pull request. It builds under its `artifacts/` directory. When that work needs a server, the session can have a stack spec of its own and a stack that runs from it, with no project. The operator, 2026-12-04: "doesnt it make sense to decouple the project concept from a stack so that a session can have a stack without being in a project?"

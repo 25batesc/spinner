@@ -113,6 +113,7 @@ import { load_site_key } from "./files/site-key.js";
 import { mount_file_routes, type FileHooks } from "./files/routes.js";
 import type { CodeHooks } from "./code/editor.js";
 import { mount_code_routes } from "./code/routes.js";
+import { mount_library_routes } from "./library/routes.js";
 import {
     GoldfishWatcher,
     mount_subagent_routes,
@@ -1269,6 +1270,15 @@ export function create_app(deps: AppDeps): Hono {
     // The Library's `Code` root (2026-12-07): the session's worktrees, read-only, and the
     // same reader on a project's main checkout for the project's page.
     mount_code_routes(app, { home: deps.home, log: deps.log, code: deps.code });
+    // The Library's `Project` root (2026-12-08): the project library, read-only, for a
+    // session and for the project's page.
+    mount_library_routes(app, {
+        home: deps.home,
+        cwd: deps.ctx.cwd,
+        log: deps.log,
+        files: deps.files,
+        site_key: deps.site_key,
+    });
     app.post("/sessions/:dir/setup/retry", (c) => {
         const dir = c.req.param("dir");
         if (find_session(deps.home, dir) === null) {

@@ -16,6 +16,13 @@ import {
     type Comment,
 } from "@spinner/protocol";
 
+import {
+    WEBSHOP_ARCHITECTURE_MD,
+    WEBSHOP_DIAGRAMS_MD,
+    WEBSHOP_ONBOARDING_MD,
+    WEBSHOP_RUNBOOK_HTML,
+} from "./library.ts";
+
 export const CODE_ROUTE = /^\/sessions\/([^/]+)\/code(?:\/([^/]+))?(?:\/(tree|file|changed))?$/;
 
 /** The session whose first comment is on lines of its code. */
@@ -62,6 +69,10 @@ const FILES: Readonly<Record<string, string>> = {
     "README.md": "# arena\n\nA small server in four layers.\n",
     "package.json": "{\n    \"name\": \"arena\",\n    \"type\": \"module\"\n}\n",
     "docs/layers.md": "# Layers\n\n`src/domain` knows nothing of `src/infrastructure`.\n",
+    "docs/architecture.md": WEBSHOP_ARCHITECTURE_MD,
+    "docs/diagrams.md": WEBSHOP_DIAGRAMS_MD,
+    "docs/runbook.html": WEBSHOP_RUNBOOK_HTML,
+    "docs/guides/onboarding.md": WEBSHOP_ONBOARDING_MD,
     "src/presentation/http/routes.ts":
         "import { moveUnit } from \"../../application/move-unit.ts\";\n\n"
         + "export const routes = { \"POST /move\": moveUnit };\n",

@@ -105,7 +105,7 @@ import { ReplyOffer } from "./ReplyOffer.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import "./chat.css";
 import {
-    renderChatMarkdown, RUN_BLOCK_CLASS, RUN_CONTROL_CLASS, SESSION_FILE_ATTR,
+    LIBRARY_FILE_ATTR, renderChatMarkdown, RUN_BLOCK_CLASS, RUN_CONTROL_CLASS, SESSION_FILE_ATTR,
 } from "./markdown.ts";
 import { commandOf } from "./run-command.ts";
 import { useCodeLinks, type CodeLinkSource } from "./useCodeLinks.ts";
@@ -129,6 +129,10 @@ export interface SessionFileLinks {
     /** The absolute path of the session directory. */
     path: string;
     open: (file: string) => void;
+    /** Opens a file in the session's `Project` root of the Library. */
+    openLibrary?: ((path: string) => void) | undefined;
+    /** Absolute path of the private project library, when the project uses one. */
+    privateLibraryPath?: string | undefined;
     /** What links the repo paths a message names; null in a session with no worktree. */
     code: CodeLinkSource | null;
 }
@@ -172,10 +176,15 @@ const Answer = memo(function Answer({ text, cut = false }: {
     const runner = useContext(CommandRunnerContext);
     const off = runner?.off;
     const rendered = useMemo(
-        () => renderChatMarkdown(text, links?.path, off === undefined ? undefined : { off }),
-        [text, links?.path, off],
+        () => renderChatMarkdown(
+            text,
+            links?.path,
+            off === undefined ? undefined : { off },
+            links?.privateLibraryPath,
+        ),
+        [text, links?.path, off, links?.privateLibraryPath],
     );
-    // A path of a session repo opens in the Library's `Code` root: an address of the app.
+    // A path of a session repo opens in the Library's `Code` root (or `Project` root for library).
     const html = useCodeLinks(rendered, links?.code ?? null);
     const onClick = (event: MouseEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
@@ -183,6 +192,11 @@ const Answer = memo(function Answer({ text, cut = false }: {
         if (file != null && links !== null) {
             event.preventDefault();
             links.open(file);
+        }
+        const libFile = target?.closest(`a[${LIBRARY_FILE_ATTR}]`)?.getAttribute(LIBRARY_FILE_ATTR);
+        if (libFile != null && links?.openLibrary !== undefined) {
+            event.preventDefault();
+            links.openLibrary(libFile);
         }
         const command = commandAt(target);
         if (command !== null && runner !== null) {

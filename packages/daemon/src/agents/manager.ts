@@ -34,6 +34,8 @@ import {
 import type { EventBus } from "../event-bus.js";
 import { subagent_runs_dir } from "./subagents.js";
 import type { SpinnerHome } from "../home.js";
+import { ensure_session_private_library } from "../library/project-library.js";
+import { session_spec_or_null } from "../views/session-view.js";
 import {
     is_spinner_leader,
     process_start_time,
@@ -843,6 +845,12 @@ export class AgentManager {
         const settings = this.read_settings();
         const model = request.model ?? listed_model ?? settings.default_model;
         this.write_agents_file(summary);
+        ensure_session_private_library(
+            this.home,
+            process.cwd(),
+            summary,
+            session_spec_or_null(summary),
+        );
         const skills = extra.skills ?? listed?.skills;
         // Computed on every spawn, not recorded, so a resume after pi-subagents was
         // installed picks it up.

@@ -7,7 +7,9 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LineCounter, isNode, parse, parseDocument, type Document } from "yaml";
-import { expand_repo_variables, login_problems, share_problems } from "@spinner/protocol";
+import {
+    expand_repo_variables, library_problems, login_problems, share_problems,
+} from "@spinner/protocol";
 import type {
     PluginBlock, PluginJson, ProjectBlockProblem, SpecPath, SpecProblem, StackSpec,
 } from "@spinner/protocol";
@@ -243,9 +245,12 @@ export function spec_block(spec: StackSpec, key: string): PluginJson | undefined
     return found as PluginJson | undefined;
 }
 
-/** The problems of the sharing keys, then of `accounts` and each service's `login`. */
+/**
+ * The problems of the sharing keys, then of `accounts` and each service's `login`, then
+ * of `library`.
+ */
 function key_problems(value: unknown): SpecProblem[] {
-    return [...share_problems(value), ...login_problems(value)];
+    return [...share_problems(value), ...login_problems(value), ...library_problems(value)];
 }
 
 /** The shape every spec has had; the later keys are checked by `key_problems`. */

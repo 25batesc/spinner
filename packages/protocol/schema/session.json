@@ -1154,9 +1154,10 @@
                     "type": "string",
                     "enum": [
                         "doc",
-                        "code"
+                        "code",
+                        "library"
                     ],
-                    "description": "`doc` for a session file, `code` for lines of code; absent for a preview comment."
+                    "description": "`doc` for a session file, `code` for lines of code, `library` for a document of the project library; absent for a preview comment."
                 }
             },
             "required": [

@@ -32,6 +32,7 @@ import {
     type SessionSummary,
 } from "@spinner/protocol";
 import { run } from "../stack/shell.js";
+import { plain_files } from "./plain-files.js";
 import { session_spec_or_null } from "../views/session-view.js";
 
 /** Why a code route refuses, with the HTTP status the route answers. */
@@ -56,6 +57,12 @@ export interface CodeWorktree {
     seed_files: readonly string[];
     /** The branch the session's work is compared with. */
     base: string;
+    /**
+     * True for a folder that no git repository holds (a project's private library,
+     * `library/project-library.ts`): every file under it whose name does not start with
+     * a dot is listed, and no git command runs there.
+     */
+    plain?: boolean;
 }
 
 /** The bytes a read looks at to tell a text file from a binary one. */
@@ -112,6 +119,9 @@ async function git(
     args: string[],
     accepted: readonly number[] = [0],
 ): Promise<string | null> {
+    if (worktree.plain === true) {
+        return null;
+    }
     const result = await run("git", ["--literal-pathspecs", "-C", worktree.root, ...args], {
         timeout_ms: CODE_GIT_TIMEOUT_MS,
         // A read must not take the index lock from an agent's own git command.
@@ -142,8 +152,16 @@ function z_paths(out: string | null): string[] {
     return out === null ? [] : out.split("\0").filter((path) => path !== "");
 }
 
+/** Tracked files deleted on disk under `paths`, so a listing does not show them. */
+export async function deleted_under(worktree: CodeWorktree, paths: string[]): Promise<string[]> {
+    return z_paths(await git(worktree, ["ls-files", "--deleted", "-z", "--", ...paths]));
+}
+
 /** What git would let him commit under `paths`: tracked, and untracked but not ignored. */
-async function listed_under(worktree: CodeWorktree, paths: string[]): Promise<string[]> {
+export async function listed_under(worktree: CodeWorktree, paths: string[]): Promise<string[]> {
+    if (worktree.plain === true) {
+        return plain_files(worktree.root, paths);
+    }
     const args = ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--"];
     return z_paths(await git(worktree, [...args, ...paths]));
 }
@@ -202,7 +220,8 @@ async function guard_code_file(worktree: CodeWorktree, path: string): Promise<Gu
         throw new CodeRefusal(`${path === "" ? worktree.repo : path} is not a file`, 400);
     }
     if (!(await listed_under(worktree, [guarded.real])).includes(guarded.real)) {
-        throw new CodeRefusal(`${path} is not shown: git ignores it`, 404);
+        const why = worktree.plain === true ? "its name starts with a dot" : "git ignores it";
+        throw new CodeRefusal(`${path} is not shown: ${why}`, 404);
     }
     return guarded;
 }

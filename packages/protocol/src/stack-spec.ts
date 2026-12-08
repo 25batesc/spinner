@@ -244,6 +244,13 @@ export interface StackRequirement {
     repo?: string;
 }
 
+/**
+ * Where a project's library is (docs/STACK_SPEC.md, "The project library"): a folder of one
+ * repo of the project, or `private`, a folder in Spinner's home for a project whose repo
+ * is not the person's to put notes in.
+ */
+export type StackLibrary = { repo: string; path: string } | "private";
+
 /** The whole of `spinner.yaml`. `pipeline` is typed by the board's `pipeline.ts`. */
 export interface StackSpec {
     name: string;
@@ -270,6 +277,11 @@ export interface StackSpec {
      * (a `dockerfile`). At most 16 files of 64 KB.
      */
     files?: Record<string, string>;
+    /**
+     * The project library: the folder that holds what outlives a session (design,
+     * decisions, how the project runs). A spec without the key has no project library.
+     */
+    library?: StackLibrary;
     /**
      * Where a design doc went while Spinner ran EGM as a lifecycle (removed on 2026-11-23).
      * A `spinner.yaml` written before that can carry the block; nothing reads it.

@@ -19,7 +19,12 @@ import anchor from "markdown-it-anchor";
 import footnote from "markdown-it-footnote";
 import taskLists from "markdown-it-task-lists";
 
-import { fileCardParts, filePieces, sessionFileOf } from "./file-links.ts";
+import {
+    fileCardParts,
+    filePieces,
+    privateLibraryFileOf,
+    sessionFileOf,
+} from "./file-links.ts";
 import { commandOf, RUN_TITLE } from "./run-command.ts";
 
 // A short list keeps the bundle small; an unknown language renders as plain escaped text.
@@ -68,12 +73,18 @@ function sharedTables(target: InstanceType<typeof MarkdownIt>): void {
 sharedTables(md);
 /** The attribute of a link to a session file; the chat opens it in the Files view. */
 export const SESSION_FILE_ATTR = "data-session-file";
+/** The attribute of a link to a private project library file; the chat opens it in Project. */
+export const LIBRARY_FILE_ATTR = "data-library-file";
 
-// Links leave the app in a new tab; the page keeps its sockets. A link to a session file
-// stays in the app.
+// Links leave the app in a new tab; the page keeps its sockets. A link to a session or
+// library file stays in the app.
 const linkOpen: RendererRule = (tokens, idx, options, _env, self) => {
     const token = tokens[idx];
-    if (token !== undefined && token.attrGet(SESSION_FILE_ATTR) === null) {
+    if (
+        token !== undefined
+        && token.attrGet(SESSION_FILE_ATTR) === null
+        && token.attrGet(LIBRARY_FILE_ATTR) === null
+    ) {
         token.attrSet("target", "_blank");
         token.attrSet("rel", "noopener noreferrer");
     }
@@ -108,6 +119,8 @@ export interface RunOffer {
 interface ChatEnv extends Env {
     /** The absolute path of the session directory; absent when the text has no session. */
     sessionPath?: string;
+    /** The absolute path of a private project library, when the session's project has one. */
+    libraryPath?: string;
     /** Absent where no terminal can open: a command is then a code block like any other. */
     run?: RunOffer;
 }
@@ -179,20 +192,29 @@ const FILE_ICON_PATH = "M4 2.5h5l3 3v8h-8zM9 2.5v3h3";
  * open and view instead of a path"). The path itself is the card's tooltip. A click opens
  * the file in the Library, as the link did.
  */
-function fileCard(state: { Token: typeof Token }, file: string): Token[] {
+function fileCard(
+    state: { Token: typeof Token },
+    file: string,
+    attr: string = SESSION_FILE_ATTR,
+    folderPrefix: string = "",
+): Token[] {
     const open = new state.Token("link_open", "a", 1);
     open.attrSet("href", "#");
     open.attrSet("class", "file-card");
-    open.attrSet(SESSION_FILE_ATTR, file);
-    open.attrSet("title", `${file} · open in the Library`);
+    open.attrSet(attr, file);
+    const where = folderPrefix === "" ? file : `${folderPrefix}/${file}`;
+    open.attrSet("title", `${where} · open in the Library`);
     const { name, folder } = fileCardParts(file);
+    const shownFolder = folderPrefix === ""
+        ? folder
+        : folder === "" ? folderPrefix : `${folderPrefix}/${folder}`;
     const escape = chat.utils.escapeHtml;
     const body = new state.Token("html_inline", "", 0);
     body.content =
         '<svg class="file-card-icon" viewBox="0 0 16 16" aria-hidden="true">' +
         `<path d="${FILE_ICON_PATH}"></path></svg>` +
         `<span class="file-card-name">${escape(name)}</span>` +
-        (folder === "" ? "" : `<span class="file-card-folder">${escape(folder)}</span>`);
+        (shownFolder === "" ? "" : `<span class="file-card-folder">${escape(shownFolder)}</span>`);
     return [open, body, new state.Token("link_close", "a", -1)];
 }
 
@@ -206,19 +228,28 @@ function linkSessionFiles(
     state: { Token: typeof Token },
     children: Token[],
     sessionPath: string,
+    libraryPath?: string,
 ): Token[] {
     const out: Token[] = [];
     let inLink = 0;
     for (const child of children) {
         if (child.type === "link_open") {
             inLink += 1;
-            const href = String(child.attrGet("href") ?? "");
-            const file = sessionFileOf(decodedHref(href), sessionPath);
+            const href = decodedHref(String(child.attrGet("href") ?? ""));
+            const file = sessionFileOf(href, sessionPath);
+            const lib = file === null && libraryPath !== undefined
+                ? privateLibraryFileOf(href, libraryPath)
+                : null;
             if (file !== null) {
                 child.attrSet("href", "#");
                 child.attrJoin("class", "file-link");
                 child.attrSet(SESSION_FILE_ATTR, file);
                 child.attrSet("title", "Open in Files");
+            } else if (lib !== null) {
+                child.attrSet("href", "#");
+                child.attrJoin("class", "file-link");
+                child.attrSet(LIBRARY_FILE_ATTR, lib);
+                child.attrSet("title", "Open in Project library");
             }
             out.push(child);
         } else if (child.type === "link_close") {
@@ -228,19 +259,26 @@ function linkSessionFiles(
             out.push(child);
         } else if (child.type === "code_inline") {
             const file = sessionFileOf(child.content, sessionPath);
-            if (file === null) {
-                out.push(child);
-            } else {
+            const lib = file === null && libraryPath !== undefined
+                ? privateLibraryFileOf(child.content, libraryPath)
+                : null;
+            if (file !== null) {
                 out.push(...fileCard(state, file));
+            } else if (lib !== null) {
+                out.push(...fileCard(state, lib, LIBRARY_FILE_ATTR, "Project"));
+            } else {
+                out.push(child);
             }
         } else if (child.type === "text") {
-            for (const piece of filePieces(child.content, sessionPath)) {
+            for (const piece of filePieces(child.content, sessionPath, libraryPath)) {
                 const text = new state.Token("text", "", 0);
                 text.content = piece.text;
-                if (piece.file === null) {
-                    out.push(text);
-                } else {
+                if (piece.file !== null) {
                     out.push(...fileCard(state, piece.file));
+                } else if (piece.library != null) {
+                    out.push(...fileCard(state, piece.library, LIBRARY_FILE_ATTR, "Project"));
+                } else {
+                    out.push(text);
                 }
             }
         } else {
@@ -253,13 +291,14 @@ function linkSessionFiles(
 // After `linkify`, so a web address that holds a path (`https://x/artifacts/a.md`) is one
 // link already and its text is left alone.
 chat.core.ruler.push("session_files", (state) => {
-    const sessionPath = (state.env as ChatEnv).sessionPath;
+    const env = state.env as ChatEnv;
+    const sessionPath = env.sessionPath;
     if (sessionPath === undefined || sessionPath === "") {
         return;
     }
     for (const token of state.tokens) {
         if (token.type === "inline" && token.children !== null) {
-            token.children = linkSessionFiles(state, token.children, sessionPath);
+            token.children = linkSessionFiles(state, token.children, sessionPath, env.libraryPath);
         }
     }
 });
@@ -273,10 +312,14 @@ export function renderChatMarkdownUnsafe(
     text: string,
     sessionPath?: string,
     run?: RunOffer,
+    libraryPath?: string,
 ): string {
     const env: ChatEnv = {};
     if (sessionPath !== undefined) {
         env.sessionPath = sessionPath;
+    }
+    if (libraryPath !== undefined) {
+        env.libraryPath = libraryPath;
     }
     if (run !== undefined) {
         env.run = run;
@@ -285,8 +328,16 @@ export function renderChatMarkdownUnsafe(
 }
 
 /** An agent's answer as HTML that is safe to set as a node's content. Needs a DOM. */
-export function renderChatMarkdown(text: string, sessionPath?: string, run?: RunOffer): string {
-    return DOMPurify.sanitize(renderChatMarkdownUnsafe(text, sessionPath, run), PURIFY);
+export function renderChatMarkdown(
+    text: string,
+    sessionPath?: string,
+    run?: RunOffer,
+    libraryPath?: string,
+): string {
+    return DOMPurify.sanitize(
+        renderChatMarkdownUnsafe(text, sessionPath, run, libraryPath),
+        PURIFY,
+    );
 }
 
 /** Renders markdown to HTML that is safe to set as a node's content. Needs a DOM. */

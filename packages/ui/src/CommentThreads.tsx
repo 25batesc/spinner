@@ -59,7 +59,7 @@ export function CommentThread({ dir, comment, onShow, place }: CommentThreadProp
                     </button>
                 )}
             </div>
-            {anchor.kind === "doc" && anchor.quote !== "" && (
+            {(anchor.kind === "doc" || anchor.kind === "library") && anchor.quote !== "" && (
                 <blockquote className="comment-quote">{anchor.quote}</blockquote>
             )}
             {codeQuoted && (

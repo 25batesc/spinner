@@ -140,6 +140,8 @@ export interface GuardInput {
     /** The agent's working directory, for a relative path. */
     cwd: string;
     session_dir: string;
+    /** Private project library folder, when the project has one: always writable by agents. */
+    library_dir?: string | null;
     brief: string;
     mission: string;
 }
@@ -149,6 +151,13 @@ export type GuardVerdict = { allow: true } | { allow: false; reason: string };
 export function guard_edit(input: GuardInput): GuardVerdict {
     const absolute = isAbsolute(input.path) ? input.path : resolve(input.cwd, input.path);
     if (is_inside(input.session_dir, absolute)) {
+        return { allow: true };
+    }
+    if (
+        input.library_dir !== undefined
+        && input.library_dir !== null
+        && is_inside(input.library_dir, absolute)
+    ) {
         return { allow: true };
     }
     const globs = owned_globs(input.brief);

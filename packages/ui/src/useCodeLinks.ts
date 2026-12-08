@@ -4,7 +4,7 @@
 // candidates wait a moment and go to the daemon in one body of at most `CODE_RESOLVE_MAX`.
 import { useEffect, useMemo, useState } from "react";
 
-import { CODE_RESOLVE_MAX, type CodeResolved } from "@spinner/protocol";
+import { CODE_RESOLVE_MAX, type CodeResolved, type LibraryPlace } from "@spinner/protocol";
 
 import { codeCandidatesIn, linkCode } from "./code-links.ts";
 import { resolveCode } from "./remote.ts";
@@ -16,6 +16,8 @@ export interface CodeLinkSource {
     sessionPath: string;
     /** `worktreeState` of the session's view: the answers are forgotten when it moves. */
     state: string;
+    /** The session's project library, so files under its folder open in the `Project` root. */
+    library?: LibraryPlace | undefined;
 }
 
 /** Candidates wait this long for the others of the same paint before the request leaves. */
@@ -115,6 +117,8 @@ export function useCodeLinks(html: string, source: CodeLinkSource | null): strin
         if (source === null || candidates.length === 0) {
             return html;
         }
-        return linkCode(html, source.dir, source.sessionPath, knownFor(source).answers);
-    }, [html, key, candidates, answered]);
+        return linkCode(
+            html, source.dir, source.sessionPath, knownFor(source).answers, source.library,
+        );
+    }, [html, key, candidates, answered, source?.library?.repo, source?.library?.path]);
 }

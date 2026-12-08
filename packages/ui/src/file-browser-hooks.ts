@@ -5,7 +5,12 @@ import {
     type DragEvent, type RefObject,
 } from "react";
 
-import { session_file_sealed, type CodeRepo, type SessionFileEntry } from "@spinner/protocol";
+import {
+    session_file_sealed,
+    type CodeRepo,
+    type LibraryPlace,
+    type SessionFileEntry,
+} from "@spinner/protocol";
 
 import {
     actionRefusal,
@@ -42,10 +47,11 @@ export function useBrowserRows(
     sort: Sort,
     selected: readonly string[],
     repos: readonly CodeRepo[],
+    library?: LibraryPlace | undefined,
 ): BrowserRows {
     const all = entries ?? [];
     const counts = useMemo(() => childCounts(all), [all]);
-    const places = useMemo(() => placeItems(all, repos), [all, repos]);
+    const places = useMemo(() => placeItems(all, repos, library), [all, repos, library]);
     const rows = useMemo(
         () => sortRows(rowsFor(all, place, query, counts), sort),
         [all, place, query, counts, sort],

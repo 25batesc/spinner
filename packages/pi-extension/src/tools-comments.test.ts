@@ -51,4 +51,46 @@ describe("comments_list", () => {
         expect(listed).toContain("  path: src/domain/world/tile.ts:12\n");
         expect(listed).toContain("  as of: no commit yet\n");
     });
+
+    it("shows a comment on a project library document (repo and private)", () => {
+        const repo_comment: Comment = {
+            ...CODE,
+            id: "c5",
+            anchor: {
+                kind: "library",
+                repo: "web",
+                path: "docs/design.md",
+                quote: "Turns resolve simultaneously.",
+                heading: "Turns",
+                line: 14,
+            },
+        };
+        expect(render_comments([repo_comment], false, "/home/s9").split("\n")).toEqual([
+            "c5 · suggested · waits on operator · to lead",
+            "  on web docs/design.md · Turns",
+            "  repo: web",
+            "  path: docs/design.md",
+            "  file: /home/s9/worktrees/web/docs/design.md",
+            "  line: 14",
+            '  selected text: "Turns resolve simultaneously."',
+            "  operator: Rock should cost 2.",
+            "  lead: Done in the type.",
+        ]);
+
+        const priv: Comment = {
+            ...repo_comment,
+            id: "c6",
+            anchor: {
+                kind: "library",
+                repo: null,
+                path: "bible.md",
+                quote: "Keep it tool-neutral.",
+                heading: null,
+                line: 3,
+            },
+        };
+        const out = render_comments([priv], false, "/home/s9");
+        expect(out).toContain("  project library: private, in Spinner's home\n");
+        expect(out).toContain("  path: bible.md\n");
+    });
 });

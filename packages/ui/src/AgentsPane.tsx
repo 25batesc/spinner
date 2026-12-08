@@ -43,6 +43,8 @@ export interface AgentsPaneProps {
     mission: MissionView | undefined;
     /** A file named in the chat: the dock activates Library and opens it. */
     onOpenFile?: ((path: string) => void) | undefined;
+    /** A private library file named in the chat: activates Library's `Project` root. */
+    onOpenLibrary?: ((path: string) => void) | undefined;
     /**
      * `Run` beside a command an agent wrote: a new Terminal panel whose shell starts in the
      * agent's place (`repo`) and gets the command. Absent where no Terminal panel can open.
@@ -94,6 +96,11 @@ export function AgentsPane(props: AgentsPaneProps) {
     const sessionPath = view?.summary.path;
     const sessionDir = view?.summary.dir;
     const openFile = props.onOpenFile;
+    const openLibrary = props.onOpenLibrary;
+    const library = view?.library;
+    const privateLibraryPath = library?.source === "private"
+        ? (library.agent_path ?? undefined)
+        : undefined;
     const codeState = view === undefined || codeReposOf(view).length === 0
         ? null
         : worktreeState(view);
@@ -103,9 +110,12 @@ export function AgentsPane(props: AgentsPaneProps) {
         }
         const code = codeState === null
             ? null
-            : { dir: sessionDir, sessionPath, state: codeState };
-        return { path: sessionPath, open: openFile, code };
-    }, [sessionPath, sessionDir, openFile, codeState]);
+            : { dir: sessionDir, sessionPath, state: codeState, library };
+        return { path: sessionPath, open: openFile, openLibrary, privateLibraryPath, code };
+    }, [
+        sessionPath, sessionDir, openFile, openLibrary, privateLibraryPath, codeState,
+        library?.repo, library?.path,
+    ]);
     const fishView = fish === null || fish.dir !== view?.summary.dir
         ? undefined
         : (view.subagents ?? []).find((item) => item.run === fish.run && item.step === fish.step);

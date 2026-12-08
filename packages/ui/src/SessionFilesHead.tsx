@@ -23,6 +23,8 @@ export interface ReaderHeadProps {
     showWrap: boolean;
     stale: boolean;
     canAct: boolean;
+    /** False when comments are off (main checkout or project page); defaults to canAct. */
+    canComment?: boolean | undefined;
     canEdit: boolean;
     outline: OutlineItem[];
     onBack: () => void;
@@ -152,7 +154,7 @@ export function ReaderHead(props: ReaderHeadProps) {
                                 onClick={props.onWrap}
                             />
                         )}
-                        {props.canAct && (
+                        {(props.canComment ?? props.canAct) && (
                             <IconButton
                                 icon="comment"
                                 label="Comment on the selected text, or on the file"

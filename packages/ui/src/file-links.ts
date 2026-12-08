@@ -4,7 +4,11 @@
 // session directory by its absolute form, or when it is relative and starts where the lead's
 // brief tells an agent to write documents. A repo path (`packages/ui/src/App.tsx`) is not a
 // session file and stays text.
-import { SESSION_FILES_PLANS_ROOT, session_file_listed } from "@spinner/protocol";
+import {
+    SESSION_FILES_PLANS_ROOT,
+    code_path_hidden,
+    session_file_listed,
+} from "@spinner/protocol";
 
 /**
  * The first segment of a relative path that names a session file. The lead's brief puts a
@@ -89,27 +93,63 @@ export function fileCardParts(file: string): { name: string; folder: string } {
         : { name: file.slice(slash + 1), folder: file.slice(0, slash) };
 }
 
-/** One piece of a text: plain, or a session file with the text that named it. */
-export type FilePiece = { text: string; file: string | null };
+/**
+ * The path inside a private project library that `token` names, or null. Matches only an
+ * absolute path under `libraryPath`, with a file extension, no `..`, no dotfiles, and no
+ * name hidden by `code_path_hidden`.
+ */
+export function privateLibraryFileOf(token: string, libraryPath: string): string | null {
+    const root = libraryPath.replace(/\/+$/, "");
+    if (root === "") {
+        return null;
+    }
+    const path = token.trim().replace(/^[`'"]+|[`'"]+$/g, "");
+    if (path.length === 0 || path.length > FILE_LINK_CHARS_MAX || !path.startsWith(`${root}/`)) {
+        return null;
+    }
+    const inside = path.slice(root.length + 1);
+    const parts = inside.split("/");
+    const bad = (part: string) => part === "" || part === "." || part === ".."
+        || part.startsWith(".");
+    if (parts.some(bad)) {
+        return null;
+    }
+    if (!/\.[A-Za-z0-9]{1,8}$/.test(parts[parts.length - 1] ?? "")) {
+        return null;
+    }
+    return code_path_hidden(inside, []) === null ? inside : null;
+}
+
+/** One piece of a text: plain, a session file, or a private library file. */
+export type FilePiece = { text: string; file: string | null; library?: string | null };
 
 /**
- * `text` cut into the runs that name a session file and the text between them, in order.
- * Punctuation that ends a sentence stays outside the link.
+ * `text` cut into the runs that name a session file (or a file in `libraryPath`) and the
+ * text between them, in order. Punctuation that ends a sentence stays outside the link.
  */
-export function filePieces(text: string, sessionPath: string): FilePiece[] {
+export function filePieces(
+    text: string,
+    sessionPath: string,
+    libraryPath?: string,
+): FilePiece[] {
     const pieces: FilePiece[] = [];
     let at = 0;
     for (const match of text.matchAll(CANDIDATE)) {
         const found = match[0].replace(TRAILING, "");
         const file = sessionFileOf(found, sessionPath);
-        if (file === null) {
+        const library = file === null && libraryPath !== undefined
+            ? privateLibraryFileOf(found, libraryPath)
+            : null;
+        if (file === null && library === null) {
             continue;
         }
         const start = match.index;
         if (start > at) {
             pieces.push({ text: text.slice(at, start), file: null });
         }
-        pieces.push({ text: found, file });
+        pieces.push(library === null
+            ? { text: found, file }
+            : { text: found, file: null, library });
         at = start + found.length;
     }
     if (at < text.length) {

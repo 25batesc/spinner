@@ -26,6 +26,7 @@ import type {
 } from "@spinner/protocol";
 import { DAEMON_PORT } from "@spinner/protocol";
 import { load_config } from "./config.js";
+import { ensure_private_library } from "./library/project-library.js";
 import type { SpinnerHome } from "./home.js";
 import { end_terminals_of } from "./terminals/live.js";
 import { adopt_into_session, adopt_prs } from "./pipeline/adopt.js";
@@ -307,6 +308,9 @@ export async function attach_new_session(
     }
     const loaded = load_spec(resolve_project(ctx, project));
     const attached = await attach_project(summary, loaded, log, attach_hook(ctx));
+    if (loaded.spec.library === "private") {
+        ensure_private_library(ctx.home, loaded.spec.name);
+    }
     log(`project ${loaded.spec.name} attached; next: spinner up ${summary.session.id}`);
     return attached;
 }

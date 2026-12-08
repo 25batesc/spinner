@@ -32,6 +32,7 @@ import {
     type CommentReplyRequest,
     type CommentWaiting,
     type DocAnchor,
+    type LibraryAnchor,
     type NewCommentRequest,
     type PreviewRect,
     type SessionSummary,
@@ -215,7 +216,7 @@ export function redact_anchor<Anchor extends CommentAnchor>(
     if (anchor.kind === "code") {
         return { ...anchor, quote: text(anchor.quote) };
     }
-    if (anchor.kind === "doc") {
+    if (anchor.kind === "doc" || anchor.kind === "library") {
         return { ...anchor, quote: text(anchor.quote), heading: maybe(anchor.heading) };
     }
     return {
@@ -348,6 +349,34 @@ function parse_code_anchor(anchor: Record<string, unknown>): CodeAnchor | string
     };
 }
 
+/**
+ * A library anchor as the page sends it: the repo (null for a private library), the path
+ * (in the repo or in the private folder), the quote and the nearest heading. The route
+ * checks that it names a listed text file of the session's project library and fills `line`.
+ */
+function parse_library_anchor(anchor: Record<string, unknown>): LibraryAnchor | string {
+    const repo = anchor["repo"] ?? null;
+    if (repo !== null && (typeof repo !== "string" || repo === "")) {
+        return "`anchor.repo` must be a repo key or null for a private library";
+    }
+    const path = anchor["path"];
+    if (typeof path !== "string" || path.length === 0) {
+        return "`anchor.path` must name a document of the project library";
+    }
+    const quote = anchor["quote"] ?? "";
+    if (typeof quote !== "string") {
+        return "`anchor.quote` must be the selected text";
+    }
+    return {
+        kind: "library",
+        repo,
+        path,
+        quote: quote.trim().slice(0, COMMENT_QUOTE_CHARS_MAX),
+        heading: optional_text(anchor["heading"], COMMENT_HEADING_CHARS_MAX),
+        line: null,
+    };
+}
+
 function parse_anchor(value: unknown): CommentAnchor | string {
     const anchor = as_record(value);
     if (typeof anchor === "string") {
@@ -359,8 +388,11 @@ function parse_anchor(value: unknown): CommentAnchor | string {
     if (anchor["kind"] === "code") {
         return parse_code_anchor(anchor);
     }
+    if (anchor["kind"] === "library") {
+        return parse_library_anchor(anchor);
+    }
     if (anchor["kind"] !== "preview") {
-        return "`anchor.kind` must be `preview`, `doc` or `code`";
+        return "`anchor.kind` must be `preview`, `doc`, `code` or `library`";
     }
     const service = anchor["service"];
     if (typeof service !== "string" || service.length === 0 || service.length > SERVICE_CHARS_MAX) {

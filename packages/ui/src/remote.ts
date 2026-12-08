@@ -19,6 +19,7 @@ import type {
     CodeTreeResponse,
     CommentResponse,
     CommentsResponse,
+    LibraryResponse,
     NewCommentRequest,
     SessionFileDownloadResponse,
     SessionFileFolderResponse,
@@ -478,6 +479,34 @@ export function resolveCode(dir: string, candidates: string[]): Promise<CodeReso
 /** Opens a file, or a repo's root for `""`, in VS Code on the daemon's machine. */
 export async function openInEditor(base: string, request: CodeOpenRequest): Promise<void> {
     await postCode(base, "open", request);
+}
+
+/**
+ * The project library's flat file listing (`GET /sessions/:dir/library` or
+ * `/projects/:name/library`).
+ */
+export function fetchLibrary(base: string, signal: AbortSignal): Promise<LibraryResponse> {
+    return getCode(base, signal);
+}
+
+/** A text document of the project library (`editable: false`). */
+export function fetchLibraryFile(
+    base: string,
+    path: string,
+    signal: AbortSignal,
+): Promise<SessionFileResponse> {
+    return getCode(`${base}/text?path=${encodeURIComponent(path)}`, signal);
+}
+
+/** Shows a project library file (or its folder for `""`) in the file manager. */
+export async function revealLibraryFile(base: string, path: string): Promise<void> {
+    await send("POST", `${base}/reveal`, { path });
+}
+
+/** Copies a project library file to the Downloads folder; answers the copy's path. */
+export async function downloadLibraryFile(base: string, path: string): Promise<string> {
+    const body = await send<SessionFileDownloadResponse>("POST", `${base}/download`, { path });
+    return body.saved;
 }
 
 /** The comments on previews (s054) and on session files, newest first. */

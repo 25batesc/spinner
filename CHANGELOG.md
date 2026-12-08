@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+**A project's library**
+
+- A project's `spinner.yaml` now accepts an optional `library` key: `library: { repo: web, path: docs }` for a folder inside one of the project's repos, or `library: private` for a shared folder at `<home>/library/<project>/`. A spec without `library` changes nothing. A session's own stack spec refuses `library`.
+- In a session whose project has a library, the Library panel gains a `Project` root beside the session folders and `Code`. For an in-repo library it shows this session's worktree with uncommitted work, or falls back to the main checkout with a one-line note when the session has no worktree of that repo. For a private library it shows `<home>/library/<project>/`.
+- Library files open as rendered documents rather than source: Markdown with relative images and links, and HTML inside the same sandboxed site viewer that session HTML artifacts use. The page is read-only; agents edit the files. Hidden and secret files (`.env`, `credentials*.json`, `seed_files`, `.git`, dotfiles in a private folder) are never listed or served, and any path or symbolic link that leaves the library folder is refused.
+- Select text in a library document to comment on a passage (`library` comment anchor). The comment reaches the agent with the repo, path, file path and quote. Old comment files load unchanged.
+- The New tab's `Files` section lists library documents, and paths to library documents in chat messages link straight into the `Project` root.
+- A project's page shows one line (`docs/ of web` or `private, in Spinner's home`) and lists its documents from the main checkout (or private folder) in the same rendered reader.
+- Every agent of a session with a library gets one short line (at most 160 characters) in its prompt naming the library path for lasting project knowledge while keeping session work in `artifacts/`.
+- Renaming a project moves its private library folder inside the same all-or-nothing writes and undo. Deleting a project never deletes `<home>/library/<project>/`, and exporting a project does not carry it. A private library is a plain folder with no version history (last write wins).
+- For a client of the daemon: `/sessions/:dir/library` and `/projects/:name/library` routes, `SessionView.library`, `ProjectSummary.library`, and the `library` comment anchor ([DAEMON_API.md](docs/DAEMON_API.md#project-library)).
+
 **Run a command from the chat**
 
 - A command an agent wrote in the chat has `Run` beside it. A click opens a new Terminal panel in front, starts a shell and types the command, and the cursor is in the terminal. The operator: "in cases like this can we give a nifty 'run command' button next to the command? so i dont need to go anywhere to run i t". Before, you copied the command, opened a terminal and pasted it.

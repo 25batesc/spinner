@@ -32,7 +32,7 @@
 
 import type { CodeTarget } from "./code-view.ts";
 
-/** What the work area shows when it is not a session. */
+/** The project's page, with `code` or `library` optionally open in place of the overview. */
 export type Page =
     | { tab: "home" }
     | {
@@ -40,6 +40,8 @@ export type Page =
         project: string | undefined;
         /** A place in the main checkout of one of the project's repos, in place of the page. */
         code?: CodeTarget | undefined;
+        /** A document (or `""` for the list) of the project library, in place of the page. */
+        library?: string | undefined;
     }
     | { tab: "import" }
     | { tab: "skills" }
@@ -51,7 +53,8 @@ export type Page =
 export type SessionOpen =
     | { kind: "pr"; change: string }
     | { kind: "file"; path: string }
-    | { kind: "code"; target: CodeTarget };
+    | { kind: "code"; target: CodeTarget }
+    | { kind: "library"; path: string };
 
 export type Route =
     | { show: "page"; page: Page }
@@ -112,6 +115,9 @@ function sessionRoute(dir: string, raw: readonly string[], ends: boolean): Route
     if (kind === "file" && more.length > 0) {
         return { show: "session", dir, open: { kind: "file", path: more.join("/") } };
     }
+    if (kind === "library") {
+        return { show: "session", dir, open: { kind: "library", path: more.join("/") } };
+    }
     return { show: "session", dir, open: undefined };
 }
 
@@ -133,6 +139,10 @@ export function parseRoute(hash: string): Route {
     if (head === "projects") {
         if (second === IMPORT_SEGMENT) {
             return { show: "page", page: { tab: "import" } };
+        }
+        if (raw[2] === "library") {
+            const library = raw.slice(3).map(decode).join("/");
+            return { show: "page", page: { tab: "projects", project: second, library } };
         }
         const code = raw[2] === "code" ? codeTarget(raw.slice(3), hash.endsWith("/")) : undefined;
         return code === undefined
@@ -208,6 +218,12 @@ function pageHash(page: Page): string {
             if (page.project === undefined) {
                 return "#/projects";
             }
+            if (page.library !== undefined) {
+                const parts = page.library === "" ? [] : page.library.split("/");
+                return page.library === ""
+                    ? `${path("projects", page.project, "library")}/`
+                    : path("projects", page.project, "library", ...parts);
+            }
             return page.code === undefined
                 ? path("projects", page.project)
                 : codeHash(["projects", page.project], page.code);
@@ -238,6 +254,11 @@ export function formatRoute(route: Route): string {
     }
     if (open.kind === "code") {
         return codeHash(["s", dir], open.target);
+    }
+    if (open.kind === "library") {
+        return open.path === ""
+            ? `${path("s", dir, "library")}/`
+            : path("s", dir, "library", ...open.path.split("/"));
     }
     return path("s", dir, "file", ...open.path.split("/"));
 }

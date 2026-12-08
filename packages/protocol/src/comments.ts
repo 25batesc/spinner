@@ -2,11 +2,12 @@
 // app, marks a part of the page, writes one sentence and sends it to an agent. Each comment
 // is a thread the daemon keeps under the session, `artifacts/comments/<id>.json`, with its
 // screenshot beside it; never in a repo worktree. The anchor is a union: a comment on a
-// passage of a session file (the Files view, 2026-11-23) and a comment on lines of the
-// session's code (the Library's `Code` root, 2026-12-07) share the type, the routes and the
-// agent tools. The states are few: the agent suggests, the operator resolves. This file
-// holds the types and the pure text helpers that the daemon (the prompt, `needs_human`) and
-// the UI (the listing) must agree on; it uses no `node:` module.
+// passage of a session file (the Files view, 2026-11-23), a comment on lines of the
+// session's code (the Library's `Code` root, 2026-12-07) and a comment on a passage of a
+// document of the project library (its `Project` root, 2026-12-08) share the type, the
+// routes and the agent tools. The states are few: the agent suggests, the operator resolves.
+// This file holds the types and the pure text helpers that the daemon (the prompt,
+// `needs_human`) and the UI (the listing) must agree on; it uses no `node:` module.
 
 import { CODE_ANCHOR_NEAR_LINES, code_lines_label } from "./code.js";
 import type { PreviewRect } from "./desktop-bridge.js";
@@ -86,7 +87,27 @@ export interface CodeAnchor {
     dirty: boolean;
 }
 
-export type CommentAnchor = PreviewAnchor | DocAnchor | CodeAnchor;
+/**
+ * Where a comment points: a passage of a document of the project library (`library.ts`),
+ * or the whole document. A `doc` anchor's path is relative to the session directory, where
+ * a private library is not; a `code` anchor names lines, and a passage of a rendered
+ * document has none. So this anchor names the repo and the path the agent edits.
+ */
+export interface LibraryAnchor {
+    kind: "library";
+    /** The repo whose worktree of the session holds the document; null in a private library. */
+    repo: string | null;
+    /** The document's path in that repo (`docs/design.md`), or in the private folder. */
+    path: string;
+    /** The text the operator selected, cut at `COMMENT_QUOTE_CHARS_MAX`; `""` is the file. */
+    quote: string;
+    /** The nearest heading above the selection, as the page shows it; null above the first. */
+    heading: string | null;
+    /** The 1-based line where the quote starts, as `DocAnchor.line`: a hint, not a key. */
+    line: number | null;
+}
+
+export type CommentAnchor = PreviewAnchor | DocAnchor | CodeAnchor | LibraryAnchor;
 
 export interface CommentMessage {
     /** `operator` or an agent name. */
@@ -218,12 +239,17 @@ function url_path(url: string): string {
 }
 
 /**
- * `admin /refunds?tab=2 · RefundQueue`, `egm/x.md · Overview` for a doc, or
- * `web src/domain/tile.ts:12-20` for lines of code.
+ * `admin /refunds?tab=2 · RefundQueue`, `egm/x.md · Overview` for a doc,
+ * `web src/domain/tile.ts:12-20` for lines of code, or `web docs/design.md · Goals` for a
+ * document of the project library.
  */
 export function comment_where(anchor: CommentAnchor): string {
     if (anchor.kind === "code") {
         return `${anchor.repo} ${anchor.path}:${code_lines_label(anchor.first, anchor.last)}`;
+    }
+    if (anchor.kind === "library") {
+        const file = `${anchor.repo ?? "project library"} ${anchor.path}`;
+        return anchor.heading === null ? file : `${file} · ${anchor.heading}`;
     }
     if (anchor.kind === "doc") {
         return anchor.heading === null ? anchor.path : `${anchor.path} · ${anchor.heading}`;
@@ -260,12 +286,15 @@ export function quote_line(source: string, quote: string): number | null {
 }
 
 /**
- * `Preview comment`, `Doc comment` or `Code comment`: how the texts for the agent and the
- * operator name one.
+ * `Preview comment`, `Doc comment`, `Code comment` or `Library comment`: how the texts for
+ * the agent and the operator name one.
  */
 export function comment_noun(kind: CommentAnchor["kind"]): string {
     if (kind === "code") {
         return "Code comment";
+    }
+    if (kind === "library") {
+        return "Library comment";
     }
     return kind === "doc" ? "Doc comment" : "Preview comment";
 }
@@ -317,17 +346,27 @@ function code_place_lines(anchor: CodeAnchor, absolute: string | null): string[]
     ];
 }
 
+/** The repo and the path in it, so the agent edits that file in its own worktree. */
+function library_place_lines(anchor: DocAnchor | LibraryAnchor): string[] {
+    if (anchor.kind === "doc") {
+        return [];
+    }
+    return anchor.repo === null
+        ? ["- project library: private, in Spinner's home"]
+        : [`- repo: ${anchor.repo}`, `- path: ${anchor.path}`];
+}
+
 /**
  * The structured place, one `- key: value` line each, for the agent's message. `absolute` is
- * the absolute path of the screenshot, or of the file for a doc or a code comment; null
- * without one.
+ * the absolute path of the screenshot, or of the file for a doc, a code or a library
+ * comment; null without one.
  */
 function place_lines(anchor: CommentAnchor, absolute: string | null): string[] {
     if (anchor.kind === "code") {
         return code_place_lines(anchor, absolute);
     }
-    if (anchor.kind === "doc") {
-        const lines = [`- file: ${absolute ?? anchor.path}`];
+    if (anchor.kind === "doc" || anchor.kind === "library") {
+        const lines = [...library_place_lines(anchor), `- file: ${absolute ?? anchor.path}`];
         if (anchor.line !== null) {
             lines.push(`- line: ${anchor.line}`);
         }
@@ -413,8 +452,11 @@ export interface CommentWaiting {
     id: string;
     /** `comment_where` of the anchor. */
     where: string;
-    /** `doc` for a session file, `code` for lines of code; absent for a preview comment. */
-    kind?: "doc" | "code";
+    /**
+     * `doc` for a session file, `code` for lines of code, `library` for a document of the
+     * project library; absent for a preview comment.
+     */
+    kind?: "doc" | "code" | "library";
 }
 
 /** The `needs_human` line while comments wait on the operator; the first is the oldest. */

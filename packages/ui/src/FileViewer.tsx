@@ -21,6 +21,8 @@ export interface FileViewerProps {
     onSource: () => void;
     onReveal: () => void;
     onDownload: () => void;
+    /** Overrides the site route URL (used by the project library). */
+    siteUrlOf?: ((path: string) => string) | undefined;
 }
 
 function nameOf(path: string): string {
@@ -38,9 +40,12 @@ function openSite(url: string): void {
  * reach the page and the page cannot read the daemon.
  */
 export function FileViewerPane(props: FileViewerProps) {
-    const { viewer, dir, siteToken, path, bytes, source, onSource, onReveal, onDownload } = props;
+    const {
+        viewer, dir, siteToken, path, bytes, source, onSource, onReveal, onDownload, siteUrlOf,
+    } = props;
     const [reload, setReload] = useState(0);
-    const url = `${siteUrl(dir, path, siteToken)}?r=${reload}`;
+    const resolvedSite = siteUrlOf !== undefined ? siteUrlOf(path) : siteUrl(dir, path, siteToken);
+    const url = `${resolvedSite}?r=${reload}`;
     if (viewer === "page" && !source) {
         return (
             <div className="sf-view">
@@ -52,7 +57,7 @@ export function FileViewerPane(props: FileViewerProps) {
                     <button
                         type="button"
                         className="ui-btn"
-                        onClick={() => openSite(siteUrl(dir, path, siteToken))}
+                        onClick={() => openSite(resolvedSite)}
                     >
                         open in a window
                     </button>
@@ -96,7 +101,7 @@ export function FileViewerPane(props: FileViewerProps) {
     if (viewer === "pdf") {
         // No sandbox attribute: Chrome's PDF viewer stays blank inside one. The response is
         // `application/pdf` with `nosniff` and no script, so it is not a page of this origin.
-        return <iframe className="sf-frame" title={path} src={siteUrl(dir, path, siteToken)} />;
+        return <iframe className="sf-frame" title={path} src={resolvedSite} />;
     }
     if (viewer === "model" || viewer === "binary") {
         const kind = viewer === "model" ? "3D model" : "Binary file";

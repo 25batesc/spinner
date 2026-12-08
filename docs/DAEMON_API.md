@@ -1043,6 +1043,42 @@ files, and they are never listed and never served.
 The UI reads the repos, the tree and an open file when the page opens and on `Refresh`.
 The address of a place is `#/projects/<name>/code/<repo>/<path>[:<first>[-<last>]]`.
 
+## Project library
+
+Since 2026-12-08. A project with `library: { repo, path }` or `library: private` in its
+stack spec exposes its library folder read-only for each session and for the project's
+page. A project without the key has no `library` field on `SessionView` or
+`ProjectSummary`, and its library routes answer 404.
+
+| Route | Body | Answer | Notes |
+|---|---|---|---|
+| `GET /sessions/:dir/library` | | `LibraryResponse` | Flat sorted list of files and parent folders relative to the library root, plus `site_token`. At most `LIBRARY_ENTRIES_MAX` (2000). Empty list when the folder does not exist yet. |
+| `GET /sessions/:dir/library/text?path=` | | `SessionFileResponse` | Text file, `editable: false`. 413 past `SESSION_FILE_TEXT_BYTES_MAX`, 415 for binary. |
+| `GET /sessions/:dir/library/raw?path=` | | bytes | Raster image inline; any other type as an attachment download. |
+| `GET`, `HEAD /sessions/:dir/library/site/:token/*` | | bytes | Sandboxed viewer route for HTML, SVG, PDF and media, with the same CSP and opaque origin as session files and a domain-separated capability token. |
+| `POST /sessions/:dir/library/reveal` | `{ path }` | `OkResponse` | Reveals the file (or folder root for `""`) in the file manager. |
+| `POST /sessions/:dir/library/download` | `{ path }` | `SessionFileDownloadResponse` | Copies the file to Downloads without overwriting. |
+| `GET /projects/:name/library` | | `LibraryResponse` | Main checkout (repo library) or `<home>/library/<name>/` (private library), plus `site_token`. |
+| `GET /projects/:name/library/text?path=` | | `SessionFileResponse` | As the session route. |
+| `GET /projects/:name/library/raw?path=` | | bytes | As the session route. |
+| `GET`, `HEAD /projects/:name/library/site/:token/*` | | bytes | As the session route, with a project-scoped capability token. |
+| `POST /projects/:name/library/reveal` | `{ path }` | `OkResponse` | As the session route. |
+| `POST /projects/:name/library/download` | `{ path }` | `SessionFileDownloadResponse` | As the session route. |
+
+**View facts.** `SessionView.library` (`SessionLibrary`) holds `repo` (`string | null`),
+`path` (`""` for private), `source` (`"worktree" | "main" | "private"`), and `agent_path`
+(`worktrees/<repo>/<path>` in a worktree, `<home>/library/<project>` when private, or null
+for `main`). `ProjectSummary.library` (`LibraryPlace`) holds `repo` and `path`.
+
+**Guards.** Every read uses the `Code` root's rules (`code_path_hidden`, `seed_files`,
+`.git`, gitignored files, and dotfiles in a private library) and refuses `..`, absolute
+paths, and symbolic links that leave the library folder.
+
+**Comments.** `POST /sessions/:dir/comments` accepts a `library` anchor
+(`{ kind: "library", repo, path, quote, heading, line }`) on a worktree or private
+library document. The daemon fills `line` from the file and sends the repo, path, file
+path and quote to the agent. Comments on a `main` checkout fallback are refused with 400.
+
 ## Agent records in `session.yaml`
 
 `agents.<name>` holds `harness`, `model` and `process`, and `thinking` once pi reported a

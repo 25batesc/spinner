@@ -584,11 +584,11 @@ export const EXTENSION_MANIFEST: ExtensionManifest = {
         {
             name: "comments_list",
             description:
-                "List the operator's comments on previews, on the session's files and on " +
-                "lines of code: the open ones with their place (a preview's service, URL, " +
-                "selector, component, source file:line, screenshot path and console errors; " +
-                "a file's path, line and selected text; code's repo, path:lines and quoted " +
-                "lines) and the messages. Read a screenshot with the read tool.",
+                "List the operator's comments on previews, session files, project library " +
+                "docs and lines of code: the open ones with their place (preview service, " +
+                "URL, selector, component, source file:line, screenshot, console errors; " +
+                "file or library repo, path, line and selected text; code repo, path:lines " +
+                "and quoted lines) and the messages. Read a screenshot with the read tool.",
             parameters: {
                 all: { type: "string", description: "`yes` to include resolved comments" },
             },

@@ -4,7 +4,7 @@
 // the folder a file was in.
 import { useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 
-import type { CodeRepo, SessionFileEntry } from "@spinner/protocol";
+import type { CodeRepo, LibraryPlace, SessionFileEntry } from "@spinner/protocol";
 
 import {
     actionRefusal,
@@ -40,6 +40,8 @@ export interface FileBrowserProps {
     entries: SessionFileEntry[] | undefined;
     /** The session's repos that have a worktree: the entries of the `Code` root. */
     repos: readonly CodeRepo[];
+    /** The session's project library: the `Project` root; absent when the project has none. */
+    library?: LibraryPlace | undefined;
     siteToken: string;
     error: string | null;
     truncated: boolean;
@@ -154,6 +156,7 @@ export function FileBrowser(props: FileBrowserProps) {
     const [pendingTrash, setPendingTrash] = useState<string[] | null>(null);
     const rows = useBrowserRows(
         props.entries, props.place, props.query, props.sort, props.selected, props.repos,
+        props.library,
     );
     const drag = useFileDrag(props.selected, props.onMove, props.onDropFiles);
     const draft = useDraftEdit(

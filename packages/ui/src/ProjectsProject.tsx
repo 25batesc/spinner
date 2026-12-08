@@ -6,8 +6,14 @@
 // in the Library's tree and reader (`ProjectCode.tsx`), as a page of the project.
 import { useState, type ReactNode } from "react";
 
-import type {
-    ApprovalView, Job, ProjectBlockProblem, ProjectDetailResponse, ProjectServiceSummary,
+import {
+    library_where,
+    type ApprovalView,
+    type Job,
+    type LibraryPlace,
+    type ProjectBlockProblem,
+    type ProjectDetailResponse,
+    type ProjectServiceSummary,
 } from "@spinner/protocol";
 
 import { ProjectApprovals } from "./Approval.tsx";
@@ -18,8 +24,9 @@ import { ProjectCheck } from "./ProjectCheck.tsx";
 import { ProjectExport } from "./ProjectExport.tsx";
 import { ProjectRename } from "./ProjectRename.tsx";
 import { projectCodeRows } from "./project-code.ts";
-import { useLoaded } from "./remote.ts";
-import { fetchProjectCode, fetchProjectDetail } from "./remote.ts";
+import { projectLibraryBase, projectLibraryHref } from "./project-library.ts";
+import { fetchLibrary, fetchProjectCode, fetchProjectDetail, useLoaded } from "./remote.ts";
+import { sizeLabel } from "./session-files.ts";
 import "./hub-pages.css";
 
 export interface ProjectsProjectProps {
@@ -101,6 +108,13 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                         detail={detail}
                         onSession={props.onSession}
                         code={<ProjectCodeSection name={props.name} revision={props.revision} />}
+                        library={detail.summary.library === undefined ? null : (
+                            <ProjectLibrarySection
+                                name={props.name}
+                                place={detail.summary.library}
+                                revision={props.revision}
+                            />
+                        )}
                     >
                         <ProjectAccounts name={props.name} />
                         <section className="hub-section">
@@ -190,11 +204,57 @@ function ProjectCodeSection({ name, revision }: { name: string; revision: string
     );
 }
 
-function ProjectBody({ detail, onSession, code, children }: {
+/**
+ * `Library`: one line saying where the project library is (`docs/ of web` or `private, in
+ * Spinner's home`) and its documents from the main checkout (or private folder), each
+ * linking to the rendered reader.
+ */
+function ProjectLibrarySection({ name, place, revision }: {
+    name: string;
+    place: LibraryPlace;
+    revision: string;
+}) {
+    const base = projectLibraryBase(name);
+    const loaded = useLoaded(`${name}#library#${revision}`, (signal) => fetchLibrary(base, signal));
+    const files = (loaded.value?.entries ?? []).filter((entry) => entry.kind === "file");
+    return (
+        <section className="hub-section" aria-label="Library">
+            <h3 className="ui-label">Library</h3>
+            <p className="hub-library-where">{library_where(place)}</p>
+            {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
+            {loaded.error === null && loaded.value !== undefined && files.length === 0 && (
+                <p className="muted">No documents yet.</p>
+            )}
+            {files.length > 0 && (
+                <table className="hub-table ui-table hub-code">
+                    <thead>
+                        <tr><th>Document</th><th>Size</th></tr>
+                    </thead>
+                    <tbody>
+                        {files.map((entry) => (
+                            <tr key={entry.path}>
+                                <td>
+                                    <a href={projectLibraryHref(name, entry.path)}>
+                                        {entry.path}
+                                    </a>
+                                </td>
+                                <td className="muted">{sizeLabel(entry.bytes)}</td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+        </section>
+    );
+}
+
+function ProjectBody({ detail, onSession, code, library, children }: {
     detail: ProjectDetailResponse;
     onSession: (dir: string) => void;
     /** The `Code` section, after the repos it reads. */
     code: ReactNode;
+    /** The `Library` section, when the project has a library. */
+    library: ReactNode;
     /** The accounts and the check of the machine, after the stack they are about. */
     children: ReactNode;
 }) {
@@ -220,6 +280,7 @@ function ProjectBody({ detail, onSession, code, children }: {
                 </table>
             </section>
             {code}
+            {library}
             <section className="hub-section">
                 <h3 className="ui-label">Stack</h3>
                 {summary.services.length === 0 && (

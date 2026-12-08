@@ -4,8 +4,11 @@ import {
     session_file_fixed,
     session_file_sealed,
     type CodeRepo,
+    type LibraryPlace,
     type SessionFileEntry,
 } from "@spinner/protocol";
+
+import { libraryPlaceLabel } from "./project-library.ts";
 
 import {
     fileKind,
@@ -38,7 +41,7 @@ export interface Sort {
  * (the session's code, which has its own view: `SessionCode.tsx`), and "" otherwise.
  */
 export interface BrowserPlace {
-    kind: "recent" | "documents" | "comments" | "plumbing" | "folder" | "code";
+    kind: "recent" | "documents" | "comments" | "plumbing" | "folder" | "project" | "code";
     path: string;
 }
 
@@ -81,7 +84,7 @@ const KIND_LABEL: Record<FileKind, string> = {
 };
 
 export function placeId(place: BrowserPlace): string {
-    return place.kind === "folder" || place.kind === "code"
+    return place.kind === "folder" || place.kind === "code" || place.kind === "project"
         ? `${place.kind}:${place.path}`
         : place.kind;
 }
@@ -181,7 +184,7 @@ export function rowsFor(
         }
     } else if (place.kind === "plumbing") {
         source = entries.filter((entry) => isPlumbing(entry.path) && folderOf(entry.path) === "");
-    } else if (place.kind === "comments" || place.kind === "code") {
+    } else if (place.kind === "comments" || place.kind === "code" || place.kind === "project") {
         source = [];
     } else if (needle !== "") {
         source = entries.filter((entry) =>
@@ -261,6 +264,7 @@ export function nextSort(current: Sort, key: SortKey): Sort {
 export function placeItems(
     entries: readonly SessionFileEntry[],
     repos: readonly CodeRepo[] = [],
+    library?: LibraryPlace | undefined,
 ): PlaceItem[] {
     const tops = childrenOf(entries, "")
         .filter((entry) => entry.kind === "dir" && !isPlumbing(entry.path))
@@ -289,6 +293,15 @@ export function placeItems(
             label: top.path,
             place: { kind: "folder", path: top.path },
             nested: true,
+            quiet: false,
+        });
+    }
+    if (library !== undefined) {
+        items.push({
+            id: "project:",
+            label: libraryPlaceLabel(library),
+            place: { kind: "project", path: "" },
+            nested: false,
             quiet: false,
         });
     }

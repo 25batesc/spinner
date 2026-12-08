@@ -6,9 +6,16 @@
 // appears and an open document follows its file. The pure rules are in `session-files.ts`.
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
-import type { Comment, SessionFileEntry, SessionView } from "@spinner/protocol";
+import {
+    library_inside,
+    type Comment,
+    type SessionFileEntry,
+    type SessionView,
+} from "@spinner/protocol";
 
 import { codeReposOf, worktreeState, type CodeTarget } from "./code-view.ts";
+import { ProjectLibrary } from "./ProjectLibrary.tsx";
+import { sessionLibraryBase } from "./project-library.ts";
 import { FileBrowser } from "./FileBrowser.tsx";
 import {
     defaultPlace, defaultSort, placeId,
@@ -80,6 +87,10 @@ export interface SessionFilesProps {
     codeRequest?: { dir: string; target: CodeTarget | null; seq: number } | undefined;
     /** He moved in the session's code, or left it (null): the app's address follows. */
     onCode?: ((target: CodeTarget | null) => void) | undefined;
+    /** A document (or `""` for the list) of the project library to show; null leaves it. */
+    libraryRequest?: { dir: string; path: string | null; seq: number } | undefined;
+    /** He moved in the project library, or left it (null): the app's address follows. */
+    onLibrary?: ((path: string | null) => void) | undefined;
 }
 
 /** Room kept for the `Comment` button at the right edge of the view. */
@@ -198,7 +209,9 @@ function useFilesKeys(
 }
 
 export function SessionFiles(props: SessionFilesProps) {
-    const { view, active, commentsRevision, request, codeRequest, onCode } = props;
+    const {
+        view, active, commentsRevision, request, codeRequest, onCode, libraryRequest, onLibrary,
+    } = props;
     const dir = view.summary.dir;
     const siteToken = view.files_site_token ?? "";
     const agents = useMemo(() => Object.keys(view.summary.session.agents ?? {}), [view]);
@@ -222,12 +235,15 @@ export function SessionFiles(props: SessionFilesProps) {
     const [outline, setOutline] = useState<OutlineItem[]>([]);
     const [focus, setFocus] = useState<CommentFocus | null>(null);
     const [code, setCode] = useState<(CodeTarget & { seq: number }) | null>(null);
+    const [projectLib, setProjectLib] = useState<
+        { path: string; seq: number; focusComment?: string | undefined } | null
+    >(null);
     const root = useRef<HTMLDivElement | null>(null);
     const filter = useRef<HTMLInputElement | null>(null);
     const body = useRef<HTMLDivElement | null>(null);
     const scroller = useRef<HTMLElement | null>(null);
     const reading = picked !== null;
-    useFilesKeys(active && code === null, reading, filter, setTreeShown);
+    useFilesKeys(active && code === null && projectLib === null, reading, filter, setTreeShown);
     const repoKeys = Object.entries(view.summary.session.repos ?? {})
         .map(([key, repo]) => `${key}=${repo.worktree ?? ""}`).join("|");
     const repos = useMemo(() => codeReposOf(view), [repoKeys]);
@@ -238,8 +254,8 @@ export function SessionFiles(props: SessionFilesProps) {
     const codeLinks = useMemo(
         () => (repos.length === 0
             ? null
-            : { dir, sessionPath: view.summary.path, state: codeState }),
-        [repos, dir, view.summary.path, codeState],
+            : { dir, sessionPath: view.summary.path, state: codeState, library: view.library }),
+        [repos, dir, view.summary.path, codeState, view.library?.repo, view.library?.path],
     );
 
     const listing = useLoaded(`${dir}#files#${tick}`, (signal) => fetchSessionFiles(dir, signal));
@@ -328,7 +344,14 @@ export function SessionFiles(props: SessionFilesProps) {
     const openCode = (target: CodeTarget) => {
         leave();
         setTreeShown(false);
+        setProjectLib(null);
         setCode((old) => ({ ...target, seq: (old?.seq ?? 0) + 1 }));
+    };
+    const openProjectLib = (path: string, focusComment?: string) => {
+        leave();
+        setTreeShown(false);
+        setCode(null);
+        setProjectLib((old) => ({ path, seq: (old?.seq ?? 0) + 1, focusComment }));
     };
     const codeAsked = codeRequest?.seq;
     useEffect(() => {
@@ -341,6 +364,17 @@ export function SessionFiles(props: SessionFilesProps) {
             openCode(codeRequest.target);
         }
     }, [codeAsked]);
+    const libAsked = libraryRequest?.seq;
+    useEffect(() => {
+        if (libraryRequest === undefined || libraryRequest.dir !== dir) {
+            return;
+        }
+        if (libraryRequest.path === null || view.library === undefined) {
+            setProjectLib(null);
+        } else {
+            openProjectLib(libraryRequest.path);
+        }
+    }, [libAsked]);
     // A link in the chat names a file the agent may have written a moment ago: read the tree
     // again, so the file is found.
     const asked = request?.seq;
@@ -386,6 +420,13 @@ export function SessionFiles(props: SessionFilesProps) {
             };
             openCode(target);
             onCode?.(target);
+        }
+        if (place.kind === "library" && view.library !== undefined) {
+            const inside = library_inside(view.library, place.path);
+            if (inside !== null && inside !== "") {
+                openProjectLib(inside, comment.id);
+                onLibrary?.(inside);
+            }
         }
         if (comment.anchor.kind === "doc") {
             if (comment.anchor.path !== shown) {
@@ -459,6 +500,7 @@ export function SessionFiles(props: SessionFilesProps) {
         <FileBrowser
             entries={entries}
             repos={repos}
+            library={view.library}
             siteToken={siteToken}
             error={listing.error}
             truncated={listing.value?.truncated === true}
@@ -474,6 +516,11 @@ export function SessionFiles(props: SessionFilesProps) {
                     };
                     openCode(target);
                     onCode?.(target);
+                    return;
+                }
+                if (next.kind === "project" && view.library !== undefined) {
+                    openProjectLib("");
+                    onLibrary?.("");
                     return;
                 }
                 setPlace(next);
@@ -535,8 +582,23 @@ export function SessionFiles(props: SessionFilesProps) {
                     onRefresh={() => forgetCodeLinks(dir)}
                 />
             )}
-            {code === null && !reading && home}
-            {code === null && reading && (
+            {code === null && projectLib !== null && view.library !== undefined && (
+                <ProjectLibrary
+                    base={sessionLibraryBase(dir)}
+                    place={view.library}
+                    source={view.library.source}
+                    session={{ dir, comments, agents, codeLinks }}
+                    request={projectLib}
+                    backLabel="Back to the Library"
+                    onClose={() => {
+                        setProjectLib(null);
+                        onLibrary?.(null);
+                    }}
+                    onNavigate={(path) => onLibrary?.(path)}
+                />
+            )}
+            {code === null && projectLib === null && !reading && home}
+            {code === null && projectLib === null && reading && (
                 <div
                     className="sf-grid"
                     data-comments={commentsOpen}
@@ -703,7 +765,7 @@ export function SessionFiles(props: SessionFilesProps) {
                     </section>
                 </div>
             )}
-            {code === null && reading && treeShown && (
+            {code === null && projectLib === null && reading && treeShown && (
                 <>
                     <div className="sf-backdrop" onClick={() => setTreeShown(false)} />
                     <FileDrawer
@@ -724,7 +786,8 @@ export function SessionFiles(props: SessionFilesProps) {
                     />
                 </>
             )}
-            {code === null && offer !== null && passage === null && editing === null && (
+            {code === null && projectLib === null
+                && offer !== null && passage === null && editing === null && (
                 <button
                     type="button"
                     className="ui-btn sf-offer"

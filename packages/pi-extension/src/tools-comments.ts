@@ -116,6 +116,21 @@ function render_comment(comment: Comment, session_dir: string): string {
         }
     } else if (anchor.kind === "code") {
         lines.push(...code_lines(anchor, session_dir));
+    } else if (anchor.kind === "library") {
+        if (anchor.repo === null) {
+            lines.push("  project library: private, in Spinner's home");
+            lines.push(`  path: ${anchor.path}`);
+        } else {
+            lines.push(`  repo: ${anchor.repo}`);
+            lines.push(`  path: ${anchor.path}`);
+            lines.push(`  file: ${session_dir}/worktrees/${anchor.repo}/${anchor.path}`);
+        }
+        if (anchor.line !== null) {
+            lines.push(`  line: ${anchor.line}`);
+        }
+        if (anchor.quote !== "") {
+            lines.push(`  selected text: ${JSON.stringify(anchor.quote)}`);
+        }
     } else {
         lines.push(`  file: ${session_dir}/${anchor.path}`);
         if (anchor.line !== null) {

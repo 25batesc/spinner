@@ -26,6 +26,7 @@ import type {
     ThinkingLevel,
 } from "./session.js";
 import type { GoldfishView } from "./subagents.js";
+import type { LibraryPlace, SessionLibrary } from "./library.js";
 import type { SessionCost } from "./costs.js";
 import type { DatabaseMode, DatabaseServer, PreviewMode } from "./stack-spec.js";
 import type { AgentSeamView, PluginJson } from "./plugin.js";
@@ -661,6 +662,8 @@ export interface ProjectSummary {
     pipeline: ProjectPipelineSummary;
     /** What each plugin says of the spec's `pipeline.<id>`, by plugin id. Absent for none. */
     plugins?: Record<string, PluginJson>;
+    /** Where the project library is; absent for a spec without the `library` key. */
+    library?: LibraryPlace;
 }
 
 /** One integration on `GET /integrations`. */
@@ -1093,6 +1096,12 @@ export interface SessionView {
      * own page: that page is who the token is for.
      */
     files_site_token?: string;
+    /**
+     * The project library as this session sees it (`library.ts`). Absent for a session
+     * without a project and for a project whose spec has no `library` key: the Library
+     * then has no `Project` root and the agents' prompt has no line about it.
+     */
+    library?: SessionLibrary;
 }
 
 /**

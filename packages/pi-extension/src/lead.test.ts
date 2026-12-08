@@ -15,7 +15,13 @@ import { read_env } from "./env.js";
 import { refuse_branch_change } from "./guard.js";
 import { register } from "./index.js";
 import {
-    LIVE_LINES, load_session_files, render_prompt_section, REPO_LINE, WAKE_LINE,
+    LIBRARY_LINE_CHARS_MAX,
+    library_prompt_line,
+    LIVE_LINES,
+    load_session_files,
+    render_prompt_section,
+    REPO_LINE,
+    WAKE_LINE,
 } from "./prompt.js";
 import type {
     BeforeAgentStartEvent,
@@ -591,5 +597,69 @@ describe("the lead role", () => {
         expect(verdict("gh api repos/a/b/pulls/2/files --paginate")).toBeUndefined();
         expect(verdict("gh api -X GET repos/a/b/pulls/2")).toBeUndefined();
         expect(verdict("gh pr diff 2")).toBeUndefined();
+    });
+
+    it("adds one short project library line only when the session has an agent_path", () => {
+        const env = read_env(env_for(""));
+        expect(env).not.toBeNull();
+        if (env === null) {
+            return;
+        }
+        const none = load_session_files(env, null);
+        expect(render_prompt_section(env, none)).not.toContain("Project library");
+
+        const base_view: SessionView = {
+            summary: {
+                dir: DIR,
+                path: session_dir,
+                session: {
+                    version: 1,
+                    id: "s4",
+                    slug: "refunds",
+                    title: "Refunds",
+                    created: "2026-12-08T00:00:00Z",
+                    stage: "building",
+                    needs_human: null,
+                    branch: "feat/refunds",
+                    base: "main",
+                    repos: {},
+                    stack: { state: "none" },
+                    agents: {},
+                    pipeline: { slack_post: null },
+                },
+            },
+            board: null,
+            stack: {
+                state: "none",
+                project: null,
+                database: null,
+                services: [],
+                observed: null,
+                last_job: null,
+            },
+            agents_running: [],
+        };
+        const main_only = load_session_files(env, {
+            ...base_view,
+            library: { repo: "web", path: "docs", source: "main", agent_path: null },
+        });
+        expect(render_prompt_section(env, main_only)).not.toContain("Project library");
+
+        const wt = load_session_files(env, {
+            ...base_view,
+            library: {
+                repo: "web",
+                path: "docs",
+                source: "worktree",
+                agent_path: "worktrees/web/docs",
+            },
+        });
+        const line = library_prompt_line("worktrees/web/docs");
+        expect(line.length).toBeLessThanOrEqual(LIBRARY_LINE_CHARS_MAX);
+        const section = render_prompt_section(env, wt);
+        expect(section.split("\n").filter((l) => l.includes("Project library"))).toEqual([line]);
+
+        const priv_line = library_prompt_line("/Users/alice/.spinner/library/webshop");
+        expect(priv_line.length).toBeLessThanOrEqual(LIBRARY_LINE_CHARS_MAX);
     });
 });

@@ -5,8 +5,14 @@
 // only draws: the entries of each section, the search, the bounds, each row's name, and
 // the group `⌘T` opens the tab in. What a choice does to the dock is `choosePanel` in
 // `dock.ts`.
-import { SESSION_FILES_PLANS_ROOT, terminal_slot_number } from "@spinner/protocol";
-import type { SessionFileEntry, SessionView } from "@spinner/protocol";
+import {
+    library_repo_path,
+    SESSION_FILES_PLANS_ROOT,
+    terminal_slot_number,
+    type LibraryPlace,
+    type SessionFileEntry,
+    type SessionView,
+} from "@spinner/protocol";
 
 import { allPanels, isOpen, panelLabel, walk, type DockTree, type PanelId } from "./dock.ts";
 import { fileCardParts } from "./file-links.ts";
@@ -66,7 +72,18 @@ export interface FileEntry {
     folder: string;
 }
 
-export type NewTabEntry = PanelEntry | PrEntry | FileEntry;
+/** A document of the project library. */
+export interface LibraryFileEntry {
+    kind: "library";
+    entry: SessionFileEntry;
+    name: string;
+    /** `Project`, or `Project/<subfolder>` when nested. */
+    folder: string;
+    /** Path in the repo (`docs/overview.md`), or inside the private folder, for search. */
+    repoPath: string;
+}
+
+export type NewTabEntry = PanelEntry | PrEntry | FileEntry | LibraryFileEntry;
 
 /**
  * True for a closed Terminal panel that holds shells: its row has `end` beside it, so a
@@ -121,6 +138,44 @@ export function fileEntries(listing: readonly SessionFileEntry[]): FileEntry[] {
     ));
 }
 
+/** The project library documents for the New tab's `Files` section, last changed first. */
+export function libraryFileEntries(
+    listing: readonly SessionFileEntry[],
+    place: LibraryPlace,
+): LibraryFileEntry[] {
+    const entries: LibraryFileEntry[] = [];
+    for (const entry of listing) {
+        if (entry.kind !== "file") {
+            continue;
+        }
+        const { name, folder } = fileCardParts(entry.path);
+        entries.push({
+            kind: "library",
+            entry,
+            name,
+            folder: folder === "" ? "Project" : `Project/${folder}`,
+            repoPath: library_repo_path(place, entry.path),
+        });
+    }
+    return entries.sort((a, b) => (
+        a.entry.mtime === b.entry.mtime
+            ? a.entry.path.localeCompare(b.entry.path)
+            : a.entry.mtime < b.entry.mtime ? 1 : -1
+    ));
+}
+
+/** Merges session files and project library documents, last changed first. */
+export function allFileEntries(
+    sessionFiles: readonly FileEntry[],
+    libraryFiles: readonly LibraryFileEntry[],
+): (FileEntry | LibraryFileEntry)[] {
+    return [...sessionFiles, ...libraryFiles].sort((a, b) => (
+        a.entry.mtime === b.entry.mtime
+            ? a.entry.path.localeCompare(b.entry.path)
+            : a.entry.mtime < b.entry.mtime ? 1 : -1
+    ));
+}
+
 /** The texts a search reads: a panel's name, a pull request's title and ref, a file's path. */
 function searched(entry: NewTabEntry): string[] {
     if (entry.kind === "panel") {
@@ -128,6 +183,9 @@ function searched(entry: NewTabEntry): string[] {
     }
     if (entry.kind === "pr") {
         return [entry.row.title, entry.row.ref];
+    }
+    if (entry.kind === "library") {
+        return [entry.entry.path, entry.repoPath, entry.folder];
     }
     return [entry.entry.path];
 }
@@ -188,6 +246,9 @@ export function entryName(entry: NewTabEntry): string {
     if (entry.kind === "pr") {
         const state = entry.row.draft ? "draft" : entry.row.state;
         return `Pull request ${entry.row.ref}: ${entry.row.title}, ${state}`;
+    }
+    if (entry.kind === "library") {
+        return `Project library file ${entry.name} in ${entry.folder}`;
     }
     return entry.folder === ""
         ? `File ${entry.name}`

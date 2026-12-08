@@ -26,6 +26,7 @@ import type {
 import { session_hosts, setup_or_done, shown_address } from "@spinner/protocol";
 import { site_token } from "../files/site-key.js";
 import type { SpinnerHome } from "../home.js";
+import { session_library_view } from "../library/project-library.js";
 import { derive_stage } from "../pipeline/derive-stage.js";
 import { config_for } from "../pipeline/poller.js";
 import { facts_from_session, session_prs } from "../pipeline/tracker.js";
@@ -82,6 +83,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
     const plugins = ctx.plugins?.(summary);
     const agent_seam = ctx.agent_seam?.(summary);
     const approvals = ctx.approvals?.(summary.dir) ?? [];
+    const library = session_library_view(ctx.home, ctx.cwd, summary, spec);
     return {
         summary,
         board: build_board(ctx, summary),
@@ -113,6 +115,7 @@ export function build_session_view(ctx: ViewContext, summary: SessionSummary): S
         ...(ctx.site_key === undefined
             ? {}
             : { files_site_token: site_token(ctx.site_key, summary.dir) }),
+        ...(library === null ? {} : { library }),
     };
 }
 

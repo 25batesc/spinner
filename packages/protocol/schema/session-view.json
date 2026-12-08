@@ -104,6 +104,10 @@
                 "files_site_token": {
                     "type": "string",
                     "description": "32 hex characters for `/files/site/<token>/`. The daemon always sets it. Absent on a fixture written before the token existed. It is not a secret from the session's own page: that page is who the token is for."
+                },
+                "library": {
+                    "$ref": "#/definitions/SessionLibrary",
+                    "description": "The project library as this session sees it (`library.ts`). Absent for a session without a project and for a project whose spec has no `library` key: the Library then has no `Project` root and the agents' prompt has no line about it."
                 }
             },
             "required": [
@@ -1294,9 +1298,10 @@
                     "type": "string",
                     "enum": [
                         "doc",
-                        "code"
+                        "code",
+                        "library"
                     ],
-                    "description": "`doc` for a session file, `code` for lines of code; absent for a preview comment."
+                    "description": "`doc` for a session file, `code` for lines of code, `library` for a document of the project library; absent for a preview comment."
                 }
             },
             "required": [
@@ -2549,6 +2554,45 @@
                 "withdrawn"
             ],
             "description": "Where an approval stands. `withdrawn`: the plugin that asked took it back before an answer (`PluginApprovals.withdraw`); the base takes no answer for it any more."
+        },
+        "SessionLibrary": {
+            "type": "object",
+            "properties": {
+                "repo": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The repo the library is a folder of; null for a private library."
+                },
+                "path": {
+                    "type": "string",
+                    "description": "The folder in that repo (`docs`); `\"\"` for a private library."
+                },
+                "source": {
+                    "type": "string",
+                    "enum": [
+                        "worktree",
+                        "main",
+                        "private"
+                    ]
+                },
+                "agent_path": {
+                    "type": [
+                        "string",
+                        "null"
+                    ],
+                    "description": "The folder as an agent of the session writes to it: relative to the session directory in a worktree (`worktrees/web/docs`), absolute for a private library. Null for `main`: an agent does not write into the main checkout."
+                }
+            },
+            "required": [
+                "agent_path",
+                "path",
+                "repo",
+                "source"
+            ],
+            "additionalProperties": false,
+            "description": "`SessionView.library`: the project library as one session sees it. `worktree`: the folder in the session's own worktree of the repo, with the agents' uncommitted work. `main`: the session has no worktree of that repo, so the folder of the project's main checkout shows. `private`: the one folder in Spinner's home that every session of the project shares."
         }
     },
     "$id": "https://spinner.dev/schema/session-view.json",

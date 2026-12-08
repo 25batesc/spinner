@@ -148,6 +148,52 @@ describe("a comment on lines of code", () => {
     });
 });
 
+describe("a comment on a document of the project library", () => {
+    const library: Comment["anchor"] = {
+        kind: "library",
+        repo: "web",
+        path: "docs/design.md",
+        quote: "A turn is one move of every unit",
+        heading: "Turns",
+        line: 14,
+    };
+
+    it("tells the agent the repo, the path, the file and the quoted passage", () => {
+        const absolute = "/home/s/worktrees/web/docs/design.md";
+        const text = comment_prompt_text(comment({ anchor: library }), absolute);
+        expect(text.split("\n")).toEqual([
+            "Library comment c3 from operator on web docs/design.md · Turns:",
+            "",
+            "Make the amount bold.",
+            "",
+            "Where:",
+            "- repo: web",
+            "- path: docs/design.md",
+            `- file: ${absolute}`,
+            "- line: 14",
+            "- under the heading: Turns",
+            '- the selected text: "A turn is one move of every unit"',
+            "",
+            "Answer with comment_reply c3. When the change is made, " +
+                "comment_suggest_resolve c3; the operator resolves.",
+        ]);
+    });
+
+    it("names a private library without a repo, and a waiting comment by its noun", () => {
+        const anchor = { ...library, repo: null, path: "bible.md", heading: null, line: null };
+        const text = comment_prompt_text(comment({ anchor }), "/home/library/arena/bible.md");
+        expect(text.split("\n").slice(4, 7)).toEqual([
+            "Where:",
+            "- project library: private, in Spinner's home",
+            "- file: /home/library/arena/bible.md",
+        ]);
+        expect(comment_where(anchor)).toBe("project library bible.md");
+        const waiting = [{ id: "c3", where: comment_where(library), kind: "library" as const }];
+        expect(comments_needs_human(waiting))
+            .toBe("answer library comment c3 on web docs/design.md · Turns");
+    });
+});
+
 describe("redact_url", () => {
     it("replaces secret-looking query values and keeps the rest", () => {
         const url = "http://a.localhost/x?tab=2&access_token=abc123&apiKey=k&code=9";

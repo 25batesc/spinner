@@ -58,6 +58,7 @@ import { costsReport } from "./costs.ts";
 import { FixtureTerminals } from "./terminals.ts";
 import { CODE_ROUTE, CodeFixture } from "./code.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
+import { LIBRARY_ROUTE, LibraryFixture } from "./library.ts";
 import { extract } from "./extract.ts";
 import { FIXTURE_UI_ENV, serveBuiltUi } from "./built-ui.ts";
 import { parseTurnScript, PlayedTurn, TurnRetries, type TurnScript } from "./turn.ts";
@@ -200,6 +201,11 @@ class FixtureDaemon {
         const repos = this.sessions.get(dir)?.summary.session.repos ?? {};
         return Object.keys(repos).filter((key) => repos[key]?.worktree !== undefined);
     });
+    /** The Library's `Project` root and project page library routes. */
+    library = new LibraryFixture(
+        (dir) => this.sessions.get(dir),
+        (name) => this.projects.get(name)?.summary.library !== undefined,
+    );
     /** The projects by name, for the Projects view's routes. */
     projects = new Map(initialProjects().map((item) => [item.project.name, item]));
     /** What blocks a rename of a project, by its name: `POST /fixture/rename-blocker`. */
@@ -1607,6 +1613,12 @@ class FixtureDaemon {
         if (CODE_ROUTE.test(path)) {
             const body = method === "POST" ? await readBody(request) : {};
             if (this.code.handle(method, path, search, body, response)) {
+                return;
+            }
+        }
+        if (LIBRARY_ROUTE.test(path)) {
+            const body = method === "POST" ? await readBody(request) : {};
+            if (this.library.handle(method, path, search, body, response)) {
                 return;
             }
         }

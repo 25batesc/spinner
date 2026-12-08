@@ -18,6 +18,7 @@ import {
     COMMENTS_MAX,
     comment_prompt_text,
     comment_reply_text,
+    library_inside,
     redact,
     type AttachmentResponse,
     quote_line,
@@ -27,6 +28,7 @@ import {
     type CommentResponse,
     type CommentsResponse,
     type ErrorResponse,
+    type LibraryAnchor,
     type SessionSummary,
 } from "@spinner/protocol";
 import type { EventBus } from "../event-bus.js";
@@ -36,7 +38,9 @@ import { config_for } from "../pipeline/poller.js";
 import { facts_from_session } from "../pipeline/tracker.js";
 import { code_worktree, CodeRefusal, read_code_lines } from "../code/worktree-code.js";
 import { FileRefusal, read_session_file } from "../files/session-files.js";
+import { read_library_file, session_library_target } from "../library/project-library.js";
 import { find_session, write_session } from "../store/session-store.js";
+import { session_spec_or_null } from "../views/session-view.js";
 import {
     attachment_path,
     list_comments,
@@ -137,7 +141,9 @@ export function mount_comment_routes(app: Hono, deps: CommentRouteDeps): void {
         }
         const placed = request.anchor.kind === "code"
             ? await place_code_anchor(summary, request.anchor)
-            : place_anchor(summary, request.anchor);
+            : request.anchor.kind === "library"
+                ? await place_library_anchor(deps, summary, request.anchor)
+                : place_anchor(summary, request.anchor);
         if ("error" in placed) {
             return c.json(error_body(placed.error), placed.status);
         }
@@ -263,7 +269,7 @@ type Placed =
  */
 function place_anchor(
     summary: SessionSummary,
-    anchor: Exclude<CommentAnchor, CodeAnchor>,
+    anchor: Exclude<CommentAnchor, CodeAnchor | LibraryAnchor>,
 ): Placed {
     if (anchor.kind === "preview") {
         if (anchor.screenshot === null) {
@@ -307,6 +313,43 @@ async function place_code_anchor(summary: SessionSummary, anchor: CodeAnchor): P
             .slice(0, COMMENT_QUOTE_CHARS_MAX);
         const placed = { ...anchor, quote, commit: file.commit, dirty: file.dirty };
         return { anchor: placed, absolute: file.absolute, image: null };
+    } catch (failure) {
+        if (failure instanceof CodeRefusal) {
+            return { error: failure.message, status: failure.status === 404 ? 404 : 400 };
+        }
+        throw failure;
+    }
+}
+
+/**
+ * Checks a library anchor against the session's project library: the session must have a
+ * library (a worktree or a private folder, never the main checkout), the repo must match,
+ * and the path must name a listed text document inside the library folder.
+ */
+async function place_library_anchor(
+    deps: CommentRouteDeps,
+    summary: SessionSummary,
+    anchor: LibraryAnchor,
+): Promise<Placed> {
+    try {
+        const fallback = session_spec_or_null(summary);
+        const target = session_library_target(deps.home, deps.cwd, summary, deps.log, fallback);
+        if (target.source === "main") {
+            const error =
+                `${summary.dir} has no worktree of ${target.place.repo ?? "the repo"}; ` +
+                "a library comment needs a worktree to edit";
+            return { error, status: 400 };
+        }
+        if (target.place.repo !== anchor.repo) {
+            return { error: "the comment's repo does not match the project library", status: 400 };
+        }
+        const inside = library_inside(target.place, anchor.path);
+        if (inside === null || inside === "") {
+            return { error: `${anchor.path} is not inside the project library`, status: 400 };
+        }
+        const file = await read_library_file(target, inside);
+        const line = quote_line(file.text, anchor.quote);
+        return { anchor: { ...anchor, line }, absolute: file.absolute, image: null };
     } catch (failure) {
         if (failure instanceof CodeRefusal) {
             return { error: failure.message, status: failure.status === 404 ? 404 : 400 };

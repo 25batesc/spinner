@@ -16,6 +16,7 @@ import {
     type ServiceUsage,
     type ServiceView,
     type Session,
+    type SessionLibrary,
     type SessionSetup,
     type SessionView,
     type StackUsage,
@@ -186,6 +187,7 @@ export function initialProjects(): FixtureProject[] {
                 "  api:", "    repo: api", "    runtime: host",
                 "    command: uvicorn app:app --port ${PORT}", "    host: api",
                 "pipeline:", "  github: { write_repos: [acme/web, acme/api], merge_queue: github }",
+                "library: { repo: web, path: docs }",
                 "",
             ].join("\n"),
             writable: true,
@@ -207,6 +209,7 @@ export function initialProjects(): FixtureProject[] {
                     ...NO_PIPELINE, write_repos: ["acme/web", "acme/api"],
                     merge_queue: "github", slack_channel: "#webshop",
                 },
+                library: { repo: "web", path: "docs" },
             },
         },
         {
@@ -222,7 +225,7 @@ export function initialProjects(): FixtureProject[] {
         },
         {
             project: ATLAS,
-            spec: "name: atlas\nbase: main\n",
+            spec: "name: atlas\nbase: main\nlibrary: private\n",
             writable: true,
             linked: false,
             summary: {
@@ -250,6 +253,7 @@ export function initialProjects(): FixtureProject[] {
                 ],
                 database: null,
                 pipeline: { ...NO_PIPELINE, slack_channel: "#atlas" },
+                library: { repo: null, path: "" },
             },
         },
         {
@@ -438,6 +442,24 @@ function withAddresses(base: Session, stack: StackView): { base: Session; stack:
     };
 }
 
+function fixtureSessionLibrary(base: Session): SessionLibrary | undefined {
+    if (base.project === "webshop") {
+        const worktree = base.repos?.["web"]?.worktree;
+        return worktree !== undefined
+            ? { repo: "web", path: "docs", source: "worktree", agent_path: `${worktree}/docs` }
+            : { repo: "web", path: "docs", source: "main", agent_path: null };
+    }
+    if (base.project === "atlas") {
+        return {
+            repo: null,
+            path: "",
+            source: "private",
+            agent_path: "/home/fixture/.spinner/library/atlas",
+        };
+    }
+    return undefined;
+}
+
 export function view(
     dir: string,
     session_: Session,
@@ -450,6 +472,7 @@ export function view(
         prs.length === 0
             ? null
             : { stage: base.stage, needs_human: base.needs_human, stale: false, prs };
+    const library = fixtureSessionLibrary(base);
     return {
         summary: { dir, path: `/home/fixture/.spinner/sessions/${dir}`, session: base },
         board,
@@ -458,6 +481,7 @@ export function view(
         cost: sessionCost(base),
         changes: fixtureChanges(base, prs),
         files_site_token: FIXTURE_SITE_TOKEN,
+        ...(library === undefined ? {} : { library }),
     };
 }
 
@@ -708,8 +732,22 @@ export function chromeSessions(): SessionView[] {
         ),
         view(
             "s227-research",
-            ago("2026-11-02T12:00:00Z", "Payment provider APIs", "s227", "research"),
+            session({
+                id: "s227",
+                slug: "research",
+                title: "Payment provider APIs",
+                project: "atlas",
+                created: "2026-11-02T12:00:00Z",
+                last_interaction: "2026-11-02T12:00:00Z",
+                branch: "feat/research",
+                stage: "planned",
+                agents: {
+                    lead: { harness: "rpc", model: "anthropic/claude-opus-5-5", process: "idle" },
+                },
+            }),
             stackView("s227", "none"),
+            [],
+            ["lead"],
         ),
         view("s228-memo", session({
             id: "s228", slug: "memo", title: "Parallel memo and deck generation",

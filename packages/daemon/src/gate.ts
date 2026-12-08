@@ -169,14 +169,16 @@ export function site_read(method: string, path: string): boolean {
     if (method !== "GET" && method !== "HEAD") {
         return false;
     }
-    return /^\/sessions\/[^/]+\/files\/site\/[0-9a-f]{32}\//.test(path);
+    return /^\/sessions\/[^/]+\/(files|library)\/site\/[0-9a-f]{32}\//.test(path)
+        || /^\/projects\/[^/]+\/library\/site\/[0-9a-f]{32}\//.test(path);
 }
 
 function site_write(method: string, path: string): boolean {
     if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
         return false;
     }
-    return /^\/sessions\/[^/]+\/files\/site\//.test(path);
+    return /^\/sessions\/[^/]+\/(files|library)\/site\//.test(path)
+        || /^\/projects\/[^/]+\/library\/site\//.test(path);
 }
 
 /**

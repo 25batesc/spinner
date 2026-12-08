@@ -50,7 +50,10 @@ import { StateMark, type MarkState } from "./StateMark.tsx";
 import { StyleGuide, useStyleGuide } from "./StyleGuide.tsx";
 import { renameWatch } from "./project-rename.ts";
 import { ProjectCode } from "./ProjectCode.tsx";
+import { ProjectLibrary } from "./ProjectLibrary.tsx";
 import { ProjectsProject } from "./ProjectsProject.tsx";
+import { projectLibraryBase } from "./project-library.ts";
+import { fetchProjectDetail } from "./remote.ts";
 import { DeleteArchiveDialog, SessionArchivePage } from "./SessionArchive.tsx";
 import { SessionsPane } from "./SessionsPane.tsx";
 import { boxProject, type NewFrom } from "./session-groups.ts";
@@ -148,6 +151,9 @@ export function App() {
     const [fileAsk, setFileAsk] = useState<{ path: string; seq: number } | undefined>();
     const [codeAsk, setCodeAsk] = useState<
         { dir: string; target: CodeTarget | null; seq: number } | undefined
+    >();
+    const [libraryAsk, setLibraryAsk] = useState<
+        { dir: string; path: string | null; seq: number } | undefined
     >();
     const [prFocus, setPrFocus] = useState<{ change: string; seq: number } | undefined>();
     // `⌘K`: a count that moves when the switcher of a session is asked for, and one for
@@ -336,6 +342,13 @@ export function App() {
         setFileAsk((old) => ({ path, seq: (old?.seq ?? 0) + 1 }));
         dock.activate("library");
     };
+    const openLibrary = (path: string) => {
+        if (selected !== undefined) {
+            setLibraryAsk((old) => ({ dir: selected, path, seq: (old?.seq ?? 0) + 1 }));
+            enter(selected, { kind: "library", path });
+        }
+        dock.activate("library");
+    };
     // A deep link into a session opens its panel once, when the address names it.
     const deepLink = app.route.show === "session" ? app.route.open : undefined;
     const linkKey = formatRoute(app.route);
@@ -351,12 +364,19 @@ export function App() {
             const target = deepLink.target;
             setCodeAsk((old) => ({ dir, target, seq: (old?.seq ?? 0) + 1 }));
             dock.activate("library");
+        } else if (deepLink?.kind === "library") {
+            const path = deepLink.path;
+            setLibraryAsk((old) => ({ dir, path, seq: (old?.seq ?? 0) + 1 }));
+            dock.activate("library");
         } else if (deepLink?.kind !== "pr") {
-            // Back returned from a code address, or the address names a session file: the
-            // Library shows what it showed before, or that file.
+            // Back returned from a code or library address, or the address names a session file:
+            // the Library shows what it showed before, or that file.
             setCodeAsk((old) => (old === undefined || old.target === null
                 ? old
                 : { dir, target: null, seq: old.seq + 1 }));
+            setLibraryAsk((old) => (old === undefined || old.path === null
+                ? old
+                : { dir, path: null, seq: old.seq + 1 }));
         }
         // The address stands for `deepLink`, which is a new object at each move.
     }, [linkKey]);
@@ -419,6 +439,7 @@ export function App() {
             revisions={revisions}
             mission={selected === undefined ? undefined : state.missions[selected]}
             onOpenFile={openFile}
+            onOpenLibrary={openLibrary}
             // A panel in a window of its own has no dock for a Terminal panel to open in.
             onRunCommand={inRoute ? undefined : terminalDock.run}
             runOff={terminalDock.runOff}
@@ -443,6 +464,11 @@ export function App() {
                 onCode={(target) => enter(
                     view.summary.dir,
                     target === null ? undefined : { kind: "code", target },
+                )}
+                libraryRequest={libraryAsk}
+                onLibrary={(path) => enter(
+                    view.summary.dir,
+                    path === null ? undefined : { kind: "library", path },
                 )}
             />
         </section>
@@ -508,6 +534,7 @@ export function App() {
     };
     const projectName = page?.tab === "projects" ? page.project : undefined;
     const projectCode = page?.tab === "projects" ? page.code : undefined;
+    const projectLibrary = page?.tab === "projects" ? page.library : undefined;
     const liveSummaries = sessions.map(([, live]) => live.summary);
     const hub = projectName === undefined ? (
         <ProjectsHub
@@ -527,6 +554,14 @@ export function App() {
             target={projectCode}
             sessions={liveSummaries}
             onTarget={(code) => toPage({ tab: "projects", project: projectName, code })}
+            onClose={() => toPage({ tab: "projects", project: projectName })}
+        />
+    ) : projectLibrary !== undefined ? (
+        <ProjectLibraryPage
+            key={projectName}
+            name={projectName}
+            path={projectLibrary}
+            onNavigate={(path) => toPage({ tab: "projects", project: projectName, library: path })}
             onClose={() => toPage({ tab: "projects", project: projectName })}
         />
     ) : (
@@ -712,6 +747,11 @@ export function App() {
         if (entry.kind === "pr") {
             setPrFocus((old) => ({ change: entry.change, seq: (old?.seq ?? 0) + 1 }));
             enter(selected, { kind: "pr", change: entry.change });
+        } else if (entry.kind === "library") {
+            setLibraryAsk((old) => ({
+                dir: selected, path: entry.entry.path, seq: (old?.seq ?? 0) + 1,
+            }));
+            enter(selected, { kind: "library", path: entry.entry.path });
         } else {
             setFileAsk((old) => ({ path: entry.entry.path, seq: (old?.seq ?? 0) + 1 }));
             enter(selected, { kind: "file", path: entry.entry.path });
@@ -1050,4 +1090,44 @@ function focusWork(inSession: boolean): void {
 
 function archiveEntryOf(entries: ArchiveEntry[], dir: string): ArchiveEntry | undefined {
     return entries.find((entry) => entry.view.summary.dir === dir);
+}
+
+/** Full-pane rendered project library reader opened from a project's page. */
+function ProjectLibraryPage(props: {
+    name: string;
+    path: string;
+    onNavigate: (path: string) => void;
+    onClose: () => void;
+}) {
+    const loaded = useLoaded(`${props.name}#detail-lib`, (signal) =>
+        fetchProjectDetail(props.name, signal));
+    const place = loaded.value?.summary.library;
+    const asks = useRef(0);
+    const seq = useRef({ path: "", n: 0 });
+    if (seq.current.path !== props.path) {
+        asks.current += 1;
+        seq.current = { path: props.path, n: asks.current };
+    }
+    return (
+        <section className="pane cv-page" aria-label={`Library of ${props.name}`}>
+            <div className="sf">
+                {loaded.error !== null && <p className="needs-human sf-empty">{loaded.error}</p>}
+                {loaded.error === null && loaded.value !== undefined && place === undefined && (
+                    <p className="muted sf-empty">{props.name} has no project library.</p>
+                )}
+                {place !== undefined && (
+                    <ProjectLibrary
+                        base={projectLibraryBase(props.name)}
+                        place={place}
+                        source={place.repo === null ? "private" : "main"}
+                        session={null}
+                        request={{ path: props.path, seq: seq.current.n }}
+                        backLabel={`Back to ${props.name}`}
+                        onClose={props.onClose}
+                        onNavigate={props.onNavigate}
+                    />
+                )}
+            </div>
+        </section>
+    );
 }

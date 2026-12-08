@@ -139,7 +139,8 @@ const LONG_ANSWER = [
     "",
     "I would build option 1 now. It removes the cause, it changes no table, and it does not "
         + "close the way to option 3 later if the report grows. Option 3 is the only one that "
-        + "touches what the data team reads, so it needs their word before I start.",
+        + "touches what the data team reads, so it needs their word before I start. Service "
+        + "boundaries are documented in `docs/architecture.md`.",
     "",
     WAITING_QUESTION,
 ].join("\n");

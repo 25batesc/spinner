@@ -14,12 +14,13 @@ import { NEW_TAB, type PanelId } from "./dock.ts";
 import { usePanelShown } from "./DockArea.tsx";
 import { entryIcon } from "./FileBrowserIcons.tsx";
 import {
-    entryName, fileEntries, holdsShells, prEntries, searchEntries, searching, sectionRows,
-    SECTION_ROWS, type NewTabEntry, type PanelEntry,
+    allFileEntries, entryName, fileEntries, holdsShells, libraryFileEntries, prEntries,
+    searchEntries, searching, sectionRows, SECTION_ROWS, type NewTabEntry, type PanelEntry,
 } from "./new-tab.ts";
 import { Icon } from "./PaneHead.tsx";
 import { PrLines } from "./PrMarks.tsx";
-import { fetchSessionFiles, useLoaded } from "./remote.ts";
+import { sessionLibraryBase } from "./project-library.ts";
+import { fetchLibrary, fetchSessionFiles, useLoaded } from "./remote.ts";
 
 import "./new-tab.css";
 
@@ -82,6 +83,12 @@ export function NewTab(props: NewTabProps) {
             ? Promise.resolve(undefined)
             : fetchSessionFiles(dir, signal)
     ));
+    const hasLibrary = view?.library !== undefined;
+    const libListing = useLoaded(`${dir ?? ""}#new-tab-lib#${ask}#${hasLibrary}`, (signal) => (
+        dir === undefined || ask === 0 || !hasLibrary
+            ? Promise.resolve(undefined)
+            : fetchLibrary(sessionLibraryBase(dir), signal)
+    ));
     useEffect(() => {
         if (ask > 0) {
             setQuery("");
@@ -112,8 +119,14 @@ export function NewTab(props: NewTabProps) {
         searchEntries(view === undefined ? [] : prEntries(view), query),
         all || expanded.includes("prs"),
     );
+    const mergedFiles = allFileEntries(
+        fileEntries(listing.value?.entries ?? []),
+        view?.library === undefined
+            ? []
+            : libraryFileEntries(libListing.value?.entries ?? [], view.library),
+    );
     const files = sectionRows(
-        searchEntries(fileEntries(listing.value?.entries ?? []), query),
+        searchEntries(mergedFiles, query),
         all || expanded.includes("files"),
     );
     const none = panels.length + prs.rows.length + files.rows.length === 0;
@@ -227,7 +240,10 @@ export function NewTab(props: NewTabProps) {
                 {files.rows.length > 0 && (
                     <Section label="Files">
                         {files.rows.map((entry) => (
-                            <li key={entry.entry.path} data-section="files">
+                            <li
+                                key={`${entry.kind}:${entry.entry.path}`}
+                                data-section="files"
+                            >
                                 <button
                                     type="button"
                                     className="nt-row nt-step"

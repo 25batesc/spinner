@@ -76,7 +76,11 @@ export function selectedPassage(root: HTMLElement | null): Passage | null {
  * `html` with the document's relative images pointed at the daemon. The rewrite happens in
  * a `template`, which loads nothing, so the page never asks for the unresolved address.
  */
-function withSessionImages(html: string, dir: string, path: string, token: string): string {
+function withSessionImages(
+    html: string,
+    path: string,
+    imageUrlOf: (target: string) => string,
+): string {
     const holder = document.createElement("template");
     holder.innerHTML = html;
     for (const image of holder.content.querySelectorAll("img")) {
@@ -89,7 +93,7 @@ function withSessionImages(html: string, dir: string, path: string, token: strin
             continue;
         }
         if (target !== null) {
-            image.setAttribute("src", imageUrl(dir, target, token));
+            image.setAttribute("src", imageUrlOf(target));
         }
     }
     return holder.innerHTML;
@@ -115,7 +119,10 @@ function markComments(root: HTMLElement, comments: readonly Comment[]): void {
     const blocks = [...root.querySelectorAll(BLOCKS)];
     const texts = blocks.map((block) => block.textContent ?? "");
     for (const comment of comments) {
-        if (comment.state !== "resolved" && comment.anchor.kind === "doc") {
+        if (
+            comment.state !== "resolved"
+            && (comment.anchor.kind === "doc" || comment.anchor.kind === "library")
+        ) {
             blocks[blockOfQuote(comment.anchor.quote, texts)]?.setAttribute(
                 "data-comment", comment.id);
         }
@@ -139,6 +146,8 @@ export interface DocumentProps {
     onOpen: (path: string) => void;
     /** The selection moved: the passage and the viewport point at its end, or null. */
     onSelect: (passage: Passage | null, at: { x: number; y: number } | null) => void;
+    /** Resolves a relative image path to a daemon URL; defaults to the session's files route. */
+    imageUrlOf?: ((target: string) => string) | undefined;
 }
 
 /**
@@ -147,14 +156,17 @@ export interface DocumentProps {
  * its text.
  */
 export function Document(props: DocumentProps) {
-    const { dir, siteToken, file, raw, comments, focus, bodyRef, onOutline, onOpen, onSelect } =
-        props;
+    const {
+        dir, siteToken, file, raw, comments, focus, bodyRef, onOutline, onOpen, onSelect,
+        imageUrlOf,
+    } = props;
     const markdown = viewerOf(file.path) === "markdown" && !raw;
+    const resolveImg = imageUrlOf ?? ((target: string) => imageUrl(dir, target, siteToken));
     const rendered = useMemo(
         () => (markdown
-            ? withSessionImages(renderMarkdown(file.text), dir, file.path, siteToken)
+            ? withSessionImages(renderMarkdown(file.text), file.path, resolveImg)
             : ""),
-        [markdown, file.text, file.path, dir, siteToken],
+        [markdown, file.text, file.path, dir, siteToken, imageUrlOf],
     );
     // A path of a session repo the document names opens in the Library's `Code` root.
     const html = useCodeLinks(rendered, markdown ? props.codeLinks : null);

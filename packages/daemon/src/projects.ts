@@ -19,16 +19,17 @@ import {
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
-import type {
-    PluginJson,
-    PluginProject,
-    ProjectBlockProblem,
-    ProjectDetailResponse,
-    ProjectHelpResponse,
-    ProjectSummary,
-    ProjectView,
-    SessionSummary,
-    StackSpec,
+import {
+    library_place,
+    type PluginJson,
+    type PluginProject,
+    type ProjectBlockProblem,
+    type ProjectDetailResponse,
+    type ProjectHelpResponse,
+    type ProjectSummary,
+    type ProjectView,
+    type SessionSummary,
+    type StackSpec,
 } from "@spinner/protocol";
 import type { SpinnerHome } from "./home.js";
 import { pipeline_config_from_spec } from "./pipeline/config.js";
@@ -369,6 +370,10 @@ function summarize(
     };
     if (plugins !== undefined) {
         summary.plugins = plugins;
+    }
+    const library = library_place(spec.library);
+    if (library !== null) {
+        summary.library = library;
     }
     return summary;
 }

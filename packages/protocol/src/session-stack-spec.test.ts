@@ -51,7 +51,7 @@ describe("a session's own stack spec", () => {
         // The base's keys of a project, and `hosting`, which stands for a plugin's block.
         const keys = [
             "repos", "base", "accounts", "requires", "pipeline", "files", "harness",
-            "pass_env", "designs", "hosting",
+            "pass_env", "designs", "library", "hosting",
         ];
         for (const key of keys) {
             expect(sentences({ ...demo(), [key]: {} })).toEqual([

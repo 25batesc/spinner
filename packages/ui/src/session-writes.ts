@@ -19,6 +19,8 @@ const THREADS_REFRESH = /^threads\/refresh$/;
 
 /** Revealing a file, or copying it to Downloads, leaves the session's files as they were. */
 const FILE_SHOWN = /^files\/(reveal|download)$/;
+/** Revealing or downloading a project library document changes nothing of the session. */
+const LIBRARY_SHOWN = /^library\/(reveal|download)$/;
 
 /**
  * The Terminal panel starts its first shell by itself when it shows, and a shell is a
@@ -39,7 +41,7 @@ const DATABASE_QUERY = /^database\/query$/;
 const CODE_LOOKED = /^code\/(resolve|open)$/;
 
 const QUIET_WRITES: readonly RegExp[] = [
-    PREVIEW_SIGN_IN, THREADS_REFRESH, FILE_SHOWN, TERMINAL, DATABASE_QUERY,
+    PREVIEW_SIGN_IN, THREADS_REFRESH, FILE_SHOWN, LIBRARY_SHOWN, TERMINAL, DATABASE_QUERY,
     CODE_LOOKED,
 ];
 

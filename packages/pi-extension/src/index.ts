@@ -148,6 +148,8 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
     // The triggers of the plugins' `bash` guards, as the last view that arrived had them.
     // A run whose view did not arrive keeps the triggers of the run before it.
     let triggers: string[] = [];
+    // Private project library directory, if the session's project has one.
+    let library_dir: string | null = null;
     const blocked = (ctx: ExtensionContext, reason: string): ToolCallResult => {
         if (ctx.hasUI) {
             ctx.ui.notify(reason, "warning");
@@ -170,6 +172,7 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
         const view = await session_view(env, fetch_);
         if (view !== null) {
             triggers = (view.agent_seam?.bash_triggers ?? []).map((entry) => entry.trigger);
+            library_dir = view.library?.source === "private" ? view.library.agent_path : null;
         }
         const files = load_session_files(env, view);
         event.systemPromptOptions.sections["spinner_session"] = render_prompt_section(env, files);
@@ -243,6 +246,7 @@ export function register(pi: ExtensionAPI, options: SpinnerExtensionOptions): Sp
             path,
             cwd: ctx.cwd,
             session_dir: env.session_dir,
+            library_dir,
             brief: read_or_empty(join(env.session_dir, "agents", env.agent, "BRIEF.md")),
             mission: read_or_empty(join(env.session_dir, "MISSION.md")),
         });

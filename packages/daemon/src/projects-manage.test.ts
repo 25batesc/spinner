@@ -203,10 +203,16 @@ describe("POST /projects/link and DELETE /projects/:name", () => {
         expect(await refusal(response)).toEqual([400, expect.stringMatching(/does not load/)]);
     });
 
-    it("removes a home directory that holds only the spec", async () => {
-        create_project(home, spec_for("snake", repo), false, () => {});
+    it(
+        "removes a home directory that holds only the spec, and never deletes its private library",
+        async () => {
+        create_project(home, `${spec_for("snake", repo)}library: private\n`, false, () => {});
+        const library = join(home.root, "library", "snake");
+        mkdirSync(library, { recursive: true });
+        writeFileSync(join(library, "bible.md"), "# Keep me\n");
         expect((await send("DELETE", "/projects/snake")).status).toBe(200);
         expect(existsSync(join(home.root, "projects", "snake"))).toBe(false);
+        expect(readFileSync(join(library, "bible.md"), "utf8")).toBe("# Keep me\n");
     });
 
     it("refuses a project in use, one with other files, and one of examples/", async () => {

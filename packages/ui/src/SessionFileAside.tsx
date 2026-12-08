@@ -11,7 +11,7 @@ import { Tree } from "./SessionFileTree.tsx";
 /** Where a comment sits inside its file: the heading above it, or its line. */
 function placeInFile(comment: Comment): string {
     const anchor = comment.anchor;
-    if (anchor.kind !== "doc") {
+    if (anchor.kind !== "doc" && anchor.kind !== "library") {
         return "";
     }
     if (anchor.heading !== null) {

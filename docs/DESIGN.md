@@ -1506,6 +1506,24 @@ The operator asked, at a preview's address `http://console.s073.localhost`: "are
 
 **A stack that keeps the id in its addresses** is a supported state, in his words: "its ok to keep [the project's] original names so that it works well". The control then says `The addresses use the session's id; web.gear-drops.arena.localhost answers too.` in the same quiet tone. No notice, no mark on a row and no line in an agent's instructions asks for a change. On the project's page the check has the note `addresses use the session's id` with a check mark, counted as present, and the offer `use readable addresses`, which reads as a choice and says under the line what it will change.
 
+## The project library
+
+What another harness needs to work on a repo is project knowledge and lives in a folder, not inside one session. The mapping sits in the project's stack spec (`library:`), so nothing in the repo names Spinner.
+
+| Layer | Examples | Home |
+|---|---|---|
+| Project knowledge | design, direction, system design, runbooks, decisions | a folder of a repo (`docs/`) or `<home>/library/<project>/` |
+| Session work | PR write-ups, briefs, screenshots, mission, notes | the session directory (`artifacts/`) |
+| Tool and operator state | stack spec, accounts, bindings | the home directory |
+
+**The `Project` root.** In a session whose project has a library, the Library panel gains a `Project` root beside the session folders and `Code`. In a repo, it shows the folder in this session's worktree with uncommitted work. When the session has no worktree of that repo, it shows the main checkout and says so in one line. A session without a project, and a project without a library, show no `Project` root.
+
+**Reading and commenting.** Library files open as rendered documents, not as source: Markdown with relative images and links, and HTML inside the same sandboxed site viewer that session HTML artifacts use. The page edits no library file. In a worktree or a private library, select a passage to comment; the comment reaches the agent with the repo, the path and the quote.
+
+**The project's page.** When a project has a library, its page shows one line (`docs/ of web` or `private, in Spinner's home`) and lists its documents from the main checkout (or private folder) in the same rendered reader.
+
+**Private library limits.** `<home>/library/<project>/` is a plain folder shared by all sessions of the project. It has no version history, and the last write wins. Deleting the project leaves the folder at `<home>/library/<project>/`, and an export never carries it.
+
 ## How to check a change
 
 Open `/#style`. No tab leads to it. It draws every component on each layer, a group in a

@@ -703,4 +703,34 @@ describe("POST /projects/:name/rename", () => {
         expect(session_file(summary).stack.hosts)
             .toEqual({ web: "web.badge.storefront.localhost" });
     });
+
+    it(
+        "moves a project's private library folder, undoes it on failure, and refuses a clash",
+        async () => {
+        await make_project("webshop", ["library: private"]);
+        const old_lib = join(home.root, "library", "webshop");
+        const new_lib = join(home.root, "library", "storefront");
+        mkdirSync(old_lib, { recursive: true });
+        writeFileSync(join(old_lib, "notes.md"), "# Private notes\n");
+
+        // A failing later step undoes the move and puts the private folder back.
+        keeper.ctx?.store.write({ webshop: "a note" });
+        keeper.fails = true;
+        const [status] = await refused("webshop", "storefront");
+        expect(status).toBe(500);
+        expect(existsSync(join(old_lib, "notes.md"))).toBe(true);
+        expect(existsSync(new_lib)).toBe(false);
+        keeper.fails = false;
+
+        // A pre-existing private library under the target name refuses the rename.
+        mkdirSync(new_lib, { recursive: true });
+        const [clash, why] = await refused("webshop", "storefront");
+        expect(clash).toBe(409);
+        expect(why).toContain("private library");
+        rmSync(new_lib, { recursive: true, force: true });
+
+        await rename("webshop", "storefront");
+        expect(existsSync(old_lib)).toBe(false);
+        expect(readFileSync(join(new_lib, "notes.md"), "utf8")).toBe("# Private notes\n");
+    });
 });

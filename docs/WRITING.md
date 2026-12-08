@@ -78,6 +78,7 @@ Four nouns carry the domain. A **project** owns a **stack spec**. A **stack** ru
 | **preview** | A running service of a session, shown in the previews panel. | "preview window", "preview pane", "frame", "iframe" (the implementation) |
 | **process** | The daemon-observed state of an agent process: `running`, `idle`, `exited`. | the agent's own report, which is its roster row |
 | **project** | A codebase the operator comes back to: repos, stack spec, accounts, `requires`, pipeline, cloud binding. It has many sessions. | a project of another product (a tracker's, Doppler's), which always carries its owner's name |
+| **project library** | A view over one folder of lasting project knowledge: a repo folder, or a private folder in the home directory. | session work (`artifacts/`), or a separate store |
 | **pull request** | GitHub's object for a change. | "PR" in the prose of a doc (the panel's label `PRs` stays) |
 | **restart** | Stop the daemon and start it again. `spinner daemon restart`. | for a stack (spin down, then spin up) |
 | **roster** | The per-agent table in the mission doc: Owns, Doing, Blocked?, Updated. | "board" |

@@ -5,7 +5,12 @@
 // one request for the candidates of a rendered text, at most `CODE_RESOLVE_MAX` of them, and
 // the answers are kept per session and worktree state. A string that only looks like a path
 // is never a link. The link is an address of the app (`route.ts`), so Back returns from it.
-import { CODE_RESOLVE_MAX, type CodeResolved } from "@spinner/protocol";
+import {
+    CODE_RESOLVE_MAX,
+    library_inside,
+    type CodeResolved,
+    type LibraryPlace,
+} from "@spinner/protocol";
 
 import type { CodeTarget } from "./code-view.ts";
 import { formatRoute } from "./route.ts";
@@ -132,8 +137,29 @@ export function codeCandidatesIn(html: string, sessionPath: string): string[] {
     return [...candidates].slice(0, CODE_RESOLVE_MAX);
 }
 
-function linkTo(dir: string, found: CodeResolved): HTMLAnchorElement {
+function linkTo(
+    dir: string,
+    found: CodeResolved,
+    library?: LibraryPlace | undefined,
+): HTMLAnchorElement {
     const link = document.createElement("a");
+    if (
+        library !== undefined
+        && library.repo !== null
+        && found.kind === "file"
+        && found.first === null
+        && found.repo === library.repo
+    ) {
+        const inside = library_inside(library, found.path);
+        if (inside !== null && inside !== "") {
+            link.setAttribute("href", formatRoute({
+                show: "session", dir, open: { kind: "library", path: inside },
+            }));
+            link.setAttribute("class", "code-link");
+            link.setAttribute("title", `Project library · ${inside} · open in the Library`);
+            return link;
+        }
+    }
     const target = targetOf(found);
     link.setAttribute("href", codeHref(dir, target));
     link.setAttribute("class", "code-link");
@@ -142,14 +168,17 @@ function linkTo(dir: string, found: CodeResolved): HTMLAnchorElement {
 }
 
 /**
- * `html` with every candidate the daemon found made a link to its place in the `Code` root.
- * Inline code keeps its look and gains the link. Needs a DOM; the HTML was sanitized before.
+ * `html` with every candidate the daemon found made a link to its place in the `Code` root,
+ * or to the `Project` root when the file sits inside the project's library folder and names
+ * no line numbers. Inline code keeps its look and gains the link. Needs a DOM; the HTML was
+ * sanitized before.
  */
 export function linkCode(
     html: string,
     dir: string,
     sessionPath: string,
     answers: CodeAnswers,
+    library?: LibraryPlace | undefined,
 ): string {
     const holder = document.createElement("template");
     holder.innerHTML = html;
@@ -159,7 +188,7 @@ export function linkCode(
         const candidate = inlineCandidate(code.textContent ?? "", sessionPath);
         const found = candidate === null ? null : (answers.get(candidate) ?? null);
         if (found !== null) {
-            const link = linkTo(dir, found);
+            const link = linkTo(dir, found, library);
             code.replaceWith(link);
             link.append(code);
             linked = true;
@@ -175,7 +204,7 @@ export function linkCode(
             if (found === null) {
                 return document.createTextNode(piece.text);
             }
-            const link = linkTo(dir, found);
+            const link = linkTo(dir, found, library);
             link.textContent = piece.text;
             return link;
         });

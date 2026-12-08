@@ -27,6 +27,7 @@ export * from "./redact.js";
 export * from "./code.js";
 export * from "./comments.js";
 export * from "./files.js";
+export * from "./library.js";
 export * from "./shots.js";
 export * from "./database.js";
 export * from "./plugin.js";

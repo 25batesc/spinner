@@ -23,6 +23,7 @@ import type { AgentManager } from "./agents/manager.js";
 import type { ApprovalStore } from "./approvals/store.js";
 import type { SpinnerHome } from "./home.js";
 import type { JobRunner } from "./jobs/jobs.js";
+import { private_library_dir } from "./library/project-library.js";
 import type { PluginHost } from "./plugins/host.js";
 import { ProjectRefusal, find_project, list_projects } from "./projects.js";
 import { read_settings, settings_path, write_settings } from "./settings.js";
@@ -530,6 +531,13 @@ function file_steps(
             run: () => move(accounts, accounts_path(home, to)),
         });
     }
+    const library = private_library_dir(home, from);
+    if (entry_exists(library)) {
+        steps.push({
+            what: `the private library ${library}`,
+            run: () => move(library, private_library_dir(home, to)),
+        });
+    }
     if (settings !== null) {
         const file = settings_path(home);
         steps.push({
@@ -568,6 +576,14 @@ export function rename_project(deps: RenameDeps, name: string, to: string): Rena
         throw new ProjectRefusal(
             `${kept} exists: the accounts of an earlier project "${to}". Move the file away ` +
                 "or pick another name.",
+            409,
+        );
+    }
+    if (entry_exists(private_library_dir(home, to))) {
+        const kept = private_library_dir(home, to);
+        throw new ProjectRefusal(
+            `${kept} exists: the private library of an earlier project "${to}". Move the ` +
+                "folder away or pick another name.",
             409,
         );
     }

@@ -65,6 +65,10 @@
                     },
                     "description": "Small text files a shared project file carries: relative path to content. Import writes them beside the spec; export fills them from the files the spec names beside itself (a `dockerfile`). At most 16 files of 64 KB."
                 },
+                "library": {
+                    "$ref": "#/definitions/StackLibrary",
+                    "description": "The project library: the folder that holds what outlives a session (design, decisions, how the project runs). A spec without the key has no project library."
+                },
                 "designs": {
                     "description": "Where a design doc went while Spinner ran EGM as a lifecycle (removed on 2026-11-23). A `spinner.yaml` written before that can carry the block; nothing reads it."
                 }
@@ -487,6 +491,31 @@
             ],
             "additionalProperties": false,
             "description": "One thing a machine needs before the project runs there, which no other key says: a tool, a login, a file. `spinner project check` runs each `check` and offers `fix` for a miss."
+        },
+        "StackLibrary": {
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {
+                        "repo": {
+                            "type": "string"
+                        },
+                        "path": {
+                            "type": "string"
+                        }
+                    },
+                    "required": [
+                        "repo",
+                        "path"
+                    ],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "string",
+                    "const": "private"
+                }
+            ],
+            "description": "Where a project's library is (docs/STACK_SPEC.md, \"The project library\"): a folder of one repo of the project, or `private`, a folder in Spinner's home for a project whose repo is not the person's to put notes in."
         }
     },
     "$id": "https://spinner.dev/schema/stack-spec.json",

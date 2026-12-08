@@ -43,6 +43,8 @@ export interface SessionFiles {
     }[];
     /** One line while installs still run; null when setup is done or unknown. */
     setup_line: string | null;
+    /** The project library path for the agent (`SessionView.library.agent_path`), or null. */
+    library_path: string | null;
     /**
      * The lines the plugins that are on add (`SessionView.agent_seam`), which the daemon
      * bounded; empty when the daemon did not answer.
@@ -108,6 +110,7 @@ export function load_session_files(env: SpinnerEnv, view: SessionView | null): S
                 };
             }),
         setup_line: setup_line_of(view),
+        library_path: view?.library?.agent_path ?? null,
         plugin_lines: view?.agent_seam?.prompt_lines ?? [],
     };
 }
@@ -165,6 +168,7 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
         "`mission_contract`; send a message with `message`.",
         "The daemon stamps the time and your name. Do not edit MISSION.md with `edit`.",
         REPO_LINE,
+        ...(files.library_path === null ? [] : [library_prompt_line(files.library_path)]),
         WAKE_LINE,
         ...LOOK_LINES,
     );
@@ -218,6 +222,21 @@ export function render_prompt_section(env: SpinnerEnv, files: SessionFiles): str
 export const REPO_LINE =
     "Put nothing that names Spinner into a repo that is not Spinner's own: no file, code or" +
     " comment.";
+
+/** Upper bound on the project-library prompt line: the operator pays per token. */
+export const LIBRARY_LINE_CHARS_MAX = 160;
+
+/**
+ * One line for every agent of a session whose project has a library. `REPO_LINE` already
+ * says nothing naming Spinner goes into a repo; this states only where lasting project
+ * knowledge goes versus session work.
+ */
+export function library_prompt_line(path: string): string {
+    return (
+        `Project library at ${path}: lasting design, decisions, how it runs (name no tool); ` +
+        "session work stays in artifacts/."
+    );
+}
 
 /**
  * A long wait is a `wake`, not a `sleep` in a turn, for every role: each has the tool
