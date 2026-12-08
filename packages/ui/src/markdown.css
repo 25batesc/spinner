@@ -77,7 +77,11 @@
     border: 1px solid var(--line-soft); border-radius: var(--radius-box);
     background: var(--bg-well); font-size: var(--text-dense); line-height: 1.55;
 }
-.md pre.code code { padding: 0; background: none; font-size: inherit; }
+/* The code of a block is no inline code: without the border reset, every block drew a
+   second box round its text, and a highlighted block one round each line. */
+.md pre.code code {
+    padding: 0; border: 0; border-radius: 0; background: none; font-size: inherit;
+}
 .md pre .hljs { background: none; color: inherit; padding: 0; }
 /* The language's name stands on the well's own tone, so a long first line of code goes under
    it and is not drawn through it. */
