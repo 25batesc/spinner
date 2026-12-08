@@ -29,7 +29,7 @@ import type {
     DaemonPlugin, PluginContext, PluginHooks, PluginSession, PluginStatus,
 } from "@spinner/protocol";
 import {
-    AWS_ID, AWS_LABEL, block_problems, is_root, type ProjectAws,
+    AWS_ID, AWS_LABEL, block_problems, type ProjectAws,
 } from "../protocol/aws.js";
 import { agent_env, guide_path, prompt_lines } from "./agent.js";
 import { project_checks } from "./checks.js";
@@ -80,11 +80,11 @@ function start(ctx: PluginContext): PluginHooks {
             if (binding === null) {
                 return undefined;
             }
-            const { profile, account, region, agents } = binding;
+            const { profile, account, arn, region, agents } = binding;
             const summary: ProjectAws = {
-                profile, account, region,
-                ...(agents === undefined ? {} : { agents_profile: agents.profile }),
-                ...(is_root(binding.arn) ? { root: true } : {}),
+                profile, account, arn, region,
+                ...(agents === undefined
+                    ? {} : { agents_profile: agents.profile, agents_arn: agents.arn }),
             };
             return summary;
         },

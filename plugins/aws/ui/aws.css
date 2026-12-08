@@ -1,6 +1,14 @@
 /* The AWS plugin's own rules: layout only. Every colour, size and space is a token of the
    base (docs/DESIGN.md), and the controls are the base's `ui-` classes in the markup. */
-.aws-box { max-width: 820px; }
+.aws-box { max-width: 820px; container-type: inline-size; }
+/* The section's head: its name, and beside it the account and the region of a binding. */
+.aws-head {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3);
+    max-width: 820px; min-height: 28px; margin: 0 0 var(--space-2);
+}
+.hub-section .aws-head h3 { margin: 0; }
+.aws-head-fact { color: var(--text-2); font-size: var(--text-dense); }
+.aws-head-fact .aws-mono { color: var(--text); }
 .aws-row { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
 .aws-row p { margin: 0; }
 .aws-facts {
@@ -16,6 +24,43 @@
 .aws-state[data-root] { align-items: baseline; }
 .aws-note { color: var(--text-2); font-size: var(--text-dense); max-width: 720px; }
 .aws-fail { color: var(--fail); overflow-wrap: anywhere; }
+/* Who uses which profile: the base's table (`ui-table`) without a fill of its own, so the
+   box keeps one. A row's name is a head cell in the words' own tone. */
+.aws-who th { background: none; border-bottom-color: var(--line-soft); }
+.aws-who thead th { color: var(--text-3); font-weight: 400; }
+.aws-who th:first-child, .aws-who td:first-child { padding-left: 0; }
+.aws-who th:last-child, .aws-who td:last-child { padding-right: 0; }
+.aws-who tbody th { color: var(--text); font-size: inherit; font-weight: 500; }
+.aws-who tbody tr:hover td { background: none; }
+.aws-who td { overflow-wrap: anywhere; }
+.aws-who-does {
+    display: block; color: var(--text-2); font-size: var(--text-meta); font-weight: 400;
+}
+.aws-who-sign-in .ui-btn { margin-top: var(--space-1); }
+/* A button is 28 px high: with 4 px above and below, its row is as high as the other. */
+.aws-who .aws-who-act { padding: var(--space-1) 0; text-align: right; white-space: nowrap; }
+.aws-who-act .ui-btn + .ui-btn { margin-left: var(--space-2); }
+/* What a sign-in says beyond its cell belongs to the row above: no line between the two. */
+.aws-who tr:has(+ .aws-who-more) > * { border-bottom: 0; }
+.aws-who-more td { padding-top: 0; }
+.aws-who-more td > * + * { margin-top: var(--space-2); }
+/* A narrow box: who, the sign-in and the row's buttons share the first line, the profile
+   and who it is have the second. */
+@container (max-width: 640px) {
+    .aws-who, .aws-who tbody { display: block; }
+    .aws-who thead { display: none; }
+    .aws-who tbody tr {
+        display: grid; grid-template-columns: 40% minmax(0, 1fr) auto;
+        column-gap: var(--space-3); border-bottom: 1px solid var(--line-soft);
+    }
+    .aws-who tbody th, .aws-who tbody td { padding-left: 0; padding-right: 0; border-bottom: 0; }
+    .aws-who-does { display: inline; margin-left: var(--space-1); }
+    .aws-who-sign-in { grid-column: 2; grid-row: 1; }
+    .aws-who .aws-who-act { grid-column: 3; grid-row: 1; }
+    .aws-who .aws-who-profile { grid-column: 1; grid-row: 2; padding-top: 0; }
+    .aws-who .aws-who-identity { grid-column: 2 / -1; grid-row: 2; padding-top: 0; }
+    .aws-who-more td { grid-column: 1 / -1; }
+}
 .aws-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .aws-choices { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .aws-field { display: flex; align-items: center; gap: var(--space-2); }

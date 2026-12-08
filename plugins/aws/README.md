@@ -67,18 +67,58 @@ Open the project's page. The section `AWS` has one of three faces.
    stores the binding only when the account is still the one on the button. A profile
    whose sign-in ended shows one sentence and `Sign in again` instead; see "A sign-in that
    ended".
-3. **Bound.** The profile, the account id, the identity, the region and the state of the
-   sign-in. `Change` chooses another profile the same way. `Unbind` removes the binding
-   after one more press that names the profile and the account.
+3. **Bound.** One head line and a table of two rows; see "The bound section".
 
 Every screen that acts shows the profile and the account id.
 
-Under a bound profile the section says one more line while it is true: `Agents that
-already run keep what they started with. Restart the daemon after a bind or a change.` It
-shows while a session of the project has a running agent that started before the
-binding's time. The plugin compares the start the base records for each agent, to the
-second, with the time of the bind. Adding or removing the agents' profile does not move
-that time, so the line does not show for it.
+### The bound section
+
+The head line reads `AWS`, the account id and the region, each once. `Change region`
+opens the confirm step of the bound profile, where the region is a field. It waits while
+the sign-in is not live.
+
+The table says who uses which profile.
+
+| Who | Profile | Signed in as | Sign-in |
+| --- | --- | --- | --- |
+| `Spinner`, `plans and applies` | the project's profile | who it is | the state of its sign-in |
+| `Agents`, `read only` | the agents' profile | who it is | the state of its sign-in |
+
+- **Spinner** uses the first profile for a plan, an apply and every read of the section.
+  It changes AWS only through a plan you approve.
+- **Agents** use the second profile, and AWS lets it only read. Without a second profile
+  the row reads `the same profile as Spinner` and `an agent can change what this profile
+  can change`, with the button `Add a read-only profile`. With one, the row has `Change`
+  and `Remove`. `Remove` takes the agents' profile away at once: it changes nothing in AWS.
+- **Signed in as** is the identity in plain words. The full ARN is the title of the cell.
+
+  | The ARN ends with | It reads |
+  | --- | --- |
+  | `assumed-role/AWSReservedSSO_<Set>_<id>/<user>` (IAM Identity Center) | `<Set> as <user>` |
+  | `assumed-role/<role>/<session>` | `role <role>` |
+  | `user/<name>` | `IAM user <name>` |
+  | `root` | `root user` |
+  | anything else | the ARN as it is |
+
+- **Sign-in** is `Signed in`, or what is wrong, in the row of the profile it is about. A
+  sign-in that ended has its sentence and `Sign in again` there.
+
+Under the table one sentence says what each side may do. With an agents' profile:
+`Spinner changes AWS only through a plan you approve. Agents read with <profile>, which
+you added as read-only: what it may do is set in AWS.` Spinner cannot check what a
+profile's role allows, so the sentence does not claim it. Without one: `Spinner changes AWS only through a plan you approve. Agents
+use the same profile: only Spinner's guard keeps them to reading.` A second sentence says
+`No other profile of this Mac is used for <project>.`
+
+`Change profile` chooses another profile for Spinner the same way as the first. `Unbind`
+removes the binding after one more press that names the profile and the account.
+
+One more line shows only while it is true: `<n> agents of this project started before
+this change. They keep the old profile until the daemon restarts.` It counts the agents of
+the project's sessions that run now and started before the binding's time. The plugin
+compares the start the base records for each agent, to the second, with that time. A
+bind, a change of the profile or the region, and adding or removing the agents' profile
+each move the time: each changes what an agent is started with.
 
 ### The root user
 
@@ -86,19 +126,20 @@ When the identity's ARN is `arn:aws:iam::<account>:root`, the confirm step and t
 section say so: `This is the account's root user. It can do everything in the account, and
 so can an agent of this project unless you add a read-only profile for agents.` With a
 read-only profile for agents the sentence ends after `account`. Nothing is blocked and
-there is no extra click: you decide. The list of bound projects in Settings marks such a
-binding with the word `root`. An IAM user and an assumed role get no such sentence.
+there is no extra click: you decide. The list of bound projects in Settings names who each
+profile is in the same plain words, so such a binding reads `root user` there. An IAM user
+and an assumed role get no such sentence.
 
 ### A read-only profile for agents
 
 With one profile, an agent's `aws` can change what that profile can change. The guard
-below refuses it, but a guard is not a boundary. `Add a read-only profile for agents`
-names a second profile for the project's agents. AWS then enforces the limit.
+below refuses it, but a guard is not a boundary. `Add a read-only profile` in the row
+`Agents` names a second profile for the project's agents. AWS then enforces the limit.
 
 - It must be in the same account. Another account is refused with both ids shown.
-- Spinner cannot see what a profile may do. Choose one whose role only reads.
-- The section says which case holds: `Agents use <profile> (read-only).` or `Agents use
-  the same profile as Spinner: what they may change is what this profile may change.`
+- Spinner cannot see what a profile may do. Choose one whose role only reads. The confirm
+  button names the role: `Agents read with <profile> (<Set> as <user>)`.
+- The row `Agents` and the sentence under the table say which case holds.
 
 ## The account check
 

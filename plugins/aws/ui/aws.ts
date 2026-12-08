@@ -1,11 +1,12 @@
 // What the AWS section and the plugin's settings show, as pure functions of what the
 // daemon half answered. The components draw what these say; `aws.test.ts` checks each
-// state without a browser. Every sentence that names a profile names its account too.
+// state without a browser. Every screen that acts shows the profile and its account.
 import type { ProjectView } from "@spinner/protocol";
 
 import {
-    AWS_ID, SIGN_IN_AGAIN, SIGN_IN_HELP, ended_sentence, is_root, project_aws, root_sentence,
-    type AwsBinding, type AwsIdentity, type AwsSignIn, type AwsSignInKind, type AwsStatus,
+    AWS_ID, SIGN_IN_AGAIN, SIGN_IN_HELP, agents_profile, ended_sentence, is_root, project_aws,
+    root_sentence, type AwsBinding, type AwsIdentity, type AwsSignIn, type AwsSignInKind,
+    type AwsStatus,
 } from "../protocol/aws.ts";
 import {
     counts_sentence, type AwsAsker, type AwsPlan, type AwsStackRead,
@@ -24,21 +25,86 @@ export function confirmLabel(account: string, project: string): string {
     return `Use account ${account} for ${project}`;
 }
 
-/** The button that adds the agents' profile. */
-export function agentsConfirmLabel(profile: string, account: string): string {
-    return `Agents use ${profile} in account ${account}`;
+/**
+ * Who an ARN is, in the words a person says: the role and the user, without the account
+ * and without the id AWS adds to a role's name. The full ARN stays the title of where
+ * these words stand. An ARN of a form not known here is answered as it is.
+ */
+export function identityWords(arn: string): string {
+    if (is_root(arn)) {
+        return "root user";
+    }
+    const assumed = /^arn:aws[a-z-]*:sts::\d{12}:assumed-role\/([^/]+)\/(.+)$/.exec(arn);
+    const [, role, user] = assumed ?? [];
+    if (role !== undefined && user !== undefined) {
+        // IAM Identity Center names the role of a permission set this way.
+        const set = /^AWSReservedSSO_(.+)_[0-9a-f]+$/.exec(role)?.[1];
+        return set === undefined ? `role ${role}` : `${set} as ${user}`;
+    }
+    const name = /^arn:aws[a-z-]*:iam::\d{12}:user\/(.+)$/.exec(arn)?.[1];
+    return name === undefined ? arn : `IAM user ${name}`;
 }
 
-/** The sentence under a bound profile. */
-export const ONLY_SENTENCE =
-    "This project uses only this profile. Other projects and other profiles are not used here.";
+/** The button that adds the agents' profile: it names the role he agrees to. */
+export function agentsConfirmLabel(profile: string, arn: string): string {
+    return `Agents read with ${profile} (${identityWords(arn)})`;
+}
 
-/** Which of the two cases holds for the project's agents, said plainly. */
-export function agentsSentence(binding: AwsBinding): string {
-    return binding.agents === undefined
-        ? "Agents use the same profile as Spinner: what they may change is what this " +
-            "profile may change."
-        : `Agents use ${binding.agents.profile} (read-only).`;
+/** Whose profile is being chosen: the one Spinner uses, or the one the agents read with. */
+export type Purpose = "project" | "agents";
+
+/** The first line of the choose step and of the confirm step. */
+export function stepTitle(purpose: Purpose, project: string): string {
+    return purpose === "project"
+        ? `Choose the profile Spinner uses for ${project}`
+        : `Choose the read-only profile for agents of ${project}`;
+}
+
+/** What each of the two rows of a bound project does with its profile. */
+export const SPINNER_DOES = "plans and applies";
+export const AGENTS_DO = "read only";
+/** The agents' row while they have no profile of their own, and what that means. */
+export const SAME_PROFILE = "the same profile as Spinner";
+export const SAME_CONSEQUENCE = "an agent can change what this profile can change";
+
+/** What each side may do, in one sentence that is true with and without an agents' profile. */
+export function accessSentence(binding: AwsBinding): string {
+    return "Spinner changes AWS only through a plan you approve. " +
+        (binding.agents === undefined
+            ? "Agents use the same profile: only Spinner's guard keeps them to reading."
+            : `Agents read with ${binding.agents.profile}, which you added as read-only: what ` +
+                "it may do is set in AWS.");
+}
+
+/** The sentence that says the binding is all the project has of this Mac's profiles. */
+export function onlySentence(project: string): string {
+    return `No other profile of this Mac is used for ${project}.`;
+}
+
+/** What a screen reader says for each button of a bound project: what the button acts on. */
+export interface ButtonNames {
+    changeRegion: string;
+    changeProfile: string;
+    unbind: string;
+    addAgents: string;
+    changeAgents: string;
+    removeAgents: string;
+    signIn: string;
+    agentsSignIn: string;
+}
+
+export function buttonNames(project: string, binding: AwsBinding): ButtonNames {
+    const agents = agents_profile(binding);
+    return {
+        changeRegion: `Change region of ${project}, now ${binding.region}`,
+        changeProfile: `Change profile Spinner uses for ${project}, now ${binding.profile}`,
+        unbind: `Unbind ${project} from ${binding.profile} (${binding.account})`,
+        addAgents: `Add a read-only profile for agents of ${project}`,
+        changeAgents: `Change the read-only profile for agents of ${project}, now ${agents}`,
+        removeAgents: `Remove the read-only profile ${agents} from agents of ${project}`,
+        signIn: `${SIGN_IN_AGAIN}: ${binding.profile}`,
+        agentsSignIn: `${SIGN_IN_AGAIN}: ${agents}`,
+    };
 }
 
 /** How an ended sign-in is repaired: the one button, or a sentence for a kind without one. */
@@ -112,20 +178,30 @@ export function rootSentence(arn: string, readOnlyAgents: boolean): string | nul
     return is_root(arn) ? root_sentence(readOnlyAgents) : null;
 }
 
-/** The line under a bound profile while an agent runs that started before the binding. */
-export const AGENTS_BEFORE_SENTENCE =
-    "Agents that already run keep what they started with. Restart the daemon after a bind " +
-    "or a change.";
+/**
+ * The line for the agents that run and started before the binding's last change, with
+ * what follows for them; null when `count` is none, which is nearly always.
+ */
+export function agentsBeforeSentence(count: number): string | null {
+    if (count === 0) {
+        return null;
+    }
+    return count === 1
+        ? "1 agent of this project started before this change. It keeps the old profile " +
+            "until the daemon restarts."
+        : `${count} agents of this project started before this change. They keep the old ` +
+            "profile until the daemon restarts.";
+}
 
 /** One bound project, for the list in Settings. */
 export interface BoundProject {
     name: string;
     profile: string;
     account: string;
-    /** The agents' profile; null when agents use the project's. */
-    agentsProfile: string | null;
-    /** True when the project's profile is the account's root user. */
-    root: boolean;
+    /** Who the project's profile is, in plain words. */
+    identity: string;
+    /** The agents' profile and who it is; null when agents use the project's. */
+    agents: { profile: string; identity: string } | null;
 }
 
 /** The bound projects among the ones the daemon lists, by name. */
@@ -138,8 +214,13 @@ export function boundProjects(projects: readonly ProjectView[]): BoundProject[] 
                 name: project.name,
                 profile: slice.profile,
                 account: slice.account,
-                agentsProfile: slice.agents_profile ?? null,
-                root: slice.root === true,
+                identity: identityWords(slice.arn),
+                agents: slice.agents_profile === undefined || slice.agents_arn === undefined
+                    ? null
+                    : {
+                        profile: slice.agents_profile,
+                        identity: identityWords(slice.agents_arn),
+                    },
             });
         }
     }

@@ -68,7 +68,10 @@ export type AwsBinding = AwsIdentity & {
     region: string;
     /** The optional profile the project's agents use instead: a read-only one, same account. */
     agents?: AwsIdentity;
-    /** ISO 8601, when the operator confirmed the binding. */
+    /**
+     * ISO 8601, when the operator last confirmed the binding or changed which profile its
+     * agents use: an agent that started before this time has the variables of before.
+     */
     bound: string;
 };
 
@@ -148,10 +151,10 @@ export type AwsStatus = {
     /** The sign-in of the agents' profile; absent without one. */
     agents_sign_in?: AwsSignIn;
     /**
-     * True while a session of the project has an agent that runs and that started before
-     * the binding's time: it has the variables of before. Absent otherwise.
+     * How many agents of the project's sessions run now and started before the binding's
+     * time: each has the variables of before. Absent when there is none.
      */
-    agents_before?: boolean;
+    agents_before?: number;
 };
 
 function sign_in_of(value: PluginJson | undefined): AwsSignIn | null {
@@ -187,8 +190,9 @@ export function status_of(value: PluginJson | undefined): AwsStatus | null {
     if (agents_sign_in !== null) {
         status.agents_sign_in = agents_sign_in;
     }
-    if (value["agents_before"] === true) {
-        status.agents_before = true;
+    const before = value["agents_before"];
+    if (typeof before === "number" && Number.isInteger(before) && before > 0) {
+        status.agents_before = before;
     }
     return status;
 }
@@ -233,26 +237,28 @@ export function ended_of(value: PluginJson | undefined): AwsEnded | null {
 export type ProjectAws = {
     profile: string;
     account: string;
+    /** The ARN of who the project's profile was when it was bound. */
+    arn: string;
     region: string;
-    /** The agents' profile; absent when agents use the project's. */
+    /** The agents' profile and its ARN; both absent when agents use the project's. */
     agents_profile?: string;
-    /** True when the project's profile is the account's root user; absent otherwise. */
-    root?: boolean;
+    agents_arn?: string;
 };
 
 export function project_aws(slice: PluginJson | undefined): ProjectAws | null {
     if (!is_block(slice)) {
         return null;
     }
-    const { profile, account, region } = slice;
-    if (typeof profile !== "string" || typeof account !== "string" || typeof region !== "string") {
+    const { profile, account, arn, region } = slice;
+    if (typeof profile !== "string" || typeof account !== "string" ||
+        typeof arn !== "string" || typeof region !== "string") {
         return null;
     }
-    const agents = slice["agents_profile"];
+    const { agents_profile, agents_arn } = slice;
     return {
-        profile, account, region,
-        ...(typeof agents === "string" ? { agents_profile: agents } : {}),
-        ...(slice["root"] === true ? { root: true } : {}),
+        profile, account, arn, region,
+        ...(typeof agents_profile === "string" && typeof agents_arn === "string"
+            ? { agents_profile, agents_arn } : {}),
     };
 }
 

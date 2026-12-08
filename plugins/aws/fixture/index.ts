@@ -610,7 +610,9 @@ function agents(): IntegrationAgents {
     };
 }
 
-const SEEDED: ProjectAws = { profile: "work", account: WORK, region: "eu-west-1" };
+const SEEDED: ProjectAws = {
+    profile: "work", account: WORK, arn: WORK_PROFILE.arn, region: "eu-west-1",
+};
 
 export const plugin: FixturePlugin = {
     id: AWS_ID,

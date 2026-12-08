@@ -2,10 +2,13 @@
 // project is not bound; the project is bound. Binding is two screens on purpose: the
 // operator chooses a profile, sees which account and which identity it is, and only then
 // presses a button that names that account. Every screen that acts shows the profile and
-// the account id. A sign-in that ended has one sentence and one button, `Sign in again`,
-// for a profile he is choosing and for a bound one: the repair runs as a job, and its log
-// is shown while it runs, because the CLI prints there the URL to open by hand. The
-// section holds no credential and has no field to type one into.
+// the account id. A bound project is one head line with the account and the region, and a
+// table of two rows that says who uses which profile: Spinner, which plans and applies,
+// and the agents, which read. An identity is said as the role and the user; its ARN is
+// the title of those words. A sign-in that ended has one sentence and one button, `Sign in
+// again`, for a profile he is choosing and in the row of a bound one: the repair runs as a
+// job, and its log is shown while it runs, because the CLI prints there the URL to open by
+// hand. The section holds no credential and has no field to type one into.
 import { useEffect, useState, type ReactNode } from "react";
 
 import type { PluginJson } from "@spinner/protocol";
@@ -15,19 +18,19 @@ import {
 } from "@spinner/ui/plugin-kit";
 
 import {
-    AWS_ID, INSTALL_HELP, candidate_of, ended_of, mismatch_sentence, status_of,
-    type AwsCandidate, type AwsEnded, type AwsIdentity, type AwsSignIn, type AwsStatus,
+    AWS_ID, INSTALL_HELP, candidate_of, ended_of, ended_sentence, mismatch_sentence, status_of,
+    type AwsBinding, type AwsCandidate, type AwsEnded, type AwsIdentity, type AwsSignIn,
+    type AwsStatus,
 } from "../protocol/aws.ts";
 import { environments_of } from "../protocol/plans.ts";
 import "./aws.css";
 import { AwsEnvironments } from "./AwsEnvironments.tsx";
 import {
-    AGENTS_BEFORE_SENTENCE, ONLY_SENTENCE, agentsConfirmLabel, agentsSentence, confirmLabel,
-    endedLine, fixLine, rootSentence, sectionKind, signInLine, type Repair,
+    AGENTS_DO, SAME_CONSEQUENCE, SAME_PROFILE, SPINNER_DOES, accessSentence,
+    agentsBeforeSentence, agentsConfirmLabel, buttonNames, confirmLabel, endedLine, fixLine,
+    identityWords, onlySentence, rootSentence, sectionKind, signInLine, stepTitle,
+    type Purpose, type Repair,
 } from "./aws.ts";
-
-/** Whose profile is being chosen: the project's own, or the one its agents use. */
-type Purpose = "project" | "agents";
 
 /** Where the choosing stands; null while the section only shows. */
 type Step =
@@ -122,6 +125,19 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
             }, () => undefined);
         });
     };
+    /** The confirm step of the bound profile, where the region is a field. */
+    const changeRegion = (bound: AwsBinding) => {
+        const { profile, region } = bound;
+        act(pluginProjectPost(AWS_ID, name, "identity", { profile }), (body) => {
+            const candidate = candidate_of(body);
+            if (candidate === null) {
+                // The sign-in ended since the section was read.
+                setError(ended_sentence(profile));
+                return;
+            }
+            setStep({ at: "confirm", purpose: "project", candidate, region });
+        });
+    };
     const confirm = (confirming: Extract<Step, { at: "confirm" }>) => {
         const { profile, account } = confirming.candidate;
         const route = confirming.purpose === "project" ? "binding" : "agents-profile";
@@ -158,8 +174,28 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
     }
     const kind = sectionKind(status);
     const { binding } = status;
+    const shown = binding !== null && step?.at !== "confirm";
     return (
-        <Frame>
+        <Frame
+            head={shown && (
+                <>
+                    <span className="aws-head-fact">
+                        account <strong className="aws-mono">{binding.account}</strong>
+                    </span>
+                    <span className="aws-head-fact">
+                        region <span className="aws-mono">{binding.region}</span>
+                    </span>
+                    <button
+                        type="button" className="ui-btn"
+                        aria-label={buttonNames(name, binding).changeRegion}
+                        disabled={busy || step !== null || status.sign_in?.state !== "live"}
+                        onClick={() => changeRegion(binding)}
+                    >
+                        Change region
+                    </button>
+                </>
+            )}
+        >
             {kind === "no-cli" && (
                 <div className="aws-row">
                     <p>The AWS CLI is not installed on this Mac.</p>
@@ -179,7 +215,7 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
                     </div>
                 </div>
             )}
-            {binding !== null && step?.at !== "confirm" && (
+            {shown && (
                 <Bound
                     name={name}
                     status={status}
@@ -212,12 +248,10 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
             )}
             {step?.at === "choose" && (
                 <div className="aws-row" aria-label="Choose a profile">
-                    <p>
-                        {step.purpose === "project"
-                            ? `Choose the AWS profile of this Mac that ${name} uses.`
-                            : `Choose a read-only profile for the agents of ${name}. It must ` +
-                                `be in account ${binding?.account ?? ""}.`}
-                    </p>
+                    <p>{stepTitle(step.purpose, name)}</p>
+                    {step.purpose === "agents" && binding !== null && (
+                        <p className="aws-note">It must be in account {binding.account}.</p>
+                    )}
                     {step.profiles === null && <p className="aws-note">Reading the profiles…</p>}
                     {step.profiles?.length === 0 && (
                         <p className="aws-note">
@@ -258,6 +292,7 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
             )}
             {step?.at === "confirm" && (
                 <div className="aws-row" aria-label="Confirm the account">
+                    <p>{stepTitle(step.purpose, name)}</p>
                     <dl className="aws-facts">
                         <Fact label="Profile"><span className="aws-mono">
                             {step.candidate.profile}
@@ -265,8 +300,8 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
                         <Fact label="Account"><strong className="aws-mono">
                             {step.candidate.account}
                         </strong></Fact>
-                        <Fact label="Signed in as"><span className="aws-mono">
-                            {step.candidate.arn}
+                        <Fact label="Signed in as"><span title={step.candidate.arn}>
+                            {identityWords(step.candidate.arn)}
                         </span></Fact>
                     </dl>
                     <Root arn={step.candidate.arn} readOnlyAgents={step.purpose === "agents"} />
@@ -299,9 +334,7 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
                         >
                             {step.purpose === "project"
                                 ? confirmLabel(step.candidate.account, name)
-                                : agentsConfirmLabel(
-                                    step.candidate.profile, step.candidate.account,
-                                )}
+                                : agentsConfirmLabel(step.candidate.profile, step.candidate.arn)}
                         </button>
                         <button type="button" className="ui-btn" onClick={cancel}>Cancel</button>
                     </div>
@@ -337,10 +370,14 @@ export function AwsProject({ name, jobs, approvals = [] }: UiProjectSectionProps
     );
 }
 
-function Frame({ children }: { children: ReactNode }) {
+/** `head`: what stands beside the section's name while a binding shows. */
+function Frame({ head, children }: { head?: ReactNode; children: ReactNode }) {
     return (
         <section className="hub-section" aria-label="AWS">
-            <h3 className="ui-label">AWS</h3>
+            <header className="aws-head">
+                <h3 className="ui-label">AWS</h3>
+                {head}
+            </header>
             <div className="aws-box ui-group">{children}</div>
         </section>
     );
@@ -391,12 +428,17 @@ export function RepairOf({ repair, busy, log, onRepair }: {
                     {repair.label}
                 </button>
             </div>
-            {log !== null && log.length > 0 && (
-                <ul className="aws-events aws-repair-log" aria-label="The sign-in's log">
-                    {log.map((entry, index) => <li key={index}>{entry}</li>)}
-                </ul>
-            )}
+            <RepairLog log={log} />
         </>
+    );
+}
+
+/** The log of a sign-in that runs, each line as the CLI printed it. */
+function RepairLog({ log }: { log: readonly string[] | null }) {
+    return log === null || log.length === 0 ? null : (
+        <ul className="aws-events aws-repair-log" aria-label="The sign-in's log">
+            {log.map((entry, index) => <li key={index}>{entry}</li>)}
+        </ul>
     );
 }
 
@@ -423,42 +465,68 @@ function Ended({ ended, busy, log, onRepair }: {
     );
 }
 
-/** One profile's sign-in: plain words, a mark only when something is wrong, the repair. */
-function SignIn({ identity, bound, signIn, agents, busy, repairLog, onFix }: {
+/** What a row of the table is given to say and repair one profile's sign-in. */
+interface RowSignIn {
     identity: AwsIdentity;
-    /** The account the project was bound to, for the sentence of a mismatch. */
-    bound: string;
+    /** Absent while the CLI is not installed: nothing was checked. */
     signIn: AwsSignIn | undefined;
-    agents: boolean;
+    /** The button's name for a screen reader: it says which profile it signs in. */
+    name: string;
+    /** Another profile's repair runs: one runs at a time. */
     busy: boolean;
     /** The log of the repair that runs for this profile; null while none does. */
-    repairLog: readonly string[] | null;
-    onFix: (profile: string, line: string) => void;
-}) {
+    log: readonly string[] | null;
+    onFix: () => void;
+}
+
+/** The cell `Sign-in`: plain words, a mark only when something is wrong, the one button. */
+function SignInCell({ identity, signIn, name, busy, log, onFix }: RowSignIn) {
     const line = signInLine(signIn, identity);
     return (
-        <>
-            <p className="aws-state" data-sign-in={signIn?.state ?? "none"}>
+        <td className="aws-who-sign-in">
+            <span className="aws-state" data-sign-in={signIn?.state ?? "none"}>
                 {line.mark !== null && <StateMark state={line.mark} />}
                 <span>{line.words}</span>
-            </p>
-            {signIn?.state === "mismatch" && (
-                <p role="alert">
-                    {mismatch_sentence(identity.profile, signIn.found, bound)} Agents of this
-                    project have no AWS access until you bind it again.
-                </p>
+            </span>
+            {line.repair?.kind === "button" && (
+                <button
+                    type="button" className="ui-btn" aria-label={name}
+                    disabled={busy || log !== null} onClick={onFix}
+                >
+                    {line.repair.label}
+                </button>
             )}
-            {signIn !== undefined && signIn.state !== "mismatch" && signIn.state !== "live"
-                && line.detail !== "" && <p className="aws-note">{line.detail}</p>}
-            {line.repair !== null && (
-                <RepairOf
-                    repair={line.repair}
-                    busy={busy}
-                    log={repairLog}
-                    onRepair={() => onFix(identity.profile, fixLine(agents))}
-                />
-            )}
-        </>
+        </td>
+    );
+}
+
+/**
+ * What a sign-in that is not live says beyond its cell, in a row of its own under the
+ * profile's row: another account, the CLI's own line, the help of a kind without a
+ * button, the log of the repair. Nothing for a sign-in that is live.
+ */
+function SignInMore({ identity, signIn, log, bound }: RowSignIn & { bound: string }) {
+    const line = signInLine(signIn, identity);
+    const detail = signIn?.state === "expired" || signIn?.state === "unknown" ? line.detail : "";
+    const help = line.repair?.kind === "help" ? line.repair.text : "";
+    const logged = log !== null && log.length > 0;
+    if (signIn?.state !== "mismatch" && detail === "" && help === "" && !logged) {
+        return null;
+    }
+    return (
+        <tr className="aws-who-more">
+            <td colSpan={5}>
+                {signIn?.state === "mismatch" && (
+                    <p role="alert">
+                        {mismatch_sentence(identity.profile, signIn.found, bound)} Agents of
+                        this project have no AWS access until you bind it again.
+                    </p>
+                )}
+                {detail !== "" && <p className="aws-note">{detail}</p>}
+                {help !== "" && <p className="aws-note">{help}</p>}
+                <RepairLog log={log} />
+            </td>
+        </tr>
     );
 }
 
@@ -475,113 +543,118 @@ function Bound(props: {
     onNoAgents: () => void;
     onFix: (profile: string, line: string) => void;
 }) {
-    const { binding } = props.status;
+    const { binding, cli } = props.status;
     if (binding === null) {
         return null;
     }
     const { agents } = binding;
-    const logOf = (profile: string) => props.repairing === profile ? props.repairLog : null;
-    // One repair runs at a time: the other profile's button waits for it.
-    const repairs = props.repairLog !== null;
+    const names = buttonNames(props.name, binding);
+    const before = agentsBeforeSentence(props.status.agents_before ?? 0);
+    const signInOf = (identity: AwsIdentity, forAgents: boolean): RowSignIn => ({
+        identity,
+        signIn: forAgents ? props.status.agents_sign_in : props.status.sign_in,
+        name: forAgents ? names.agentsSignIn : names.signIn,
+        // One repair runs at a time: the other profile's button waits for it.
+        busy: props.repairLog !== null,
+        log: props.repairing === identity.profile ? props.repairLog : null,
+        onFix: () => props.onFix(identity.profile, fixLine(forAgents)),
+    });
+    const spinner = signInOf(binding, false);
     return (
-        <>
-            <div className="aws-row" data-bound={binding.profile}>
-                <dl className="aws-facts">
-                    <Fact label="Profile">
-                        <span className="aws-mono">{binding.profile}</span>
-                    </Fact>
-                    <Fact label="Account">
-                        <strong className="aws-mono">{binding.account}</strong>
-                    </Fact>
-                    <Fact label="Identity">
-                        <span className="aws-mono">{binding.arn}</span>
-                    </Fact>
-                    <Fact label="Region">
-                        <span className="aws-mono">{binding.region}</span>
-                    </Fact>
-                </dl>
-                {props.status.cli === null ? (
-                    <p className="aws-note">
-                        The AWS CLI is not installed on this Mac, so the sign-in cannot be
-                        checked. {INSTALL_HELP}
-                    </p>
-                ) : (
-                    <SignIn
-                        identity={binding}
-                        bound={binding.account}
-                        signIn={props.status.sign_in}
-                        agents={false}
-                        busy={repairs}
-                        repairLog={logOf(binding.profile)}
-                        onFix={props.onFix}
-                    />
-                )}
-                <Root arn={binding.arn} readOnlyAgents={agents !== undefined} />
-                <p className="aws-note">{ONLY_SENTENCE}</p>
-                {props.status.agents_before === true && (
-                    <p className="aws-note" data-agents-before>{AGENTS_BEFORE_SENTENCE}</p>
-                )}
-                <div className="aws-actions">
-                    <button
-                        type="button" className="ui-btn" disabled={props.busy}
-                        onClick={props.onChange}
-                    >
-                        Change
-                    </button>
-                    <button
-                        type="button" className="ui-btn" disabled={props.busy}
-                        onClick={props.onUnbind}
-                    >
-                        Unbind
-                    </button>
-                </div>
-            </div>
-            <div className="aws-row" data-agents={agents?.profile ?? "same"}>
-                <p>{agentsSentence(binding)}</p>
-                {agents !== undefined && (
-                    <>
-                        <dl className="aws-facts">
-                            <Fact label="Profile">
-                                <span className="aws-mono">{agents.profile}</span>
-                            </Fact>
-                            <Fact label="Account">
-                                <strong className="aws-mono">{agents.account}</strong>
-                            </Fact>
-                            <Fact label="Identity">
-                                <span className="aws-mono">{agents.arn}</span>
-                            </Fact>
-                        </dl>
-                        {props.status.cli !== null && (
-                            <SignIn
-                                identity={agents}
-                                bound={binding.account}
-                                signIn={props.status.agents_sign_in}
-                                agents
-                                busy={repairs}
-                                repairLog={logOf(agents.profile)}
-                                onFix={props.onFix}
-                            />
-                        )}
-                    </>
-                )}
-                <div className="aws-actions">
+        <div className="aws-row" data-bound={binding.profile}>
+            <table className="ui-table aws-who" aria-label={`Who uses AWS for ${props.name}`}>
+                <thead>
+                    <tr>
+                        <th scope="col">Who</th>
+                        <th scope="col">Profile</th>
+                        <th scope="col">Signed in as</th>
+                        <th scope="col">Sign-in</th>
+                        <td />
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr data-who="spinner">
+                        <th scope="row">
+                            Spinner <span className="aws-who-does">{SPINNER_DOES}</span>
+                        </th>
+                        <td className="aws-mono aws-who-profile">{binding.profile}</td>
+                        <td className="aws-who-identity" title={binding.arn}>
+                            {identityWords(binding.arn)}
+                        </td>
+                        <SignInCell {...spinner} />
+                        <td className="aws-who-act" />
+                    </tr>
+                    <SignInMore {...spinner} bound={binding.account} />
                     {agents === undefined ? (
-                        <button
-                            type="button" className="ui-btn" disabled={props.busy}
-                            onClick={props.onAgents}
-                        >
-                            Add a read-only profile for agents
-                        </button>
+                        <tr data-who="agents" data-agents="same">
+                            <th scope="row">Agents</th>
+                            <td className="aws-who-profile">{SAME_PROFILE}</td>
+                            <td className="aws-who-identity" colSpan={2}>{SAME_CONSEQUENCE}</td>
+                            <td className="aws-who-act">
+                                <button
+                                    type="button" className="ui-btn" disabled={props.busy}
+                                    aria-label={names.addAgents} onClick={props.onAgents}
+                                >
+                                    Add a read-only profile
+                                </button>
+                            </td>
+                        </tr>
                     ) : (
-                        <button
-                            type="button" className="ui-btn" disabled={props.busy}
-                            onClick={props.onNoAgents}
-                        >
-                            Agents use {binding.profile} again
-                        </button>
+                        <>
+                            <tr data-who="agents" data-agents={agents.profile}>
+                                <th scope="row">
+                                    Agents <span className="aws-who-does">{AGENTS_DO}</span>
+                                </th>
+                                <td className="aws-mono aws-who-profile">{agents.profile}</td>
+                                <td className="aws-who-identity" title={agents.arn}>
+                                    {identityWords(agents.arn)}
+                                </td>
+                                <SignInCell {...signInOf(agents, true)} />
+                                <td className="aws-who-act">
+                                    <button
+                                        type="button" className="ui-btn" disabled={props.busy}
+                                        aria-label={names.changeAgents} onClick={props.onAgents}
+                                    >
+                                        Change
+                                    </button>
+                                    <button
+                                        type="button" className="ui-btn" disabled={props.busy}
+                                        aria-label={names.removeAgents}
+                                        onClick={props.onNoAgents}
+                                    >
+                                        Remove
+                                    </button>
+                                </td>
+                            </tr>
+                            <SignInMore {...signInOf(agents, true)} bound={binding.account} />
+                        </>
                     )}
-                </div>
+                </tbody>
+            </table>
+            <p>{accessSentence(binding)}</p>
+            <Root arn={binding.arn} readOnlyAgents={agents !== undefined} />
+            {cli === null && (
+                <p className="aws-note">
+                    The AWS CLI is not installed on this Mac, so the sign-in cannot be
+                    checked. {INSTALL_HELP}
+                </p>
+            )}
+            <p className="aws-note">{onlySentence(props.name)}</p>
+            {before !== null && <p className="aws-note" data-agents-before>{before}</p>}
+            <div className="aws-actions">
+                <button
+                    type="button" className="ui-btn" disabled={props.busy}
+                    aria-label={names.changeProfile} onClick={props.onChange}
+                >
+                    Change profile
+                </button>
+                <button
+                    type="button" className="ui-btn" disabled={props.busy}
+                    aria-label={names.unbind} onClick={props.onUnbind}
+                >
+                    Unbind
+                </button>
             </div>
-        </>
+        </div>
     );
 }

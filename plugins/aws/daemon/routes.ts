@@ -194,7 +194,11 @@ async function set_agents_profile(
         return refuse(409, `${found.profile} is the project's own profile. Agents use it ` +
             "already; choose another one that only reads.");
     }
-    return stored(state, project, { ...binding, agents: identity_of(found) });
+    // The agents of the project get another profile from now on: the binding's time moves,
+    // so that the section counts the agents that still have the one of before.
+    return stored(state, project, {
+        ...binding, agents: identity_of(found), bound: new Date().toISOString(),
+    });
 }
 
 function unbind_agents(state: AwsState, project: string): Promise<PluginProjectResponse> {
@@ -202,8 +206,12 @@ function unbind_agents(state: AwsState, project: string): Promise<PluginProjectR
     if (binding === null) {
         return Promise.resolve(refuse(409, `${project} is not bound to an AWS profile.`));
     }
-    const { profile, account, arn, kind, region, bound } = binding;
-    return stored(state, project, { profile, account, arn, kind, region, bound });
+    const { profile, account, arn, kind, region, agents, bound } = binding;
+    // Removing a profile that is not there changes nothing, so the time stays.
+    return stored(state, project, {
+        profile, account, arn, kind, region,
+        bound: agents === undefined ? bound : new Date().toISOString(),
+    });
 }
 
 /** `POST plan`: the operator asks for a plan of one environment, from the base branch. */

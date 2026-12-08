@@ -1,7 +1,7 @@
 // Goal: a sign-in that ended is repaired by a button, whatever made it: the plugin knows
 // the kind of each profile's sign-in, runs the CLI's own sign-in command as a job for a
 // project with or without a binding, and gives `aws login` a region by one rule. A store
-// from before the kinds still loads. A root user is named on the project's row.
+// from before the kinds still loads. A project's row has who its profile is.
 // Method: the plugin on a real daemon (`plugin_bed`) with the stand-in `aws`, through HTTP
 // and the store's file. The stand-in prints what the operator's own CLI printed on
 // 2026-12-06 and records every call, so each test also asserts the exact command. No test
@@ -374,8 +374,8 @@ describe("the repair of a bound project", () => {
         });
 });
 
-describe("the root user", () => {
-    it("is marked on the project's row, and an IAM user is not", async () => {
+describe("the project's row", () => {
+    it("has who the profile is, the root user or an IAM user", async () => {
         await serve();
         await bind("acme", "console", "us-east-1");
         await bind("atlas", "console-eu", "eu-west-1");
@@ -383,30 +383,35 @@ describe("the root user", () => {
         const slice = (name: string) =>
             projects.find((project) => project.name === name)?.plugins?.["aws"];
         expect(slice("acme")).toEqual({
-            profile: "console", account: PERSONAL_ACCOUNT, region: "us-east-1", root: true,
+            profile: "console", account: PERSONAL_ACCOUNT, arn: ROOT, region: "us-east-1",
         });
         expect(slice("atlas")).toEqual({
-            profile: "console-eu", account: PERSONAL_ACCOUNT, region: "eu-west-1",
+            profile: "console-eu", account: PERSONAL_ACCOUNT, arn: USER, region: "eu-west-1",
         });
     });
 });
 
 describe("agents that started before the binding", () => {
-    it("are said to the section while one runs, and not for an agent started after",
-        async () => {
-            await serve();
-            await bed.start_lead("Before", "acme");
-            // The base records a start to the second, and `ps` may print it a second
-            // early: the bind is more than the plugin's slack of two seconds later.
-            await new Promise((resolve) => setTimeout(resolve, 3_200));
-            await bind("acme", "personal", "us-east-1");
-            expect((await call("GET", "/projects/acme/aws/binding"))[1])
-                .toMatchObject({ agents_before: true });
-            await bind("atlas", "personal", "us-east-1");
-            await bed.start_lead("After", "atlas");
-            expect((await call("GET", "/projects/atlas/aws/binding"))[1])
-                .not.toHaveProperty("agents_before");
-        });
+    it("are counted for the section while they run, also after their profile changed, "
+        + "and not an agent started after", async () => {
+        await serve();
+        await bind("atlas", "personal", "us-east-1");
+        await bed.start_lead("After", "atlas");
+        await bed.start_lead("Before", "acme");
+        // The base records a start to the second, and `ps` may print it a second
+        // early: the bind is more than the plugin's slack of two seconds later.
+        await new Promise((resolve) => setTimeout(resolve, 3_200));
+        await bind("acme", "personal", "us-east-1");
+        expect((await call("GET", "/projects/acme/aws/binding"))[1])
+            .toMatchObject({ agents_before: 1 });
+        expect((await call("GET", "/projects/atlas/aws/binding"))[1])
+            .not.toHaveProperty("agents_before");
+        // The agent of atlas has the project's profile. A read-only one for agents,
+        // added now, is not what it has: it is counted from then on.
+        const read = { profile: "personal-read", account: PERSONAL_ACCOUNT };
+        expect((await call("POST", "/projects/atlas/aws/agents-profile", read))[1])
+            .toMatchObject({ agents_before: 1 });
+    });
 });
 
 describe("the stand-in's `aws login`", () => {

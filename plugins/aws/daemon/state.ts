@@ -140,15 +140,16 @@ export class AwsState {
         if (agents_sign_in !== undefined) {
             status.agents_sign_in = agents_sign_in;
         }
-        if (this.agents_before(project, binding.bound)) {
-            status.agents_before = true;
+        const before = this.agents_before(project, binding.bound);
+        if (before > 0) {
+            status.agents_before = before;
         }
         return status;
     }
 
     /**
-     * True while an agent of a session of `project` runs that started before `bound`. Its
-     * variables are the ones of its start (`agent_env`). The base records an agent's start
+     * How many agents of the sessions of `project` run now and started before `bound`. The
+     * variables of each are the ones of its start (`agent_env`). The base records an agent's start
      * as `ps -o lstart=` prints it, to the second, in the daemon's time zone. So the
      * binding's time is cut to its second too. On Linux `ps` works the start out from the
      * machine's uptime at each call and can print it a second early: an agent started
@@ -158,13 +159,14 @@ export class AwsState {
      * named, which costs one line the operator would have read. A time that does not
      * read as one counts as not before.
      */
-    private agents_before(project: string, bound: string): boolean {
+    private agents_before(project: string, bound: string): number {
         const since = Math.floor(Date.parse(bound) / 1000) * 1000 - START_SLACK_MS;
-        return this.ctx.sessions().some(({ summary }) =>
-            summary.session.project === project &&
-            Object.values(summary.session.agents).some((agent) =>
-                agent.process !== "exited" && agent.started !== undefined &&
-                Date.parse(agent.started) < since));
+        return this.ctx.sessions()
+            .filter(({ summary }) => summary.session.project === project)
+            .flatMap(({ summary }) => Object.values(summary.session.agents))
+            .filter((agent) => agent.process !== "exited" && agent.started !== undefined &&
+                Date.parse(agent.started) < since)
+            .length;
     }
 
     /**

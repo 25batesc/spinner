@@ -142,7 +142,10 @@ describe("binding a project", () => {
         expect(readFileSync(spec, "utf8")).not.toContain("personal");
         const [, { projects }] = await call<ProjectsResponse>("GET", "/projects");
         expect(projects.find((project) => project.name === "acme")?.plugins).toEqual({
-            aws: { profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1" },
+            aws: {
+                profile: "personal", account: PERSONAL_ACCOUNT, region: "us-east-1",
+                arn: `arn:aws:sts::${PERSONAL_ACCOUNT}:assumed-role/admin/sam`,
+            },
         });
         expect(projects.find((project) => project.name === "atlas")?.plugins).toBeUndefined();
     });

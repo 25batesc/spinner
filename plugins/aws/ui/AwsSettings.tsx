@@ -1,7 +1,7 @@
-// The plugin's part of Settings, under its row: each bound project with its profile and
-// its account, and what Spinner keeps. The row itself, with the switch and the line that
-// says whether the CLI was found, is the base's. Nothing here is a setting to change: a
-// project is bound on its own page.
+// The plugin's part of Settings, under its row: each bound project with its profile, its
+// account and who the profile is in the section's own words, and what Spinner keeps. The
+// row itself, with the switch and the line that says whether the CLI was found, is the
+// base's. Nothing here is a setting to change: a project is bound on its own page.
 import { useEffect, useState } from "react";
 
 import { fetchProjects } from "@spinner/ui/plugin-kit";
@@ -31,12 +31,13 @@ export function AwsSettings() {
                         <li key={project.name}>
                             <strong>{project.name}</strong>: profile{" "}
                             <span className="aws-mono">{project.profile}</span>, account{" "}
-                            <span className="aws-mono">{project.account}</span>
-                            {project.root && ", root"}
-                            {project.agentsProfile !== null && (
+                            <span className="aws-mono">{project.account}</span>,{" "}
+                            {project.identity}
+                            {project.agents !== null && (
                                 <>
-                                    ; agents use{" "}
-                                    <span className="aws-mono">{project.agentsProfile}</span>
+                                    ; agents read with{" "}
+                                    <span className="aws-mono">{project.agents.profile}</span>,{" "}
+                                    {project.agents.identity}
                                 </>
                             )}
                         </li>

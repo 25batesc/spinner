@@ -8,9 +8,9 @@ import {
 } from "../protocol/aws.ts";
 import { plan_of, type AwsPlan, type AwsStackRead } from "../protocol/plans.ts";
 import {
-    AGENTS_BEFORE_SENTENCE, activeLine, agentsConfirmLabel, agentsSentence, applyLine,
-    boundProjects, confirmLabel, endedLine, endedWords, fixLine, planLabel, rootSentence,
-    sectionKind, signInLine, stackLine,
+    accessSentence, activeLine, agentsBeforeSentence, agentsConfirmLabel, applyLine,
+    boundProjects, buttonNames, confirmLabel, endedLine, endedWords, fixLine, identityWords,
+    onlySentence, planLabel, rootSentence, sectionKind, signInLine, stackLine, stepTitle,
 } from "./aws.ts";
 import { plugin } from "./index.ts";
 
@@ -23,6 +23,17 @@ const READ: AwsIdentity = {
     arn: "arn:aws:sts::111122223333:assumed-role/read/sam",
 };
 const ROOT = "arn:aws:iam::111122223333:root";
+/** The two profiles of IAM Identity Center a project is bound to: one changes, one reads. */
+const TEAM: AwsBinding = {
+    ...PERSONAL, profile: "team",
+    arn: "arn:aws:sts::111122223333:assumed-role/" +
+        "AWSReservedSSO_PowerUserAccess_0123456789abcdef/sam",
+};
+const TEAM_READ: AwsIdentity = {
+    profile: "team-read", account: "111122223333", kind: "sso",
+    arn: "arn:aws:sts::111122223333:assumed-role/" +
+        "AWSReservedSSO_ReadOnlyAccess_fedcba9876543210/sam",
+};
 /** The sentence the operator's own CLI printed for an ended `aws login` session. */
 const CLI_ENDED = "aws: [ERROR]: Your session has expired. Please reauthenticate using " +
     "'aws login'.";
@@ -50,22 +61,72 @@ describe("the section's three faces", () => {
     });
 });
 
-describe("the buttons that act", () => {
-    it("name the account, and the project or the profile", () => {
-        expect(confirmLabel("111122223333", "acme")).toBe("Use account 111122223333 for acme");
-        expect(agentsConfirmLabel("personal-read", "111122223333"))
-            .toBe("Agents use personal-read in account 111122223333");
+describe("who a profile is, in plain words", () => {
+    it("says the permission set and the user of an IAM Identity Center role, without the "
+        + "account and the role's id", () => {
+        expect(identityWords(TEAM.arn)).toBe("PowerUserAccess as sam");
+        expect(identityWords(TEAM_READ.arn)).toBe("ReadOnlyAccess as sam");
+        // A permission set's name may hold `_`, and so does what AWS puts after it.
+        expect(identityWords("arn:aws:sts::111122223333:assumed-role/" +
+            "AWSReservedSSO_Data_Readers_0123456789abcdef/sam@example.com"))
+            .toBe("Data_Readers as sam@example.com");
+    });
+
+    it("says the root user, an IAM user and another assumed role", () => {
+        expect(identityWords(ROOT)).toBe("root user");
+        expect(identityWords("arn:aws:iam::111122223333:user/sam")).toBe("IAM user sam");
+        expect(identityWords(PERSONAL.arn)).toBe("role admin");
+        expect(identityWords("arn:aws-us-gov:sts::111122223333:assumed-role/deploy/ci"))
+            .toBe("role deploy");
+    });
+
+    it("shows anything else as it is", () => {
+        const federated = "arn:aws:sts::111122223333:federated-user/sam";
+        expect(identityWords(federated)).toBe(federated);
+        expect(identityWords("")).toBe("");
     });
 });
 
-describe("which profile agents use", () => {
-    it("says the same profile, with what that means, or the read-only one", () => {
-        expect(agentsSentence(PERSONAL)).toBe(
-            "Agents use the same profile as Spinner: what they may change is what this " +
-                "profile may change.",
-        );
-        expect(agentsSentence({ ...PERSONAL, agents: READ }))
-            .toBe("Agents use personal-read (read-only).");
+describe("the choose step and the confirm step", () => {
+    it("have one name each for the two profiles", () => {
+        expect(stepTitle("project", "acme")).toBe("Choose the profile Spinner uses for acme");
+        expect(stepTitle("agents", "acme"))
+            .toBe("Choose the read-only profile for agents of acme");
+    });
+
+    it("confirm with a button that names the account, or the agents' role", () => {
+        expect(confirmLabel("111122223333", "acme")).toBe("Use account 111122223333 for acme");
+        expect(agentsConfirmLabel("team-read", TEAM_READ.arn))
+            .toBe("Agents read with team-read (ReadOnlyAccess as sam)");
+    });
+});
+
+describe("what each side may do", () => {
+    it("is one sentence, true with an agents' profile and without one", () => {
+        expect(accessSentence({ ...TEAM, agents: TEAM_READ })).toBe("Spinner changes AWS " +
+            "only through a plan you approve. Agents read with team-read, which you added " +
+            "as read-only: what it may do is set in AWS.");
+        expect(accessSentence(TEAM)).toBe("Spinner changes AWS only through a plan you " +
+            "approve. Agents use the same profile: only Spinner's guard keeps them to reading.");
+    });
+
+    it("says that no other profile is used, and names the project", () => {
+        expect(onlySentence("acme")).toBe("No other profile of this Mac is used for acme.");
+    });
+});
+
+describe("the buttons of a bound project", () => {
+    it("say to a screen reader what each acts on", () => {
+        expect(buttonNames("acme", { ...TEAM, agents: TEAM_READ })).toEqual({
+            changeRegion: "Change region of acme, now us-east-1",
+            changeProfile: "Change profile Spinner uses for acme, now team",
+            unbind: "Unbind acme from team (111122223333)",
+            addAgents: "Add a read-only profile for agents of acme",
+            changeAgents: "Change the read-only profile for agents of acme, now team-read",
+            removeAgents: "Remove the read-only profile team-read from agents of acme",
+            signIn: "Sign in again: team",
+            agentsSignIn: "Sign in again: team-read",
+        });
     });
 });
 
@@ -149,43 +210,56 @@ describe("the root user", () => {
     });
 });
 
-describe("agents that started before the binding", () => {
-    it("have one line, which the status asks for", () => {
-        const sent = { cli: CLI, binding: PERSONAL, agents_before: true };
-        expect(status_of(sent)?.agents_before).toBe(true);
+describe("agents that started before the binding's last change", () => {
+    it("are counted by the status, which leaves the count out when it is none", () => {
+        expect(status_of({ cli: CLI, binding: PERSONAL, agents_before: 3 })?.agents_before)
+            .toBe(3);
+        for (const none of [0, true, -1, 1.5]) {
+            expect(status_of({ cli: CLI, binding: PERSONAL, agents_before: none }))
+                .not.toHaveProperty("agents_before");
+        }
         expect(status_of({ cli: CLI, binding: PERSONAL })).not.toHaveProperty("agents_before");
-        expect(AGENTS_BEFORE_SENTENCE).toBe("Agents that already run keep what they started " +
-            "with. Restart the daemon after a bind or a change.");
+    });
+
+    it("have one line with their count and what follows, and none without them", () => {
+        expect(agentsBeforeSentence(0)).toBeNull();
+        expect(agentsBeforeSentence(1)).toBe("1 agent of this project started before this " +
+            "change. It keeps the old profile until the daemon restarts.");
+        expect(agentsBeforeSentence(3)).toBe("3 agents of this project started before this " +
+            "change. They keep the old profile until the daemon restarts.");
     });
 });
 
 describe("the settings list", () => {
-    it("names each bound project with its profile and account, and marks a root user", () => {
-        const project = (name: string, plugins?: ProjectView["plugins"]): ProjectView => ({
-            name, path: `/home/fixture/${name}/spinner.yaml`, source: "home", repos: [],
-            services: [], repo_bases: [], ...(plugins === undefined ? {} : { plugins }),
+    it("names each bound project with its profile, its account and who each profile is",
+        () => {
+            const project = (name: string, plugins?: ProjectView["plugins"]): ProjectView => ({
+                name, path: `/home/fixture/${name}/spinner.yaml`, source: "home", repos: [],
+                services: [], repo_bases: [], ...(plugins === undefined ? {} : { plugins }),
+            });
+            const projects = [
+                project("webshop", { aws: {
+                    profile: "team", account: "111122223333", arn: TEAM.arn,
+                    region: "eu-west-1", agents_profile: "team-read", agents_arn: TEAM_READ.arn,
+                } }),
+                project("arena"),
+                project("acme", { aws: {
+                    profile: "personal", account: "111122223333", arn: ROOT,
+                    region: "us-east-1",
+                } }),
+            ];
+            expect(boundProjects(projects)).toEqual([
+                {
+                    name: "acme", profile: "personal", account: "111122223333",
+                    identity: "root user", agents: null,
+                },
+                {
+                    name: "webshop", profile: "team", account: "111122223333",
+                    identity: "PowerUserAccess as sam",
+                    agents: { profile: "team-read", identity: "ReadOnlyAccess as sam" },
+                },
+            ]);
         });
-        const projects = [
-            project("webshop", { aws: {
-                profile: "work", account: "444455556666", region: "eu-west-1",
-                agents_profile: "work-read",
-            } }),
-            project("arena"),
-            project("acme", { aws: {
-                profile: "personal", account: "111122223333", region: "us-east-1", root: true,
-            } }),
-        ];
-        expect(boundProjects(projects)).toEqual([
-            {
-                name: "acme", profile: "personal", account: "111122223333", agentsProfile: null,
-                root: true,
-            },
-            {
-                name: "webshop", profile: "work", account: "444455556666",
-                agentsProfile: "work-read", root: false,
-            },
-        ]);
-    });
 });
 
 describe("the plugin", () => {
