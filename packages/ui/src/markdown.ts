@@ -20,6 +20,7 @@ import footnote from "markdown-it-footnote";
 import taskLists from "markdown-it-task-lists";
 
 import { fileCardParts, filePieces, sessionFileOf } from "./file-links.ts";
+import { commandOf, RUN_TITLE } from "./run-command.ts";
 
 // A short list keeps the bundle small; an unknown language renders as plain escaped text.
 const LANGUAGES: Record<string, Parameters<typeof hljs.registerLanguage>[1]> = {
@@ -98,11 +99,67 @@ chat.use(taskLists, { enabled: false, label: true });
 sharedTables(chat);
 chat.renderer.rules["link_open"] = linkOpen;
 
+/** `Run` beside the commands of a text: `off` says why none can run now, null when one can. */
+export interface RunOffer {
+    off: string | null;
+}
+
 /** What the chat's renderer knows of the session whose agent wrote the text. */
 interface ChatEnv extends Env {
     /** The absolute path of the session directory; absent when the text has no session. */
     sessionPath?: string;
+    /** Absent where no terminal can open: a command is then a code block like any other. */
+    run?: RunOffer;
 }
+
+/** The class of the wrap of a command and its `Run`, and of the control in it. */
+export const RUN_BLOCK_CLASS = "code-run-block";
+export const RUN_CONTROL_CLASS = "code-run";
+
+/** The `play` outline of the app's icon set (`PaneHead.tsx`), 16 by 16, stroked as there. */
+const RUN_ICON_PATH = "M6 3.5v9l7-4.5z";
+
+/**
+ * The control of a command block. It names no command: the chat reads the block it stands
+ * beside when it is clicked (`commandOf`), so what runs is what the block shows.
+ */
+function runControl(offer: RunOffer): string {
+    const state = offer.off === null
+        ? ` title="${RUN_TITLE}"`
+        : ` title="${escape(offer.off)}" disabled`;
+    return `<button type="button" class="${RUN_CONTROL_CLASS}"${state}>` +
+        '<svg class="code-run-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" ' +
+        'stroke-width="1.5" stroke-linecap="square" stroke-linejoin="miter" ' +
+        `aria-hidden="true"><path d="${RUN_ICON_PATH}"></path></svg>Run</button>`;
+}
+
+/**
+ * True when the fence has its closing line. A reply that still streams ends in a fence
+ * that is open, and its last line is not whole yet: such a block is no command to run. The
+ * token's lines are the opening line, the content's, and the closing line when there is one.
+ */
+function fenceClosed(token: Token): boolean {
+    const content = token.content === "" ? [] : token.content.replace(/\n$/, "").split("\n");
+    return token.map !== null && token.map[1] - token.map[0] === content.length + 2;
+}
+
+// A fenced block that is a command (`commandOf`) stands in a wrap with its `Run`. The
+// control is markup of the renderer, as a file card is, and the sanitizer passes it with
+// its own rules: a button with a class and a title, and no handler.
+const fence = chat.renderer.rules.fence;
+chat.renderer.rules.fence = (tokens, idx, options, env: ChatEnv | undefined, self) => {
+    const block = fence?.(tokens, idx, options, env, self) ?? "";
+    const token = tokens[idx];
+    const run = env?.run;
+    if (token === undefined || run === undefined || !fenceClosed(token)) {
+        return block;
+    }
+    const lang = token.info.trim().split(/\s+/)[0] ?? "";
+    if (commandOf(lang, token.content) === null) {
+        return block;
+    }
+    return `<div class="${RUN_BLOCK_CLASS}">${block.trimEnd()}${runControl(run)}</div>\n`;
+};
 
 /** `a%20b.md` as `a b.md`; a target that is not valid percent-encoding stays as written. */
 function decodedHref(href: string): string {
@@ -209,16 +266,27 @@ chat.core.ruler.push("session_files", (state) => {
 
 /**
  * The markdown-it stage of the chat's renderer alone, for the node tests. With `sessionPath`
- * a session file the text names is a link the chat opens in the Files view.
+ * a session file the text names is a link the chat opens in the Files view. With `run` a
+ * command block has its `Run`.
  */
-export function renderChatMarkdownUnsafe(text: string, sessionPath?: string): string {
-    const env: ChatEnv = sessionPath === undefined ? {} : { sessionPath };
+export function renderChatMarkdownUnsafe(
+    text: string,
+    sessionPath?: string,
+    run?: RunOffer,
+): string {
+    const env: ChatEnv = {};
+    if (sessionPath !== undefined) {
+        env.sessionPath = sessionPath;
+    }
+    if (run !== undefined) {
+        env.run = run;
+    }
     return chat.render(text, env);
 }
 
 /** An agent's answer as HTML that is safe to set as a node's content. Needs a DOM. */
-export function renderChatMarkdown(text: string, sessionPath?: string): string {
-    return DOMPurify.sanitize(renderChatMarkdownUnsafe(text, sessionPath), PURIFY);
+export function renderChatMarkdown(text: string, sessionPath?: string, run?: RunOffer): string {
+    return DOMPurify.sanitize(renderChatMarkdownUnsafe(text, sessionPath, run), PURIFY);
 }
 
 /** Renders markdown to HTML that is safe to set as a node's content. Needs a DOM. */

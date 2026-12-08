@@ -213,6 +213,7 @@ export function TerminalPanel(props: TerminalPanelProps) {
                                 url={terminalSocketUrl(dir, item.id)}
                                 shown={shown && front}
                                 onTitle={(title) => terminals.title(item.id, title)}
+                                typed={() => terminals.takeTyped(item.id)}
                                 onStatus={(next) => {
                                     setStatus((prev) => ({ ...prev, [item.id]: next }));
                                     if (next === "exited") {

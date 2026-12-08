@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Run a command from the chat**
+
+- A command an agent wrote in the chat has `Run` beside it. A click opens a new Terminal panel in front, starts a shell and types the command, and the cursor is in the terminal. The operator: "in cases like this can we give a nifty 'run command' button next to the command? so i dont need to go anywhere to run i t". Before, you copied the command, opened a terminal and pasted it.
+- A fenced block is a command when its language is `bash`, `sh`, `shell`, `zsh`, `console` or `terminal`, or when it has no language and is one line. A block in another language, a block over 4000 characters, your own message and a tool call's output have no `Run`. In a `console` or `terminal` block the `$ ` before a line is left out.
+- The shell starts where the agent works: in its worktree when it has one, else in the session directory. You see the command run and you answer what it asks.
+- The command runs once. A double click runs it once, and so does a shell that is slow to start or a connection that drops and comes back.
+- With all 16 Terminal panels in use `Run` is off and its tooltip says why. The terminal host is unchanged: the command goes to the shell as typed input.
+
 **Visible subagents in the Agents panel**
 
 - Running subagents and workers now show in the lead's head as one quiet indicator with the turning blade (`builder running · 4 min`, `2 builders running`, `2 builders, 1 scout running`) and disappear when none run. Clicking opens the agents menu at `Subagents`. The operator: "i would love if this was visaully clear while they were running so i could see the subagents it ran, when they were running etc. just like at the top some indicator there are other agents running."

@@ -403,6 +403,7 @@ export function App() {
             renamed={state.renamed}
         />
     );
+    const terminalDock = useTerminalDock(selected, dock.tree, dock);
     const agentsPane = (
         <AgentsPane
             view={view}
@@ -418,6 +419,9 @@ export function App() {
             revisions={revisions}
             mission={selected === undefined ? undefined : state.missions[selected]}
             onOpenFile={openFile}
+            // A panel in a window of its own has no dock for a Terminal panel to open in.
+            onRunCommand={inRoute ? undefined : terminalDock.run}
+            runOff={terminalDock.runOff}
             picked={agentPicked}
             onPicked={setAgentPicked}
             onError={app.setActionError}
@@ -631,7 +635,6 @@ export function App() {
                     </section>
                 )
                 : agentsPane;
-    const terminalDock = useTerminalDock(selected, dock.tree, dock);
     // A count that moves when a group's `+` or `⌘T` opens the New tab, the group it opened
     // in, and what held the keyboard focus when `⌘T` opened it.
     const [newTabAsk, setNewTabAsk] = useState(0);

@@ -6,7 +6,8 @@ import { agentRows, headState, rowOf, type RowAction } from "./agent-rows.ts";
 import { agentLabel } from "./agent-view.ts";
 import { codeReposOf, worktreeState } from "./code-view.ts";
 import {
-    AddAgent, AgentChat, SessionFileLinksContext, type SessionFileLinks,
+    AddAgent, AgentChat, CommandRunnerContext, SessionFileLinksContext, type CommandRunner,
+    type SessionFileLinks,
 } from "./AgentChat.tsx";
 import { ProfileHead } from "./AgentRows.tsx";
 import { postAgent } from "./events-client.ts";
@@ -42,6 +43,13 @@ export interface AgentsPaneProps {
     mission: MissionView | undefined;
     /** A file named in the chat: the dock activates Library and opens it. */
     onOpenFile?: ((path: string) => void) | undefined;
+    /**
+     * `Run` beside a command an agent wrote: a new Terminal panel whose shell starts in the
+     * agent's place (`repo`) and gets the command. Absent where no Terminal panel can open.
+     */
+    onRunCommand?: ((command: string, repo: string | undefined) => void) | undefined;
+    /** Why no command can run now; null when one can. */
+    runOff: string | null;
     picked: string | undefined;
     onPicked: (name: string | undefined) => void;
     /** Where a failed row action goes: the job notice, as a failed job's error does. */
@@ -134,6 +142,14 @@ export function AgentsPane(props: AgentsPaneProps) {
         ? null
         : runningIndicator(view, now.getTime());
     const showsAgent = !adding && !showsFish && agent !== undefined && selected !== undefined;
+    // The chat's `Run` starts its shell in the place of the agent whose chat it is.
+    const { onRunCommand, runOff } = props;
+    const repo = agent?.repo;
+    const runner = useMemo<CommandRunner | null>(() => (
+        onRunCommand === undefined
+            ? null
+            : { off: runOff, run: (command) => onRunCommand(command, repo) }
+    ), [onRunCommand, runOff, repo]);
 
     return (
         <section className="pane agents-pane" aria-label="Agents">
@@ -223,6 +239,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                                         />
                                     )}
                                     {showsAgent && agentTab !== "context" && (
+                                        <CommandRunnerContext.Provider value={runner}>
                                         <AgentChat
                                             view={view}
                                             agent={selected}
@@ -241,6 +258,7 @@ export function AgentsPane(props: AgentsPaneProps) {
                                                 }
                                                 : undefined}
                                         />
+                                        </CommandRunnerContext.Provider>
                                     )}
                                 </div>
                         </section>

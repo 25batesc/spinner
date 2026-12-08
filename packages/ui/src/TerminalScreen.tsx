@@ -10,6 +10,7 @@ import {
     keyDecision,
     reconnectDelay,
     resizeToSend,
+    TYPED_WAIT_MS,
     type CellSize,
     type ScreenStatus,
 } from "./terminal.ts";
@@ -25,6 +26,8 @@ export interface TerminalScreenProps {
     shown: boolean;
     onTitle: (title: string) => void;
     onStatus: (status: ScreenStatus, code?: number) => void;
+    /** Asked once the shell is attached: what to type into it, given once. */
+    typed: () => string | null;
 }
 
 const ANSI = [
@@ -37,8 +40,10 @@ export function TerminalScreen(props: TerminalScreenProps) {
     const host = useRef<HTMLDivElement>(null);
     const onTitle = useRef(props.onTitle);
     const onStatus = useRef(props.onStatus);
+    const typed = useRef(props.typed);
     onTitle.current = props.onTitle;
     onStatus.current = props.onStatus;
+    typed.current = props.typed;
     useEffect(() => {
         const element = host.current;
         if (element === null) {
@@ -60,6 +65,7 @@ export function TerminalScreen(props: TerminalScreenProps) {
         const link = new ShellLink(term, fit, element, props.url, {
             onTitle: (title) => onTitle.current(title),
             onStatus: (status, code) => onStatus.current(status, code),
+            typed: () => typed.current(),
         });
         return () => {
             link.dispose();
@@ -81,10 +87,15 @@ class ShellLink {
     private disposed = false;
     private exited = false;
     private replayed = false;
+    /** The shell has written on this connection. */
+    private wrote = false;
+    /** Set while an attached screen waits for the shell's first output (`TYPED_WAIT_MS`). */
+    private typeTimer: number | null = null;
     private sent: CellSize | null = null;
     private frame = 0;
     private readonly onTitle: (title: string) => void;
     private readonly onStatus: TerminalScreenProps["onStatus"];
+    private readonly typed: TerminalScreenProps["typed"];
 
     constructor(
         private readonly term: Terminal,
@@ -94,10 +105,12 @@ class ShellLink {
         hooks: {
             onTitle: (title: string) => void;
             onStatus: TerminalScreenProps["onStatus"];
+            typed: TerminalScreenProps["typed"];
         },
     ) {
         this.onTitle = hooks.onTitle;
         this.onStatus = hooks.onStatus;
+        this.typed = hooks.typed;
         term.onTitleChange((title) => this.onTitle(title));
         term.onData((data) => this.sendInput(data));
         term.attachCustomKeyEventHandler((event) => this.onKey(event));
@@ -124,6 +137,7 @@ class ShellLink {
         if (this.timer !== null) {
             window.clearTimeout(this.timer);
         }
+        this.dropTypeTimer();
         this.observer.disconnect();
         this.themeObserver.disconnect();
         this.element.removeEventListener("spinner-term-shown", this.schedule);
@@ -143,6 +157,7 @@ class ShellLink {
                 this.term.reset();
             }
             this.replayed = true;
+            this.wrote = false;
             this.attempt = 0;
             this.onStatus("live");
             this.sent = null;
@@ -161,6 +176,10 @@ class ShellLink {
             ? new Uint8Array(event.data)
             : new Uint8Array();
         this.term.write(bytes);
+        this.wrote = true;
+        if (this.typeTimer !== null) {
+            this.typeWaiting();
+        }
     }
 
     private onControl(text: string): void {
@@ -174,6 +193,13 @@ class ShellLink {
             return;
         }
         const record = value as { type?: unknown; code?: unknown };
+        if (record.type === "replay_done") {
+            if (this.wrote) {
+                this.typeWaiting();
+            } else {
+                this.typeTimer = window.setTimeout(() => this.typeWaiting(), TYPED_WAIT_MS);
+            }
+        }
         if (record.type === "exit" && typeof record.code === "number") {
             this.exited = true;
             this.term.write(`\r\n[exited ${record.code}]`);
@@ -182,6 +208,7 @@ class ShellLink {
     }
 
     private onClose(url: string, reason: string): void {
+        this.dropTypeTimer();
         if (this.disposed || this.exited) {
             return;
         }
@@ -201,6 +228,36 @@ class ShellLink {
                 this.connect(url);
             }
         }, delay);
+    }
+
+    /**
+     * Types what the terminal was started for (`Run` beside a command of the chat), with the
+     * keyboard in it for what the command asks. The daemon's `replay_done` says this socket
+     * is attached to the shell, and the shell's first output that its prompt is drawn or on
+     * its way; a shell that stays silent is typed ahead after `TYPED_WAIT_MS`. The input is
+     * asked for at the moment it is sent and on an open socket only: it is given once, and a
+     * socket that is gone would lose it. The shell is told its size first, so the command
+     * does not draw for 80 columns.
+     */
+    private typeWaiting(): void {
+        this.dropTypeTimer();
+        if (this.socket?.readyState !== WebSocket.OPEN) {
+            return;
+        }
+        const input = this.typed();
+        if (input === null) {
+            return;
+        }
+        this.applyFit();
+        this.sendInput(input);
+        this.term.focus();
+    }
+
+    private dropTypeTimer(): void {
+        if (this.typeTimer !== null) {
+            window.clearTimeout(this.typeTimer);
+            this.typeTimer = null;
+        }
     }
 
     private sendInput(data: string): void {

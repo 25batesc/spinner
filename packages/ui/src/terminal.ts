@@ -19,6 +19,14 @@ export const RECONNECT_TRIES = 5;
 
 export const RECONNECT_DELAYS_MS = [250, 500, 1000, 2000, 5000] as const;
 
+/**
+ * How long a screen waits for the shell's first output before it types what the terminal
+ * was started for (`Run` beside a command of the chat). A shell that has drawn its prompt
+ * shows the command once. One that has not reads it later all the same, and shows it twice:
+ * the tty echoes what is typed ahead, and the shell draws it again at its prompt.
+ */
+export const TYPED_WAIT_MS = 2000;
+
 export interface TerminalTab {
     id: string;
     where: string;

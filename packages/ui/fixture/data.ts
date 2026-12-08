@@ -750,7 +750,10 @@ export function initialSessions(): SessionView[] {
             lead: { harness: "rpc", model: "anthropic/claude-fable-5-1", process: "idle" },
             backend: { harness: "tty", model: "anthropic/claude-sonnet-5-5", process: "running" },
             frontend: { harness: "rpc", model: "anthropic/claude-fable-5-1", process: "idle" },
-            worker: { harness: "rpc", model: "anthropic/claude-sonnet-5-5", process: "running" },
+            worker: {
+                harness: "rpc", model: "anthropic/claude-sonnet-5-5", process: "running",
+                repo: "api",
+            },
         },
     });
     const boot = session({

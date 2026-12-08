@@ -18,6 +18,8 @@ export type TermScreen = (props: {
     shown: boolean;
     onTitle: (title: string) => void;
     onStatus: (status: ScreenStatus, code?: number) => void;
+    /** Asked once the shell is attached: what to type into it, given once (`takeTyped`). */
+    typed: () => string | null;
 }) => ReactNode;
 
 export interface TerminalsState {
@@ -54,6 +56,11 @@ let state = EMPTY;
 let loading = false;
 /** `<dir>/<slot>` of every panel that had a terminal in this window, oldest first. */
 const had = new Set<string>();
+/**
+ * What a new terminal is typed once its screen is attached (`Run` beside a command of the
+ * chat), by terminal id. An entry goes when it is taken, and all go with the session.
+ */
+const typed = new Map<string, string>();
 const listeners = new Set<() => void>();
 
 function set(patch: Partial<TerminalsState>): void {
@@ -157,10 +164,18 @@ export const terminals = {
         if (dir === state.dir) {
             return;
         }
+        typed.clear();
         set({ ...EMPTY, Screen: state.Screen, dir });
         void refresh();
     },
     refresh,
+    /** The state once the daemon has answered for its session; it is asked when it has not. */
+    async listed(): Promise<TerminalsState> {
+        if (!state.listed) {
+            await refresh();
+        }
+        return state;
+    },
     /** Whether this window saw or started a terminal in this panel of the session. */
     had(dir: string, slot: string): boolean {
         return had.has(`${dir}/${slot}`);
@@ -169,20 +184,40 @@ export const terminals = {
      * The new terminal's id, or null when it did not start (the panel shows why). The
      * panel is noted before the request: the panel that opens for this shell must not
      * start a second one while the list is on its way, and a refusal is not asked again.
+     * `input` is typed into the shell once (`takeTyped`). It is noted before the list is
+     * read again, since the screen that the list brings asks for it; a shell that did not
+     * start is typed nothing.
      */
-    async create(slot: string, where?: string): Promise<string | null> {
+    async create(slot: string, where?: string, input?: string): Promise<string | null> {
         const dir = state.dir;
         if (dir === undefined) {
             return null;
         }
         noteKey(had, `${dir}/${slot}`, HAD_KEYS_MAX);
         const body = JSON.stringify(where === undefined ? { slot } : { slot, where });
-        const response = await change(() => untilAnswered(fetch(sessionUrl(dir), {
-            method: "POST",
-            headers: JSON_HEADERS,
-            body,
-        })));
-        return response === null ? null : ((await response.json()) as TerminalResponse).terminal.id;
+        let id: string | null = null;
+        await change(async () => {
+            const response = await untilAnswered(fetch(sessionUrl(dir), {
+                method: "POST",
+                headers: JSON_HEADERS,
+                body,
+            }));
+            if (response.ok) {
+                id = ((await response.json()) as TerminalResponse).terminal.id;
+                // A session he left while the shell started has no screen to type into.
+                if (input !== undefined && state.dir === dir) {
+                    typed.set(id, input);
+                }
+            }
+            return response;
+        });
+        return id;
+    },
+    /** The input a new terminal waits for, handed out once: a second ask gets null. */
+    takeTyped(id: string): string | null {
+        const input = typed.get(id) ?? null;
+        typed.delete(id);
+        return input;
     },
     end(id: string): Promise<boolean> {
         const dir = state.dir;

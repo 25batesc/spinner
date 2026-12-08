@@ -501,6 +501,11 @@ A Terminal panel he looks at that never had a shell in this window starts one by
 whose shells he ended one by one, or whose shell exited, stays empty and offers
 `New terminal`.
 
+`Run` beside a command an agent wrote in the chat opens a Terminal panel too (see "`Run`
+beside a command" under the chat). Its shell is typed that command once. The command goes
+over the terminal's socket as typed input, the way a key does. The terminal host and its
+protocol are as they were, so a host of an older build takes it.
+
 ### The picker menu
 
 One pattern picks one thing out of a long list: a quiet button that reads the choice and a
@@ -1061,6 +1066,54 @@ A selection and a click on `Reply` fold nothing: the control stands outside ever
 body. A new quote does not scroll a transcript he scrolled away in. At the newest message
 the chat stays there, as it does when the box grows with his text. The box is one for the
 session's agents, so a quote stays in it when he changes the agent, as his text does.
+
+**`Run` beside a command** runs it in a terminal. The operator, 2026-12-07, at a reply
+that said "Run this in your own terminal:" over one long command: "in cases like this can
+we give a nifty 'run command' button next to the command? so i dont need to go anywhere to
+run i t". Such a command asks him to type something before it changes anything. So it
+needs a real terminal, and the Terminal panel is one. The parts are `run-command.ts`, the
+chat's fence rule in `markdown.ts`, `.code-run` in `markdown.css` and `run` in
+`terminalDock.tsx`.
+
+- **Which blocks.** A fenced code block in an agent's reply or remark is a command when
+  its language is `bash`, `sh`, `shell`, `zsh`, `console` or `terminal`. A block with no
+  language is a command when it is one line. A block in another language has no control,
+  and a block over 4000 characters has none (`commandOf`). His own message, a tool call's
+  output and a Library document have none. In a `console` or `terminal` block the `$ `
+  before a line is not part of the command. A block of a reply that still streams gets
+  the control when its closing fence is there, so no half of a command can run.
+- **The control** is a small button at the top right of the block's well: the `play`
+  glyph and the word `Run`, with the title `Run in a new terminal`. At rest it is a
+  hairline and `--text-2`. On hover and on keyboard focus it has the hover band and
+  `--text`. It stands beside the code and not over it. The well is a wrap round the
+  code's box and the control, so a long line scrolls in its own box. The language's name
+  keeps its corner of that box, left of the control.
+- **The markup** comes from the chat's renderer, as a file card's does, and it passes the
+  sanitizer under the sanitizer's own rules. It names no command. The chat takes the
+  click as it takes a link's click and reads the command from the block the control
+  stands in. So what runs is what the block shows. The control is a real button in the
+  tab order. It is no text: a selection does not take it, and it does not hold back the
+  reload for a new build.
+- **A click** opens a new Terminal panel as the Layout menu's `New terminal panel` does:
+  the lowest unused panel, in front. The shell starts in the place of the agent that
+  wrote the command when a terminal can start there (`runPlace`). For an agent with no
+  worktree of its own that is the session directory. The shell is typed the command and
+  Enter, each line of a block with its own Enter. The keyboard focus goes to the
+  terminal, so he sees the command run and answers what it asks.
+- **Once.** A second click within 1 second does nothing (`runsOnClick`). The terminals'
+  store keeps what the new terminal is typed and hands it out once (`takeTyped`), so a
+  reconnect of the socket types nothing again. The screen asks for it when the daemon
+  has attached its socket (`replay_done`) and the shell has written. A shell that stays
+  silent is typed ahead after 2 seconds (`TYPED_WAIT_MS`), and reads the command when it
+  is ready.
+- **Bounds.** With all 16 Terminal panels in use the control is off, and its title says
+  `All 16 Terminal panels are in use. Close one to run a command.` When the daemon
+  refuses the shell, the new panel shows the daemon's sentence and nothing is typed. A
+  chat with no dock round it has no control: a panel in a window of its own, and a
+  subagent's transcript.
+
+A click on `Run` inside an open fold folds nothing: a control's click is its own
+(`foldClickCloses`).
 
 **The Needs-you box** marks the question that waits on him (the operator, 2026-12-03:
 "lets go with B for all choices in the page"). It shows at the end of the last answer

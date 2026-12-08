@@ -86,6 +86,35 @@
     padding-left: var(--space-2); background: var(--bg-well);
     color: var(--text-2); font: var(--text-meta) var(--font-mono);
 }
+/* A command an agent wrote in the chat, with its `Run` (`markdown.ts`). The wrap is the
+   well, and the control stands in it beside the code, not over it: a long line scrolls in
+   the code's own box, which ends before the control. The language's name keeps its corner
+   of that box. The control is no text of the block, so a selection does not take it. */
+.md .code-run-block {
+    display: flex; align-items: flex-start; margin: 0 0 0.9em;
+    border: 1px solid var(--line-soft); border-radius: var(--radius-box);
+    background: var(--bg-well);
+}
+.md .code-run-block > pre.code {
+    flex: 1 1 auto; min-width: 0; margin: 0; border: 0; background: none;
+}
+/* The name and the control read as one row, and no code shows between the two. */
+.md .code-run-block > pre.code[data-lang]::before {
+    top: 9px; right: 0; padding-right: var(--space-2);
+}
+.md .code-run {
+    flex: none; display: inline-flex; align-items: center; gap: 2px;
+    height: 22px; margin: 5px 5px 0 0; padding: 0 var(--space-2) 0 var(--space-1);
+    border: 1px solid var(--line); border-radius: var(--radius-control);
+    background: var(--bg-well); color: var(--text-2);
+    font: inherit; font-size: var(--text-dense); font-weight: 500; line-height: 1;
+    cursor: pointer; user-select: none;
+}
+.md .code-run:hover:not(:disabled), .md .code-run:focus-visible {
+    background: var(--bg-hover); color: var(--text);
+}
+.md .code-run:disabled { color: var(--text-3); cursor: default; }
+.code-run-icon { flex: none; width: 14px; height: 14px; }
 .md blockquote {
     padding: 0.1em 1em; border-left: 2px solid var(--line); color: var(--text-2);
 }

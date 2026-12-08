@@ -104,7 +104,10 @@ import { ModelPicker } from "./ModelPicker.tsx";
 import { ReplyOffer } from "./ReplyOffer.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import "./chat.css";
-import { renderChatMarkdown, SESSION_FILE_ATTR } from "./markdown.ts";
+import {
+    renderChatMarkdown, RUN_BLOCK_CLASS, RUN_CONTROL_CLASS, SESSION_FILE_ATTR,
+} from "./markdown.ts";
+import { commandOf } from "./run-command.ts";
 import { useCodeLinks, type CodeLinkSource } from "./useCodeLinks.ts";
 import {
     fetchContext,
@@ -133,8 +136,32 @@ export interface SessionFileLinks {
 export const SessionFileLinksContext = createContext<SessionFileLinks | null>(null);
 
 /**
+ * How a command an agent wrote runs in a terminal of the session. Null where no terminal
+ * can open (a panel in a window of its own, a subagent's transcript): a command there is a
+ * code block like any other.
+ */
+export interface CommandRunner {
+    /** Why no command can run now; null when one can. */
+    off: string | null;
+    run: (command: string) => void;
+}
+
+export const CommandRunnerContext = createContext<CommandRunner | null>(null);
+
+/** The command of the block whose `Run` holds `target`; null for a click anywhere else. */
+function commandAt(target: Element | null): string | null {
+    const block = target?.closest(`.${RUN_CONTROL_CLASS}`)?.closest(`.${RUN_BLOCK_CLASS}`);
+    const pre = block?.querySelector("pre.code");
+    if (pre == null) {
+        return null;
+    }
+    return commandOf(pre.getAttribute("data-lang") ?? "", pre.textContent);
+}
+
+/**
  * The agent's answer as markdown. A session file it names is a link that opens the file in
- * the Files view. Memoized: only the message that streams renders again.
+ * the Files view, and a command it gives has `Run`, which runs it in a new terminal.
+ * Memoized: only the message that streams renders again.
  */
 const Answer = memo(function Answer({ text, cut = false }: {
     text: string;
@@ -142,7 +169,12 @@ const Answer = memo(function Answer({ text, cut = false }: {
     cut?: boolean;
 }) {
     const links = useContext(SessionFileLinksContext);
-    const rendered = useMemo(() => renderChatMarkdown(text, links?.path), [text, links?.path]);
+    const runner = useContext(CommandRunnerContext);
+    const off = runner?.off;
+    const rendered = useMemo(
+        () => renderChatMarkdown(text, links?.path, off === undefined ? undefined : { off }),
+        [text, links?.path, off],
+    );
     // A path of a session repo opens in the Library's `Code` root: an address of the app.
     const html = useCodeLinks(rendered, links?.code ?? null);
     const onClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -151,6 +183,10 @@ const Answer = memo(function Answer({ text, cut = false }: {
         if (file != null && links !== null) {
             event.preventDefault();
             links.open(file);
+        }
+        const command = commandAt(target);
+        if (command !== null && runner !== null) {
+            runner.run(command);
         }
     };
     // The HTML passed through DOMPurify in `renderChatMarkdown`.
