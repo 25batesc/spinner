@@ -73,7 +73,7 @@ async function job_of(id: string): Promise<JobResponse["job"]> {
 }
 
 async function ended(id: string): Promise<JobResponse["job"]> {
-    await expect.poll(async () => (await job_of(id)).state, { timeout: 15_000 })
+    await expect.poll(async () => (await job_of(id)).state)
         .not.toBe("running");
     return job_of(id);
 }
@@ -115,7 +115,7 @@ async function answer(id: string, verb: "approve" | "refuse", phrase?: string): 
 
 /** Waits for the environment's plan to end and answers it. */
 async function settled(name: string): Promise<AwsPlan> {
-    await expect.poll(async () => (await environment(name)).active, { timeout: 15_000 })
+    await expect.poll(async () => (await environment(name)).active)
         .toBeUndefined();
     const { last_apply, last_plan } = await environment(name);
     const plan_ = last_plan ?? last_apply;
@@ -531,7 +531,7 @@ describe("a new plan for an environment whose plan waits", () => {
         expect(count("delete-change-set")).toBe(0);
         // His approval still applies the plan he read.
         expect(await answer(old.id, "approve")).toBe(200);
-        await expect.poll(() => count("execute-change-set"), { timeout: 15_000 }).toBe(1);
+        await expect.poll(() => count("execute-change-set")).toBe(1);
     });
 
     it("has replaced the old plan when AWS refuses the new change set: no approval is "
@@ -581,7 +581,7 @@ describe("a new plan for an environment whose plan waits", () => {
         const job = await ended(started.job);
         expect(job.state).toBe("failed");
         expect((await approvals()).find((entry) => entry.id === old.id)?.state).toBe("approved");
-        await expect.poll(() => count("execute-change-set"), { timeout: 15_000 }).toBe(1);
+        await expect.poll(() => count("execute-change-set")).toBe(1);
         expect(aws.change_sets().filter((name) => name === "spinner-p-2")).toEqual([]);
     });
 });

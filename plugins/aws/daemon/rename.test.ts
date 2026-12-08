@@ -82,7 +82,7 @@ async function plan_staging(): Promise<void> {
         "POST", "/projects/arena/aws/plan", { environment: "staging" },
     );
     expect(status).toBe(200);
-    await expect.poll(() => job_state(started.job), { timeout: 15_000 }).toBe("ok");
+    await expect.poll(() => job_state(started.job)).toBe("ok");
 }
 
 async function blockers(project: string): Promise<string[]> {
@@ -150,7 +150,7 @@ describe("a rename of a bound project", () => {
             .toEqual([["storefront", "waiting"]]);
         const id = listed.approvals[0]?.id ?? "";
         expect((await call("POST", `/approvals/${id}/approve`, {}))[0]).toBe(200);
-        await expect.poll(() => plan_state("storefront"), { timeout: 15_000 }).toBe("applied");
+        await expect.poll(() => plan_state("storefront")).toBe("applied");
         const [, body] = await call("GET", "/projects/storefront/aws/environments");
         const staging = environments_of(body)?.environments.find((entry) =>
             entry.name === "staging");

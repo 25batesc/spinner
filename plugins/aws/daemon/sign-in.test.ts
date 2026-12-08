@@ -102,7 +102,7 @@ function end_sign_in(profile: string): void {
 /** The job, once it has ended. Bounded by the poll's own second. */
 async function ended(id: string): Promise<Job> {
     const job = async (): Promise<Job> => (await call<JobResponse>("GET", `/jobs/${id}`))[1].job;
-    await expect.poll(async () => (await job()).state, { timeout: 5_000 }).not.toBe("running");
+    await expect.poll(async () => (await job()).state).not.toBe("running");
     return job();
 }
 
