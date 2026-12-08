@@ -733,7 +733,10 @@ describe.skipIf(bin === null)("the database viewer", () => {
         // outside them it lets him do here too; these two pin that fact instead of hiding it.
         it("as a superuser, runs a server-side program; the database is unchanged", async () => {
             const before = await database_checksum(db);
-            const body = await query("copy (select 1) to program 'true'");
+            // The program must read what Postgres sends it. `true` ends at once, and on
+            // Linux Postgres then sometimes answers "could not close pipe to external
+            // command" (the test failed so in CI, 2026-12-08, after two green runs).
+            const body = await query("copy (select 1) to program 'cat > /dev/null'");
             expect(body.error).toBeNull();
             expect(await database_checksum(db)).toBe(before);
         });
