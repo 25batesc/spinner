@@ -1316,6 +1316,9 @@ export function create_app(deps: AppDeps): Hono {
         log: deps.log,
         files: deps.files,
         site_key: deps.site_key,
+        agents: deps.agents,
+        writer: actions.writer_of(deps.ctx),
+        now: deps.now,
     });
     app.post("/sessions/:dir/setup/retry", (c) => {
         const dir = c.req.param("dir");

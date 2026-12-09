@@ -7,14 +7,28 @@ import { deflateSync } from "node:zlib";
 
 import {
     code_path_hidden,
+    library_publish_path_problem,
+    normalize_library_publish_path,
+    type LibraryPublishPreviewResponse,
+    type LibraryPublishResponse,
     type SessionFileEntry,
     type SessionLibrary,
     type SessionView,
 } from "@spinner/protocol";
 
+import type { FixtureProject } from "./data.ts";
 import { FIXTURE_SITE_TOKEN } from "./files.ts";
 
 export const LIBRARY_ROUTE = /^\/(sessions|projects)\/([^/]+)\/library(\/.*)?$/;
+export const LIBRARY_PUBLISH_CONTROL = "/fixture/library-publish";
+
+export interface LibraryPublishFixtureState {
+    mode: "default" | "unchanged" | "blocker" | "mention" | "error";
+    blockers?: string[] | undefined;
+    mentions?: string[] | undefined;
+    error?: string | undefined;
+    previewError?: boolean | undefined;
+}
 
 interface FixtureDoc {
     text: string;
@@ -230,14 +244,16 @@ function entriesOf(docs: Readonly<Record<string, FixtureDoc>>): SessionFileEntry
 
 export class LibraryFixture {
     private readonly sessionOf: (dir: string) => SessionView | undefined;
-    private readonly hasProjectLibrary: (name: string) => boolean;
+    private readonly projectOf: (name: string) => FixtureProject | undefined;
+    private readonly publishModes = new Map<string, LibraryPublishFixtureState>();
+    private prCounter = 183;
 
     constructor(
         sessionOf: (dir: string) => SessionView | undefined,
-        hasProjectLibrary: (name: string) => boolean,
+        projectOf: (name: string) => FixtureProject | undefined,
     ) {
         this.sessionOf = sessionOf;
-        this.hasProjectLibrary = hasProjectLibrary;
+        this.projectOf = projectOf;
     }
 
     handle(
@@ -247,12 +263,19 @@ export class LibraryFixture {
         body: Record<string, unknown>,
         response: ServerResponse,
     ): boolean {
+        if (method === "POST" && path === LIBRARY_PUBLISH_CONTROL) {
+            return this.controlPublish(body, response);
+        }
         const match = LIBRARY_ROUTE.exec(path);
         if (match === null) {
             return false;
         }
         const [, scope, key = "", rest = ""] = match;
         const decoded = decodeURIComponent(key);
+        if (scope === "projects" && method === "POST"
+            && (rest === "/publish/preview" || rest === "/publish")) {
+            return this.handlePublish(decoded, rest === "/publish/preview", body, response);
+        }
         let project: string | undefined;
         let root: string;
         if (scope === "sessions") {
@@ -267,7 +290,8 @@ export class LibraryFixture {
                 : `/home/fixture/.spinner/sessions/${decoded}/worktrees/`
                     + `${lib.repo ?? "web"}/${lib.path}`;
         } else {
-            if (!this.hasProjectLibrary(decoded)) {
+            const found = this.projectOf(decoded);
+            if (found?.summary.library === undefined) {
                 return sendJson(response, { error: `the project ${decoded} has no library` }, 404);
             }
             project = decoded;
@@ -280,6 +304,137 @@ export class LibraryFixture {
             return sendJson(response, { error: "no project library" }, 404);
         }
         return this.serve(method, rest, search, body, root, docs, response);
+    }
+
+    private controlPublish(body: Record<string, unknown>, response: ServerResponse): boolean {
+        const project = String(body["project"] ?? "atlas");
+        const mode = String(body["mode"] ?? "default");
+        if (
+            mode !== "default" && mode !== "unchanged" && mode !== "blocker"
+            && mode !== "mention" && mode !== "error"
+        ) {
+            return sendJson(response, { error: `unknown mode ${mode}` }, 400);
+        }
+        const blockers = Array.isArray(body["blockers"])
+            ? body["blockers"].map(String)
+            : undefined;
+        const mentions = Array.isArray(body["mentions"])
+            ? body["mentions"].map(String)
+            : undefined;
+        const error = typeof body["error"] === "string" ? body["error"] : undefined;
+        const previewError = body["previewError"] === true;
+        this.publishModes.set(project, { mode, blockers, mentions, error, previewError });
+        return sendJson(response, { ok: true });
+    }
+
+    private handlePublish(
+        name: string,
+        isPreview: boolean,
+        body: Record<string, unknown>,
+        response: ServerResponse,
+    ): boolean {
+        const found = this.projectOf(name);
+        if (found === undefined) {
+            return sendJson(response, { error: `no project ${name}` }, 404);
+        }
+        const lib = found.summary.library;
+        if (lib === undefined || lib.repo !== null) {
+            const msg = lib === undefined
+                ? `The project ${name} has no private library.`
+                : `The project ${name} already keeps its library in a repo; only a private `
+                    + "library can be published.";
+            return sendJson(response, { error: msg }, 409);
+        }
+        const repo = typeof body["repo"] === "string" ? body["repo"].trim() : "";
+        const repoInfo = found.summary.repos.find((entry) => entry.key === repo);
+        if (repoInfo === undefined) {
+            return sendJson(response, { error: `The project ${name} has no repo "${repo}".` }, 400);
+        }
+        const rawPath = body["path"];
+        const pathProblem = library_publish_path_problem(rawPath);
+        if (pathProblem !== null) {
+            return sendJson(response, { error: `path ${pathProblem}.` }, 400);
+        }
+        const folder = normalize_library_publish_path(String(rawPath));
+        const base = repoInfo.base;
+        const fullName = `acme/${name}-${repo}`;
+        const state = this.publishModes.get(name) ?? { mode: "default" as const };
+        if (state.mode === "error" && (state.previewError === true || !isPreview)) {
+            const msg = state.error ?? "Could not publish library: gh auth token expired.";
+            return sendJson(response, { error: msg }, 409);
+        }
+        const preview = this.buildPreview(state, repo, fullName, base, folder);
+        if (isPreview) {
+            return sendJson(response, preview);
+        }
+        if (preview.blockers.length > 0) {
+            return sendJson(
+                response,
+                { error: preview.blockers.join(" "), blockers: preview.blockers },
+                409,
+            );
+        }
+        if (preview.unchanged) {
+            const unchanged: LibraryPublishResponse = {
+                unchanged: true, repo, base, path: folder,
+            };
+            return sendJson(response, unchanged);
+        }
+        this.prCounter += 1;
+        const published: LibraryPublishResponse = {
+            unchanged: false,
+            repo,
+            base,
+            path: folder,
+            branch: `docs/library-20261208-120000-a1b${this.prCounter % 10}`,
+            url: `https://github.com/${fullName}/pull/${this.prCounter}`,
+            added: preview.add_count,
+            updated: preview.update_count,
+            removed: preview.remove_count,
+        };
+        return sendJson(response, published);
+    }
+
+    private buildPreview(
+        state: LibraryPublishFixtureState,
+        repo: string,
+        fullName: string,
+        base: string,
+        path: string,
+    ): LibraryPublishPreviewResponse {
+        if (state.mode === "unchanged") {
+            return {
+                repo, full_name: fullName, base, path,
+                add: [], update: [], remove: [],
+                add_count: 0, update_count: 0, remove_count: 0,
+                skipped_hidden: [], spinner_mentions: [], blockers: [], unchanged: true,
+            };
+        }
+        const blockers = state.mode === "blocker"
+            ? (state.blockers ?? [
+                `${fullName} is not in pipeline.github.write_repos; add it to atlas's `
+                    + "spinner.yaml to allow publishing.",
+            ])
+            : [];
+        const mentions = state.mode === "mention"
+            ? (state.mentions ?? ["notes.md", "decisions.md"])
+            : ["notes.md"];
+        return {
+            repo,
+            full_name: fullName,
+            base,
+            path,
+            add: ["notes.md"],
+            update: ["decisions.md"],
+            remove: ["legacy.md"],
+            add_count: 1,
+            update_count: 1,
+            remove_count: 1,
+            skipped_hidden: [".env"],
+            spinner_mentions: mentions,
+            blockers,
+            unchanged: false,
+        };
     }
 
     private serve(

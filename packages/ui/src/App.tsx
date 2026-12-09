@@ -448,6 +448,11 @@ export function App() {
             onError={app.setActionError}
         />
     );
+    const sessionProject = view?.summary.session.project;
+    const sessionProjectRepos = sessionProject === undefined
+        ? []
+        : (projects.find((item) => item.name === sessionProject)?.repos
+            ?? Object.keys(view?.summary.session.repos ?? {}));
     const libraryPane = view === undefined ? (
         <section className="pane" aria-label="Library">
             <p className="ui-empty">No session selected.</p>
@@ -470,6 +475,7 @@ export function App() {
                     view.summary.dir,
                     path === null ? undefined : { kind: "library", path },
                 )}
+                projectRepos={sessionProjectRepos}
             />
         </section>
     );
@@ -1122,6 +1128,10 @@ function ProjectLibraryPage(props: {
                         source={place.repo === null ? "private" : "main"}
                         session={null}
                         request={{ path: props.path, seq: seq.current.n }}
+                        publish={place.repo === null
+                            && (loaded.value?.project.repos.length ?? 0) > 0
+                            ? { project: props.name, repos: loaded.value?.project.repos ?? [] }
+                            : undefined}
                         backLabel={`Back to ${props.name}`}
                         onClose={props.onClose}
                         onNavigate={props.onNavigate}

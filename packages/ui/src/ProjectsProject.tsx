@@ -22,6 +22,7 @@ import { ProjectFacts, ProjectSections } from "./PluginSlots.tsx";
 import { ProjectAccounts } from "./ProjectAccounts.tsx";
 import { ProjectCheck } from "./ProjectCheck.tsx";
 import { ProjectExport } from "./ProjectExport.tsx";
+import { ProjectLibraryPublish } from "./ProjectLibraryPublish.tsx";
 import { ProjectRename } from "./ProjectRename.tsx";
 import { projectCodeRows } from "./project-code.ts";
 import { projectLibraryBase, projectLibraryHref } from "./project-library.ts";
@@ -112,6 +113,7 @@ export function ProjectsProject(props: ProjectsProjectProps) {
                             <ProjectLibrarySection
                                 name={props.name}
                                 place={detail.summary.library}
+                                repos={detail.project.repos}
                                 revision={props.revision}
                             />
                         )}
@@ -209,17 +211,39 @@ function ProjectCodeSection({ name, revision }: { name: string; revision: string
  * Spinner's home`) and its documents from the main checkout (or private folder), each
  * linking to the rendered reader.
  */
-function ProjectLibrarySection({ name, place, revision }: {
+function ProjectLibrarySection({ name, place, repos, revision }: {
     name: string;
     place: LibraryPlace;
+    repos: readonly string[];
     revision: string;
 }) {
     const base = projectLibraryBase(name);
     const loaded = useLoaded(`${name}#library#${revision}`, (signal) => fetchLibrary(base, signal));
     const files = (loaded.value?.entries ?? []).filter((entry) => entry.kind === "file");
+    const [publishing, setPublishing] = useState(false);
+    const canPublish = place.repo === null && repos.length > 0;
     return (
         <section className="hub-section" aria-label="Library">
-            <h3 className="ui-label">Library</h3>
+            <div className="hub-library-head">
+                <h3 className="ui-label">Library</h3>
+                {canPublish && (
+                    <button
+                        type="button"
+                        className="ui-btn hub-library-publish"
+                        aria-haspopup="dialog"
+                        onClick={() => setPublishing(true)}
+                    >
+                        Publish to repo
+                    </button>
+                )}
+            </div>
+            {publishing && canPublish && (
+                <ProjectLibraryPublish
+                    project={name}
+                    repos={repos}
+                    onClose={() => setPublishing(false)}
+                />
+            )}
             <p className="hub-library-where">{library_where(place)}</p>
             {loaded.error !== null && <p className="needs-human">{loaded.error}</p>}
             {loaded.error === null && loaded.value !== undefined && files.length === 0 && (

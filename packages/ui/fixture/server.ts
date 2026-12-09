@@ -58,7 +58,7 @@ import { costsReport } from "./costs.ts";
 import { FixtureTerminals } from "./terminals.ts";
 import { CODE_ROUTE, CodeFixture } from "./code.ts";
 import { FILES_ROUTE, FilesFixture } from "./files.ts";
-import { LIBRARY_ROUTE, LibraryFixture } from "./library.ts";
+import { LIBRARY_PUBLISH_CONTROL, LIBRARY_ROUTE, LibraryFixture } from "./library.ts";
 import { REPO_UPDATE_CONTROL, REPO_UPDATE_ROUTE, RepoUpdateFixture } from "./repo-update.ts";
 import { extract } from "./extract.ts";
 import { FIXTURE_UI_ENV, serveBuiltUi } from "./built-ui.ts";
@@ -205,7 +205,7 @@ class FixtureDaemon {
     /** The Library's `Project` root and project page library routes. */
     library = new LibraryFixture(
         (dir) => this.sessions.get(dir),
-        (name) => this.projects.get(name)?.summary.library !== undefined,
+        (name) => this.projects.get(name),
     );
     /** `POST /sessions/:dir/repos/:repo/update` and its test control. */
     repoUpdate = new RepoUpdateFixture(this);
@@ -1619,7 +1619,7 @@ class FixtureDaemon {
                 return;
             }
         }
-        if (LIBRARY_ROUTE.test(path)) {
+        if (LIBRARY_ROUTE.test(path) || path === LIBRARY_PUBLISH_CONTROL) {
             const body = method === "POST" ? await readBody(request) : {};
             if (this.library.handle(method, path, search, body, response)) {
                 return;

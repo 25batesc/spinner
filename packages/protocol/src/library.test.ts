@@ -7,8 +7,10 @@ import {
     library_inside,
     library_place,
     library_problems,
+    library_publish_path_problem,
     library_repo_path,
     library_where,
+    normalize_library_publish_path,
 } from "./library.js";
 
 function spec(library?: unknown): Record<string, unknown> {
@@ -84,5 +86,28 @@ describe("the place of a library", () => {
         expect(library_repo_path(repo, "a/b.md")).toBe("docs/a/b.md");
         expect(library_repo_path(repo, "")).toBe("docs");
         expect(library_repo_path(own, "a/b.md")).toBe("a/b.md");
+    });
+});
+
+describe("library_publish_path_problem", () => {
+    it("accepts clean relative folder paths and normalizes trailing slashes", () => {
+        expect(library_publish_path_problem("docs")).toBeNull();
+        expect(library_publish_path_problem("docs/handbook/")).toBeNull();
+        expect(library_publish_path_problem("  docs/notes/  ")).toBeNull();
+        expect(normalize_library_publish_path("  docs/notes///  ")).toBe("docs/notes");
+    });
+
+    it("refuses empty, absolute, traversal, hidden, secret, and overlong paths", () => {
+        expect(library_publish_path_problem("")).toContain("must name a folder");
+        expect(library_publish_path_problem(".")).toContain("below the repo's root");
+        expect(library_publish_path_problem("/docs")).toContain("relative to the repo");
+        expect(library_publish_path_problem("../docs")).toContain("must not hold `..`");
+        expect(library_publish_path_problem(".git/docs")).toContain("`.git`");
+        expect(library_publish_path_problem(".hidden")).toContain("hidden folder");
+        expect(library_publish_path_problem("docs/.secret")).toContain("hidden folder");
+        expect(library_publish_path_problem("credentials.json")).toContain("hidden or secret");
+        expect(library_publish_path_problem("docs\0bad")).toContain("NUL");
+        expect(library_publish_path_problem("d".repeat(LIBRARY_PATH_CHARS_MAX + 1)))
+            .toContain("at most");
     });
 });

@@ -94,6 +94,8 @@ export interface SessionFilesProps {
     libraryRequest?: { dir: string; path: string | null; seq: number } | undefined;
     /** He moved in the project library, or left it (null): the app's address follows. */
     onLibrary?: ((path: string | null) => void) | undefined;
+    /** Repo keys of the session's project, for publishing a private project library. */
+    projectRepos?: readonly string[] | undefined;
 }
 
 /** Room kept for the `Comment` button at the right edge of the view. */
@@ -607,6 +609,14 @@ export function SessionFiles(props: SessionFilesProps) {
                     state={codeState}
                     behind={view.library.source === "worktree" && view.library.repo !== null
                         ? <RepoBehindBar view={view} repo={view.library.repo} mode="library" />
+                        : undefined}
+                    publish={view.library.source === "private"
+                        && view.summary.session.project !== undefined
+                        && (props.projectRepos?.length ?? 0) > 0
+                        ? {
+                            project: view.summary.session.project,
+                            repos: props.projectRepos ?? [],
+                        }
                         : undefined}
                     backLabel="Back to the Library"
                     onClose={() => {

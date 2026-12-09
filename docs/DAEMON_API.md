@@ -1094,6 +1094,10 @@ page. A project without the key has no `library` field on `SessionView` or
 | `GET`, `HEAD /projects/:name/library/site/:token/*` | | bytes | As the session route, with a project-scoped capability token. |
 | `POST /projects/:name/library/reveal` | `{ path }` | `OkResponse` | As the session route. |
 | `POST /projects/:name/library/download` | `{ path }` | `SessionFileDownloadResponse` | As the session route. |
+| `POST /projects/:name/library/publish/preview` | `LibraryPublishRequest` | `LibraryPublishPreviewResponse` | Fetches `origin/<base>` and diffs `<home>/library/<name>/` against `<path>/` on `origin/<base>` without a worktree. Reports `add`, `update`, `remove` (capped at 200 with exact `*_count`), `skipped_hidden`, advisory `spinner_mentions`, `blockers`, and `unchanged`. |
+| `POST /projects/:name/library/publish` | `LibraryPublishRequest` | `LibraryPublishResponse` | One-way publish via a temporary worktree on a fresh `docs/library-…` branch: commits with a tool-neutral message, pushes and opens one pull request through `github_write`, and always cleans up the temporary worktree and local branch. Returns `{ unchanged: true, … }` with no branch or PR when up to date. |
+
+**Publishing guards.** Both publish routes require `library: private` and at least one repo in the project's spec (409 otherwise), a valid repo key and non-hidden relative folder path (400 otherwise), and a local clone on disk (409 otherwise). Dotfiles (such as `.gitkeep`) under `<path>/` on `origin/<base>` are never removed, and hidden, secret, or symlink entries in the private library are skipped. Publishing is blocked (409) when any agent of a live session of the project is mid turn, when the repo's `origin` is not in `pipeline.github.write_repos`, or while another publish for the same project is in flight.
 
 **View facts.** `SessionView.library` (`SessionLibrary`) holds `repo` (`string | null`),
 `path` (`""` for private), `source` (`"worktree" | "main" | "private"`), and `agent_path`

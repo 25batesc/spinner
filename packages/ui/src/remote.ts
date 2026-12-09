@@ -21,6 +21,9 @@ import type {
     CommentsResponse,
     DeleteCommentResponse,
     EditCommentDraftRequest,
+    LibraryPublishPreviewResponse,
+    LibraryPublishRequest,
+    LibraryPublishResponse,
     LibraryResponse,
     NewCommentRequest,
     SendCommentDraftsRequest,
@@ -514,6 +517,37 @@ export async function revealLibraryFile(base: string, path: string): Promise<voi
 export async function downloadLibraryFile(base: string, path: string): Promise<string> {
     const body = await send<SessionFileDownloadResponse>("POST", `${base}/download`, { path });
     return body.saved;
+}
+
+/** `POST /projects/:name/library/publish/preview`: diff a private library vs `origin/<base>`. */
+export async function previewLibraryPublish(
+    project: string,
+    body: LibraryPublishRequest,
+    signal?: AbortSignal,
+): Promise<LibraryPublishPreviewResponse> {
+    const path = `/projects/${encodeURIComponent(project)}/library/publish/preview`;
+    const init: RequestInit = {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+    };
+    if (signal !== undefined) {
+        init.signal = signal;
+    }
+    const response = await fetch(path, init);
+    if (!response.ok) {
+        throw await failure("POST", path, response);
+    }
+    return (await response.json()) as LibraryPublishPreviewResponse;
+}
+
+/** `POST /projects/:name/library/publish`: push a fresh branch and open one pull request. */
+export async function publishProjectLibrary(
+    project: string,
+    body: LibraryPublishRequest,
+): Promise<LibraryPublishResponse> {
+    const path = `/projects/${encodeURIComponent(project)}/library/publish`;
+    return send<LibraryPublishResponse>("POST", path, body);
 }
 
 /** The comments on previews (s054) and on session files, newest first. */

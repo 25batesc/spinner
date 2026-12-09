@@ -131,6 +131,20 @@ export const ROUTES = {
     /** Remove an account's values from this machine. */
     "DELETE /projects/:name/accounts/:account": "ProjectAccountsResponse",
     /**
+     * Preview publishing a project's private library into a folder of one of its repos.
+     * Body: LibraryPublishRequest. Fetches `origin/<base>` without touching any working tree.
+     * 400 for an unknown repo or invalid folder path, 404 for an unknown project, 409 when
+     * the project has no private library, no repos, missing clone, or failed fetch.
+     */
+    "POST /projects/:name/library/publish/preview": "LibraryPublishPreviewResponse",
+    /**
+     * One-way publish of a project's private library into a folder of one of its repos via a
+     * temporary worktree, pushing a fresh branch and opening one tool-neutral pull request.
+     * Body: LibraryPublishRequest. 409 when blocked by mid-turn agents, write_repos, or a
+     * concurrent publish for the same project.
+     */
+    "POST /projects/:name/library/publish": "LibraryPublishResponse",
+    /**
      * A one-use address that signs a preview in: `http://<service host>/__spinner/login/
      * <token>?next=<path>`. Body: PreviewLoginRequest. 409 with a sentence when the service
      * has no `login`, the account is not entered or the stack is not up; 400 when `next` is

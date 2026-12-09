@@ -17,6 +17,7 @@ import { draftComments, reviewSentNote } from "./comment-review.ts";
 import { FileViewerPane } from "./FileViewer.tsx";
 import { readsAsText } from "./file-viewers.ts";
 import { Icon, IconButton } from "./PaneHead.tsx";
+import { ProjectLibraryPublish } from "./ProjectLibraryPublish.tsx";
 import {
     libraryCommentsOn,
     libraryImageUrl,
@@ -82,6 +83,8 @@ export interface ProjectLibraryProps {
     state?: string | undefined;
     /** Quiet behind-base line shown at the head of the `Project` root when behind. */
     behind?: ReactNode | undefined;
+    /** Private library publish target: present only when the project has repos to publish to. */
+    publish?: { project: string; repos: readonly string[] } | undefined;
     backLabel: string;
     onClose: () => void;
     onNavigate?: ((path: string) => void) | undefined;
@@ -93,9 +96,11 @@ function reason(failure: unknown): string {
 
 export function ProjectLibrary(props: ProjectLibraryProps) {
     const {
-        base, place, source, session, request, state = "", behind, backLabel, onClose, onNavigate,
+        base, place, source, session, request, state = "", behind, publish, backLabel,
+        onClose, onNavigate,
     } = props;
     const [shown, setShown] = useState(request.path);
+    const [publishing, setPublishing] = useState(false);
     const [refresh, setRefresh] = useState(0);
     const [query, setQuery] = useState("");
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
@@ -257,6 +262,8 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
         [entries, query],
     );
 
+    const canPublish = source === "private" && publish !== undefined && publish.repos.length > 0;
+
     if (!isFile) {
         return (
             <div className="sf-grid" ref={root} aria-label="Project library">
@@ -269,6 +276,16 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
                             </span>
                         </span>
                         <span className="sf-actions">
+                            {canPublish && (
+                                <button
+                                    type="button"
+                                    className="ui-btn"
+                                    aria-haspopup="dialog"
+                                    onClick={() => setPublishing(true)}
+                                >
+                                    Publish to repo
+                                </button>
+                            )}
                             <IconButton
                                 icon="reload"
                                 label="Refresh the project library"
@@ -279,6 +296,13 @@ export function ProjectLibrary(props: ProjectLibraryProps) {
                     {sourceNotice !== "" && <p className="sf-facts">{sourceNotice}</p>}
                     {behind}
                 </div>
+                {publishing && canPublish && (
+                    <ProjectLibraryPublish
+                        project={publish.project}
+                        repos={publish.repos}
+                        onClose={() => setPublishing(false)}
+                    />
+                )}
                 <div className="sf-scroll">
                 <div className="sf-library">
                     <div className="sf-filter">

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+**Publish a private project library to a repo**
+
+- A project using `library: private` with at least one repo now offers `Publish to repo` in the `Library` section of its project page and in the head of the `Project` root inside a session's Library. The operator: "live sharing between parallel sessions matters more … lets do a publish to repo button yes."
+- The preview dialog chooses a target repo and folder (`docs` by default, remembered per project in `localStorage`), fetches `origin/<base>` without touching any working tree, lists added, updated, and removed files, notes skipped hidden files, and warns (without blocking) when text files mention Spinner or `.spinner/`.
+- `Publish` copies eligible files inside a temporary worktree on a fresh `docs/library-…` branch starting at `origin/<base>`, commits with a tool-neutral message (`Update <path> documentation`), pushes without force and opens one tool-neutral pull request through `github_write`, and always removes the temporary worktree and temporary local branch in `finally`. Main checkouts and session worktrees stay untouched, and dotfiles like `.gitkeep` in the target folder are preserved.
+- Publishing is blocked while any agent of a session of the project is mid turn, when the repo is not in `pipeline.github.write_repos`, or when another publish for the same project is running. Up-to-date libraries return `unchanged: true` with no branch or pull request.
+- For a client of the daemon: `POST /projects/:name/library/publish/preview` and `POST /projects/:name/library/publish` ([DAEMON_API.md](docs/DAEMON_API.md#project-library)).
+
 **Wide tables in the chat**
 
 - A table an agent writes in the chat may now grow equally to the left and right beyond the 600 px text column while staying centred, up to two thirds more than the column width (5/3, or 1000 px: 200 px on each side) and bounded by the panel's side room and scrollbar. The operator: "i meant more like the content would extend on the left and right and stay centered up to maybe 2/3rds extra than the normal chat window and any more it becomes scrollable."

@@ -10,10 +10,12 @@ import type { Context, Hono } from "hono";
 import {
     SESSION_FILE_PATH_CHARS_MAX,
     type ErrorResponse,
+    type LibraryPublishRequest,
     type LibraryResponse,
     type SessionFileDownloadResponse,
     type SessionFileResponse,
 } from "@spinner/protocol";
+import type { AgentManager } from "../agents/manager.js";
 import { CodeRefusal } from "../code/worktree-code.js";
 import { reveal_in_file_manager, type FileHooks } from "../files/routes.js";
 import { FileRefusal, inline_type } from "../files/session-files.js";
@@ -26,6 +28,7 @@ import {
     stream_file,
 } from "../files/site.js";
 import type { SpinnerHome } from "../home.js";
+import { gh_write_runner, git_runner, type GithubWriter } from "../pipeline/github-write.js";
 import { find_session } from "../store/session-store.js";
 import { session_spec_or_null } from "../views/session-view.js";
 import {
@@ -39,6 +42,12 @@ import {
     stat_library_site_file,
     type LibraryTarget,
 } from "./project-library.js";
+import {
+    preview_library_publish,
+    publish_library,
+    PublishRefusal,
+    type LibraryPublishDeps,
+} from "./publish.js";
 
 export interface LibraryRouteDeps {
     home: SpinnerHome;
@@ -46,6 +55,9 @@ export interface LibraryRouteDeps {
     log: (line: string) => void;
     files?: FileHooks | undefined;
     site_key: Buffer;
+    agents?: AgentManager | undefined;
+    writer?: GithubWriter | undefined;
+    now?: (() => Date) | undefined;
 }
 
 export function mount_library_routes(app: Hono, deps: LibraryRouteDeps): void {
@@ -76,6 +88,41 @@ export function mount_library_routes(app: Hono, deps: LibraryRouteDeps): void {
         (c, token) =>
             `/projects/${encodeURIComponent(c.req.param("name") ?? "")}/library/site/${token}/`,
     );
+
+    const publish_deps: LibraryPublishDeps = {
+        home: deps.home,
+        log: deps.log,
+        writer: deps.writer ?? { gh: gh_write_runner, git: git_runner },
+        agents: deps.agents,
+        publishing: new Set<string>(),
+        now: deps.now,
+    };
+
+    app.post("/projects/:name/library/publish/preview", async (c) => {
+        const text = await c.req.text();
+        return refusing(c, async () => {
+            const name = c.req.param("name") ?? "";
+            const body = await preview_library_publish(
+                publish_deps,
+                name,
+                parse_publish_request(text),
+            );
+            return c.json(body);
+        });
+    });
+
+    app.post("/projects/:name/library/publish", async (c) => {
+        const text = await c.req.text();
+        return refusing(c, async () => {
+            const name = c.req.param("name") ?? "";
+            const body = await publish_library(
+                publish_deps,
+                name,
+                parse_publish_request(text),
+            );
+            return c.json(body);
+        });
+    });
 }
 
 function mount_target_routes(
@@ -242,6 +289,9 @@ async function refusing(c: Context, work: () => Response | Promise<Response>): P
     try {
         return await work();
     } catch (failure) {
+        if (failure instanceof PublishRefusal && failure.blockers !== undefined) {
+            return c.json({ error: failure.message, blockers: failure.blockers }, failure.status);
+        }
         if (failure instanceof CodeRefusal) {
             return c.json(error_body(failure.message), failure.status);
         }
@@ -249,21 +299,42 @@ async function refusing(c: Context, work: () => Response | Promise<Response>): P
     }
 }
 
-function parse_path(text: string): string {
+function is_record(value: unknown): value is Record<string, unknown> {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parse_json_object(text: string): Record<string, unknown> {
     let parsed: unknown;
     try {
         parsed = JSON.parse(text) as unknown;
     } catch {
         throw new CodeRefusal("request body must be a JSON object", 400);
     }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    if (!is_record(parsed)) {
         throw new CodeRefusal("request body must be a JSON object", 400);
     }
-    const path = (parsed as Record<string, unknown>)["path"];
+    return parsed;
+}
+
+function parse_path(text: string): string {
+    const path = parse_json_object(text)["path"];
     if (typeof path !== "string") {
         throw new CodeRefusal("`path` must be a path relative to the project library", 400);
     }
     return path;
+}
+
+function parse_publish_request(text: string): LibraryPublishRequest {
+    const parsed = parse_json_object(text);
+    const repo = parsed["repo"];
+    const path = parsed["path"];
+    if (typeof repo !== "string" || repo.trim() === "") {
+        throw new CodeRefusal("`repo` must name a repo of the project", 400);
+    }
+    if (typeof path !== "string") {
+        throw new CodeRefusal("`path` must name a folder in the repo", 400);
+    }
+    return { repo: repo.trim(), path };
 }
 
 function error_body(error: string): ErrorResponse {

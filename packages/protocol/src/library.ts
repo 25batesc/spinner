@@ -6,6 +6,7 @@
 // folder, not a store of its own. The mapping is the `library` key of the project's spec;
 // nothing in the repo names it. This file holds the check of the key, the types and the
 // rules the daemon and the UI must agree on; it uses no `node:` module.
+import { code_path_hidden } from "./code.js";
 import type { SessionFileEntry } from "./files.js";
 import type { SpecProblem } from "./stack-share.js";
 import type { StackLibrary } from "./stack-spec.js";
@@ -16,6 +17,8 @@ export const LIBRARY_ENTRIES_MAX = 2000;
 export const LIBRARY_DEPTH_MAX = 8;
 /** The `path` of a library in a repo is at most this long. */
 export const LIBRARY_PATH_CHARS_MAX = 200;
+/** Each file list in `LibraryPublishPreviewResponse` is capped at this many paths. */
+export const LIBRARY_PUBLISH_FILES_MAX = 200;
 
 /** Where a project's library is. */
 export interface LibraryPlace {
@@ -55,6 +58,72 @@ export interface LibraryResponse {
     /** Capability token for the library's sandboxed site route; absent without a site key. */
     site_token?: string;
 }
+
+/** Body of `POST /projects/:name/library/publish/preview` and `…/library/publish`. */
+export interface LibraryPublishRequest {
+    /** The repo key in the project's spec. */
+    repo: string;
+    /** The relative folder inside `repo` to publish into (for example `docs`). */
+    path: string;
+}
+
+/**
+ * `POST /projects/:name/library/publish/preview`: what publishing the private library into
+ * `path` of `repo` would change against `origin/<base>`, without touching any checkout.
+ */
+export interface LibraryPublishPreviewResponse {
+    /** The repo key in the project's spec. */
+    repo: string;
+    /** `owner/name` read from the repo's `origin` remote, or null when not on github.com. */
+    full_name: string | null;
+    /** The repo's base branch. */
+    base: string;
+    /** Normalized relative folder inside the repo (no trailing slash). */
+    path: string;
+    /** Relative paths under `path` that will be added, sorted, capped at 200. */
+    add: string[];
+    /** Relative paths under `path` that will be updated, sorted, capped at 200. */
+    update: string[];
+    /** Relative paths under `path` that will be removed, sorted, capped at 200. */
+    remove: string[];
+    /** Exact count of files to add. */
+    add_count: number;
+    /** Exact count of files to update. */
+    update_count: number;
+    /** Exact count of files to remove. */
+    remove_count: number;
+    /** Private library entries skipped by hidden, secret, or symlink guards, capped at 200. */
+    skipped_hidden: string[];
+    /**
+     * Added or updated UTF-8 text files mentioning Spinner or `.spinner/`, capped at 200.
+     * Advisory warning only: never blocks publishing.
+     */
+    spinner_mentions: string[];
+    /** Plain sentences explaining why publish is currently blocked; empty when ready. */
+    blockers: string[];
+    /** True when `add_count + update_count + remove_count === 0`. */
+    unchanged: boolean;
+}
+
+/** `POST /projects/:name/library/publish`: either already up to date, or one opened PR. */
+export type LibraryPublishResponse =
+    | {
+        unchanged: true;
+        repo: string;
+        base: string;
+        path: string;
+    }
+    | {
+        unchanged: false;
+        repo: string;
+        base: string;
+        path: string;
+        branch: string;
+        url: string;
+        added: number;
+        updated: number;
+        removed: number;
+    };
 
 /** `spec.library` as a place; null for a spec without the key. */
 export function library_place(library: StackLibrary | undefined): LibraryPlace | null {
@@ -143,4 +212,36 @@ function library_path_problem(path: unknown): string | null {
         return "must name a folder below the repo's root, without `.` or an empty part";
     }
     return parts.includes(".git") ? "must not be inside `.git`" : null;
+}
+
+/** Normalizes a publish target folder by trimming whitespace and trailing slashes. */
+export function normalize_library_publish_path(path: string): string {
+    return path.trim().replace(/\/+$/, "");
+}
+
+/**
+ * Why a publish target folder is refused, or null: the same rules as `library.path` plus no
+ * hidden dot-segments, no NUL bytes, and no secret-named path segments.
+ */
+export function library_publish_path_problem(path: unknown): string | null {
+    if (typeof path !== "string") {
+        return library_path_problem(path);
+    }
+    const trimmed = path.trim();
+    const base_problem = library_path_problem(trimmed);
+    if (base_problem !== null) {
+        return base_problem;
+    }
+    if (trimmed.includes("\0")) {
+        return "must not contain a NUL character";
+    }
+    const normalized = normalize_library_publish_path(trimmed);
+    const parts = normalized.split("/");
+    if (parts.some((part) => part.startsWith("."))) {
+        return "must not contain a hidden folder";
+    }
+    if (code_path_hidden(normalized, []) !== null) {
+        return "must not name a hidden or secret path";
+    }
+    return null;
 }
