@@ -4,11 +4,14 @@
 
 /* The chat's measures, in one place. The column holds about 85 letters of the chat's text
    to a line; the agent's head (`agent-rows.css`) and the Context tab stand on its edges.
-   A turn starts one turn gap under the last, the blocks of a turn stand a block gap apart,
-   and the work row sits a work gap over the answer it led to. A level that opens holds its
-   rows one step in: the sign's column and the gap after it, 20 px. */
+   A wide table may reach past the column to the right up to `--chat-table-scale` times its
+   width (960 px for a 600 px column), bounded by the panel's room. A turn starts one turn
+   gap under the last, the blocks of a turn stand a block gap apart, and the work row sits a
+   work gap over the answer it led to. A level that opens holds its rows one step in: the
+   sign's column and the gap after it, 20 px. */
 .agents-view {
     --chat-width: 600px;
+    --chat-table-scale: 1.6;
     --chat-sign: 12px;
     --chat-step: calc(var(--chat-sign) + var(--space-2));
     --chat-turn-gap: var(--space-5);
@@ -16,7 +19,21 @@
     --chat-work-gap: var(--space-1);
     --chat-remark-lines: 6;
 }
+/* `--chat-side` is the side padding plus the scrollbar gutter `AgentChat` measures, shared
+   by the dock and the wide-table bound. `--chat-table-extra` is the room to the right of
+   the centred column, capped by `--chat-table-scale` and rounded down to a whole pixel so a
+   half-pixel margin cannot make `.chat-scroll` overflow by 1 px. */
 .agent-chat {
+    --chat-side: calc(var(--space-2) + var(--chat-gutter, 0px));
+    --chat-table-extra: round(
+        down,
+        clamp(
+            0px,
+            50cqi - var(--chat-side) - var(--chat-width) / 2,
+            var(--chat-width) * (var(--chat-table-scale) - 1)
+        ),
+        1px
+    );
     flex: 1 1 0; min-height: 260px; display: flex; flex-direction: column; min-width: 0;
 }
 /* A scrollbar that takes space gets the same room at both sides, so the column stays in the
@@ -96,6 +113,21 @@
 .chat-answer > :first-child { margin-top: 0; }
 .chat-answer > :last-child { margin-bottom: 0; }
 .chat-answer pre { overflow-x: auto; }
+/* A table in an agent's chat text starts at the column's left edge and may grow to the
+   right up to `--chat-table-extra` beyond its container; a table inside an open fold starts
+   further in and shares the same right bound. A table that fits the column stays 100%, and
+   one wider than the bound scrolls inside its own wrap. Prose cells (`chat-table.ts`) keep
+   at least 24 characters of content width so an unbreakable column cannot squeeze them to
+   a word per line. */
+.agent-chat .chat-answer .table-wrap {
+    width: max-content; min-width: 100%;
+    max-width: calc(100% + var(--chat-table-extra, 0px));
+}
+.agent-chat .chat-needs { --chat-table-extra: 0px; }
+.agent-chat .chat-answer .ui-table td { overflow-wrap: break-word; }
+.agent-chat .chat-answer .ui-table td.chat-cell-prose {
+    min-width: calc(24ch + 2 * var(--space-2)); overflow-wrap: anywhere;
+}
 /* The newest remark of a turn that runs stands under the working line. A long one shows
    its first lines; `show all` opens it. */
 .md.chat-answer[data-cut="true"] {
@@ -173,6 +205,8 @@
 .chat-thought-head, .chat-work-thought { color: var(--text-2); font-style: italic; }
 .chat-work-thought { white-space: pre-wrap; }
 .chat-work-remark { color: var(--text-2); }
+/* A remark inside a folded work row fills its level's width so tables share the right bound. */
+.chat-work-remark > .chat-answer { flex: 1 1 0; min-width: 0; }
 
 /* A tool call's row is 12 px mono; the sign and the count are the chat's own, as on every
    level. */
@@ -234,7 +268,6 @@
 /* The dock's box is the column's: the same side padding as the list, and the room of the
    list's scrollbar when it takes any. */
 .chat-dock {
-    --chat-side: calc(var(--space-2) + var(--chat-gutter, 0px));
     flex: none; position: relative; display: flex; flex-direction: column; gap: var(--space-1);
     width: 100%; max-width: calc(var(--chat-width) + 2 * var(--chat-side)); margin: 0 auto;
     padding: 0 var(--chat-side) var(--space-2);

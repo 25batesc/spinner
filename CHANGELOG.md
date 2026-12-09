@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Wide tables in the chat**
+
+- A table an agent writes in the chat may now grow to the right beyond the 600 px text column into the room beside it in the Agents panel, bounded by the panel's right side room and scrollbar and by 1.6 times the column width (960 px). The operator: "in a case like this, i think its ok for the content to overflow the chat width but not the chat itself. not unlimeted horizontal space, but enough extra to make sense."
+- A table that fits the column stays as before, and one wider than the bound scrolls sideways inside its own box; the chat itself never scrolls sideways. A table inside an open fold starts further in and keeps the same right bound.
+- Cells of running prose (at least 24 characters across words outside file cards) keep a minimum content width of `24ch`, so an unbreakable column such as file cards never squeezes a prose column to one or two words per line, in a wide panel or a narrow one. Prose, operator messages, the working line, code blocks, the chat box and the Library's reader are unchanged.
+
 **Behind base and `update`**
 
 - The daemon now fetches `origin/<base>` at most once every 5 minutes per repo clone used by live sessions, touching no working tree and no local branch. Each session's `RepoSync` records optional `base`, `base_behind`, `library_behind` (changed files in the project library since the merge base), and `base_fetched`. A repo without a remote or whose fetch fails logs once until it recovers and shows nothing on screen.

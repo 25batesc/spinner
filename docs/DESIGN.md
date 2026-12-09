@@ -767,12 +767,13 @@ of the bar did not move. The rule is `barProject` in `session-groups.ts`.
 **The chat** is one column in the middle of the Agents panel (the operator, 2026-12-03:
 "right now my issue is that the chat in the middle feels a little spacey or wide"; "i
 just think we can massage values and chat width or other stuff a little to make it even
-better and more balanced and focus the chat more"). Its measures are four custom
+better and more balanced and focus the chat more"). Its measures are five custom
 properties on `.agents-view`, in `chat.css`:
 
 | Property | Value | What it is |
 |---|---|---|
 | `--chat-width` | 600 px | The column: the messages, the status row and the chat box. |
+| `--chat-table-scale` | 1.6 | Bound on a wide table's width relative to `--chat-width` (960 px). |
 | `--chat-turn-gap` | `--space-5`, 24 px | From the end of a turn to his next message. |
 | `--chat-block-gap` | `--space-3`, 12 px | Between the blocks of a turn, and over the status row. |
 | `--chat-work-gap` | `--space-1`, 4 px | From a work row to the answer it led to. |
@@ -784,9 +785,25 @@ about a third less of a long answer on one screen than the 820 px column did. Th
 rows and the status row keep the body size, so they are quieter than the answer. A
 heading of an answer is not smaller than the text: `h1` and `h2` are `--text-heading`,
 `h3` and smaller are the text's size. Headings, bold words and the numbers of a list are
-`--text-strong` in all rendered markdown. A table of an answer is the shared `.ui-table`
-in a wrap that scrolls, and a code block scrolls inside itself; neither is wider than
-the column.
+`--text-strong` in all rendered markdown. A code block scrolls inside itself and keeps
+the column's width.
+
+**A wide table in an agent's text** may grow to the right beyond the column (the operator,
+2026-12-08: "in a case like this, i think its ok for the content to overflow the chat
+width but not the chat itself. not unlimeted horizontal space, but enough extra to make
+sense"). The table starts on the column's left edge and keeps its flat `.ui-table` look.
+Its wrap grows at most to the panel's right room (stopping `--chat-side` inside the edge
+and scrollbar) or `--chat-table-scale` times `--chat-width`, whichever is smaller. For a
+600 px column that cap is 960 px, enough for a long file card beside an 85-character
+prose column. CSS computes `--chat-table-extra` from `50cqi`, `--chat-side` and
+`--chat-width`, rounded down to a whole pixel so the chat never scrolls sideways. A table
+that fits the column stays 100%, and a wider table scrolls inside its wrap. A table inside
+an open fold starts further in and keeps the same right bound. Running prose cells (at
+least 24 characters across words outside file cards; `isProseCell` in `chat-table.ts`)
+keep a `24ch` content floor. An unbreakable column therefore never squeezes prose to a
+word per line, in a wide panel or a narrow one. Prose, operator messages, the working
+line, code blocks, blockquotes, the chat box and the Library's reader (`.sf-doc`) do not
+move.
 
 In a panel wider than the column, the column is centred with equal margins. In a narrower
 panel it fills the panel. His message is a box on the lighter step at the column's right edge, at most

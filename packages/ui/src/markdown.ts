@@ -19,6 +19,7 @@ import anchor from "markdown-it-anchor";
 import footnote from "markdown-it-footnote";
 import taskLists from "markdown-it-task-lists";
 
+import { isProseCell, PROSE_CELL_CLASS } from "./chat-table.ts";
 import {
     fileCardParts,
     filePieces,
@@ -299,6 +300,49 @@ chat.core.ruler.push("session_files", (state) => {
     for (const token of state.tokens) {
         if (token.type === "inline" && token.children !== null) {
             token.children = linkSessionFiles(state, token.children, sessionPath, env.libraryPath);
+        }
+    }
+});
+
+/**
+ * Visible text of a table cell's inline children outside file cards, so a prose column next
+ * to a file card earns the minimum prose width while the file card's own cell stays compact.
+ */
+function cellProseText(children: readonly Token[]): string {
+    const parts: string[] = [];
+    let inCard = 0;
+    for (const child of children) {
+        if (child.type === "link_open") {
+            const classes = String(child.attrGet("class") ?? "");
+            if (inCard > 0 || classes.split(/\s+/).includes("file-card")) {
+                inCard += 1;
+            }
+        } else if (child.type === "link_close") {
+            if (inCard > 0) {
+                inCard -= 1;
+            }
+        } else if (inCard > 0) {
+            continue;
+        } else if (child.type === "text" || child.type === "code_inline") {
+            parts.push(child.content);
+        } else if (child.type === "softbreak" || child.type === "hardbreak") {
+            parts.push(" ");
+        }
+    }
+    return parts.join("");
+}
+
+// After `session_files`, so file cards are already links and do not count as running prose.
+chat.core.ruler.push("chat_table_cells", (state) => {
+    const tokens = state.tokens;
+    for (let idx = 0; idx + 1 < tokens.length; idx += 1) {
+        const open = tokens[idx];
+        const content = tokens[idx + 1];
+        if (open?.type !== "td_open" || content?.type !== "inline" || content.children === null) {
+            continue;
+        }
+        if (isProseCell(cellProseText(content.children))) {
+            open.attrJoin("class", PROSE_CELL_CLASS);
         }
     }
 });
