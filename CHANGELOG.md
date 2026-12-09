@@ -4,8 +4,8 @@
 
 **Wide tables in the chat**
 
-- A table an agent writes in the chat may now grow to the right beyond the 600 px text column into the room beside it in the Agents panel, bounded by the panel's right side room and scrollbar and by 1.6 times the column width (960 px). The operator: "in a case like this, i think its ok for the content to overflow the chat width but not the chat itself. not unlimeted horizontal space, but enough extra to make sense."
-- A table that fits the column stays as before, and one wider than the bound scrolls sideways inside its own box; the chat itself never scrolls sideways. A table inside an open fold starts further in and keeps the same right bound.
+- A table an agent writes in the chat may now grow equally to the left and right beyond the 600 px text column while staying centred, up to two thirds more than the column width (5/3, or 1000 px: 200 px on each side) and bounded by the panel's side room and scrollbar. The operator: "i meant more like the content would extend on the left and right and stay centered up to maybe 2/3rds extra than the normal chat window and any more it becomes scrollable."
+- A table that fits the column stays on the column as before, and one wider than the bound scrolls sideways inside its own centred box; the chat itself never scrolls sideways, and every table stands on whole pixels with no `transform` blur. Inside an open fold a table never crosses the level's rail: it starts on the level's left edge and grows to the right up to the same right edge a bounded top-level table reaches.
 - Cells of running prose (at least 24 characters across words outside file cards) keep a minimum content width of `24ch`, so an unbreakable column such as file cards never squeezes a prose column to one or two words per line, in a wide panel or a narrow one. Prose, operator messages, the working line, code blocks, the chat box and the Library's reader are unchanged.
 
 **Behind base and `update`**

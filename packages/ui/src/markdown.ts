@@ -108,7 +108,11 @@ export function renderMarkdownUnsafe(text: string): string {
 const chat = new MarkdownIt({ html: true, linkify: true, breaks: true, highlight });
 chat.use(footnote);
 chat.use(taskLists, { enabled: false, label: true });
-sharedTables(chat);
+// Chat tables sit in a `.table-slot` so CSS can centre a wide table on the column without
+// `transform`, while keeping the unused side room transparent to clicks (`chat.css`).
+chat.renderer.rules.table_open = () =>
+    '<div class="table-slot"><div class="table-wrap"><table class="ui-table">\n';
+chat.renderer.rules.table_close = () => "</table></div></div>\n";
 chat.renderer.rules["link_open"] = linkOpen;
 
 /** `Run` beside the commands of a text: `off` says why none can run now, null when one can. */

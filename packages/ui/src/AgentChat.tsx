@@ -90,6 +90,7 @@ import { agentLabel } from "./agent-view.ts";
 import {
     QUOTE_CUT_NOTE, quotedMessage, quotedParts, takesQuote, withQuote, type Quote,
 } from "./chat-quote.ts";
+import { snapTableWidth } from "./chat-table.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
 import { subagentChatLine, subagentGroupLine } from "./goldfish.ts";
 import { MachineMark, usePress } from "./MachineMark.tsx";
@@ -163,6 +164,20 @@ function commandAt(target: Element | null): string | null {
 }
 
 /**
+ * Snaps every chat table's wrap under `root` to an even integer width so centring inside
+ * `.table-slot` never places a medium table's left or right edge on a fractional pixel.
+ */
+function snapTables(root: Element): void {
+    for (const wrap of root.querySelectorAll<HTMLElement>(".table-slot > .table-wrap")) {
+        wrap.style.removeProperty("--table-snap");
+        const width = wrap.getBoundingClientRect().width;
+        if (width > 0) {
+            wrap.style.setProperty("--table-snap", `${snapTableWidth(width)}px`);
+        }
+    }
+}
+
+/**
  * The agent's answer as markdown. A session file it names is a link that opens the file in
  * the Files view, and a command it gives has `Run`, which runs it in a new terminal.
  * Memoized: only the message that streams renders again.
@@ -174,6 +189,7 @@ const Answer = memo(function Answer({ text, cut = false }: {
 }) {
     const links = useContext(SessionFileLinksContext);
     const runner = useContext(CommandRunnerContext);
+    const root = useRef<HTMLDivElement>(null);
     const off = runner?.off;
     const rendered = useMemo(
         () => renderChatMarkdown(
@@ -186,6 +202,11 @@ const Answer = memo(function Answer({ text, cut = false }: {
     );
     // A path of a session repo opens in the Library's `Code` root (or `Project` root for library).
     const html = useCodeLinks(rendered, links?.code ?? null);
+    useLayoutEffect(() => {
+        if (root.current !== null) {
+            snapTables(root.current);
+        }
+    }, [html]);
     const onClick = (event: MouseEvent<HTMLDivElement>) => {
         const target = event.target instanceof Element ? event.target : null;
         const file = target?.closest(`a[${SESSION_FILE_ATTR}]`)?.getAttribute(SESSION_FILE_ATTR);
@@ -206,6 +227,7 @@ const Answer = memo(function Answer({ text, cut = false }: {
     // The HTML passed through DOMPurify in `renderChatMarkdown`.
     return (
         <div
+            ref={root}
             className="md chat-answer"
             data-cut={cut}
             onClick={onClick}
@@ -1276,10 +1298,15 @@ export function AgentChat({
         if (node === null || typeof ResizeObserver === "undefined") {
             return;
         }
+        let lastWidth = -1;
         const observer = new ResizeObserver(() => {
             // The room a scrollbar takes at each side of the list, for the dock (`chat.css`).
             const gutter = (node.offsetWidth - node.clientWidth) / 2;
             node.parentElement?.style.setProperty("--chat-gutter", `${gutter}px`);
+            if (node.clientWidth !== lastWidth) {
+                lastWidth = node.clientWidth;
+                snapTables(node);
+            }
             if (!awayNow.current) {
                 node.scrollTop = node.scrollHeight;
             }

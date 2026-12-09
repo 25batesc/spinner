@@ -7,6 +7,7 @@ import {
     PROSE_CELL_CLASS,
     PROSE_CELL_MIN_CHARS,
     isProseCell,
+    snapTableWidth,
 } from "./chat-table.ts";
 import {
     renderChatMarkdownUnsafe,
@@ -44,6 +45,17 @@ describe("isProseCell", () => {
     it("normalizes repeated whitespace before measuring", () => {
         expect(isProseCell("   short     words   ")).toBe(false);
         expect(isProseCell("first line\nsecond line\nthird line here")).toBe(true);
+    });
+});
+
+describe("snapTableWidth", () => {
+    it("keeps even widths and rounds odd or fractional widths up to the next even px", () => {
+        expect(snapTableWidth(600)).toBe(600);
+        expect(snapTableWidth(1000)).toBe(1000);
+        expect(snapTableWidth(630.015625)).toBe(632);
+        expect(snapTableWidth(631)).toBe(632);
+        expect(snapTableWidth(631.5)).toBe(632);
+        expect(snapTableWidth(632.01)).toBe(634);
     });
 });
 
@@ -96,6 +108,14 @@ describe("chat table cell marking", () => {
         ].join("\n");
         const html = renderChatMarkdownUnsafe(md, session);
         expect(html).not.toContain(PROSE_CELL_CLASS);
+    });
+
+    it("wraps chat tables in a table-slot and leaves document tables without one", () => {
+        const md = "| A | B |\n| --- | --- |\n| 1 | 2 |";
+        expect(renderChatMarkdownUnsafe(md, session)).toContain(
+            '<div class="table-slot"><div class="table-wrap"><table class="ui-table">',
+        );
+        expect(renderMarkdownUnsafe(md)).not.toContain("table-slot");
     });
 
     it("does not alter document markdown rendered for the Library or Context tab", () => {

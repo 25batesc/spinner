@@ -21,3 +21,11 @@ export function isProseCell(text: string): boolean {
     const normalized = text.trim().replace(/\s+/g, " ");
     return normalized.length >= PROSE_CELL_MIN_CHARS && normalized.includes(" ");
 }
+
+/**
+ * Rounds a chat table's natural width up to the next even integer pixel so centring it
+ * inside an even-width `.table-slot` puts both edges on whole pixels without adding scroll.
+ */
+export function snapTableWidth(width: number): number {
+    return Math.ceil(Math.ceil(width) / 2) * 2;
+}
