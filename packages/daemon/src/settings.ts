@@ -46,7 +46,8 @@ const THEME_FILE_BYTES_MAX = 256 * 1024;
 /** The top-level keys this build writes. A `PUT` replaces each one. */
 const OWNED_KEYS = [
     "theme", "motion", "default_model", "default_thinking", "default_project",
-    "agents", "integrations", "sessions", "layouts", "skill_sources",
+    "subagent_model", "subagent_thinking", "agents", "integrations", "sessions", "layouts",
+    "skill_sources",
 ];
 /**
  * `agents.harness`, `operator` and `review` are accepted and ignored: the terminal harness,
@@ -420,6 +421,20 @@ function read_defaults(record: Record<string, unknown>): Partial<Settings> | str
             return "`default_project` must be a non-empty string when given";
         }
         settings.default_project = default_project;
+    }
+    const subagent_model = record["subagent_model"];
+    if (subagent_model !== undefined) {
+        if (typeof subagent_model !== "string" || subagent_model.length === 0) {
+            return "`subagent_model` must be a non-empty string when given";
+        }
+        settings.subagent_model = subagent_model;
+    }
+    const subagent_thinking = record["subagent_thinking"];
+    if (subagent_thinking !== undefined) {
+        if (!is_thinking_level(subagent_thinking)) {
+            return "`subagent_thinking` must be a thinking level when given";
+        }
+        settings.subagent_thinking = subagent_thinking;
     }
     return settings;
 }

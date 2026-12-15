@@ -150,6 +150,11 @@ export interface PiHarnessOptions {
     /** `provider/model` for an agent that names none (`config.yaml` `default_model`). */
     default_model?: string;
     /**
+     * `settings.subagent_model` and `subagent_thinking`, read at each spawn. They go into
+     * the agent's pi settings, so its pi-subagents children take them.
+     */
+    subagent_defaults?: () => SubagentDefaults;
+    /**
      * What the plugins change of an agent's environment (`plugins/host.ts` `agent_env`),
      * asked at each spawn with the names of the variables the agent would inherit.
      */
@@ -318,7 +323,10 @@ export function pi_spawn_plan(input: PiSpawnInput, options: PiHarnessOptions): P
         env[SUBAGENTS_TEMP_ROOT_ENV] = input.subagent_runs;
     }
     // The overlay keeps the operator's pi settings and sets the idle timeout explicitly.
-    env["PI_CODING_AGENT_DIR"] = pi_idle_overlay(input.pi_dir);
+    env["PI_CODING_AGENT_DIR"] = pi_idle_overlay(
+        input.pi_dir,
+        options.subagent_defaults?.() ?? {},
+    );
     return {
         env_unset: inherited_agent_env(env),
         pi: options.pi(),
@@ -331,16 +339,31 @@ export function pi_spawn_plan(input: PiSpawnInput, options: PiHarnessOptions): P
     };
 }
 
+/** The model and thinking level of a lead's subagents (`Settings.subagent_model`). */
+export interface SubagentDefaults {
+    model?: string;
+    thinking?: ThinkingLevel;
+}
+
+/**
+ * The key of the overlay's pi settings that names Spinner's choice for subagents. The
+ * operator's model-router extension reads it and gives that model to a launch that names
+ * none, instead of the route of its own `model-routing.json`.
+ */
+export const SPINNER_SUBAGENTS_KEY = "spinnerSubagents";
+
+/** Upper bound on the agent directories one refresh of the overlays visits. */
+const OVERLAY_REFRESH_MAX = 2_000;
+
 /**
  * A per-agent copy of the operator's pi config dir with `httpIdleTimeoutMs` and the retry
  * count set. Other entries are symlinks, so auth and extensions still resolve. The child
  * gets this as `PI_CODING_AGENT_DIR`; the daemon's own env is unchanged.
  */
-export function pi_idle_overlay(pi_dir: string): string {
+export function pi_idle_overlay(pi_dir: string, subagent: SubagentDefaults = {}): string {
     const overlay = join(pi_dir, "idle-config");
     mkdirSync(overlay, { recursive: true });
-    const user = process.env["PI_CODING_AGENT_DIR"];
-    const user_dir = user !== undefined && user !== "" ? user : join(homedir(), ".pi", "agent");
+    const user_dir = operator_pi_dir();
     if (existsSync(user_dir)) {
         for (const name of readdirSync(user_dir)) {
             if (name === "settings.json") {
@@ -352,11 +375,99 @@ export function pi_idle_overlay(pi_dir: string): string {
             }
         }
     }
-    const settings = read_settings_object(join(user_dir, "settings.json"));
+    write_overlay_settings(overlay, subagent);
+    return overlay;
+}
+
+/** `PI_CODING_AGENT_DIR` of the daemon, else `~/.pi/agent`. */
+function operator_pi_dir(): string {
+    const user = process.env["PI_CODING_AGENT_DIR"];
+    return user !== undefined && user !== "" ? user : join(homedir(), ".pi", "agent");
+}
+
+/**
+ * Writes the overlay's `settings.json`: the operator's pi settings, the idle timeout, the
+ * retry count, and the subagent defaults.
+ */
+function write_overlay_settings(overlay: string, subagent: SubagentDefaults): void {
+    const settings = read_settings_object(join(operator_pi_dir(), "settings.json"));
     settings["httpIdleTimeoutMs"] = PI_HTTP_IDLE_TIMEOUT_MS;
     settings["retry"] = { maxRetries: PI_RETRIES_MAX, ...object_or_empty(settings["retry"]) };
-    writeFileSync(join(overlay, "settings.json"), `${JSON.stringify(settings)}\n`);
-    return overlay;
+    const written = with_subagent_defaults(settings, subagent);
+    writeFileSync(join(overlay, "settings.json"), `${JSON.stringify(written)}\n`);
+}
+
+/**
+ * pi settings in which every pi-subagents child that names no model takes `subagent`.
+ * pi-subagents gives `defaultModel` and `defaultThinking` only to an agent without its own
+ * model or level, and an `agentOverrides` entry is its own. So each entry takes the choice
+ * too, and its fallback list goes: that list belongs to the model it replaces. Without a
+ * choice the settings stay as the operator wrote them.
+ */
+export function with_subagent_defaults(
+    settings: Record<string, unknown>,
+    subagent: SubagentDefaults,
+): Record<string, unknown> {
+    const { model, thinking } = subagent;
+    if (model === undefined && thinking === undefined) {
+        return settings;
+    }
+    const block = { ...object_or_empty(settings["subagents"]) };
+    if (model !== undefined) {
+        block["defaultModel"] = model;
+    }
+    if (thinking !== undefined) {
+        block["defaultThinking"] = thinking;
+    }
+    const overrides: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(object_or_empty(block["agentOverrides"]))) {
+        const entry = { ...object_or_empty(value) };
+        if (model !== undefined) {
+            entry["model"] = model;
+            delete entry["fallbackModels"];
+        }
+        if (thinking !== undefined) {
+            entry["thinking"] = thinking;
+        }
+        overrides[name] = entry;
+    }
+    block["agentOverrides"] = overrides;
+    const choice: Record<string, string> = {};
+    if (model !== undefined) {
+        choice["model"] = model;
+    }
+    if (thinking !== undefined) {
+        choice["thinking"] = thinking;
+    }
+    return { ...settings, subagents: block, [SPINNER_SUBAGENTS_KEY]: choice };
+}
+
+/**
+ * Rewrites the pi settings of each agent of the sessions given, so a running agent's next
+ * subagent takes a changed choice without a restart: pi-subagents reads its settings file
+ * again when the file changed. A session without agents is skipped. Returns the count of
+ * overlays written.
+ */
+export function refresh_pi_overlays(
+    session_paths: readonly string[],
+    subagent: SubagentDefaults,
+): number {
+    let written = 0;
+    for (const session_path of session_paths) {
+        const agents = join(session_path, "agents");
+        if (!existsSync(agents)) {
+            continue;
+        }
+        for (const name of readdirSync(agents)) {
+            assert.ok(written < OVERLAY_REFRESH_MAX, "overlay refresh bound");
+            const overlay = join(agents, name, "pi", "idle-config");
+            if (existsSync(join(overlay, "settings.json"))) {
+                write_overlay_settings(overlay, subagent);
+                written += 1;
+            }
+        }
+    }
+    return written;
 }
 
 /** A settings block as an object; a value of another shape counts as no block. */

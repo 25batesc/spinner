@@ -154,6 +154,23 @@ describe("settings", () => {
         expect(bad.status).toBe(400);
     });
 
+    it("round-trips the subagent model and thinking level, and refuses a bad one", async () => {
+        const document = {
+            theme: "system",
+            subagent_model: "openrouter/openai/gpt-sub",
+            subagent_thinking: "high",
+        };
+        const written = await call("PUT", "/settings", document);
+        expect(written.status).toBe(200);
+        expect(((await written.json()) as SettingsResponse).settings).toEqual(document);
+        const read = await call("GET", "/settings");
+        expect(((await read.json()) as SettingsResponse).settings).toEqual(document);
+        const no_model = await call("PUT", "/settings", { theme: "system", subagent_model: "" });
+        expect(no_model.status).toBe(400);
+        const bad = await call("PUT", "/settings", { theme: "system", subagent_thinking: "lots" });
+        expect(bad.status).toBe(400);
+    });
+
     it("stores the motion switch, and a document without it stays without it", async () => {
         const off = await call("PUT", "/settings", { theme: "system", motion: false });
         expect(((await off.json()) as SettingsResponse).settings)

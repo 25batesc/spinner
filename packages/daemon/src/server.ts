@@ -96,7 +96,12 @@ import type { ActionContext } from "./actions.js";
 import { Deliverer } from "./agents/delivery.js";
 import { WakeChecker } from "./agents/wakes.js";
 import { OperatorWait } from "./agents/waiting.js";
-import { PiRpcHarness, type AgentHandle } from "./agents/harness.js";
+import {
+    PiRpcHarness,
+    refresh_pi_overlays,
+    type AgentHandle,
+    type SubagentDefaults,
+} from "./agents/harness.js";
 import { mount_comment_routes } from "./agents/routes-comments.js";
 import { agent_history, agent_history_tail } from "./agents/history.js";
 import { TranscriptLog } from "./agents/transcript-log.js";
@@ -1759,6 +1764,7 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
         on_stderr: (agent: string, line: string) => log(`pi ${agent}: ${line}`),
         daemon_url: () => `http://${host}:${bound_port}`,
         github_access: () => github_access_of(home),
+        subagent_defaults: () => subagent_defaults_of(home),
         plugin_env: plugins.agent_env.bind(plugins),
         ...(options.extension === undefined ? {} : { extension: options.extension }),
         ...(options.default_model === undefined ? {} : { default_model: options.default_model }),
@@ -2142,9 +2148,15 @@ export async function start_daemon(options: DaemonOptions): Promise<Daemon> {
             // cost was already folded would never warn or pause until the next write.
             costs?.refold();
             spend?.review();
-            for (const summary of list_sessions(home).sessions) {
+            const sessions = list_sessions(home).sessions;
+            for (const summary of sessions) {
                 publish_view(summary.dir);
             }
+            // A running lead's next subagent takes a changed subagent model at once.
+            refresh_pi_overlays(
+                sessions.map((summary) => summary.path),
+                subagent_defaults_of(home),
+            );
         },
     });
     // The watchers come up before the port opens: a client that sees `/health` answer must
@@ -2304,6 +2316,19 @@ function with_default_project(
     } catch (error) {
         log(`settings: ${describe_error(error)}; no default project`);
         return request;
+    }
+}
+
+/** `settings.subagent_model` and `subagent_thinking`; none when the file does not parse. */
+function subagent_defaults_of(home: SpinnerHome): SubagentDefaults {
+    try {
+        const { subagent_model, subagent_thinking } = read_settings(home).settings;
+        return {
+            ...(subagent_model === undefined ? {} : { model: subagent_model }),
+            ...(subagent_thinking === undefined ? {} : { thinking: subagent_thinking }),
+        };
+    } catch {
+        return {};
     }
 }
 

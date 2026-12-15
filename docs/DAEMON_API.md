@@ -136,7 +136,7 @@ WebSockets below.
 | `PUT /sessions/:dir/mission/section` | `MissionSectionRequest` | `MissionSectionResponse` | The daemon serializes writes. The `item` mode is below. |
 | `POST /sessions/:dir/inbox` | `InboxMessageRequest` | `InboxMessageResponse` | Writes the message and delivers it. |
 | `GET /sessions/:dir/agents/default-brief` | | `DefaultBriefResponse` | Query `name`, `repo`, both optional. |
-| `POST /sessions/:dir/agents` | `AddAgentRequest` | `AgentResponse` | 201. Model: the request, else the agent's last run, else `settings.default_model`, else `config.yaml`. Harness: `settings.agents.harness`, else `config.yaml`. First turn: a new agent gets `message`, else the go signal (read the mission and the brief, take your Plan items, start); a listed agent (a resume) gets `message` or nothing. `first_turn` answers pi's disposition, `queued` when pi refused it (it goes with the next prompt), or `none`. |
+| `POST /sessions/:dir/agents` | `AddAgentRequest` | `AgentResponse` | 201. Model: the request, else the agent's last run, else `settings.subagent_model` for an agent other than the lead, else `settings.default_model`, else `config.yaml`. Harness: `settings.agents.harness`, else `config.yaml`. First turn: a new agent gets `message`, else the go signal (read the mission and the brief, take your Plan items, start); a listed agent (a resume) gets `message` or nothing. `first_turn` answers pi's disposition, `queued` when pi refused it (it goes with the next prompt), or `none`. |
 | `POST /sessions/:dir/spend-limit` | `SpendLimitRequest` | `SessionResponse` | Sets this session's own limit. `limit_usd: null` means no limit for this session. A number at or below the current cost is 400. Above the cost, or null, also lifts a pause at the limit. |
 | `POST /sessions/:dir/agents/:name/prompt` | `AgentMessageRequest` | `AgentCommandResponse` | 409 with the state for a stopped agent, and 409 when the session is paused at its spending limit (the sentence says how to lift it). An operator prompt is not queued. `images`, at most `MESSAGE_IMAGES_MAX` (8): paths relative to the session directory, each an existing PNG under `artifacts/` (links resolved), sent to pi as images; 400 for any other. The same for `steer`, except a steer that is not from the operator is held and delivered on resume. |
 | `POST /sessions/:dir/agents/:name/steer` | `AgentMessageRequest` | `AgentCommandResponse` | Enters after the current turn. A steer to `lead` with `source: "operator"` adds 1 to `outcomes.operator_steers`; below. |
@@ -581,6 +581,8 @@ Slack) stays in `config.yaml`. The document is `Settings`:
 | `theme` | `system`, `light`, `dark`, `rainbow`, or the name of a valid `~/.spinner/themes/<name>.json`. `system` follows the OS. |
 | `default_model` | Optional. `provider/model` for an agent that names none. Absent: pi decides. |
 | `default_thinking` | Optional. A thinking level (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`) for an agent that names none. Absent: pi decides. |
+| `subagent_model` | Optional. `provider/model` for the agents a lead starts that name none: a worker it adds (`POST /sessions/:dir/agents` without a model), and a pi-subagents child it launches without a model. Absent: a worker takes `default_model`, and a child takes what the operator's pi settings give it. The daemon writes it into each agent's pi settings (`agents/<name>/pi/idle-config/settings.json`) as `subagents.defaultModel`, onto each `subagents.agentOverrides` entry, and as `spinnerSubagents.model`, at each spawn and again after each `PUT /settings`, so a running lead's next child takes a change. |
+| `subagent_thinking` | Optional. A thinking level for the same agents, written the same way (`defaultThinking`, each override's `thinking`, `spinnerSubagents.thinking`). Absent: a worker takes `default_thinking`, and a child what the pi settings give it. |
 | `default_project` | Optional. A project path or name for `POST /sessions` when the body names none. A named project wins. |
 | `agents.github` | Optional. `guarded` (the default) or `full`. With `full` a session's lead acts on GitHub as the operator. Its shell may run `git push`, `gh pr create`, `comment`, `review`, `merge` and a writing `gh api`. Its tools `pr` `open`, `thread_reply` and `thread_resolve` work. The autopilot runs (below). The extension reads the setting at each spawn as `SPINNER_GITHUB`. Slack posts, `approve`, `land`, `reset` and `close` stay the operator's. The operator agent stays guarded. |
 | `integrations.<id>` | Optional. One block per plugin, by plugin id. `enabled` is the plugin's switch, which the daemon reads; absent, the plugin's manifest decides. The plugin checks the other keys and says what they mean. The block of a plugin that is not loaded is not answered and not accepted; it stays in the file ([PLUGINS.md](PLUGINS.md), "The data rule"). |
@@ -1126,7 +1128,8 @@ resumes each agent on its transcript.
 ## Configuration
 
 `settings.default_model` wins over `config.yaml` `default_model`; the manager reads the
-settings file on every `add`. `agents.harness` in either file is accepted and ignored.
+settings file on every `add`. For an agent other than the lead, `settings.subagent_model` and
+`subagent_thinking` come before `default_model` and `default_thinking`. `agents.harness` in either file is accepted and ignored.
 
 ## The UI snapshot
 

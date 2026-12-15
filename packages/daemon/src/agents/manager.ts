@@ -103,14 +103,32 @@ import {
 async function default_thinking(
     handle: AgentHandle,
     listed: ThinkingLevel | undefined,
-    settings: Settings,
+    fallback: ThinkingLevel | undefined,
     reported: ThinkingLevel | undefined,
 ): Promise<ThinkingLevel | undefined> {
-    if (listed !== undefined || settings.default_thinking === undefined) {
+    if (listed !== undefined || fallback === undefined) {
         return reported;
     }
-    await handle.set_thinking(settings.default_thinking);
-    return settings.default_thinking;
+    await handle.set_thinking(fallback);
+    return fallback;
+}
+
+/**
+ * The model and thinking level of an agent that names none. The lead takes the defaults. A
+ * worker is an agent the lead started, so the subagent choice comes first, and the defaults
+ * fill what it leaves out.
+ */
+export function unnamed_agent_defaults(
+    name: string,
+    settings: Settings,
+): { model: string | undefined; thinking: ThinkingLevel | undefined } {
+    if (role_of_agent(name) === "lead") {
+        return { model: settings.default_model, thinking: settings.default_thinking };
+    }
+    return {
+        model: settings.subagent_model ?? settings.default_model,
+        thinking: settings.subagent_thinking ?? settings.default_thinking,
+    };
 }
 import { agent_history_tail } from "./history.js";
 import { TranscriptLog } from "./transcript-log.js";
@@ -839,11 +857,12 @@ export class AgentManager {
         // `default` is the placeholder `record` writes for pi's own choice, not a model id.
         const listed_model = listed?.model === "default" ? undefined : listed?.model;
         // The operator's `settings.yaml` sits between the request and `config.yaml`: the
-        // request's model, else the one this agent ran with, else `settings.default_model`,
-        // else the harness's `config.yaml` default. A settings file that does not parse is
-        // logged, not fatal here.
+        // request's model, else the one this agent ran with, else the settings' default
+        // (`subagent_model` first for a worker), else the harness's `config.yaml` default.
+        // A settings file that does not parse is logged, not fatal here.
         const settings = this.read_settings();
-        const model = request.model ?? listed_model ?? settings.default_model;
+        const unnamed = unnamed_agent_defaults(request.name, settings);
+        const model = request.model ?? listed_model ?? unnamed.model;
         this.write_agents_file(summary);
         ensure_session_private_library(
             this.home,
@@ -877,7 +896,12 @@ export class AgentManager {
         const { model: pi_model, thinking: reported } = spawned.started_with ?? {};
         // A listed thinking level is what this agent ran with. Otherwise the operator's
         // default, sent once at start. An agent that names none and no default: pi decides.
-        const thinking = await default_thinking(handle, listed?.thinking, settings, reported);
+        const thinking = await default_thinking(
+            handle,
+            listed?.thinking,
+            unnamed.thinking,
+            reported,
+        );
         const spec: AgentSpec = {
             harness: HARNESS,
             model: pi_model ?? model ?? "default",

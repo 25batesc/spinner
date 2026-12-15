@@ -26,7 +26,8 @@ import { create_session } from "../store/session-store.js";
 import { down } from "../actions.js";
 import { agent_pid_path, process_alive } from "../stack/host-service.js";
 import {
-    PI_RETRIES_MAX, PiRpcHarness, default_extension_path, pi_idle_overlay, pi_spawn_plan,
+    PI_RETRIES_MAX, PiRpcHarness, SPINNER_SUBAGENTS_KEY, default_extension_path,
+    pi_idle_overlay, pi_spawn_plan, refresh_pi_overlays, with_subagent_defaults,
 } from "./harness.js";
 import { events_of_transcript } from "./history.js";
 import { AgentManager, ensure_brief } from "./manager.js";
@@ -487,6 +488,127 @@ describe("AgentManager with PiRpcHarness", () => {
         expect(again.argv).toContain("claude-r");
         await manager.stop_all();
         delete process.env["FAKE_PI_ARGS_FILE"];
+    });
+
+    it("gives an unnamed worker the subagent model, and the lead the default", async () => {
+        const summary = create_session(home, { title: "Subagent model" });
+        for (const name of ["backend", "lead"]) {
+            mkdirSync(join(summary.path, "agents", name), { recursive: true });
+            writeFileSync(join(summary.path, "agents", name, "BRIEF.md"), `# ${name}\n`);
+        }
+        writeFileSync(
+            join(home.root, "settings.yaml"),
+            [
+                "theme: system",
+                "default_model: openai/gpt-s",
+                "default_thinking: low",
+                "subagent_model: openrouter/openai/gpt-sub",
+                "subagent_thinking: high",
+                "",
+            ].join("\n"),
+        );
+        const args_file = join(home.root, "args.json");
+        process.env["FAKE_PI_ARGS_FILE"] = args_file;
+        const harness = new PiRpcHarness({ pi: () => FAKE_PI });
+        const manager = new AgentManager(home, harness, new EventBus());
+        await manager.add(summary, { name: "backend" });
+        const worker = JSON.parse(readFileSync(args_file, "utf8")) as Spawned;
+        expect(worker.argv).toContain("openai/gpt-sub");
+        await manager.add(summary, { name: "lead" });
+        const lead = JSON.parse(readFileSync(args_file, "utf8")) as Spawned;
+        expect(lead.argv).toContain("gpt-s");
+        expect(lead.argv).not.toContain("openai/gpt-sub");
+        const yaml = parse(readFileSync(join(summary.path, "session.yaml"), "utf8")) as Session;
+        expect(yaml.agents["backend"]).toMatchObject({ thinking: "high" });
+        expect(yaml.agents["lead"]).toMatchObject({ thinking: "low" });
+        await manager.stop_all();
+        delete process.env["FAKE_PI_ARGS_FILE"];
+    });
+});
+
+// Goal: a lead's pi-subagents children take the operator's subagent choice, and a running
+// agent takes a changed choice without a restart. Method: build the overlay from a pi
+// config dir with routing overrides, then refresh it, and read what pi-subagents would read.
+describe("the subagent choice in an agent's pi settings", () => {
+    const saved = process.env["PI_CODING_AGENT_DIR"];
+    let dir = "";
+    const user_settings = {
+        theme: "dark",
+        subagents: {
+            agentOverrides: {
+                builder: { model: "x/routed", thinking: "medium", fallbackModels: ["x/b"] },
+                scout: { tools: "read" },
+            },
+        },
+    };
+
+    beforeEach(() => {
+        dir = mkdtempSync(join(tmpdir(), "spinner-pi-subagents-"));
+        process.env["PI_CODING_AGENT_DIR"] = join(dir, "user");
+        mkdirSync(join(dir, "user"));
+        writeFileSync(join(dir, "user", "settings.json"), JSON.stringify(user_settings));
+    });
+
+    afterEach(() => {
+        if (saved === undefined) {
+            delete process.env["PI_CODING_AGENT_DIR"];
+        } else {
+            process.env["PI_CODING_AGENT_DIR"] = saved;
+        }
+        rmSync(dir, { recursive: true, force: true });
+    });
+
+    function overlay_settings(overlay: string): Record<string, unknown> {
+        return JSON.parse(readFileSync(join(overlay, "settings.json"), "utf8")) as Record<
+            string,
+            unknown
+        >;
+    }
+
+    it("keeps the operator's routing when there is no choice", () => {
+        const settings = overlay_settings(pi_idle_overlay(join(dir, "agent")));
+        expect(settings["subagents"]).toEqual(user_settings.subagents);
+        expect(settings[SPINNER_SUBAGENTS_KEY]).toBeUndefined();
+    });
+
+    it("gives every child the choice, each override too, and drops the old fallbacks", () => {
+        const choice = { model: "openrouter/openai/gpt-sub", thinking: "high" as const };
+        const settings = overlay_settings(pi_idle_overlay(join(dir, "agent"), choice));
+        expect(settings["subagents"]).toEqual({
+            defaultModel: "openrouter/openai/gpt-sub",
+            defaultThinking: "high",
+            agentOverrides: {
+                builder: { model: "openrouter/openai/gpt-sub", thinking: "high" },
+                scout: { tools: "read", model: "openrouter/openai/gpt-sub", thinking: "high" },
+            },
+        });
+        expect(settings[SPINNER_SUBAGENTS_KEY]).toEqual(choice);
+        expect(settings["theme"]).toBe("dark");
+        expect(settings["retry"]).toEqual({ maxRetries: PI_RETRIES_MAX });
+    });
+
+    it("sets only the thinking level when only that is chosen", () => {
+        const settings = with_subagent_defaults(user_settings, { thinking: "xhigh" });
+        expect(settings["subagents"]).toEqual({
+            defaultThinking: "xhigh",
+            agentOverrides: {
+                builder: { model: "x/routed", thinking: "xhigh", fallbackModels: ["x/b"] },
+                scout: { tools: "read", thinking: "xhigh" },
+            },
+        });
+    });
+
+    it("rewrites the overlays of the sessions given, and skips a session without agents", () => {
+        const session = join(dir, "session");
+        const overlay = pi_idle_overlay(join(session, "agents", "lead", "pi"));
+        mkdirSync(join(dir, "empty"));
+        const written = refresh_pi_overlays([session, join(dir, "empty")], {
+            model: "a/changed",
+        });
+        expect(written).toBe(1);
+        expect(overlay_settings(overlay)[SPINNER_SUBAGENTS_KEY]).toEqual({ model: "a/changed" });
+        refresh_pi_overlays([session], {});
+        expect(overlay_settings(overlay)[SPINNER_SUBAGENTS_KEY]).toBeUndefined();
     });
 });
 

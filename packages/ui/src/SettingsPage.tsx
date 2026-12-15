@@ -30,6 +30,8 @@ import {
     withGithub,
     withMotion,
     withSpendLimit,
+    withSubagentModel,
+    withSubagentThinking,
     withTheme,
     type SettingsSectionId,
 } from "./settings-page.ts";
@@ -107,6 +109,9 @@ export function SettingsPage(props: SettingsPageProps) {
                 )}
                 {props.settings !== null && section === "sessions" && (
                     <NewSessions settings={props.settings} save={save} />
+                )}
+                {props.settings !== null && section === "sessions" && (
+                    <Subagents settings={props.settings} save={save} />
                 )}
                 {props.settings !== null && section === "integrations" && (
                     <Integrations settings={props.settings} save={save} />
@@ -309,11 +314,62 @@ function NewSessions({ settings, save }: {
             </div>
             <p className="muted">
                 A new session that names its own project or model uses that instead.
-                The lead starts with these. Workers use the same defaults when they name none.
+                The lead starts with these. Workers take the subagent settings below first.
             </p>
         </section>
     );
 }
+
+/** The model and thinking level of the agents a lead starts. Absent: the defaults above. */
+function Subagents({ settings, save }: {
+    settings: Settings;
+    save: (next: Settings) => void;
+}) {
+    return (
+        <section className="set-section" aria-label="Subagents">
+            <h3 className="ui-label">Subagents</h3>
+            <div className="set-rows ui-group">
+                <SettingRow title="Subagent model">
+                    <ModelPicker
+                        look="field"
+                        value={settings.subagent_model ?? ""}
+                        label={settings.subagent_model ?? AS_DEFAULT}
+                        title="The model of the agents a lead starts"
+                        ariaLabel="Subagent model"
+                        none={AS_DEFAULT}
+                        onChange={(value) => save(withSubagentModel(settings, value))}
+                    />
+                </SettingRow>
+                <SettingRow title="Subagent thinking level">
+                    <select
+                        aria-label="Subagent thinking level"
+                        value={settings.subagent_thinking ?? ""}
+                        onChange={(event) => {
+                            const value = event.target.value;
+                            if (value === "" || is_thinking_level(value)) {
+                                save(withSubagentThinking(settings, value));
+                            }
+                        }}
+                    >
+                        <option value="">{AS_DEFAULT}</option>
+                        {THINKING_LEVELS.map((level) => (
+                            <option key={level} value={level}>{level}</option>
+                        ))}
+                    </select>
+                </SettingRow>
+            </div>
+            <p className="muted">
+                The builders and scouts a lead starts with its subagent tool, and the workers
+                it adds, use these when the lead names no model. A change reaches a running
+                session at its next subagent. Empty: workers use the defaults above, and
+                subagents use your pi settings.
+            </p>
+        </section>
+    );
+}
+
+/** The choice that leaves a subagent setting empty. */
+const AS_DEFAULT = "as the default";
 
 function SpendLimitRow({ settings, save }: {
     settings: Settings;

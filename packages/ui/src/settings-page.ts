@@ -71,6 +71,26 @@ export function withDefaultThinking(settings: Settings, level: ThinkingLevel | "
     return next;
 }
 
+export function withSubagentModel(settings: Settings, model: string): Settings {
+    const next = { ...settings };
+    if (model === "") {
+        delete next.subagent_model;
+    } else {
+        next.subagent_model = model;
+    }
+    return next;
+}
+
+export function withSubagentThinking(settings: Settings, level: ThinkingLevel | ""): Settings {
+    const next = { ...settings };
+    if (level === "") {
+        delete next.subagent_thinking;
+    } else {
+        next.subagent_thinking = level;
+    }
+    return next;
+}
+
 /** Empty or 0 drops the key: absent means no limit, which is today's behaviour. */
 export function withSpendLimit(settings: Settings, usd: number | null): Settings {
     const next: Settings = { ...settings, sessions: { ...settings.sessions } };

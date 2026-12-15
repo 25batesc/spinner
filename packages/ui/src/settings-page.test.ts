@@ -11,6 +11,8 @@ import {
     withDefaultProject,
     withDefaultThinking,
     withMotion,
+    withSubagentModel,
+    withSubagentThinking,
     settingsSections,
 } from "./settings-page.ts";
 
@@ -35,6 +37,18 @@ describe("settings documents", () => {
         expect(thinking.default_thinking).toBe("high");
         expect(thinking.theme).toBe("dark");
         expect(withDefaultThinking(thinking, "").default_thinking).toBeUndefined();
+    });
+
+    it("sets and clears the subagent model and thinking level and keeps the defaults", () => {
+        const base: Settings = { ...BASE, default_model: "openai/gpt-y" };
+        const model = withSubagentModel(base, "openrouter/openai/gpt-sub");
+        expect(model.subagent_model).toBe("openrouter/openai/gpt-sub");
+        expect(model.default_model).toBe("openai/gpt-y");
+        expect(withSubagentModel(model, "").subagent_model).toBeUndefined();
+        const thinking = withSubagentThinking(model, "high");
+        expect(thinking.subagent_thinking).toBe("high");
+        expect(thinking.subagent_model).toBe("openrouter/openai/gpt-sub");
+        expect(withSubagentThinking(thinking, "").subagent_thinking).toBeUndefined();
     });
 
     it("writes motion only when it is off, so an old document stays as it was", () => {

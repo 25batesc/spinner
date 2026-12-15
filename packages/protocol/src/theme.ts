@@ -393,6 +393,14 @@ export interface Settings {
     /** Thinking level for an agent that names none. Absent: pi decides. */
     default_thinking?: ThinkingLevel;
     /**
+     * `provider/model` for the agents a lead starts: the workers it adds that name none, and
+     * its pi-subagents children that name none. Absent: a worker takes `default_model`, and
+     * a child takes what the operator's pi settings give it.
+     */
+    subagent_model?: string;
+    /** Thinking level for the same agents. Absent: as for `subagent_model`. */
+    subagent_thinking?: ThinkingLevel;
+    /**
      * Project path or name for a new session that names none. The new-session form
      * preselects it. Absent: no project.
      */
