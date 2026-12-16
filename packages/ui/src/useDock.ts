@@ -8,7 +8,6 @@ import {
     closePanel,
     defaultState,
     groupNode,
-    isOpen,
     layoutTree,
     loadDock,
     moveShown,
@@ -19,6 +18,7 @@ import {
     saveDock,
     setActive,
     settle,
+    showPanel,
     shownDock,
     toggleMaximize,
     toggleMinimize,
@@ -173,12 +173,7 @@ export function useDock(hidden: readonly PanelId[]): DockApi {
     }, [put]);
 
     const show = useCallback((panel: PanelId) => {
-        put((current) => {
-            const tree = isOpen(current.tree, panel)
-                ? setActive(current.tree, panel)
-                : openPanel(current.tree, panel, current.lastPlaces[panel] ?? null);
-            return revealPanel({ ...current, tree }, panel);
-        });
+        put((current) => showPanel(current, panel));
     }, []);
 
     return {

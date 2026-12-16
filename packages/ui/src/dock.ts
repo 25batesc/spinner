@@ -1540,6 +1540,20 @@ export function toggleMinimize(stored: StoredDock, groupId: string): StoredDock 
 }
 
 /** Opens the group that holds `panel` when it is minimized: a shown panel is never a strip. */
+/**
+ * Shows `panel` whatever the layout: a closed panel opens where it last was, a panel behind
+ * its group's front tab comes to the front, and a minimize or a maximize of another group
+ * that would hide it ends. A file link in the chat needs this: on 2026-12-16 the operator
+ * clicked one with the Files panel closed, and only switching tabs did nothing.
+ */
+export function showPanel(stored: StoredDock, panel: PanelId): StoredDock {
+    const tree = isOpen(stored.tree, panel)
+        ? setActive(stored.tree, panel)
+        : openPanel(stored.tree, panel, stored.lastPlaces[panel] ?? null);
+    const maximized = stored.maximized === groupOf(tree, panel) ? stored.maximized : null;
+    return revealPanel({ ...stored, tree, maximized }, panel);
+}
+
 export function revealPanel(stored: StoredDock, panel: PanelId): StoredDock {
     const id = groupOf(stored.tree, panel);
     if (id === undefined || !stored.minimized.includes(id)) {

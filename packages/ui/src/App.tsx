@@ -340,14 +340,15 @@ export function App() {
     const revisions = revisionsOf(state, selected);
     const openFile = (path: string) => {
         setFileAsk((old) => ({ path, seq: (old?.seq ?? 0) + 1 }));
-        dock.activate("library");
+        // `show`, not `activate`: the Files panel may be closed or behind a maximize.
+        dock.show("library");
     };
     const openLibrary = (path: string) => {
         if (selected !== undefined) {
             setLibraryAsk((old) => ({ dir: selected, path, seq: (old?.seq ?? 0) + 1 }));
             enter(selected, { kind: "library", path });
         }
-        dock.activate("library");
+        dock.show("library");
     };
     // A deep link into a session opens its panel once, when the address names it.
     const deepLink = app.route.show === "session" ? app.route.open : undefined;
@@ -363,11 +364,11 @@ export function App() {
         if (deepLink?.kind === "code") {
             const target = deepLink.target;
             setCodeAsk((old) => ({ dir, target, seq: (old?.seq ?? 0) + 1 }));
-            dock.activate("library");
+            dock.show("library");
         } else if (deepLink?.kind === "library") {
             const path = deepLink.path;
             setLibraryAsk((old) => ({ dir, path, seq: (old?.seq ?? 0) + 1 }));
-            dock.activate("library");
+            dock.show("library");
         } else if (deepLink?.kind !== "pr") {
             // Back returned from a code or library address, or the address names a session file:
             // the Library shows what it showed before, or that file.

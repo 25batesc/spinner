@@ -42,6 +42,7 @@ import {
     revealPanel,
     saveDock,
     settle,
+    showPanel,
     shownDock,
     shownTree,
     defaultState,
@@ -517,6 +518,41 @@ describe("serialize, parse, fromLegacy", () => {
         const loaded = loadDock(storage);
         expect(sameLayout(loaded.tree, DEFAULT_TREE)).toBe(true);
         expect(loaded.maximized).toBeNull();
+    });
+});
+
+// Goal: a file link in the chat shows the Files panel in every layout the operator can
+// leave: closed, behind another tab of its group, or behind a maximize of another group.
+describe("showPanel", () => {
+    const start = (): StoredDock => ({ ...defaultState(), tree: normalize(DEFAULT_TREE) });
+
+    it("opens a closed panel where it last was, at the front of its group", () => {
+        const closed = closePanel(start().tree, "library");
+        const stored: StoredDock = {
+            ...start(),
+            tree: closed.tree,
+            lastPlaces: closed.lastPlace === null ? {} : { library: closed.lastPlace },
+        };
+        const shown = showPanel(stored, "library");
+        expect(isOpen(shown.tree, "library")).toBe(true);
+        expect(groupOf(shown.tree, "library")).toBe("g-work");
+        expect(walk(shown.tree).groups.find((g) => g.id === "g-work")?.active).toBe("library");
+    });
+
+    it("brings an open panel to the front of its group", () => {
+        const stored = { ...start(), tree: setActive(start().tree, "agents") };
+        const shown = showPanel(stored, "library");
+        expect(walk(shown.tree).groups.find((g) => g.id === "g-work")?.active).toBe("library");
+    });
+
+    it("ends a maximize or minimize that hides it, and keeps a maximize of its own group", () => {
+        const work = groupOf(start().tree, "library") ?? "";
+        const other = walk(start().tree).groups.find((g) => g.id !== work)?.id ?? "";
+        const hidden: StoredDock = { ...start(), maximized: other, minimized: [work] };
+        const shown = showPanel(hidden, "library");
+        expect(shown.maximized).toBeNull();
+        expect(shown.minimized).toEqual([]);
+        expect(showPanel({ ...start(), maximized: work }, "library").maximized).toBe(work);
     });
 });
 
