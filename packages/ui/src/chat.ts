@@ -229,6 +229,11 @@ export interface HandledBlock {
     brief: string;
     /** True when `brief` is not the whole of those words. */
     clipped: boolean;
+    /**
+     * The whole of those words when they start with `Needs you:`, else "". The chat shows
+     * them in full outside the fold: they ask the operator to act (`NEEDS_YOU`).
+     */
+    needs: string;
     /** Tool calls in the turn. */
     steps: number;
     /** True while the turn runs and has no answer yet. */
@@ -246,6 +251,14 @@ export type ChatTimelineItem =
 
 /** The characters of a handled turn's answer that show without opening the turn. */
 export const BRIEF_CHARS_MAX = 320;
+
+/**
+ * How the lead starts the brief of a folded turn when the operator must decide or do
+ * something (`brief-template.ts`), with or without bold. Such a brief is not cut: on
+ * 2026-12-16 the operator could not find the commands a lead left him, because they were
+ * past the 320 characters of the fold (19 such briefs were cut in session s073 alone).
+ */
+const NEEDS_YOU = /^(?:\*\*|__)?Needs you:/u;
 
 /**
  * A tool call with no result is running only while its agent is in a turn. Once the agent
@@ -475,6 +488,7 @@ function handledBlock(opener: Opener, blocks: ChatBlock[], running: boolean): Ha
         blocks,
         brief: said.slice(0, BRIEF_CHARS_MAX),
         clipped: said.length > BRIEF_CHARS_MAX,
+        needs: NEEDS_YOU.test(whole) ? whole : "",
         steps,
         live: running && said === "",
     };

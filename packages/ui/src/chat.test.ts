@@ -250,6 +250,22 @@ describe("the chat's turns", () => {
         expect(pinged?.kind === "handled" && pinged.brief).toHaveLength(BRIEF_CHARS_MAX);
     });
 
+    it("keeps the whole brief of a folded turn that needs the operator, and only that one", () => {
+        const wake = "Spinner: wake w5: check the download.";
+        const commands = "```bash\ncd ~/knit && snapshot.py restore &&\nspinner up s077\n```";
+        const needs = `**Needs you:** the tool is ready. ${"Detail. ".repeat(40)}\n\n${commands}`;
+        const blocks = chatBlocks([u(1000, wake), t("1"), a(2000, needs)], false);
+        expect(blocks[0]).toMatchObject({ kind: "handled", clipped: true, needs: needs.trim() });
+        const shown = blocks[0]?.kind === "handled" ? blocks[0].needs : "";
+        expect(shown).toContain("spinner up s077");
+        const plain = chatBlocks([u(1000, wake), a(2000, "Needs you: run it.")], false)[0];
+        expect(plain).toMatchObject({ needs: "Needs you: run it." });
+        const quiet = chatBlocks([u(1000, wake), a(2000, "No action: done.")], false)[0];
+        expect(quiet).toMatchObject({ needs: "", brief: "No action: done." });
+        const later = chatBlocks([u(1000, wake), a(2000, "Done. Needs you: nothing.")], false)[0];
+        expect(later).toMatchObject({ needs: "" });
+    });
+
     it("leaves the operator's turn whole when a ping enters it, and marks a live one", () => {
         const ping = "Spinner autopilot: your pull request needs you.";
         // The ping follows a tool call: pi delivered it into the turn the operator started.

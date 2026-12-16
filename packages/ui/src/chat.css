@@ -105,6 +105,8 @@
     display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
 }
 .chat-handled-who { color: var(--text); font-weight: 600; }
+/* A brief that asks the operator to act: whole, as an answer, under the turn's line. */
+.chat-handled-needs { margin: 2px 0 0 var(--chat-step); min-width: 0; }
 /* The message as it was sent. The line at its left is its level's rail, and no other. */
 .chat-notice-text {
     padding: var(--space-1) 0; color: var(--text-2); font-size: var(--text-body);

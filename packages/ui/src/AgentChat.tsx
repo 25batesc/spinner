@@ -586,7 +586,9 @@ function SpinnerNotice({ text }: { text: string }) {
 
 /**
  * A turn that Spinner or another agent started: the message's one line, then the agent's
- * brief of what it did. It opens to the message, the work and the whole answer.
+ * brief of what it did. It opens to the message, the work and the whole answer. A brief
+ * that starts with `Needs you:` shows whole and formatted, so its commands can be read
+ * and run without opening the turn.
  */
 function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
     const level = useLevel();
@@ -607,7 +609,12 @@ function HandledTurn({ block, who }: { block: HandledBlock; who: string }) {
                 <span className="chat-work-label">{block.line}</span>
                 {steps !== "" && <span className="chat-level-count">{steps}</span>}
             </LevelHead>
-            {!level.open && block.brief !== "" && (
+            {!level.open && block.needs !== "" && (
+                <div className="chat-handled-needs">
+                    <Answer text={block.needs} />
+                </div>
+            )}
+            {!level.open && block.needs === "" && block.brief !== "" && (
                 <div className="chat-handled-brief">
                     <span className="chat-handled-who">{who}:</span> {block.brief}
                     {block.clipped ? "…" : ""}
