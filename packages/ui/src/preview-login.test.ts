@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     accountRequest, accountRoute, asksSignIn, firstAddress, holdsLogin, isSecretField, loginRoute,
-    nextPath, projectAddress, signInLine, type SignIn,
+    isSignInAddress, nextPath, projectAddress, signInLine, type SignIn,
 } from "./preview-login.ts";
 import { initialState, reduce } from "./state.ts";
 
@@ -50,6 +50,15 @@ describe("when a preview asks for a sign-in", () => {
         expect(nextPath("https://sso.acme.example/login", URL_WEB)).toBe("/");
         expect(nextPath("not an address", URL_WEB)).toBe("/");
         expect(loginRoute("s001 a", "web")).toBe("/sessions/s001%20a/services/web/login");
+    });
+
+    it("never sends a failed one-use sign-in address as the next destination", () => {
+        const failed = `${URL_WEB}/__spinner/login/expired?next=%2F`;
+        expect(isSignInAddress(failed, URL_WEB)).toBe(true);
+        expect(isSignInAddress(failed, "http://admin.s001.localhost")).toBe(false);
+        expect(isSignInAddress(`${URL_WEB}/login`, URL_WEB)).toBe(false);
+        expect(nextPath(failed, URL_WEB)).toBe("/");
+        expect(nextPath(`${URL_WEB}/login?next=%2Forders`, URL_WEB)).toBe("/login?next=%2Forders");
     });
 
     it("loads the sign-in address once, then the preview's own", () => {

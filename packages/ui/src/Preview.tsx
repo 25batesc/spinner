@@ -23,7 +23,7 @@ import type {
 } from "@spinner/protocol";
 
 import { Icon, IconButton } from "./PaneHead.tsx";
-import { firstAddress, type SignInOpen } from "./preview-login.ts";
+import { firstAddress, isSignInAddress, type SignInOpen } from "./preview-login.ts";
 import { PreviewComment } from "./PreviewComment.tsx";
 
 export interface PreviewProps {
@@ -536,9 +536,25 @@ function BridgePreview({
         };
     }, [bridge, previewKey, url, isFrozen, shown]);
 
+    // Subscribe before navigating. If the sign-in page itself fails, its script cannot
+    // fall back to manual sign-in. Open the service once, not the same one-use address.
+    useEffect(() => {
+        setNav(initialNavigation(url));
+        return bridge.previews.subscribe((event) => {
+            if (event.key !== previewKey) {
+                return;
+            }
+            if (event.type === "failed" && isSignInAddress(event.url, url)) {
+                setNote("Automatic sign-in did not load. Sign in on the app’s own page.");
+                void bridge.previews.navigate(previewKey, url);
+            } else if (event.type === "navigated") {
+                const { url: at, title, canGoBack, canGoForward, loading } = event;
+                setNav({ url: at, title, canGoBack, canGoForward, loading });
+            }
+        });
+    }, [bridge, previewKey, url]);
+
     // After the effect above made the view at `url`: the sign-in address loads in it once.
-    // The view's own URL stays `url`, so a view the desktop makes again never loads a dead
-    // address.
     const signIn = login?.signIn;
     const onUsed = login?.onUsed;
     const onAgain = login?.onAgain;
@@ -558,15 +574,7 @@ function BridgePreview({
         return () => clearTimeout(timer);
     }, [note]);
 
-    useEffect(() => {
-        setNav(initialNavigation(url));
-        return bridge.previews.subscribe((event) => {
-            if (event.key === previewKey && event.type === "navigated") {
-                const { url: at, title, canGoBack, canGoForward, loading } = event;
-                setNav({ url: at, title, canGoBack, canGoForward, loading });
-            }
-        });
-    }, [bridge, previewKey, url]);
+    const temporary = isSignInAddress(nav.url, url);
 
     const call = (method: (key: PreviewKey) => Promise<unknown>) => () => void method(previewKey);
     const capture = bridge.previews.capture;
@@ -581,10 +589,14 @@ function BridgePreview({
     return (
         <>
             <BrowserBar
-                nav={nav}
+                nav={temporary ? { ...nav, url } : nav}
                 onNavigate={(to) => void bridge.previews.navigate(previewKey, to)}
-                onReload={call((key) => bridge.previews.reload(key))}
-                onOpenExternal={call((key) => bridge.previews.openExternal(key))}
+                onReload={temporary
+                    ? () => void bridge.previews.navigate(previewKey, url)
+                    : call((key) => bridge.previews.reload(key))}
+                onOpenExternal={temporary
+                    ? () => openTab(url, undefined)
+                    : call((key) => bridge.previews.openExternal(key))}
                 onBack={call((key) => bridge.previews.back(key))}
                 onForward={call((key) => bridge.previews.forward(key))}
                 onDevtools={call((key) => bridge.previews.devtools(key))}

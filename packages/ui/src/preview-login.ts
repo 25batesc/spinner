@@ -60,20 +60,29 @@ export function asksSignIn(
     return entered && shown && !seen.has(key) && holdsLogin(service, native);
 }
 
-/**
- * The path a sign-in ends on: where `current` is on the service's host, or `/` when the
- * preview has wandered to another host.
- */
-export function nextPath(current: string, serviceUrl: string): string {
+const SIGN_IN_PREFIX = "/__spinner/login/";
+
+function serviceAddress(current: string, serviceUrl: string): URL | null {
     try {
         const at = new URL(current);
-        if (at.origin !== new URL(serviceUrl).origin) {
-            return "/";
-        }
-        return `${at.pathname}${at.search}${at.hash}`;
+        return at.origin === new URL(serviceUrl).origin ? at : null;
     } catch {
+        return null;
+    }
+}
+
+/** A one-use Spinner address is not a page to reload or return to after signing in. */
+export function isSignInAddress(current: string, serviceUrl: string): boolean {
+    return serviceAddress(current, serviceUrl)?.pathname.startsWith(SIGN_IN_PREFIX) ?? false;
+}
+
+/** Return to the app, never to another host or an earlier sign-in attempt. */
+export function nextPath(current: string, serviceUrl: string): string {
+    const at = serviceAddress(current, serviceUrl);
+    if (at === null || at.pathname.startsWith(SIGN_IN_PREFIX)) {
         return "/";
     }
+    return `${at.pathname}${at.search}${at.hash}`;
 }
 
 export function loginRoute(dir: string, service: string): string {
