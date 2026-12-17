@@ -117,6 +117,18 @@ describe("the chat's renderer", () => {
         expect(named).not.toContain("target=");
     });
 
+    it("shows an image that is a session file from the daemon, and leaves a web image", () => {
+        const shot = html("![Outer Meadows](artifacts/outer-meadows/shots/trail.png)");
+        const raw = "/sessions/s039-evals/files/raw?path=";
+        expect(shot).toContain(`src="${raw}artifacts%2Fouter-meadows%2Fshots%2Ftrail.png"`);
+        expect(shot).toContain('alt="Outer Meadows"');
+        const whole = html(`![a](${SESSION}/artifacts/a%20b.png)`);
+        expect(whole).toContain(`src="${raw}artifacts%2Fa%20b.png"`);
+        const web = html("![w](https://example.com/a.png)");
+        expect(web).toContain('src="https://example.com/a.png"');
+        expect(html("![r](src/logo.png)")).toContain('src="src/logo.png"');
+    });
+
     it("leaves a web link, a repo path and a fenced block alone", () => {
         const web = html("See https://example.com/artifacts/x.md and src/app.ts.");
         expect(web).not.toContain("data-session-file");

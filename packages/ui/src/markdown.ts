@@ -27,6 +27,7 @@ import {
     sessionFileOf,
 } from "./file-links.ts";
 import { commandOf, RUN_TITLE } from "./run-command.ts";
+import { rawUrl } from "./session-files.ts";
 
 // A short list keeps the bundle small; an unknown language renders as plain escaped text.
 const LANGUAGES: Record<string, Parameters<typeof hljs.registerLanguage>[1]> = {
@@ -188,6 +189,22 @@ function decodedHref(href: string): string {
     }
 }
 
+/**
+ * An image whose source is a session file, pointed at the daemon's bytes of that file. The
+ * operator, 2026-12-17, on 4 pictures a lead put in its answer as
+ * `![Outer Meadows](artifacts/outer-meadows/shots/trail.png)`: "the photos are not
+ * rendering". The page read the path against its own address, which serves no session
+ * file. The session's directory name is the last part of its path.
+ */
+function sessionImage(image: Token, sessionPath: string): Token {
+    const file = sessionFileOf(decodedHref(String(image.attrGet("src") ?? "")), sessionPath);
+    const dir = sessionPath.replace(/\/+$/, "").split("/").pop() ?? "";
+    if (file !== null && dir !== "") {
+        image.attrSet("src", rawUrl(dir, file));
+    }
+    return image;
+}
+
 /** The document outline of the app's icon set (`PaneHead.tsx`, `file`), 16 by 16. */
 const FILE_ICON_PATH = "M4 2.5h5l3 3v8h-8zM9 2.5v3h3";
 
@@ -238,7 +255,9 @@ function linkSessionFiles(
     const out: Token[] = [];
     let inLink = 0;
     for (const child of children) {
-        if (child.type === "link_open") {
+        if (child.type === "image") {
+            out.push(sessionImage(child, sessionPath));
+        } else if (child.type === "link_open") {
             inLink += 1;
             const href = decodedHref(String(child.attrGet("href") ?? ""));
             const file = sessionFileOf(href, sessionPath);
