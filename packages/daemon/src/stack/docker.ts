@@ -109,7 +109,9 @@ export async function ensure_proxy(http_port: number, proxy_dir: string): Promis
         TRAEFIK_IMAGE,
         [
             "-p",
-            `${http_port}:80`,
+            // Previews are local. On Docker Desktop the wildcard binding stalled requests
+            // with 5.4 KB of headers after sign-in. Loopback kept the same URLs working.
+            `127.0.0.1:${http_port}:80`,
             "-v",
             "/var/run/docker.sock:/var/run/docker.sock:ro",
             "-v",

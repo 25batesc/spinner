@@ -133,7 +133,12 @@ A monorepo needs one entry under `repos` and `path: .`. A single-service project
 
 **Temporal.** Optional, like any other service. When present, it runs per session, so workflow tasks never cross branches, and its UI gets a preview.
 
-**Proxy.** One Traefik container with the Docker provider, started by the daemon on first `up`. Labels on each service do the routing. `strip_frame_headers` adds a response-header middleware that removes `X-Frame-Options` and the `frame-ancestors` CSP directive so the web UI can embed the service.
+**Proxy.** The daemon starts one shared Traefik container on the first `up`.
+Docker publishes `proxy.http_port` (default 80) on `127.0.0.1` only. Use the service's
+`.localhost` URL on the same machine. Spinner leaves an already running proxy in place.
+Labels on each service do the routing. `strip_frame_headers` adds a response-header
+middleware that removes `X-Frame-Options` and the `frame-ancestors` CSP directive so the
+web UI can embed the service.
 
 **Harness.** Which agent harness new agents use, and harness-specific options. For pi, `trust_projects: true` passes `--approve`, so the repo's `.pi/` skills, extensions and settings load. Your user-level pi configuration (`~/.pi/agent`: skills, extensions, `AGENTS.md`) always loads, because Spinner runs pi with your agent directory.
 

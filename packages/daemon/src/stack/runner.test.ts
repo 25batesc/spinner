@@ -7,6 +7,7 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    rmSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ import { describe, expect, it } from "vitest";
 import { resolve_home } from "../home.js";
 import { next_session_id } from "../store/session-store.js";
 import {
+    ensure_proxy,
     postgres_version_conflict,
     proxy_mount_of,
     session_numbers_of,
@@ -177,6 +179,26 @@ describe("shared containers are machine-global", () => {
             "route files in the proxy directory: spinner-s016.yaml",
             "host services alive: s016-a/backend",
         ]);
+    });
+
+    it("publishes the configured preview port only on loopback", async () => {
+        // Record the arguments instead of starting a second machine-wide proxy.
+        const root = mkdtempSync(join(tmpdir(), "spinner-proxy-"));
+        const before = process.env["PATH"];
+        try {
+            writeFileSync(join(root, "docker"), [
+                "#!/bin/sh",
+                'test "$1" = run || exit 1',
+                'printf "%s\\n" "$@" > "${0%/*}/args"',
+            ].join("\n"), { mode: 0o755 });
+            process.env["PATH"] = root;
+            await ensure_proxy(8080, join(root, "routes"));
+            const args = readFileSync(join(root, "args"), "utf8").split("\n");
+            expect(args[args.indexOf("-p") + 1]).toBe("127.0.0.1:8080:80");
+        } finally {
+            process.env["PATH"] = before;
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     it("reads the directory a running proxy mounts, and none for an unlabelled one", () => {
