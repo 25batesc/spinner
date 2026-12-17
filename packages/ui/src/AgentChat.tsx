@@ -91,6 +91,7 @@ import {
     QUOTE_CUT_NOTE, quotedMessage, quotedParts, takesQuote, withQuote, type Quote,
 } from "./chat-quote.ts";
 import { snapTableWidth } from "./chat-table.ts";
+import { readDraft, windowDraftStorage, writeDraft } from "./chat-drafts.ts";
 import { ChatPrompt } from "./ChatPrompt.tsx";
 import { subagentChatLine, subagentGroupLine } from "./goldfish.ts";
 import { MachineMark, usePress } from "./MachineMark.tsx";
@@ -1211,7 +1212,22 @@ export interface AgentChatProps {
 export function AgentChat({
     view, agent, chat = emptyChat, onPage, subagents, nowMs, onOpenFish,
 }: AgentChatProps) {
-    const [text, setText] = useState("");
+    // Each agent of each session keeps its own unsent words (`chat-drafts.ts`). This
+    // component stays mounted when the session or the agent changes, so the box takes the
+    // draft of the new chat in the same render, before an effect could save the old words
+    // under the new chat.
+    const draftKey = `/sessions/${view.summary.dir}/agents/${agent}`;
+    const [text, setText] = useState(() => readDraft(windowDraftStorage(), draftKey));
+    const [textKey, setTextKey] = useState(draftKey);
+    if (textKey !== draftKey) {
+        setTextKey(draftKey);
+        setText(readDraft(windowDraftStorage(), draftKey));
+    }
+    useEffect(() => {
+        if (textKey === draftKey) {
+            writeDraft(windowDraftStorage(), draftKey, text);
+        }
+    }, [draftKey, textKey, text]);
     const [attached, setAttached] = useState<Attached[]>([]);
     const [quotes, setQuotes] = useState<readonly Quote[]>([]);
     const [uploading, setUploading] = useState(0);
