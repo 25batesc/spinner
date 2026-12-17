@@ -347,7 +347,7 @@ export async function up(
         load_config(ctx.home, ctx.env ?? process.env).config.port ??
         DAEMON_PORT;
     const logins = up_login_routes(ctx, on_change, daemon_port);
-    const options = { build: input.build === true, logins };
+    const options = { build: input.build === true, restart: input.restart === true, logins };
     const result = await stack_up(ctx.home, on_change, options, log);
     for (const [service, host] of Object.entries(result.hosts)) {
         log(`${service.padEnd(12)} http://${host}`);

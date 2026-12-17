@@ -81,8 +81,9 @@ function StackControl(props: {
     view: SessionView | undefined;
     onUp: () => void;
     onDown: () => void;
+    onRestart: () => void;
 }) {
-    const { state, off, view, onUp, onDown } = props;
+    const { state, off, view, onUp, onDown, onRestart } = props;
     const setupRunning = (view?.setup ?? view?.summary.session.setup)?.state === "running";
     // A session with no stack spec has nothing to spin up: the button says why.
     const upOff = (off && !setupRunning) || lacksStackSpec(view);
@@ -93,6 +94,14 @@ function StackControl(props: {
                     <MachineMark kind="stack-up" size={10} />
                     stack up
                 </span>
+                <button
+                    type="button"
+                    disabled={off || setupRunning}
+                    title="Restart this session's services. Keep its database and volumes."
+                    onClick={onRestart}
+                >
+                    restart stack
+                </button>
                 <button
                     type="button"
                     disabled={off}
@@ -149,6 +158,10 @@ export function SessionToolbar(props: SessionToolbarProps) {
     const up = () => {
         menu.close();
         void run(`/sessions/${dir}/up`);
+    };
+    const restart = () => {
+        menu.close();
+        void run(`/sessions/${dir}/up`, { restart: true });
     };
     const down = () => {
         menu.close();
@@ -207,7 +220,10 @@ export function SessionToolbar(props: SessionToolbarProps) {
             aria-label="Session actions"
         >
             {!compact && (
-                <StackControl state={stack} off={off} view={props.view} onUp={up} onDown={down} />
+                <StackControl
+                    state={stack} off={off} view={props.view}
+                    onUp={up} onDown={down} onRestart={restart}
+                />
             )}
             {props.layout}
             <span className="toolbar-group toolbar-menu" ref={menu.ref}>
@@ -226,6 +242,7 @@ export function SessionToolbar(props: SessionToolbarProps) {
                                 view={props.view}
                                 onUp={up}
                                 onDown={down}
+                                onRestart={restart}
                             />
                         )}
                         {end}

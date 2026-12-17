@@ -506,6 +506,8 @@ function write_spec_copy(copy: string, spec: StackSpec): void {
 }
 
 export interface UpOptions {
+    /** Stop only the services this session manages, without a sweep of the worktrees. */
+    restart?: boolean;
     /** Rebuild dev images even when they exist. */
     build?: boolean;
     /**
@@ -624,7 +626,17 @@ async function start_stack(
         mkdirSync(dirname(file.path), { recursive: true });
         writeFileSync(file.path, file.content);
     }
-    if (Object.keys(services).length > 0) {
+    const has_containers = Object.keys(services).length > 0;
+    if (options.restart) {
+        log(`restarting the services of ${summary.dir}`);
+        if (has_containers) {
+            await compose(target, ["stop", "--timeout", "5"]);
+        }
+        // A restart must not stop agents or other processes working in the same directory.
+        await stop_recorded_hosts(summary, log);
+        delete session.stack.processes;
+    }
+    if (has_containers) {
         await compose(target, ["up", "--detach", "--remove-orphans", "--quiet-pull"]);
     }
     const processes = await start_host_services(
@@ -751,11 +763,7 @@ export function write_session_routes(
     }
 }
 
-async function stop_host_services(
-    home: SpinnerHome,
-    summary: SessionSummary,
-    log: Log,
-): Promise<void> {
+async function stop_recorded_hosts(summary: SessionSummary, log: Log): Promise<void> {
     // The pid files are the record; session.yaml's `processes` is the same set unless a
     // failed `up` never wrote it. Each pid is the leader of its own process group.
     const groups = { ...read_pid_files(summary.path) };
@@ -774,6 +782,14 @@ async function stop_host_services(
             rmSync(file);
         }
     }
+}
+
+async function stop_host_services(
+    home: SpinnerHome,
+    summary: SessionSummary,
+    log: Log,
+): Promise<void> {
+    await stop_recorded_hosts(summary, log);
     // Whatever left the group (a resource tracker, a reloader child, a daemonised injector
     // child) still runs in the worktree: match by working directory, not argv. Agents and
     // the caller's own process tree are not leftovers.

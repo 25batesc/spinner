@@ -1576,6 +1576,8 @@ export interface AttachRequest {
 }
 
 export interface UpRequest {
+    /** Stop the session's managed services first. Keep its database and volumes. */
+    restart?: boolean;
     /** Rebuild dev images even when they exist. */
     build?: boolean;
     /**

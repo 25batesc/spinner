@@ -219,6 +219,16 @@ export function parse_up(input: unknown): UpRequest | string {
         return record;
     }
     const request: UpRequest = {};
+    const restart = record["restart"];
+    if (restart !== undefined) {
+        if (typeof restart !== "boolean") {
+            return "`restart` must be a boolean when given";
+        }
+        if (restart && record["change"] !== undefined) {
+            return "Restart the current stack or switch changes, not both.";
+        }
+        request.restart = restart;
+    }
     const build = record["build"];
     if (build !== undefined) {
         if (typeof build !== "boolean") {

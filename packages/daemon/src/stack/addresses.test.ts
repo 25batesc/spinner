@@ -15,7 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import type { Job, JobResponse, SessionResponse } from "@spinner/protocol";
+import type { Job, JobResponse, SessionResponse, UpRequest } from "@spinner/protocol";
 import { resolve_home, type SpinnerHome } from "../home.js";
 import { start_daemon, type Daemon } from "../server.js";
 import { create_session, read_session, write_session, type SessionSummary }
@@ -187,8 +187,8 @@ async function rename(dir: string, short_name: string): Promise<{ status: number
     return { status: response.status, error: body.error ?? "" };
 }
 
-async function run_job(path: string): Promise<Job> {
-    const started = (await (await call("POST", path, {})).json()) as JobResponse;
+async function run_job(path: string, body: UpRequest = {}): Promise<Job> {
+    const started = (await (await call("POST", path, body)).json()) as JobResponse;
     for (let poll = 0; poll < 600; poll += 1) {
         const polled = await call("GET", `/jobs/${started.job.id}`);
         const { job } = (await polled.json()) as JobResponse;
@@ -269,6 +269,28 @@ describe("the short name of a session", () => {
 
 describe("the addresses of a stack", () => {
     const slow = { timeout: 120_000 };
+
+    it("restarts the service on the same address with the new code", slow, async () => {
+        const { dir, path } = await demo_session("Editor", "http://web.${SESSION_HOST}");
+        const up = `/sessions/${dir}/up`;
+        expect((await call("POST", up, { restart: "yes" })).status).toBe(400);
+        expect((await call("POST", up, { restart: true, change: "a" })).status).toBe(400);
+        try {
+            expect((await run_job(up)).state).toBe("ok");
+            const host = "web.editor.localhost";
+            expect((await through_proxy(host)).body).toBe(`http://${host}`);
+            const script = join(path, "artifacts", "demo", "server.js");
+            const source = readFileSync(script, "utf8");
+            writeFileSync(script, source.replace("process.env.SESSION_URL", "'updated'"));
+            // A plain up reuses the process. Only a restart should load the edit.
+            expect((await run_job(up)).state).toBe("ok");
+            expect((await through_proxy(host)).body).toBe(`http://${host}`);
+            expect((await run_job(up, { restart: true })).state).toBe("ok");
+            expect((await through_proxy(host)).body).toBe("updated");
+        } finally {
+            await run_job(`/sessions/${dir}/down`);
+        }
+    });
 
     it("names the session, keeps the id's, and changes only while down", slow, async () => {
         const { dir, session } = await demo_session("Platformer", "http://web.${SESSION_HOST}");
