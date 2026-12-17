@@ -103,7 +103,8 @@ import {
     postAgentMessage,
 } from "./events-client.ts";
 import { ModelPicker } from "./ModelPicker.tsx";
-import { ReplyOffer } from "./ReplyOffer.tsx";
+import { ReplyOffer, textMenu } from "./ReplyOffer.tsx";
+import { useLinkMenu } from "./LinkMenu.tsx";
 import { StateMark, type MarkState } from "./StateMark.tsx";
 import "./chat.css";
 import {
@@ -225,15 +226,26 @@ const Answer = memo(function Answer({ text, cut = false }: {
             runner.run(command);
         }
     };
+    // A right-click on a link offers to open it or copy it (`link-menu.ts`).
+    const linkMenu = useLinkMenu({
+        sessionPath: links?.path,
+        libraryPath: links?.privateLibraryPath,
+        openFile: links?.open,
+        openLibrary: links?.openLibrary,
+    });
     // The HTML passed through DOMPurify in `renderChatMarkdown`.
     return (
-        <div
-            ref={root}
-            className="md chat-answer"
-            data-cut={cut}
-            onClick={onClick}
-            dangerouslySetInnerHTML={{ __html: html }}
-        />
+        <>
+            <div
+                ref={root}
+                className="md chat-answer"
+                data-cut={cut}
+                onClick={onClick}
+                onContextMenu={linkMenu.onContextMenu}
+                dangerouslySetInnerHTML={{ __html: html }}
+            />
+            {linkMenu.menu}
+        </>
     );
 });
 
@@ -1589,7 +1601,13 @@ export function AgentChat({
             onDrop={onDrop}
         >
             <div className="chat-scroll" ref={scroller} onScroll={onScroll}>
-                <div className="chat-column" ref={column}>
+                <div
+                    className="chat-column"
+                    ref={column}
+                    onContextMenu={(event) => textMenu(
+                        event.nativeEvent, takesQuote(quotes.length) ? addQuote : undefined,
+                    )}
+                >
                     <RunningStepContext.Provider value={step}>
                         <RefusalControlsContext.Provider value={controls}>
                             <TranscriptView

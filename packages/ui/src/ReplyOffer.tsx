@@ -13,7 +13,7 @@ import { isTyping } from "./useWindowKeys.ts";
  * tool calls of a turn's open work, and its brief of a turn it handled alone. His own
  * message and a notice of Spinner or of another agent are none of these.
  */
-const AGENT_TEXT = ".chat-assistant, .chat-work-items, .chat-handled-brief";
+const AGENT_TEXT = ".chat-assistant, .chat-work-items, .chat-handled-brief, .chat-handled-needs";
 
 interface Offer {
     quote: Quote;
@@ -70,6 +70,36 @@ function offerOf(column: HTMLElement): Offer | null {
     }
     const place = offerPlace(end, column.getBoundingClientRect(), list.getBoundingClientRect());
     return { quote, place };
+}
+
+/**
+ * Native Copy takes the selection. Copy Code takes the whole block without its Run control.
+ * Only a chat column that can accept a quote supplies `reply`.
+ */
+export function textMenu(event: MouseEvent, reply?: (quote: Quote) => void): void {
+    const menu = window.spinnerDesktop?.textMenu;
+    const target = event.target;
+    if (!menu || event.defaultPrevented || !(target instanceof Element)) {
+        return;
+    }
+    if (target.closest("a, img, input, textarea, [contenteditable], .term-pane")) {
+        return;
+    }
+    const column = target.closest<HTMLElement>(".chat-column");
+    const offer = reply && column ? offerOf(column) : null;
+    const code = target.closest("pre")?.querySelector(":scope > code")?.textContent;
+    if (!code && !offer) {
+        return;
+    }
+    event.preventDefault();
+    const selected = window.getSelection()?.isCollapsed === false;
+    void menu({ selected, code: Boolean(code), reply: Boolean(offer) }).then(async (action) => {
+        if (action === "code" && code) {
+            await navigator.clipboard.writeText(code);
+        } else if (action === "reply" && offer && target.isConnected) {
+            reply?.(offer.quote);
+        }
+    }).catch((error) => console.error("Could not use the text menu:", error));
 }
 
 export interface ReplyOfferProps {

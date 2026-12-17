@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from "electron";
+import {
+    app, BrowserWindow, clipboard, dialog, ipcMain, Menu, Notification, shell,
+} from "electron";
 import {
     DAEMON_HOST,
     DAEMON_PORT,
@@ -19,6 +21,7 @@ import {
     type ZoomDirection,
 } from "@spinner/protocol";
 import { about_panel_text, app_menu_labels, icon_png_path } from "./app-identity.js";
+import { context_items, text_items } from "./context-menu.js";
 import {
     DaemonLink,
     HEALTH_TIMEOUT_MS,
@@ -105,6 +108,43 @@ const web_preferences: Electron.WebPreferences = {
     backgroundThrottling: false,
 };
 
+/** Attach only to Spinner windows. The UI prevents the default event for menus it owns. */
+function install_context_menu(owner: BrowserWindow): void {
+    const page = owner.webContents;
+    const open = (url: string) => {
+        void shell.openExternal(url).catch((error) => log(`Open link: ${String(error)}`));
+    };
+    page.on("context-menu", (_event, context) => {
+        if (context.frame !== page.mainFrame) {
+            return;
+        }
+        const items = context_items(page, context, open, (text) => clipboard.writeText(text));
+        if (items.length > 0) {
+            Menu.buildFromTemplate(items).popup({ window: owner });
+        }
+    });
+    // The renderer keeps the passage and code. Native Copy uses the actual selection.
+    page.ipc.handle(IPC.text_menu, (event, selected, code, reply) => {
+        if (event.senderFrame !== page.mainFrame) {
+            return null;
+        }
+        return new Promise<"code" | "reply" | null>((resolve) => {
+            const items = text_items({
+                selected: selected === true, code: code === true, reply: reply === true,
+            }, resolve);
+            if (items.length === 0) {
+                resolve(null);
+                return;
+            }
+            // Give the item's click a chance to run before resolving a dismissal.
+            Menu.buildFromTemplate(items).popup({
+                window: owner,
+                callback: () => setImmediate(() => resolve(null)),
+            });
+        });
+    });
+}
+
 function create_window(): BrowserWindow {
     const created = new BrowserWindow({
         ...window_geometry(process.env["SPINNER_DESKTOP_WINDOW"]),
@@ -112,6 +152,7 @@ function create_window(): BrowserWindow {
         show: false,
         webPreferences: web_preferences,
     });
+    install_context_menu(created);
     created.once("ready-to-show", () => created.show());
     // The window hides on close; the tray brings it back. Quit is explicit.
     created.on("close", (event) => {
@@ -163,6 +204,7 @@ function electron_pane_host(
                 title: `${popped.session} \u2014 ${popped.pane}`,
                 webPreferences: web_preferences,
             });
+            install_context_menu(created);
             created.webContents.setWindowOpenHandler(({ url: opened }) => {
                 void shell.openExternal(opened);
                 return { action: "deny" };

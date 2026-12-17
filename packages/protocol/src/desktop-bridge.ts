@@ -22,6 +22,14 @@ export interface SpinnerDesktop {
     sessions?: DesktopSessions;
     /** Absent in a desktop build older than v0.20.1; the UI checks before a drop. */
     files?: DesktopFiles;
+    /** Only the UI knows the whole code block and which selections can be quoted. */
+    textMenu?: (context: TextMenuContext) => Promise<"code" | "reply" | null>;
+}
+
+export interface TextMenuContext {
+    selected: boolean;
+    code: boolean;
+    reply: boolean;
 }
 
 export interface DesktopFiles {

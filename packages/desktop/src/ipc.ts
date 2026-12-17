@@ -32,4 +32,5 @@ export const IPC = {
     daemon_event: "daemon:event",
     /** Main to renderer: a session directory to show, from a notification click (#12). */
     sessions_focus: "sessions:focus",
+    text_menu: "menu:text",
 } as const;

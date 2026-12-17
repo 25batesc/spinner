@@ -44,6 +44,7 @@ const IPC = {
     daemon_status: "daemon:status",
     daemon_event: "daemon:event",
     sessions_focus: "sessions:focus",
+    text_menu: "menu:text",
 } as const;
 
 /** `ipcRenderer.on` listeners get the event first; the page's listener wants the payload only. */
@@ -56,6 +57,8 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const bridge: SpinnerDesktop = {
+    textMenu: ({ selected, code, reply }) =>
+        ipcRenderer.invoke(IPC.text_menu, selected, code, reply),
     previews: {
         set: (key: PreviewKey, url: string, rect: PreviewRect) =>
             ipcRenderer.invoke(IPC.previews_set, key, url, rect),
