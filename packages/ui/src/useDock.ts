@@ -124,7 +124,16 @@ export function useDock(hidden: readonly PanelId[]): DockApi {
     }, []);
 
     const toggleMin = useCallback((groupId: string) => {
-        put((current) => toggleMinimize(current, groupId));
+        put((current) => {
+            const shown = shownDock(current, without.current);
+            const active = groupNode(shown.tree, groupId)?.active;
+            if (active !== undefined && shown.minimized.includes(groupId)
+                && !current.minimized.includes(groupId)) {
+                // A pop-out collapsed this group only in the visible layout.
+                return showPanel(current, active);
+            }
+            return toggleMinimize(current, groupId);
+        });
     }, []);
 
     const apply = useCallback((next: DockLayout) => {

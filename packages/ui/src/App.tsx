@@ -9,13 +9,11 @@ import {
 import { ComposerPane } from "./Composer.tsx";
 import { HomeFloor } from "./HomeFactory.tsx";
 import { terminal_slot_number } from "@spinner/protocol";
-import type { PaneName } from "@spinner/protocol";
 import { MachineMark } from "./MachineMark.tsx";
 import { ContextBar } from "./PaneHead.tsx";
 import {
     popOutPane,
     resumePoppedOut,
-    type PoppedOut,
     type PopOutRequest,
 } from "./Preview.tsx";
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
@@ -141,6 +139,12 @@ export function App() {
         .filter((plugin) => plugin.PrsSection !== undefined).map((plugin) => plugin.id);
     const hasPrs = view === undefined || hasPrsPanel(view, prsSections);
     const panelsHidden = hasPrs ? panelsOff(state.settings) : [...panelsOff(state.settings), "prs"];
+    // Each popped-out window belongs to one session, not to the shared layout.
+    const [detached, setDetached] = useState<readonly string[]>([]);
+    const previewOut = selected !== undefined && detached.includes(selected);
+    if (previewOut) {
+        panelsHidden.push("previews");
+    }
     const dock = useDock(panelsHidden);
     const drawer = useDrawer();
     // The drawer moving to the other edge shifts the dock without resizing it, which the
@@ -214,31 +218,35 @@ export function App() {
     const notice = shownJob !== undefined || app.actionError !== null
         ? <JobNotice job={shownJob} error={app.actionError} onDismiss={app.dismiss} />
         : undefined;
-    const popped = useRef<Partial<Record<PaneName, PoppedOut>>>({});
-
-    const docked = (pane: PaneName) => () => {
-        delete popped.current[pane];
+    const detach = (dir: string) => {
+        setDetached((old) => old.includes(dir) ? old : [...old, dir]);
+    };
+    const docked = (dir: string) => () => {
+        setDetached((old) => old.filter((item) => item !== dir));
     };
     const popOut = () => {
+        if (selected === undefined || previewOut) {
+            return;
+        }
         const handle = popOutPane({
             pane: "previews", session: selected, preview: shownPreview.current,
-        }, docked("previews"));
+        }, docked(selected));
         if (typeof handle === "string") {
             app.setActionError(handle);
             return;
         }
-        popped.current["previews"] = handle;
+        detach(selected);
     };
-    // A popped-out window outlives a reload of this page (the desktop app also opens one from
-    // its tray), so the strips come back and dock the pane on a click.
+    // A desktop pane window can outlive a reload of the main window.
     useEffect(() => {
-        if (route !== undefined) {
-            return;
+        if (route === undefined) {
+            resumePoppedOut((entry, attach) => {
+                if (entry.pane === "previews" && entry.key === undefined) {
+                    detach(entry.session);
+                    attach(docked(entry.session));
+                }
+            });
         }
-        resumePoppedOut((pane, attach) => {
-            popped.current[pane] = attach(docked(pane));
-        });
-        // Once, on mount: the handles live in a ref and `setPopped` is stable.
     }, []);
     const openSession = (dir: string) => {
         enter(dir);
@@ -782,7 +790,8 @@ export function App() {
         library: libraryPane,
         services: servicesPane,
         prs: prsPane,
-        previews: previewsPane,
+        // Only the pop-out may place or hide the session's native views while it owns them.
+        previews: previewOut ? null : previewsPane,
         terminal: terminalDock.panels["terminal"],
         database: <DatabasePanel view={view} />,
     };

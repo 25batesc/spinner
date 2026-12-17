@@ -1655,7 +1655,20 @@ export function shownTree(tree: DockTree, hidden: readonly PanelId[]): DockTree 
  */
 export function shownDock(stored: StoredDock, hidden: readonly PanelId[]): StoredDock {
     const tree = shownTree(stored.tree, hidden);
-    return tree === stored.tree ? stored : settle({ ...stored, tree });
+    if (tree === stored.tree) {
+        return stored;
+    }
+    const shown = settle({ ...stored, tree });
+    // Popping out the front tab gives its space back. If other tabs share its group,
+    // leave them as a strip until one is chosen. Never minimize the last open group.
+    if (hidden.includes("previews")) {
+        const id = groupOf(stored.tree, "previews");
+        if (id !== undefined && groupNode(stored.tree, id)?.active === "previews"
+            && !shown.minimized.includes(id)) {
+            return toggleMinimize(shown, id);
+        }
+    }
+    return shown;
 }
 
 /**

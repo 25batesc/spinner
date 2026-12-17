@@ -1186,6 +1186,21 @@ describe("a session without the PRs panel", () => {
         expect(frame(shown, "g-review-agents")).toEqual(frame(REVIEW_TREE, "g-review-agents"));
     });
 
+    it("collapses the previews group while detached without changing the saved layout", () => {
+        const stored = at("Default");
+        const detached = shownDock(stored, ["previews"]);
+        expect(isOpen(detached.tree, "previews")).toBe(false);
+        expect(detached.minimized).toContain("g-side");
+        expect(groupOf(detached.tree, "prs")).toBe("g-side");
+        expect(shownDock(showPanel(stored, "prs"), ["previews"]).minimized).toEqual([]);
+        expect(shownDock(stored, []).minimized).toEqual([]);
+        expect(groupOf(stored.tree, "previews")).toBe("g-side");
+        const alone = shownDock(stored, ["previews", "prs"]);
+        expect(groupOf(alone.tree, "agents")).toBe("g-work");
+        expect(walk(alone.tree).groups).toHaveLength(1);
+        expect(alone.minimized).toEqual([]);
+    });
+
     it("shows the next tab of a group whose front tab is not drawn", () => {
         const stored = { ...at("Default"), tree: setActive(DEFAULT_TREE, "prs") };
         const side = walk(shownDock(stored, NO_PRS).tree).groups[1];

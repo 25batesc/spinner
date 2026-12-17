@@ -185,6 +185,17 @@ describe("PreviewRegistry", () => {
         expect(calls("s2-b/api").at(-1)).toBe("show");
     });
 
+    it("keeps the previews in a pane window when the main window reloads", () => {
+        const registry = new PreviewRegistry(fake_host());
+        const pane = {};
+        registry.set("s1-a/web", "http://web.s1.localhost", rect, pane);
+        registry.set("s2-b/api", "http://api.s2.localhost", rect);
+        expect(registry.close_docked()).toBe(1);
+        expect(registry.keys()).toEqual(["s1-a/web"]);
+        expect(registry.rehome(pane)).toBe(1);
+        expect(registry.close_docked()).toBe(1);
+    });
+
     it("hide, reload and devtools reach the view; unknown keys are ignored", () => {
         const host = fake_host();
         const registry = new PreviewRegistry(host);

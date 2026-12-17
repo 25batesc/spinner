@@ -345,7 +345,7 @@ export class PreviewRegistry {
     close_docked(): number {
         let closed = 0;
         for (const [key, entry] of [...this.entries]) {
-            if (!entry.popped) {
+            if (!entry.popped && entry.window === null) {
                 entry.view.destroy();
                 this.entries.delete(key);
                 closed += 1;

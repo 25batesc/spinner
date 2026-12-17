@@ -207,7 +207,7 @@ function popOutInDesktop(
         return "Select a session before popping a pane out.";
     }
     const session = request.session;
-    void bridge.panes.popOut(request.pane, session);
+    void bridge.panes.popOut(request.pane, session).catch(() => onDocked());
     const popped = { pane: request.pane, session };
     const dockBack = () => bridge.panes.dockBack(request.pane, session);
     return watchDocked(bridge, popped, dockBack, onDocked);
@@ -231,7 +231,7 @@ export function popOutPane(request: PopOutRequest, onDocked: () => void): Popped
  * the page's docked callback and returns the handle. A browser has nothing to resume.
  */
 export function resumePoppedOut(
-    adopt: (pane: PaneName, attach: (onDocked: () => void) => PoppedOut) => void,
+    adopt: (entry: PoppedPane, attach: (onDocked: () => void) => PoppedOut) => void,
 ): void {
     const bridge = window.spinnerDesktop;
     if (bridge === undefined) {
@@ -244,7 +244,7 @@ export function resumePoppedOut(
                 key === undefined
                     ? () => bridge.panes.dockBack(entry.pane, entry.session)
                     : () => bridge.previews.dockBack(key);
-            adopt(entry.pane, (onDocked) => watchDocked(bridge, entry, dockBack, onDocked));
+            adopt(entry, (onDocked) => watchDocked(bridge, entry, dockBack, onDocked));
         }
     });
 }
