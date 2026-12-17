@@ -405,6 +405,8 @@ export interface Settings {
      * preselects it. Absent: no project.
      */
     default_project?: string;
+    /** Projects whose previews open the service directly until the operator asks to sign in. */
+    manual_preview_projects?: string[];
     agents?: {
         /**
          * What a session's lead may do on GitHub from its shell. `guarded` (the default): the

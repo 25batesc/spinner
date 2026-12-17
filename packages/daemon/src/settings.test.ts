@@ -133,6 +133,20 @@ describe("settings", () => {
         expect(((await response.json()) as SettingsResponse).settings).toEqual({ theme: "dark" });
     });
 
+    it("saves the projects with manual preview sign-in and rejects invalid names", async () => {
+        const prefs = { theme: "dark", manual_preview_projects: ["demo"] };
+        expect((await call("PUT", "/settings", prefs)).status).toBe(200);
+        const read = await call("GET", "/settings");
+        expect(((await read.json()) as SettingsResponse).settings).toEqual(prefs);
+        for (const invalid of ["demo", [false], [""], ["/project"]]) {
+            const bad = await call("PUT", "/settings", { manual_preview_projects: invalid });
+            expect(bad.status).toBe(400);
+        }
+        expect((await call("PUT", "/settings", { theme: "dark" })).status).toBe(200);
+        const cleared = await call("GET", "/settings");
+        expect(((await cleared.json()) as SettingsResponse).settings).toEqual({ theme: "dark" });
+    });
+
     it("round-trips the new session defaults", async () => {
         const written = await call("PUT", "/settings", {
             theme: "system",

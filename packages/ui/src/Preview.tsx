@@ -66,8 +66,8 @@ export interface PreviewLoginProps {
      * hold a login (a frame of an app that needs a top-level page).
      */
     onAgain: ((current: string) => void) | undefined;
-    /** A fresh sign-in address for a browser tab, which has a cookie jar of its own. */
-    tabAddress: (current: string) => Promise<string>;
+    /** A browser tab opens the app directly when automatic sign-in is off. */
+    tabAddress: ((current: string) => Promise<string>) | undefined;
 }
 
 /**

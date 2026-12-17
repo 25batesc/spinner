@@ -47,7 +47,7 @@ const THEME_FILE_BYTES_MAX = 256 * 1024;
 const OWNED_KEYS = [
     "theme", "motion", "default_model", "default_thinking", "default_project",
     "subagent_model", "subagent_thinking", "agents", "integrations", "sessions", "layouts",
-    "skill_sources",
+    "skill_sources", "manual_preview_projects",
 ];
 /**
  * `agents.harness`, `operator` and `review` are accepted and ignored: the terminal harness,
@@ -400,6 +400,20 @@ function read_defaults(record: Record<string, unknown>): Partial<Settings> | str
             return "`motion` must be a boolean when given";
         }
         settings.motion = motion;
+    }
+    const manual = record["manual_preview_projects"];
+    if (manual !== undefined) {
+        if (!Array.isArray(manual) || manual.length > 1000) {
+            return "`manual_preview_projects` must be a list of at most 1000 project names";
+        }
+        const projects = new Set<string>();
+        for (const name of manual) {
+            if (typeof name !== "string" || !/^[a-z0-9-]+$/.test(name)) {
+                return "`manual_preview_projects` must contain project names";
+            }
+            projects.add(name);
+        }
+        settings.manual_preview_projects = [...projects];
     }
     const default_model = record["default_model"];
     if (default_model !== undefined) {

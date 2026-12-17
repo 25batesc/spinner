@@ -19,6 +19,7 @@ import {
     type PopOutRequest,
 } from "./Preview.tsx";
 import { PrsPanel, PreviewsPanel } from "./PreviewPane.tsx";
+import { autoSignIn } from "./preview-login.ts";
 import { useTerminalDock } from "./terminalDock.tsx";
 import { DockArea, groupIdOf } from "./DockArea.tsx";
 import { DOCK_LAYOUT_EVENT } from "./dock-drag.ts";
@@ -505,6 +506,7 @@ export function App() {
     );
     const previewsPane = (
         <PreviewsPanel
+            autoSignIn={autoSignIn(state.settings, view?.summary.session.project)}
             view={view}
             busy={busy}
             run={run}

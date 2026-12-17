@@ -8,7 +8,30 @@ import {
     type PreviewLoginResult,
     type ProjectAccountRequest,
     type ServiceView,
+    type Settings,
 } from "@spinner/protocol";
+
+/** Wait for the preferences before requesting a one-use address. */
+export function autoSignIn(settings: Settings | null, project: string | undefined): boolean {
+    return settings !== null && project !== undefined
+        && !settings.manual_preview_projects?.includes(project);
+}
+
+export function withAutoSignIn(settings: Settings, project: string, on: boolean): Settings {
+    const manual = new Set(settings.manual_preview_projects);
+    if (on) {
+        manual.delete(project);
+    } else {
+        manual.add(project);
+    }
+    const next = { ...settings };
+    if (manual.size === 0) {
+        delete next.manual_preview_projects;
+    } else {
+        next.manual_preview_projects = [...manual];
+    }
+    return next;
+}
 
 /** How a sign-in ended, from the `preview.login` event. */
 export interface PreviewLoginEnd {

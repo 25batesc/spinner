@@ -73,6 +73,7 @@ export function PrsPanel(props: PrsPanelProps) {
 
 export interface PreviewsPanelProps {
     view: SessionView | undefined;
+    autoSignIn: boolean;
     busy: boolean;
     run: RunAction;
     commentsRevision?: number | undefined;
@@ -96,19 +97,27 @@ function usePreviewSignIn(
     view: SessionView | undefined,
     service: ServiceView | undefined,
     shown: boolean,
+    automatic: boolean,
     ends: Readonly<Record<PreviewKey, PreviewLoginEnd>>,
 ) {
-    const [signIns, setSignIns] = useState<Record<PreviewKey, SignIn>>({});
+    type Attempt = SignIn & { automatic: boolean };
+    const [signIns, setSignIns] = useState<Record<PreviewKey, Attempt>>({});
     const seq = useRef(0);
     const live = view !== undefined && service?.url != null && isLive(service);
     const dir = view?.summary.dir ?? "";
     const key = service === undefined ? "" : preview_key(dir, service.name);
-    const ask = (next: string) => {
+    const ask = (next: string, fromAuto: boolean) => {
         if (service === undefined) {
             return;
         }
         const at = new Date().toISOString();
-        const put = (signIn: SignIn) => setSignIns((old) => ({ ...old, [key]: signIn }));
+        const put = (signIn: SignIn) => setSignIns((old) => {
+            // A manual retry may have replaced an earlier automatic attempt.
+            if (signIn.phase !== "asking" && old[key]?.at !== at) {
+                return old;
+            }
+            return { ...old, [key]: { ...signIn, automatic: fromAuto } };
+        });
         signedInHere.add(key);
         put({ phase: "asking", at });
         postPreviewLogin(dir, service.name, next).then(
@@ -120,15 +129,17 @@ function usePreviewSignIn(
         );
     };
     const native = window.spinnerDesktop !== undefined;
-    const due = live && service !== undefined
+    const due = automatic && live && service !== undefined
         && asksSignIn(service, key, signedInHere, shown, native);
     useEffect(() => {
-        if (due) {
-            ask("/");
+        if (due && !signedInHere.has(key)) {
+            ask("/", true);
         }
         // `ask` is a fresh closure on every render; `due` and the key say when to ask.
     }, [due, key]);
-    const signIn = signIns[key];
+    // A late automatic response must not navigate a preview switched to manual sign-in.
+    const attempt = signIns[key];
+    const signIn = !automatic && attempt?.automatic ? undefined : attempt;
     if (!live || service === undefined || service.url === null) {
         return { asking: false, line: null, login: undefined };
     }
@@ -141,21 +152,30 @@ function usePreviewSignIn(
                 onUsed: (used) => {
                     setSignIns((old) => {
                         const now = old[key];
-                        return now?.phase === "open" && now.open.seq === used
-                            ? { ...old, [key]: { phase: "used", at: now.at } }
-                            : old;
+                        if (now?.phase !== "open" || now.open.seq !== used) {
+                            return old;
+                        }
+                        const done: Attempt = {
+                            phase: "used", at: now.at, automatic: now.automatic,
+                        };
+                        return { ...old, [key]: done };
                     });
                 },
                 onAgain: holdsLogin(service, native)
-                    ? (current) => ask(nextPath(current, serviceUrl))
+                    ? (current) => ask(nextPath(current, serviceUrl), false)
                     : undefined,
-                tabAddress: (current) =>
-                    postPreviewLogin(dir, service.name, nextPath(current, serviceUrl)),
+                tabAddress: automatic
+                    ? (current) => postPreviewLogin(
+                        dir, service.name, nextPath(current, serviceUrl),
+                    )
+                    : undefined,
             };
     return {
         // Asked in this render's effect, or in flight: the app's page would only flash.
         asking: due || signIn?.phase === "asking",
-        line: signInLine(service, view?.summary.session.project, signIn, ends[key]),
+        line: automatic || signIn !== undefined
+            ? signInLine(service, view?.summary.session.project, signIn, ends[key])
+            : null,
         login,
     };
 }
@@ -194,7 +214,7 @@ export function PreviewsPanel(props: PreviewsPanelProps) {
     );
     const comments = loaded.value?.comments ?? [];
     const agents = Object.keys(view?.summary.session.agents ?? {});
-    const signIn = usePreviewSignIn(view, service, shown, logins);
+    const signIn = usePreviewSignIn(view, service, shown, props.autoSignIn, logins);
     return (
         <section className="pane preview-pane" aria-label="previews">
             <div className="preview-tabs">

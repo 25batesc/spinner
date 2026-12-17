@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import {
     accountRequest, accountRoute, asksSignIn, firstAddress, holdsLogin, isSecretField, loginRoute,
-    isSignInAddress, nextPath, projectAddress, signInLine, type SignIn,
+    autoSignIn, isSignInAddress, nextPath, projectAddress, signInLine, withAutoSignIn, type SignIn,
 } from "./preview-login.ts";
 import { initialState, reduce } from "./state.ts";
 
@@ -25,6 +25,20 @@ const AT = "2026-12-03T12:00:00.000Z";
 const LATER = "2026-12-03T12:00:05.000Z";
 
 describe("when a preview asks for a sign-in", () => {
+    it("waits for settings and keeps each project's choice independent", () => {
+        const original = { theme: "dark", default_model: "a/b" };
+        expect(autoSignIn(null, "shop")).toBe(false);
+        expect(autoSignIn(original, "shop")).toBe(true);
+        const manual = withAutoSignIn(original, "shop", false);
+        expect(autoSignIn(manual, "shop")).toBe(false);
+        expect(autoSignIn(manual, "store")).toBe(true);
+        expect(withAutoSignIn(manual, "shop", false)).toEqual(manual);
+        const both = withAutoSignIn(manual, "store", false);
+        expect(withAutoSignIn(both, "store", true)).toEqual(manual);
+        expect(withAutoSignIn(manual, "shop", true)).toEqual(original);
+        expect(autoSignIn(original, "shop")).toBe(true);
+    });
+
     it("asks once per window, for a shown preview whose account is entered", () => {
         const seen = new Set<string>();
         expect(asksSignIn(service(entered), "s001/web", seen, true, false)).toBe(true);

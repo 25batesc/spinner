@@ -1,11 +1,14 @@
 // `Accounts` on a project's page: the accounts the spec names, each entered once on this
 // machine. The daemon never sends a value back, so an input is never filled from it: an
 // entered account shows `Entered.` and nothing of what was typed.
-import { useState, type FormEvent } from "react";
+import { useContext, useState, type FormEvent } from "react";
 
 import type { ProjectAccountView } from "@spinner/protocol";
 
-import { accountRequest, isSecretField } from "./preview-login.ts";
+import { putSettings } from "./events-client.ts";
+import { PluginSettings } from "./PluginSlots.tsx";
+import { accountRequest, autoSignIn, isSecretField, withAutoSignIn } from "./preview-login.ts";
+import { SettingRow } from "./SettingRow.tsx";
 import {
     deleteProjectAccount, fetchProjectAccounts, putProjectAccount, useLoaded,
 } from "./remote.ts";
@@ -28,11 +31,14 @@ export function ProjectAccounts({ name }: { name: string }) {
         <section className="hub-section" id={ACCOUNTS_ID}>
             <h3 className="ui-label">Accounts</h3>
             <p className="pa-where muted">
-                A preview of a service signs in with its account. The values are kept on this
-                Mac in the Spinner home, under <code>accounts/{name}.json</code>, a file only
-                your user can read. They are never in the project file.
+                Spinner keeps these accounts on this Mac in <code>accounts/{name}.json</code>
+                {" "}under your Spinner home. Only your user can read the file.
+                The project file never contains the values.
             </p>
             <ul className="pa-list ui-group">
+                {accounts.some((account) => account.services.length > 0) && (
+                    <AutoSignInRow project={name} />
+                )}
                 {accounts.map((account) => (
                     <AccountRow
                         key={account.name}
@@ -43,6 +49,45 @@ export function ProjectAccounts({ name }: { name: string }) {
                 ))}
             </ul>
         </section>
+    );
+}
+
+function AutoSignInRow({ project }: { project: string }) {
+    const settings = useContext(PluginSettings);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    if (settings === null) {
+        return null;
+    }
+    const on = autoSignIn(settings, project);
+    const toggle = () => {
+        setSaving(true);
+        setError(null);
+        void putSettings(withAutoSignIn(settings, project, !on))
+            .catch((failure: unknown) => setError(daemonSentence(failure)))
+            .finally(() => setSaving(false));
+    };
+    return (
+        <li>
+            <SettingRow
+                title="Auto sign-in"
+                hint="Use saved accounts when opening previews for this project."
+                switchRow
+            >
+                <span className="set-switch">
+                    <button
+                        type="button"
+                        className="ui-toggle"
+                        aria-label="Auto sign-in"
+                        aria-pressed={on}
+                        disabled={saving}
+                        onClick={toggle}
+                    />
+                    <span>{on ? "On" : "Off"}</span>
+                </span>
+            </SettingRow>
+            {error !== null && <p className="ps-fail" role="alert">{error}</p>}
+        </li>
     );
 }
 
